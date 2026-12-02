@@ -24,6 +24,8 @@ Unit 값 `()`도 `(..)` 또는 `(..,)`에 매칭됩니다. 두 표기는 Unit �
 
 패턴을 괄호로 묶을 수 있습니다. `(p)`는 내부 패턴 `p`를 그대로 적용하고, `(p,)`는 원소가 하나인 튜플을 매칭합니다. [예제](examples/grouped_patterns.nova)
 
+`let (_) = expression`은 초기화 식을 평가하고 그 결과를 버립니다. 구조 분해 안에서 `(_)`나 `field: (_)`로 표시한 필드는 따로 읽지 않습니다.
+
 - `nova-core-ids`: 데이터베이스 내에서 안정적인 정수 `FileId`.
 - `nova-source`: append-only UTF-8 `SourceDatabase`, 반열린 바이트 `Span`,
   지연 계산되는 `LineIndex`, Unicode scalar 기준의 1-based 표시 위치.

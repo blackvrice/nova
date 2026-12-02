@@ -10,6 +10,7 @@ P41 float literal 패턴, Copy struct 필드 패턴 축약, 페이로드 없는 
 
 ```powershell
 cargo test --workspace --offline grouped_patterns
+cargo test -p nova-mir --offline wrapped_discard_patterns
 cargo run -p nova-cli --offline -- check examples/grouped_patterns.nova
 ```
 

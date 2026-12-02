@@ -3233,6 +3233,54 @@ fn p26_discard_has_no_local_and_unit_call_is_preserved() {
 }
 
 #[test]
+fn wrapped_discard_patterns_preserve_initializers_and_skip_projections() {
+    let module = pass(
+        r#"
+        struct Data{let ignored:bool;let kept:int}
+        func effect()->int{print("effect");return 4}
+        func main(){
+            let ((_)) = effect()
+            let Data(kept:(value),ignored:(_)) = Data(true,effect())
+            let ((_), other) = (false,effect())
+            print("{value}/{other}")
+        }
+        "#,
+    );
+    let body = body_named(&module, "main");
+    let projections: Vec<_> = body
+        .blocks
+        .iter()
+        .flat_map(|block| &block.statements)
+        .filter_map(|statement| match statement.kind {
+            StatementKind::Assign(_, Rvalue::Project(_, field)) => Some(field.index),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(projections, [1, 1]);
+    let effect = body_named(&module, "effect").callee;
+    assert_eq!(
+        body.blocks
+            .iter()
+            .filter_map(|block| block.terminator.as_ref())
+            .filter(|terminator| {
+                matches!(terminator.kind, TerminatorKind::Call { callee, .. } if callee == effect)
+            })
+            .count(),
+        3
+    );
+    let root_only = pass("func effect()->int{return 4}func main(){let (_)=effect()}");
+    let body = body_named(&root_only, "main");
+    assert_eq!(
+        body.locals
+            .iter()
+            .filter(|local| local.ty == Type::Int32)
+            .count(),
+        1
+    );
+    assert_eq!(body.blocks.len(), 2);
+}
+
+#[test]
 fn p27_resolved_and_checked_mutability_owner_forgery_rejected() {
     let source = "func main(){var(n,flag):(int8,bool)=(7,true);n=n+1;flag=false}";
     let mut db = SourceDatabase::default();

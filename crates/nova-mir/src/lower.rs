@@ -524,6 +524,17 @@ struct Builder<'a> {
     nested_sinks: Vec<BlockId>,
 }
 impl Builder<'_> {
+    fn is_discard_pattern(&self, mut id: HirId) -> bool {
+        loop {
+            let node = &self.hir.nodes()[id.0];
+            match node.kind {
+                HirKind::PatternGroup | HirKind::PatternField { .. } => id = node.children[0],
+                HirKind::Wildcard => return true,
+                _ => return false,
+            }
+        }
+    }
+
     fn pattern_test(
         &mut self,
         root: HirId,
@@ -670,7 +681,7 @@ impl Builder<'_> {
                 _ => {}
             }
             for (index, &child) in p.children.iter().enumerate().rev() {
-                if discard_wildcards && self.hir.nodes()[child.0].kind == HirKind::Wildcard {
+                if discard_wildcards && self.is_discard_pattern(child) {
                     continue;
                 }
                 if matches!(p.kind, Kind::NamedField | Kind::Group) {
@@ -1026,6 +1037,10 @@ impl Builder<'_> {
                             patterns
                                 .extend(self.hir.nodes()[pattern.0].children.iter().rev().copied());
                         }
+                        continue;
+                    }
+                    if self.is_discard_pattern(plan.pattern) {
+                        // The initializer has already been lowered, including any effects.
                         continue;
                     }
                     let ty = self
