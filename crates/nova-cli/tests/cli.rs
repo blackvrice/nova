@@ -526,6 +526,59 @@ fn tokens_shows_raw_bytes_normalized_ends_and_lexical_errors() {
 }
 
 #[test]
+fn ast_shows_root_and_recovered_nodes_without_module_resolution() {
+    let root = directory();
+    let source = root.join("트리.nova");
+    let ast = || {
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("ast")
+            .arg(&source)
+            .args(["--diagnostic-format", "json"])
+            .current_dir(&root)
+            .output()
+            .unwrap()
+    };
+    std::fs::write(&source, "use missing::value\nfunc 가(){let (x)=value}").unwrap();
+    let valid = ast();
+    assert!(
+        valid.status.success() && valid.stderr.is_empty(),
+        "{valid:?}"
+    );
+    let dump = String::from_utf8(valid.stdout).unwrap();
+    let root_id: usize = dump
+        .lines()
+        .next()
+        .unwrap()
+        .strip_prefix("root ")
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(dump
+        .lines()
+        .any(|line| line.starts_with(&format!("{root_id} Root "))));
+    assert!(dump.contains("PatternGroup") && dump.contains("Function"));
+    assert_eq!(ast().stdout, dump.as_bytes());
+
+    std::fs::write(&source, "func f(){let x=}\nfunc later(){}\n`").unwrap();
+    let invalid = ast();
+    assert_eq!(invalid.status.code(), Some(1), "{invalid:?}");
+    let dump = String::from_utf8(invalid.stdout).unwrap();
+    assert!(dump.starts_with("root ") && dump.contains(" Error "));
+    assert_eq!(dump.matches(" Function ").count(), 2);
+    let stderr = String::from_utf8(invalid.stderr).unwrap();
+    assert!(stderr
+        .lines()
+        .next()
+        .unwrap()
+        .starts_with(r#"{"code":"N1101","#));
+    assert!(stderr
+        .lines()
+        .any(|line| line.starts_with(r#"{"code":"N10"#)));
+    assert!(stderr.contains("트리.nova"));
+    assert!(!root.join("target").exists());
+}
+
+#[test]
 fn emit_ir_writes_module_ir_without_native_tools_or_artifacts() {
     let root = directory();
     let source = root.join("entry.nova");

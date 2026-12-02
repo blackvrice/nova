@@ -14,9 +14,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 static DIRECTORY_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 const RUNTIME: &str = include_str!("../runtime/stage_a.rs");
 const DIAGNOSTIC_USAGE: &str = "[--diagnostic-format plain|json]";
-const COMMAND_USAGE: [(&str, &str); 5] = [
+const COMMAND_USAGE: [(&str, &str); 6] = [
     ("check", "nova check <file.nova>"),
     ("tokens", "nova tokens <file.nova> [--normalized]"),
+    ("ast", "nova ast <file.nova>"),
     (
         "emit-ir",
         "nova emit-ir <file.nova> [-o <new-path>] [--executable] [--target x86_64-pc-windows-msvc|x86_64-unknown-linux-gnu]",
@@ -26,7 +27,7 @@ const COMMAND_USAGE: [(&str, &str); 5] = [
 ];
 
 fn command_usage(command: &str, usage: &str) -> String {
-    if command == "tokens" {
+    if matches!(command, "tokens" | "ast") {
         format!("{usage} {DIAGNOSTIC_USAGE}")
     } else {
         format!("{usage} [--source-root <directory>] {DIAGNOSTIC_USAGE}")
@@ -57,7 +58,7 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
     }
     let command = args.first().ok_or((
         2,
-        "usage: nova check|tokens|emit-ir|build|run <file.nova>\nSee nova --help for options."
+        "usage: nova check|tokens|ast|emit-ir|build|run <file.nova>\nSee nova --help for options."
             .into(),
     ))?;
     let command = command.to_str().ok_or((2, "invalid command".into()))?;
@@ -103,7 +104,7 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
         }
         let seen = match option.as_ref() {
             "-o" if matches!(command, "build" | "emit-ir") => output.is_some(),
-            "--source-root" if command != "tokens" => source_root.is_some(),
+            "--source-root" if !matches!(command, "tokens" | "ast") => source_root.is_some(),
             "--profile" if matches!(command, "build" | "run") => profile_seen,
             "--target" if command == "emit-ir" => ir_target.is_some(),
             "--diagnostic-format" => diagnostic_format.is_some(),
@@ -155,8 +156,8 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
         }
     }
     let diagnostic_format = diagnostic_format.unwrap_or(RenderFormat::Plain);
-    if command == "tokens" {
-        return dump_tokens(&source, normalized_tokens, diagnostic_format);
+    if matches!(command, "tokens" | "ast") {
+        return inspect_source(&source, command, normalized_tokens, diagnostic_format);
     }
     let executable = ir_executable || matches!(command, "build" | "run");
     let unit = frontend(
@@ -273,16 +274,39 @@ fn write_stdout(text: &str, description: &str) -> Result<(), Failure> {
         .map_err(|e| (3, format!("could not write {description}: {e}")))
 }
 
-fn dump_tokens(path: &Path, normalized: bool, format: RenderFormat) -> Result<u8, Failure> {
+fn inspect_source(
+    path: &Path,
+    command: &str,
+    normalized_tokens: bool,
+    format: RenderFormat,
+) -> Result<u8, Failure> {
     let text = nova_driver::read_source(path).map_err(|e| (1, e.to_string()))?;
     let mut sources = SourceDatabase::default();
     let file = sources.add(path, text).map_err(|e| (101, e.to_string()))?;
     let mut lexed = nova_lexer::lex(&sources, file).map_err(|e| (101, e.to_string()))?;
-    if normalized {
+    if normalized_tokens || command == "ast" {
         lexed.tokens = nova_lexer::normalize_ends(&lexed.tokens);
     }
-    let dump = lexed.dump(&sources).map_err(|e| (101, e.to_string()))?;
-    write_stdout(&dump, "tokens")?;
+    if command == "ast" {
+        let parsed =
+            nova_parser::parse(&sources, file, &lexed.tokens).map_err(|e| (101, e.to_string()))?;
+        let dump = format!("root {}\n{}", parsed.root.index(), parsed.arena.dump());
+        write_stdout(&dump, "AST")?;
+        let has_parse_errors = parsed.has_errors();
+        lexed.diagnostics.extend(parsed.diagnostics);
+        if has_parse_errors && lexed.diagnostics.is_empty() {
+            return Err((
+                101,
+                "parser produced an error node without a diagnostic".into(),
+            ));
+        }
+        lexed
+            .diagnostics
+            .sort_by_key(|d| (d.primary.span.start(), d.code.to_string()));
+    } else {
+        let dump = lexed.dump(&sources).map_err(|e| (101, e.to_string()))?;
+        write_stdout(&dump, "tokens")?;
+    }
     if lexed.has_errors() {
         return Err((1, render(&sources, &lexed.diagnostics, format)?));
     }
