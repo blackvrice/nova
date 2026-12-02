@@ -14,10 +14,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 static DIRECTORY_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 const RUNTIME: &str = include_str!("../runtime/stage_a.rs");
 const DIAGNOSTIC_USAGE: &str = "[--diagnostic-format plain|json]";
-const COMMAND_USAGE: [(&str, &str); 6] = [
+const COMMAND_USAGE: [(&str, &str); 7] = [
     ("check", "nova check <file.nova>"),
     ("tokens", "nova tokens <file.nova> [--normalized]"),
     ("ast", "nova ast <file.nova>"),
+    ("hir", "nova hir <file.nova>"),
     (
         "emit-ir",
         "nova emit-ir <file.nova> [-o <new-path>] [--executable] [--target x86_64-pc-windows-msvc|x86_64-unknown-linux-gnu]",
@@ -58,7 +59,7 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
     }
     let command = args.first().ok_or((
         2,
-        "usage: nova check|tokens|ast|emit-ir|build|run <file.nova>\nSee nova --help for options."
+        "usage: nova check|tokens|ast|hir|emit-ir|build|run <file.nova>\nSee nova --help for options."
             .into(),
     ))?;
     let command = command.to_str().ok_or((2, "invalid command".into()))?;
@@ -158,6 +159,11 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
     let diagnostic_format = diagnostic_format.unwrap_or(RenderFormat::Plain);
     if matches!(command, "tokens" | "ast") {
         return inspect_source(&source, command, normalized_tokens, diagnostic_format);
+    }
+    if command == "hir" {
+        let (_, hir) = load_hir(&source, source_root.as_deref(), diagnostic_format)?;
+        write_stdout(&format!("root {}\n{}", hir.root().0, hir.dump()), "HIR")?;
+        return Ok(0);
     }
     let executable = ir_executable || matches!(command, "build" | "run");
     let unit = frontend(
@@ -321,18 +327,27 @@ fn backend_error(error: CodegenError) -> Failure {
     };
     (code, error.to_string())
 }
-fn frontend(
+fn load_hir(
     path: &Path,
-    executable: bool,
     source_root: Option<&Path>,
     diagnostic_format: RenderFormat,
-) -> Result<CodegenUnit, Failure> {
+) -> Result<(SourceDatabase, nova_hir::Module), Failure> {
     let loaded = nova_driver::load(path, source_root)
         .map_err(|e| (if e.code == 101 { 101 } else { 1 }, e.to_string()))?;
     let sources = loaded.sources;
     let Some(hir) = loaded.module else {
         return Err((1, render(&sources, &loaded.diagnostics, diagnostic_format)?));
     };
+    Ok((sources, hir))
+}
+
+fn frontend(
+    path: &Path,
+    executable: bool,
+    source_root: Option<&Path>,
+    diagnostic_format: RenderFormat,
+) -> Result<CodegenUnit, Failure> {
+    let (sources, hir) = load_hir(path, source_root, diagnostic_format)?;
     let resolved = nova_resolve::resolve(&hir);
     let checked = nova_typecheck::check(&hir, &resolved).map_err(|e| {
         let code = if e == nova_typecheck::CheckError::UnsupportedFloatHost {

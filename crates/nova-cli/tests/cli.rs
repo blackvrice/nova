@@ -579,6 +579,58 @@ fn ast_shows_root_and_recovered_nodes_without_module_resolution() {
 }
 
 #[test]
+fn hir_shows_import_graph_and_stops_before_type_checking() {
+    let root = directory();
+    let nested = root.join("app");
+    std::fs::create_dir(&nested).unwrap();
+    let source = nested.join("main.nova");
+    let helper = root.join("helper.nova");
+    std::fs::write(&source, "use helper::value;func f()->int{return value()}").unwrap();
+    std::fs::write(&helper, "public func value()->int{return unknown}").unwrap();
+    let inspect = |command: &str| {
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg(command)
+            .arg(&source)
+            .arg("--source-root")
+            .arg(&root)
+            .args(["--diagnostic-format", "json"])
+            .current_dir(&root)
+            .output()
+            .unwrap()
+    };
+    let hir = inspect("hir");
+    assert!(hir.status.success() && hir.stderr.is_empty(), "{hir:?}");
+    let dump = String::from_utf8(hir.stdout).unwrap();
+    assert!(dump.starts_with("root "));
+    assert_eq!(
+        dump.lines()
+            .filter(|line| line.starts_with("module "))
+            .count(),
+        2
+    );
+    assert!(
+        dump.contains(r#""app::main""#) && dump.contains(r#""helper""#),
+        "{dump}"
+    );
+    assert!(dump.lines().any(|line| line.starts_with("import ")));
+    assert!(dump.contains(r#""unknown""#) && dump.contains("Source("));
+    assert_eq!(inspect("hir").stdout, dump.as_bytes());
+    assert_eq!(inspect("check").status.code(), Some(1));
+
+    std::fs::write(&helper, "public func value()->int{return )}").unwrap();
+    let invalid = inspect("hir");
+    assert_eq!(invalid.status.code(), Some(1), "{invalid:?}");
+    assert!(invalid.stdout.is_empty());
+    let diagnostic = String::from_utf8(invalid.stderr).unwrap();
+    assert!(
+        diagnostic.starts_with(r#"{"code":"N1101","#),
+        "{diagnostic}"
+    );
+    assert!(diagnostic.contains("helper.nova"));
+    assert!(!root.join("target").exists());
+}
+
+#[test]
 fn emit_ir_writes_module_ir_without_native_tools_or_artifacts() {
     let root = directory();
     let source = root.join("entry.nova");

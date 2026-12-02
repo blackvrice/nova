@@ -21,9 +21,18 @@ cargo test -p nova-cli --offline --test cli ast_shows
 cargo run -p nova-cli --offline -- ast examples/grouped_patterns.nova
 ```
 
+## CLI HIR 출력
+
+`nova hir`는 입력 파일과 사용 모듈을 읽어 HIR을 stdout에 출력한다. `--source-root`로 모듈 검색 기준을 지정할 수 있다. 구문이나 모듈 로딩 오류가 있으면 진단을 stderr에 쓰고 1로 종료한다.
+
+```powershell
+cargo test -p nova-cli --offline --test cli hir_shows
+cargo run -p nova-cli --offline -- hir examples/grouped_patterns.nova
+```
+
 ## CLI JSON 진단
 
-`check`, `tokens`, `ast`, `build`, `run`, `emit-ir`의 `--diagnostic-format json`은 소스 진단을 stderr에 한 줄당 JSON 객체 하나로 출력한다. 소스나 실행 진입점 오류 시 종료 코드는 1이고, `check` 성공 시 출력 없이 0으로 종료한다. 사용법 오류, 소스 위치가 없는 파일 읽기 오류, 외부 도구 오류는 일반 텍스트로 출력한다.
+`check`, `tokens`, `ast`, `hir`, `build`, `run`, `emit-ir`의 `--diagnostic-format json`은 소스 진단을 stderr에 한 줄당 JSON 객체 하나로 출력한다. 소스나 실행 진입점 오류 시 종료 코드는 1이고, `check` 성공 시 출력 없이 0으로 종료한다. 사용법 오류, 소스 위치가 없는 파일 읽기 오류, 외부 도구 오류는 일반 텍스트로 출력한다.
 
 ```powershell
 cargo test -p nova-cli --offline --test cli json_diagnostics
