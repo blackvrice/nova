@@ -13,7 +13,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 static DIRECTORY_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 const RUNTIME: &str = include_str!("../runtime/stage_a.rs");
-const CHECK_USAGE: &str = "nova check <file.nova> [--source-root <directory>]";
+const CHECK_USAGE: &str =
+    "nova check <file.nova> [--source-root <directory>] [--diagnostic-format plain|json]";
 const EMIT_IR_USAGE: &str = "nova emit-ir <file.nova> [-o <new-path>] [--executable] [--target x86_64-pc-windows-msvc|x86_64-unknown-linux-gnu] [--source-root <directory>]";
 const BUILD_USAGE: &str =
     "nova build <file.nova> [-o <new-path>] [--profile debug|release] [--source-root <directory>]";
@@ -66,6 +67,7 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
     let mut source_root = None;
     let mut ir_target = None;
     let mut ir_executable = false;
+    let mut diagnostic_format = None;
     let mut optimization = OptimizationLevel::None;
     let mut profile_seen = false;
     let mut remaining = args[2..].iter();
@@ -83,6 +85,7 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
             "--source-root" => source_root.is_some(),
             "--profile" if matches!(command, "build" | "run") => profile_seen,
             "--target" if command == "emit-ir" => ir_target.is_some(),
+            "--diagnostic-format" if command == "check" => diagnostic_format.is_some(),
             _ => return Err(usage_error(format!("unsupported option: {option}"))),
         };
         if seen {
@@ -105,6 +108,17 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
                     value.to_string_lossy()
                 )));
             }
+        } else if flag == "--diagnostic-format" {
+            diagnostic_format = Some(match value.to_str() {
+                Some("plain") => RenderFormat::Plain,
+                Some("json") => RenderFormat::Json,
+                _ => {
+                    return Err(usage_error(format!(
+                        "invalid diagnostic format: {} (expected plain or json)",
+                        value.to_string_lossy()
+                    )));
+                }
+            });
         } else {
             optimization = if value == "debug" {
                 OptimizationLevel::None
@@ -120,7 +134,12 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
         }
     }
     let executable = ir_executable || matches!(command, "build" | "run");
-    let unit = frontend(&source, executable, source_root.as_deref())?;
+    let unit = frontend(
+        &source,
+        executable,
+        source_root.as_deref(),
+        diagnostic_format.unwrap_or(RenderFormat::Plain),
+    )?;
     if command == "check" {
         return Ok(0);
     }
@@ -237,12 +256,13 @@ fn frontend(
     path: &Path,
     executable: bool,
     source_root: Option<&Path>,
+    diagnostic_format: RenderFormat,
 ) -> Result<CodegenUnit, Failure> {
     let loaded = nova_driver::load(path, source_root)
         .map_err(|e| (if e.code == 101 { 101 } else { 1 }, e.to_string()))?;
     let sources = loaded.sources;
     let Some(hir) = loaded.module else {
-        return Err((1, render(&sources, &loaded.diagnostics)?));
+        return Err((1, render(&sources, &loaded.diagnostics, diagnostic_format)?));
     };
     let resolved = nova_resolve::resolve(&hir);
     let checked = nova_typecheck::check(&hir, &resolved).map_err(|e| {
@@ -254,7 +274,10 @@ fn frontend(
         (code, e.to_string())
     })?;
     if checked.has_errors() {
-        return Err((1, render(&sources, &checked.diagnostics)?));
+        return Err((
+            1,
+            render(&sources, &checked.diagnostics, diagnostic_format)?,
+        ));
     }
     let mir =
         nova_mir::lower(&hir, &resolved, &checked, false).map_err(|e| (101, e.to_string()))?;
@@ -279,21 +302,30 @@ fn frontend(
                     notes: vec![],
                     suggestions: vec![],
                 };
-                return Err((1, render(&sources, &[diagnostic])?));
+                return Err((1, render(&sources, &[diagnostic], diagnostic_format)?));
             }
             return Err(backend_error(error));
         }
     }
     Ok(unit)
 }
-fn render(sources: &SourceDatabase, diagnostics: &[Diagnostic]) -> Result<String, Failure> {
+fn render(
+    sources: &SourceDatabase,
+    diagnostics: &[Diagnostic],
+    format: RenderFormat,
+) -> Result<String, Failure> {
     let mut result = String::new();
     for diagnostic in diagnostics {
         result.push_str(
-            &nova_diagnostics::render(diagnostic, sources, RenderFormat::Plain)
+            &nova_diagnostics::render(diagnostic, sources, format)
                 .map_err(|e| (101, e.to_string()))?,
         );
-        result.push('\n');
+        if format == RenderFormat::Plain {
+            result.push('\n');
+        }
+    }
+    if format == RenderFormat::Json && result.ends_with('\n') {
+        result.pop(); // main writes the final line ending.
     }
     Ok(result)
 }

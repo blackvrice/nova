@@ -3,6 +3,14 @@
 명령은 저장소 root의 PowerShell에서 실행한다. Rust/MSVC와 Native용 LLVM 21.1.8이 필요하다.
 P41 float literal 패턴, Copy struct 필드 패턴 축약, 페이로드 없는 변형의 빈 괄호 표기를 지원한다.
 
+## CLI JSON 진단
+
+`nova check`의 `--diagnostic-format json`은 소스 진단을 stderr에 한 줄당 JSON 객체 하나로 출력한다. 소스 오류 시 종료 코드는 1이고, 검사 성공 시 출력 없이 0으로 종료한다. 사용법 오류와 소스 위치를 제공할 수 없는 파일 읽기 오류는 일반 텍스트로 출력한다.
+
+```powershell
+cargo test -p nova-cli --offline --test cli check_json_diagnostics
+```
+
 ## CLI LLVM IR 출력
 
 `emit-ir`은 소스 검사에 성공하면 LLVM IR을 stdout으로 출력한다. `--target`을 생략하면 `x86_64-pc-windows-msvc`를 사용한다.

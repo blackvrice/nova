@@ -322,7 +322,7 @@ fn command_help_and_usage_errors_identify_supported_options() {
     let usage = String::from_utf8(help.stdout).unwrap();
     assert_eq!(
         usage.trim(),
-        "nova check <file.nova> [--source-root <directory>]"
+        "nova check <file.nova> [--source-root <directory>] [--diagnostic-format plain|json]"
     );
 
     for (args, message) in [
@@ -364,6 +364,60 @@ fn check_fragments_needs_no_tool_and_creates_no_artifacts() {
     assert!(result.status.success(), "{:?}", result);
     assert!(result.stdout.is_empty() && result.stderr.is_empty());
     assert!(!directory.join("target").exists());
+}
+
+#[test]
+fn check_json_diagnostics_preserve_order_locations_and_exit_codes() {
+    let root = directory();
+    let source = root.join("검사.nova");
+    let check = |options: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("check")
+            .arg(&source)
+            .args(options)
+            .current_dir(&root)
+            .output()
+            .unwrap()
+    };
+    std::fs::write(
+        &source,
+        "func 가()->int{return true}\nfunc 나()->bool{return 1}",
+    )
+    .unwrap();
+    let result = check(&["--diagnostic-format", "json"]);
+    assert_eq!(result.status.code(), Some(1));
+    assert!(result.stdout.is_empty());
+    let stderr = String::from_utf8(result.stderr).unwrap();
+    let lines: Vec<_> = stderr.lines().collect();
+    assert_eq!(lines.len(), 2, "{stderr}");
+    for (line, number) in lines.into_iter().zip(1..=2) {
+        assert!(line.starts_with(r#"{"code":"N2101","severity":"error","#));
+        assert!(line.ends_with(r#""suggestions":[]}"#));
+        assert!(line.contains("검사.nova"));
+        assert!(line.contains(&format!(r#""line":{number}"#)), "{line}");
+    }
+    let plain = check(&["--diagnostic-format", "plain"]);
+    assert_eq!(plain.stderr, check(&[]).stderr);
+    assert!(String::from_utf8(plain.stderr)
+        .unwrap()
+        .starts_with("error[N2101]"));
+
+    std::fs::write(&source, "func f(){let x=}").unwrap();
+    let syntax = check(&["--diagnostic-format", "json"]);
+    assert_eq!(syntax.status.code(), Some(1));
+    assert!(String::from_utf8(syntax.stderr)
+        .unwrap()
+        .starts_with(r#"{"code":"N1101","#));
+
+    std::fs::write(&source, "func f(){}").unwrap();
+    let valid = check(&["--diagnostic-format", "json"]);
+    assert!(valid.status.success());
+    assert!(valid.stdout.is_empty() && valid.stderr.is_empty());
+    assert_eq!(
+        check(&["--diagnostic-format", "xml"]).status.code(),
+        Some(2)
+    );
+    assert!(!root.join("target").exists());
 }
 
 #[test]
