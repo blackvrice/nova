@@ -6,6 +6,7 @@ P41 float literal 패턴, Copy struct 필드 패턴 축약, 페이로드 없는 
 ## CLI LLVM IR 출력
 
 `emit-ir`은 소스 검사에 성공하면 LLVM IR을 stdout으로 출력한다. `--target`을 생략하면 `x86_64-pc-windows-msvc`를 사용한다.
+`--executable`은 인자 없이 Unit을 반환하는 `main`을 검사하고 시작 코드를 포함한다. `-o`는 검사를 통과한 IR을 새 파일에만 저장한다.
 
 ```powershell
 cargo test -p nova-cli --offline --test cli emit_ir

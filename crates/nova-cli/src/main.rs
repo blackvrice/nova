@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 static DIRECTORY_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 const RUNTIME: &str = include_str!("../runtime/stage_a.rs");
 const CHECK_USAGE: &str = "nova check <file.nova> [--source-root <directory>]";
-const EMIT_IR_USAGE: &str = "nova emit-ir <file.nova> [--target x86_64-pc-windows-msvc|x86_64-unknown-linux-gnu] [--source-root <directory>]";
+const EMIT_IR_USAGE: &str = "nova emit-ir <file.nova> [-o <new-path>] [--executable] [--target x86_64-pc-windows-msvc|x86_64-unknown-linux-gnu] [--source-root <directory>]";
 const BUILD_USAGE: &str =
     "nova build <file.nova> [-o <new-path>] [--profile debug|release] [--source-root <directory>]";
 const RUN_USAGE: &str =
@@ -65,13 +65,21 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
     let mut output = None;
     let mut source_root = None;
     let mut ir_target = None;
+    let mut ir_executable = false;
     let mut optimization = OptimizationLevel::None;
     let mut profile_seen = false;
     let mut remaining = args[2..].iter();
     while let Some(flag) = remaining.next() {
         let option = flag.to_string_lossy();
+        if option == "--executable" && command == "emit-ir" {
+            if ir_executable {
+                return Err(usage_error(format!("repeated option: {option}")));
+            }
+            ir_executable = true;
+            continue;
+        }
         let seen = match option.as_ref() {
-            "-o" if command == "build" => output.is_some(),
+            "-o" if matches!(command, "build" | "emit-ir") => output.is_some(),
             "--source-root" => source_root.is_some(),
             "--profile" if matches!(command, "build" | "run") => profile_seen,
             "--target" if command == "emit-ir" => ir_target.is_some(),
@@ -111,14 +119,18 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
             profile_seen = true;
         }
     }
-    let executable = matches!(command, "build" | "run");
+    let executable = ir_executable || matches!(command, "build" | "run");
     let unit = frontend(&source, executable, source_root.as_deref())?;
     if command == "check" {
         return Ok(0);
     }
     if command == "emit-ir" {
         let target = ir_target.unwrap_or(TargetSpec::WindowsX64Msvc);
-        let ir = emit_ir(&unit, target, false).map_err(backend_error)?;
+        let ir = emit_ir(&unit, target, executable).map_err(backend_error)?;
+        if let Some(path) = output {
+            publish(&path, |file| file.write_all(ir.text.as_bytes()))?;
+            return Ok(0);
+        }
         let mut stdout = std::io::stdout().lock();
         stdout
             .write_all(ir.text.as_bytes())
@@ -192,7 +204,7 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
     }
     if command == "build" {
         let final_path = if let Some(output) = output {
-            publish(&executable, &output)?;
+            publish(&output, |file| file.write_all(&fs::read(&executable)?))?;
             output
         } else {
             executable
@@ -303,15 +315,16 @@ fn work_directory() -> Result<PathBuf, Failure> {
     }
     Err((3, "could not create unique build directory".into()))
 }
-fn publish(source: &Path, destination: &Path) -> Result<(), Failure> {
+fn publish(
+    destination: &Path,
+    write: impl FnOnce(&mut fs::File) -> std::io::Result<()>,
+) -> Result<(), Failure> {
     let mut output = OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(destination)
         .map_err(|e| (3, format!("{}: {e}", destination.display())))?;
-    let result = fs::read(source)
-        .and_then(|bytes| output.write_all(&bytes))
-        .and_then(|_| output.flush());
+    let result = write(&mut output).and_then(|()| output.flush());
     drop(output);
     if let Err(e) = result {
         let _ = fs::remove_file(destination);

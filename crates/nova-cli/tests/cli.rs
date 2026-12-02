@@ -422,6 +422,52 @@ fn emit_ir_writes_module_ir_without_native_tools_or_artifacts() {
     assert!(String::from_utf8(invalid.stderr).unwrap().contains("N2101"));
     assert!(!root.join("target").exists());
 }
+
+#[test]
+fn emit_ir_executable_writes_only_to_new_files_after_entry_validation() {
+    let root = directory();
+    let source = root.join("main.nova");
+    let output = root.join("module.ll");
+    let emit = |options: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("emit-ir")
+            .arg(&source)
+            .args(options)
+            .current_dir(&root)
+            .env("NOVA_CLANG", "missing-clang")
+            .env("NOVA_RUSTC", "missing-rustc")
+            .output()
+            .unwrap()
+    };
+    std::fs::write(&source, "func main(n:int){}").unwrap();
+    let result = emit(&["--executable", "-o", "module.ll"]);
+    assert_eq!(result.status.code(), Some(1));
+    assert!(result.stdout.is_empty());
+    assert!(String::from_utf8(result.stderr).unwrap().contains("N2201"));
+    assert!(!output.exists());
+
+    std::fs::write(&source, "func main(){print(\"hi\")}").unwrap();
+    let stdout = emit(&["--executable"]);
+    assert!(stdout.status.success(), "{:?}", stdout);
+    let result = emit(&["--executable", "-o", "module.ll"]);
+    assert!(result.status.success(), "{:?}", result);
+    assert!(result.stdout.is_empty() && result.stderr.is_empty());
+    assert_eq!(std::fs::read(&output).unwrap(), stdout.stdout);
+    assert!(String::from_utf8(stdout.stdout)
+        .unwrap()
+        .contains("define void @nova_stage_a_entry()"));
+
+    std::fs::write(&output, b"preserve existing file").unwrap();
+    let duplicate = emit(&["-o", "module.ll"]);
+    assert_eq!(duplicate.status.code(), Some(3));
+    assert!(duplicate.stdout.is_empty());
+    assert_eq!(std::fs::read(&output).unwrap(), b"preserve existing file");
+    assert_eq!(
+        emit(&["--executable", "--executable"]).status.code(),
+        Some(2)
+    );
+    assert!(!root.join("target").exists());
+}
 #[test]
 fn invalid_source_reports_stable_diagnostics_before_output_or_tools() {
     let directory = directory();

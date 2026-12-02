@@ -62,9 +62,11 @@ Unicode 18.0.0의 XID 데이터는 고정된 unicode-ident 1.0.26을 vendor에 �
 Rust 1.80 이상이 필요하며 `cargo test --workspace --offline`으로 빌드할 수 있습니다.
 
 Clang과 링커 없이 모듈의 LLVM IR을 표준 출력으로 확인할 수 있습니다. 기본 대상은 Windows x64 MSVC이며, `--target`으로 Linux x64 GNU를 선택할 수 있습니다. 모듈 IR 생성에는 `main`이 필요하지 않습니다.
+실행 파일의 시작 코드를 포함하려면 `--executable`을 사용합니다. `-o`를 지정하면 새 파일에 IR을 쓰며, 같은 이름의 파일이 이미 있으면 오류를 반환합니다.
 
 ```powershell
 cargo run -p nova-cli --offline -- emit-ir examples/hello.nova --target x86_64-unknown-linux-gnu
+cargo run -p nova-cli --offline -- emit-ir examples/hello.nova --executable -o hello.ll
 ```
 
 ```powershell
