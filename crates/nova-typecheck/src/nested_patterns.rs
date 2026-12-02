@@ -418,22 +418,18 @@ impl Checker<'_> {
                     }
                 }
                 HirKind::PatternVariant { .. } | HirKind::PatternNone => {
-                    let (arguments, path_span) = match p.kind {
+                    let path_span = match p.kind {
                         HirKind::PatternVariant {
-                            arguments,
                             owner_span,
                             name_span,
                             ..
-                        } => (
-                            arguments,
-                            nova_source::Span::new(
-                                owner_span.file(),
-                                owner_span.start(),
-                                name_span.end(),
-                            )
-                            .expect("pattern path"),
-                        ),
-                        _ => (false, p.span),
+                        } => nova_source::Span::new(
+                            owner_span.file(),
+                            owner_span.start(),
+                            name_span.end(),
+                        )
+                        .expect("pattern path"),
+                        _ => p.span,
                     };
                     let variant = if expected == Type::Error {
                         None
@@ -508,10 +504,12 @@ impl Checker<'_> {
                                 self.module.nodes()[id.0].kind == HirKind::PatternRest
                             });
                             let explicit = p.children.len() - usize::from(rest.is_some());
-                            if (rest.is_none() && fields.len() != explicit)
-                                || (rest.is_some() && explicit > fields.len())
-                                || arguments == fields.is_empty()
-                            {
+                            let arity_matches = if rest.is_some() {
+                                explicit <= fields.len()
+                            } else {
+                                explicit == fields.len()
+                            };
+                            if !arity_matches {
                                 self.report(
                                     2201,
                                     p.span,

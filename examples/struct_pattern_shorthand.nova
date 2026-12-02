@@ -1,0 +1,12 @@
+struct Data{let n:int;let flag:bool;let 값:char}
+const Data(값:, .., n:) = Data(3,true,'가')
+
+func main(){
+    let Data(flag:, n:local, 값:) = Data(n, false, 값)
+    var Data(n:, ..) = Data(local, flag, 값)
+    n = n + 1
+    match Option::Some(Data(n, flag, 값)){
+        Option::Some(Data(flag:, .., n:)) if !flag => {print("{n}")},
+        _ => {}
+    }
+}

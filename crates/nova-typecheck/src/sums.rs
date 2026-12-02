@@ -328,7 +328,8 @@ impl Checker<'_> {
             (family, name),
             (SumFamily::Option, "Some" | "None") | (SumFamily::Result, "Success" | "Error")
         );
-        if known && (nullary || node.children.len() != 2) {
+        let arity = usize::from(!nullary);
+        if known && node.children.len() - 1 != arity {
             self.report(
                 2201,
                 node.span,

@@ -223,7 +223,7 @@ impl Checker<'_> {
         let fields = self.result.enums[&v.enumeration].variants[v.index]
             .fields
             .clone();
-        let mut wrong = fields.is_empty() || fields.len() != node.children.len() - 1;
+        let mut wrong = fields.len() != node.children.len() - 1;
         if wrong {
             self.report(
                 2201,
@@ -296,14 +296,13 @@ impl Checker<'_> {
                     }
                 }
                 HirKind::PatternNone | HirKind::PatternVariant { .. } => {
-                    let (arguments, owner_span, name_span) = match p.kind {
+                    let (owner_span, name_span) = match p.kind {
                         HirKind::PatternVariant {
-                            arguments,
                             owner_span,
                             name_span,
                             ..
-                        } => (arguments, owner_span, name_span),
-                        _ => (false, p.span, p.span),
+                        } => (owner_span, name_span),
+                        _ => (p.span, p.span),
                     };
                     let builtin = self.sum_head(pattern).is_some();
                     let expected = self.result.types.intern(ty);
@@ -335,7 +334,7 @@ impl Checker<'_> {
                         let fields = self.result.enums[&v.enumeration].variants[v.index]
                             .fields
                             .clone();
-                        if fields.len() != p.children.len() || arguments == fields.is_empty() {
+                        if fields.len() != p.children.len() {
                             self.report(2201, p.span, "variant pattern arity does not match", None);
                         }
                         for (at, &binder) in p.children.iter().enumerate() {

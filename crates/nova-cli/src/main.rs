@@ -13,6 +13,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 static DIRECTORY_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 const RUNTIME: &str = include_str!("../runtime/stage_a.rs");
+const CHECK_USAGE: &str = "nova check <file.nova> [--source-root <directory>]";
+const BUILD_USAGE: &str =
+    "nova build <file.nova> [-o <new-path>] [--profile debug|release] [--source-root <directory>]";
+const RUN_USAGE: &str =
+    "nova run <file.nova> [--profile debug|release] [--source-root <directory>]";
 fn main() -> ExitCode {
     match execute(std::env::args_os().skip(1).collect()) {
         Ok(code) => ExitCode::from(code),
@@ -24,27 +29,36 @@ fn main() -> ExitCode {
 }
 type Failure = (u8, String);
 fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
-    if args.len() == 1 && args[0] == "version" {
+    if args.len() == 1 && (args[0] == "version" || args[0] == "--version") {
         println!("Nova 0.1 Stage A / LLVM 21.1.8 adapter");
         return Ok(0);
     }
     if args.len() == 1 && (args[0] == "--help" || args[0] == "help") {
-        println!("nova check <file.nova> [--source-root <directory>]\nnova build <file.nova> [-o <new-path>] [--profile debug|release] [--source-root <directory>]\nnova run <file.nova> [--profile debug|release] [--source-root <directory>]\nNOVA_CLANG / NOVA_RUSTC select native tools.");
+        println!("{CHECK_USAGE}\n{BUILD_USAGE}\n{RUN_USAGE}\nnova --version\nNOVA_CLANG / NOVA_RUSTC select native tools.");
         return Ok(0);
     }
-    if args.len() < 2 {
-        return Err((
-            2,
-            "usage: nova check|build|run <file.nova> [-o <new-path>]".into(),
-        ));
+    let command = args.first().ok_or((
+        2,
+        "usage: nova check|build|run <file.nova>\nSee nova --help for options.".into(),
+    ))?;
+    let command = command.to_str().ok_or((2, "invalid command".into()))?;
+    let usage = match command {
+        "check" => CHECK_USAGE,
+        "build" => BUILD_USAGE,
+        "run" => RUN_USAGE,
+        _ => return Err((2, format!("unknown command: {command}"))),
+    };
+    if args.len() == 2 && args[1] == "--help" {
+        println!("{usage}");
+        return Ok(0);
     }
-    let command = args[0].to_str().ok_or((2, "invalid command".into()))?;
-    if !matches!(command, "check" | "build" | "run") {
-        return Err((2, format!("unknown command: {command}")));
-    }
-    let source = PathBuf::from(&args[1]);
+    let usage_error = |message: String| (2, format!("{message}\nusage: {usage}"));
+    let source = PathBuf::from(
+        args.get(1)
+            .ok_or_else(|| usage_error("missing input file".into()))?,
+    );
     if source.extension() != Some(OsStr::new("nova")) {
-        return Err((2, "input must be a .nova file".into()));
+        return Err(usage_error("input must be a .nova file".into()));
     }
     let mut output = None;
     let mut source_root = None;
@@ -52,24 +66,35 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
     let mut profile_seen = false;
     let mut remaining = args[2..].iter();
     while let Some(flag) = remaining.next() {
+        let option = flag.to_string_lossy();
+        let seen = match option.as_ref() {
+            "-o" if command == "build" => output.is_some(),
+            "--source-root" => source_root.is_some(),
+            "--profile" if command != "check" => profile_seen,
+            _ => return Err(usage_error(format!("unsupported option: {option}"))),
+        };
+        if seen {
+            return Err(usage_error(format!("repeated option: {option}")));
+        }
         let value = remaining
             .next()
-            .ok_or((2, "option requires a value".into()))?;
-        if flag == "-o" && command == "build" && output.is_none() {
+            .ok_or_else(|| usage_error(format!("option requires a value: {option}")))?;
+        if flag == "-o" {
             output = Some(PathBuf::from(value));
-        } else if flag == "--source-root" && source_root.is_none() {
+        } else if flag == "--source-root" {
             source_root = Some(PathBuf::from(value));
-        } else if flag == "--profile" && command != "check" && !profile_seen {
+        } else {
             optimization = if value == "debug" {
                 OptimizationLevel::None
             } else if value == "release" {
                 OptimizationLevel::Default
             } else {
-                return Err((2, "Stage A profiles: debug, release".into()));
+                return Err(usage_error(format!(
+                    "invalid profile: {} (expected debug or release)",
+                    value.to_string_lossy()
+                )));
             };
             profile_seen = true;
-        } else {
-            return Err((2, "unsupported or repeated option".into()));
         }
     }
     let unit = frontend(&source, command != "check", source_root.as_deref())?;

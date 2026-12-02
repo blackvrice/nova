@@ -11,6 +11,15 @@ Documentation Pack과 사용자가 제공한 Canonical Decisions를 따릅니다
 
 ## 현재 구현
 
+Copy struct 패턴의 `Data(n:, ..)`는 `Data(n: n, ..)`과 같은 이름 바인딩입니다.
+필드명 뒤의 콜론으로 축약을 표시하며, 기존 위치 패턴 `Data(n, ..)`은 선언 순서로 대응합니다.
+축약은 `let`, `var`, `const`, `match`의 struct 패턴에서 사용할 수 있습니다.
+[축약 패턴 예제](examples/struct_pattern_shorthand.nova)와 [테스트 명령](TESTING.md#struct-필드-패턴-축약)을 제공합니다.
+
+페이로드가 없는 Enum 및 Option 변형은 `Event::Idle()`, `Option::None()`처럼 빈 괄호를 붙여 생성하고 매칭할 수 있습니다. `Option::None()` 생성식은 `Option<int>`와 같은 기대 타입이 필요합니다. [예제](examples/nullary_variant_patterns.nova)
+
+`Event::Idle(..)`과 `Option::None(..)`도 패턴에서 사용할 수 있습니다. `..`는 남은 필드가 0개인 경우도 허용하며, 지정한 변형의 태그를 검사합니다.
+
 - `nova-core-ids`: 데이터베이스 내에서 안정적인 정수 `FileId`.
 - `nova-source`: append-only UTF-8 `SourceDatabase`, 반열린 바이트 `Span`,
   지연 계산되는 `LineIndex`, Unicode scalar 기준의 1-based 표시 위치.

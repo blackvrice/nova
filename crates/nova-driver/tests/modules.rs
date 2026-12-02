@@ -1014,8 +1014,8 @@ fn p24_fixed_diagnostics_utf8_primary_and_cascade_suppression() {
             unit(&loaded);
             continue;
         }
-        // P32 override: original INT rejection source/metadata remain frozen.
-        if name == "literal_pattern.nova" {
+        // Current overrides for historical INT and empty variant patterns.
+        if matches!(name, "literal_pattern.nova" | "nullary_parentheses.nova") {
             unit(&loaded);
             continue;
         }
@@ -1248,7 +1248,10 @@ fn p26_fixed_destructuring_negative_utf8_spans_and_cascades() {
     ] {
         let loaded = load(&root.join(name), Some(&root)).unwrap();
         // P27/P28 extend var/const; original P26 bytes/metadata remain historical.
-        if matches!(name, "var_pattern.nova" | "const_pattern.nova") {
+        if matches!(
+            name,
+            "var_pattern.nova" | "const_pattern.nova" | "nullary_parentheses.nova"
+        ) {
             unit(&loaded);
             continue;
         }
@@ -2323,8 +2326,11 @@ fn p37_payload_rest_bundle_code_specific_spans_and_history() {
         ("payload_label.nova", "N1102", (41, 42)),
     ] {
         let l = load(&root.join(name), Some(&root)).unwrap();
-        // P39 keeps the frozen rejection source/metadata and validates current success.
-        if name == "middle_rest.nova" {
+        // Validate current acceptance against the frozen rejection fixtures.
+        if matches!(
+            name,
+            "middle_rest.nova" | "nullary_parens.nova" | "nullary_rest.nova" | "none_rest.nova"
+        ) {
             unit(&l);
             continue;
         }
@@ -2514,8 +2520,11 @@ fn p39_payload_middle_rest_bundle_code_specific_spans_and_two_histories() {
         ("payload_label.nova", "N1102", (44, 45)),
     ] {
         let l = load(&root.join(name), Some(&root)).unwrap();
-        // P40 preserves the historical rejection bytes and checks current acceptance.
-        if name == "struct_middle.nova" {
+        // Validate current acceptance against the frozen rejection fixtures.
+        if matches!(
+            name,
+            "struct_middle.nova" | "nullary_parens.nova" | "nullary_rest.nova" | "none_rest.nova"
+        ) {
             unit(&l);
             continue;
         }

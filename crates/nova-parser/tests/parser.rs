@@ -1845,10 +1845,26 @@ fn p34_struct_field_labels_preserve_name_colon_trivia_and_parent_context() {
     );
     // P34 accepts the source that P33 previously rejected.
     assert!(!run("func f(){match P(1){P(n:_)=>{}}}").2.has_errors());
+    let (db, _, parsed) = run("func f(){let P(값 /* note */ :,)=P(1)}");
+    assert!(!parsed.has_errors(), "{:?}", parsed.diagnostics);
+    let (field, name, colon) = parsed
+        .arena
+        .iter()
+        .find_map(|(_, node)| match node.kind {
+            NodeKind::PatternField { name, colon } => Some((node, name, colon)),
+            _ => None,
+        })
+        .unwrap();
+    let binder = parsed.arena.get(field.children[0]).unwrap();
+    assert_eq!(binder.kind, NodeKind::Binder { name });
+    assert_eq!(binder.span, name);
+    assert_eq!(db.slice(name).unwrap(), "값");
+    assert_eq!(db.slice(colon).unwrap(), ":");
     for text in [
         "func f(){match x{(a:n,_)=>{}}}",
         "func f(){match x{E::V(a:n)=>{}}}",
-        "func f(){let P(n:)=P(1)}",
+        "func f(){match x{E::V(a:)=>{}}}",
+        "func f(){let P(_:)=P(1)}",
     ] {
         assert!(run(text).2.has_errors(), "{text}");
     }

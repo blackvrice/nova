@@ -1,0 +1,25 @@
+enum Event{
+    Idle
+    Data(int)
+}
+enum Marker{Ready}
+
+const Marker::Ready() = Marker::Ready()
+const MISSING:Option<int> = Option::None()
+
+func report(event:Event, optional:Option<int>){
+    match event {
+        Event::Idle() => {print("idle")},
+        Event::Data(n) => {print("data={n}")}
+    }
+    match (optional,true) {
+        (Option::None(..),true) => {print("none")},
+        _ => {}
+    }
+}
+
+func main(){
+    let Marker::Ready(..) = Marker::Ready()
+    report(Event::Idle(), Option::None())
+    report(Event::Data(7), MISSING)
+}

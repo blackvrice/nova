@@ -625,8 +625,15 @@ impl<'a> Parser<'a> {
                             .is_some_and(|t| t.kind == TokenKind::Colon)
                     {
                         let name = self.bump().span;
+                        // A trailing label binds at the label's identifier span.
+                        let shorthand = self.text.get(name.start()..name.end()) != Some("_")
+                            && self.tokens.get(self.cursor + 1).is_some_and(|token| {
+                                matches!(token.kind, TokenKind::Comma | TokenKind::RightParen)
+                            });
+                        let binder = shorthand
+                            .then(|| self.node(NodeKind::Binder { name }, name.start(), vec![]));
                         let colon = self.bump().span;
-                        let pattern = self.pattern();
+                        let pattern = binder.unwrap_or_else(|| self.pattern());
                         children.push(self.node(
                             NodeKind::PatternField { name, colon },
                             name.start(),

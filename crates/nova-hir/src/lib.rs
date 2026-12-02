@@ -807,26 +807,32 @@ pub fn lower(
             let value = arena
                 .get(*node.children.first().ok_or(LoweringError::MalformedAst)?)
                 .ok_or(LoweringError::MalformedAst)?;
+            let shorthand = matches!(node.kind, NodeKind::PatternField { .. })
+                && value.kind == (NodeKind::Binder { name })
+                && value.span == name
+                && colon.end() == node.span.end()
+                && sources.slice(name)? != "_";
             if !inside(node.span, name)
                 || !inside(node.span, colon)
                 || !identifier(sources.slice(name)?)
                 || sources.slice(colon)? != ":"
                 || name.start() != node.span.start()
                 || name.end() > colon.start()
-                || colon.end() > value.span.start()
-                || value.span.end() != node.span.end()
                 || !type_punctuation(
                     sources.slice(Span::new(node.span.file(), name.end(), colon.start())?)?,
                     &[""],
                 )
-                || !type_punctuation(
-                    sources.slice(Span::new(
-                        node.span.file(),
-                        colon.end(),
-                        value.span.start(),
-                    )?)?,
-                    &[""],
-                )
+                || (!shorthand
+                    && (colon.end() > value.span.start()
+                        || value.span.end() != node.span.end()
+                        || !type_punctuation(
+                            sources.slice(Span::new(
+                                node.span.file(),
+                                colon.end(),
+                                value.span.start(),
+                            )?)?,
+                            &[""],
+                        )))
             {
                 return Err(LoweringError::MalformedAst);
             }

@@ -1,7 +1,35 @@
 # 직접 실행하는 Nova 테스트
 
 명령은 저장소 root의 PowerShell에서 실행한다. Rust/MSVC와 Native용 LLVM 21.1.8이 필요하다.
-현재 개발 완료 기능은 P41 float literal 패턴까지다.
+P41 float literal 패턴, Copy struct 필드 패턴 축약, 페이로드 없는 변형의 빈 괄호 표기를 지원한다.
+
+## 페이로드 없는 변형의 빈 괄호 표기
+
+`Event::Idle()` 패턴은 `Event::Idle` 패턴과 같은 태그에 매칭된다. 두 표기는 도달 가능성과 완전성 검사에서 동일하다.
+P41 EBNF에서 `pattern`과 `destructuring_pattern`의 변형 경로 뒤 괄호는 내용이 비어 있을 수 있다.
+생성식에서도 `Event::Idle()`과 `Event::Idle`은 같은 값을 만든다. `Option::None()`은 완전한 기대 Option 타입이 필요하다.
+페이로드가 있는 변형은 필드 수가 맞아야 하며, 구조 분해 바인딩의 패턴은 해당 타입의 모든 값에 매칭되어야 한다.
+`Event::Idle(..)` 같은 rest 패턴은 필드가 없는 변형에서도 같은 태그에 매칭된다. 생략할 필드가 0개이며 새 바인딩도 생기지 않는다.
+
+```powershell
+cargo test --workspace --offline variant_patterns
+cargo test --workspace --offline nullary_constructor
+cargo test --workspace --offline nullary_rest_patterns
+cargo run -p nova-cli --offline -- check examples/nullary_variant_patterns.nova
+cargo test -p nova-cli --offline --test native nullary_constructors -- --ignored
+```
+
+## Struct 필드 패턴 축약
+
+`field:` 뒤에 쉼표나 닫는 괄호가 오면 `field: field`와 같은 바인딩을 만든다.
+P41 EBNF의 `struct_pattern_argument`는 `"IDENT", ":", [ pattern ] | pattern`으로 확장된다.
+`_`는 축약의 바인딩 이름으로 사용할 수 없다.
+일반 이름 필드와 동일한 필드 대응 규칙을 적용하며 `..`와 함께 쓸 수 있다.
+
+```powershell
+cargo test -p nova-cli --offline --test cli struct_pattern_shorthand
+cargo run -p nova-cli --offline -- check examples/struct_pattern_shorthand.nova
+```
 
 ## P41 float literal 패턴
 

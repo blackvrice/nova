@@ -4,6 +4,49 @@ use std::sync::atomic::{AtomicU64, Ordering};
 static SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 #[test]
+fn struct_pattern_shorthand_uses_named_field_binding() {
+    let root = directory();
+    let source = root.join("main.nova");
+    let cases = [
+        (
+            include_str!("../../../examples/struct_pattern_shorthand.nova"),
+            None,
+        ),
+        (
+            "struct Data{let n:int;let flag:bool};func main(){let Data(missing:, ..)=Data(1,true)}",
+            Some("unknown struct pattern field label"),
+        ),
+        (
+            "struct Data{let n:int;let flag:bool};func main(){let Data(n:, n:other, ..)=Data(1,true)}",
+            Some("struct pattern field is supplied more than once"),
+        ),
+        (
+            "struct Data{let n:int;let flag:bool};func main(){let Data(n:, flag)=Data(1,true)}",
+            Some("positional pattern follows a named field"),
+        ),
+    ];
+    for (program, error) in cases {
+        std::fs::write(&source, program).unwrap();
+        let result = Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("check")
+            .arg(&source)
+            .current_dir(&root)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8(result.stderr).unwrap();
+        if let Some(message) = error {
+            assert_eq!(result.status.code(), Some(1), "{stderr}");
+            assert!(
+                stderr.contains("N2201") && stderr.contains(message),
+                "{stderr}"
+            );
+        } else {
+            assert!(result.status.success(), "{stderr}");
+        }
+    }
+}
+
+#[test]
 fn p11_module_failures_gate_tools_and_preserve_outputs_for_all_commands() {
     for (main, lib, code) in [
         ("use missing::C;func main(){}", "const C=1", "N2001"),
@@ -266,9 +309,45 @@ fn usage_options_and_version_are_deterministic() {
     assert_eq!(run(&["unknown", "a.nova"]).status.code(), Some(2));
     assert_eq!(run(&["check", "a.txt"]).status.code(), Some(2));
     assert_eq!(run(&["version"]).status.code(), Some(0));
+    assert_eq!(run(&["--version"]).stdout, run(&["version"]).stdout);
     assert!(String::from_utf8(run(&["--help"]).stdout)
         .unwrap()
         .contains("nova check"));
+}
+
+#[test]
+fn command_help_and_usage_errors_identify_supported_options() {
+    let help = run(&["check", "--help"]);
+    assert!(help.status.success());
+    let usage = String::from_utf8(help.stdout).unwrap();
+    assert_eq!(
+        usage.trim(),
+        "nova check <file.nova> [--source-root <directory>]"
+    );
+
+    for (args, message) in [
+        (&["check"][..], "missing input file"),
+        (&["check", "a.nova", "-o"][..], "unsupported option: -o"),
+        (
+            &["check", "a.nova", "--source-root"][..],
+            "option requires a value: --source-root",
+        ),
+        (
+            &["check", "a.nova", "--source-root", ".", "--source-root"][..],
+            "repeated option: --source-root",
+        ),
+    ] {
+        let result = run(args);
+        assert_eq!(result.status.code(), Some(2));
+        let stderr = String::from_utf8(result.stderr).unwrap();
+        assert_eq!(stderr.trim(), format!("{message}\nusage: {}", usage.trim()));
+    }
+
+    let result = run(&["run", "a.nova", "--profile", "fast"]);
+    assert_eq!(result.status.code(), Some(2));
+    let stderr = String::from_utf8(result.stderr).unwrap();
+    assert!(stderr.contains("invalid profile: fast"));
+    assert!(stderr.contains("usage: nova run"));
 }
 #[test]
 fn check_fragments_needs_no_tool_and_creates_no_artifacts() {

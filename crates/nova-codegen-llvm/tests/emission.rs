@@ -6,6 +6,33 @@ use nova_codegen_llvm::{
 };
 use nova_source::SourceDatabase;
 
+#[test]
+fn nullary_variant_patterns_emit_for_flat_and_nested_matches() {
+    let source = include_str!("../../../examples/nullary_variant_patterns.nova");
+    // Preserve downstream byte offsets used in emitted runtime diagnostics.
+    let bare = source
+        .replace("Event::Idle() =>", "Event::Idle   =>")
+        .replace("Option::None(..),true", "Option::None    ,true")
+        .replace("Marker::Ready() =", "Marker::Ready   =")
+        .replace("Marker::Ready(..) =", "Marker::Ready     =");
+    let parenthesized = unit(source);
+    let bare = unit(&bare);
+    for target in [TargetSpec::WindowsX64Msvc, TargetSpec::LinuxX64Gnu] {
+        let with_parens = emit_ir(&parenthesized, target, true).unwrap();
+        let without_parens = emit_ir(&bare, target, true).unwrap();
+        let instructions = |text: &str| {
+            text.lines()
+                .filter(|line| !line.trim_start().starts_with(';'))
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        assert_eq!(
+            instructions(&with_parens.text),
+            instructions(&without_parens.text)
+        );
+    }
+}
+
 fn module_corpus() -> CodegenUnit {
     let mut sources = SourceDatabase::default();
     let mut inputs = vec![];

@@ -651,6 +651,62 @@ fn codes(result: &Frontend) -> Vec<String> {
 }
 
 #[test]
+fn empty_variant_patterns_preserve_arity_refutability_and_coverage() {
+    for (source, expected) in [
+        ("enum E{A(int)}func f(e:E){match e{E::A()=>{}}}", "N2201"),
+        (
+            "enum E{A(int)}func f(e:(E,bool)){match e{(E::A(),_)=>{}}}",
+            "N2201",
+        ),
+        ("enum E{A;B}func f(e:E){let E::A()=e}", "N3103"),
+        (
+            "enum E{A}func f(e:E){match e{E::A=>{},E::A()=>{}}}",
+            "N3102",
+        ),
+    ] {
+        assert!(
+            codes(&frontend(source)).iter().any(|code| code == expected),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn nullary_rest_patterns_match_one_tag_and_project_no_fields() {
+    let (hir, _, checked) = pass(include_str!(
+        "../../../examples/nullary_variant_patterns.nova"
+    ))
+    .semantic
+    .unwrap();
+    let mut rest_patterns = 0;
+    for (index, node) in hir.nodes().iter().enumerate() {
+        if matches!(node.kind, HirKind::PatternVariant { .. })
+            && node.children.len() == 1
+            && hir.nodes()[node.children[0].0].kind == HirKind::PatternRest
+        {
+            let pattern = checked.recursive_patterns[index].as_ref().unwrap();
+            assert!(pattern.children.is_empty() && pattern.field_indices.is_empty());
+            rest_patterns += 1;
+        }
+    }
+    assert_eq!(rest_patterns, 2);
+    for (source, expected) in [
+        ("enum E{A;B}func f(e:E){match e{E::A(..)=>{}}}", "N3101"),
+        (
+            "enum E{A}func f(e:E){match e{E::A=>{},E::A(..)=>{}}}",
+            "N3102",
+        ),
+        ("enum E{A;B}func f(e:E){let E::A(..)=e}", "N3103"),
+        (
+            "func f(o:int?){match o{Option::None(..,v)=>{},_=>{}}}",
+            "N2201",
+        ),
+    ] {
+        assert_eq!(codes(&frontend(source)), [expected], "{source}");
+    }
+}
+
+#[test]
 fn hello_and_forward_function_fixtures_pass_frontend() {
     let hello = pass(include_str!("fixtures/pass/hello.nova"));
     let (_, resolved, checked) = hello.semantic.unwrap();
@@ -2365,11 +2421,14 @@ fn p14_documented_negative_fixtures_preserve_exact_code_and_byte_spans() {
             68,
         ),
     ] {
-        // P30 explicitly permits whole Copy numeric match; frozen P14 metadata is historical.
-        if source
-            == include_str!(
+        // Validate current acceptance against the frozen rejection fixtures.
+        if [
+            include_str!(
                 "../../../docs/development-v0.1/enum-proposal-fixtures/invalid_scrutinee.nova"
-            )
+            ),
+            include_str!("../../../docs/development-v0.1/enum-proposal-fixtures/nullary_call.nova"),
+        ]
+        .contains(&source)
         {
             pass(source);
             continue;
@@ -2585,9 +2644,26 @@ fn p15_proposal_failures_have_exact_utf8_byte_spans() {
         (include_str!("../../../docs/development-v0.1/option-result-proposal-fixtures/nullary_call.nova"), "N2201", 42, 56),
         (include_str!("../../../docs/development-v0.1/option-result-proposal-fixtures/nullary_pattern_binder.nova"), "N2201", 62, 77),
     ] {
+        if source == include_str!("../../../docs/development-v0.1/option-result-proposal-fixtures/nullary_call.nova") {
+            pass(source);
+            continue;
+        }
         let r = frontend(source);
         assert!(!r.passed());
         assert!(r.diagnostics().iter().any(|d| d.code.to_string() == code && (d.primary.span.start(), d.primary.span.end()) == (start, end)), "{source}\n{:?}", r.diagnostics());
+    }
+}
+
+#[test]
+fn nullary_constructor_arity_and_expected_sum_type() {
+    for (source, expected) in [
+        ("enum E{A}func f(){let x=E::A(1)}", "N2201"),
+        ("enum E{A(int)}func f(){let x=E::A()}", "N2201"),
+        ("func f(){let x:int?=Option::None(1)}", "N2201"),
+        ("func f(){let x=Option::None()}", "N2103"),
+        ("func f(){let x:Result<int,bool>=Option::None()}", "N2101"),
+    ] {
+        assert_eq!(codes(&frontend(source)), [expected], "{source}");
     }
 }
 #[test]
@@ -5911,9 +5987,6 @@ fn p37_payload_rest_prefix_plan_types_nullary_and_tag_identity() {
         .all(|i| h.nodes()[i.0].kind != HirKind::PatternRest));
     pass("enum E{V(int,bool)}func f(){let E::V(..)=E::V(1,true);let E::V(n,b,..,)=E::V(1,true);match Option::Some(1){Option::Some(n,..)=>{},none=>{}}}");
     for source in [
-        "enum E{End}func f(){let E::End(..)=E::End}",
-        "enum E{End}func f(){let E::End()=E::End}",
-        "func f(o:int?){match o{Option::None(..)=>{},Option::Some(..)=>{}}}",
         "enum E{V(int,bool)}func f(){let E::V(a,b,c,..)=E::V(1,true)}",
         "enum E{V(int,bool)}func f(){let E::V(a)=E::V(1,true)}",
     ] {
@@ -6340,8 +6413,6 @@ fn p39_payload_middle_rest_indices_combinations_natural_plan_intrinsic_and_nulla
     pass("func f(o:int?,r:Result<int,bool>){match o{Option::Some(..,v)=>{},none=>{}}match r{Result::Success(..,v)=>{},Result::Error(..,e)=>{}}}");
     for s in [
         "enum E{End}func f(){let E::End(..,n)=E::End}",
-        "enum E{End}func f(){let E::End()=E::End}",
-        "func f(o:int?){match o{Option::None(..)=>{},Option::Some(..,n)=>{}}}",
         "enum E{V(int,bool)}func f(){let E::V(a,..,b,c)=E::V(1,true)}",
     ] {
         assert_eq!(codes(&frontend(s)), ["N2201"], "{s}");

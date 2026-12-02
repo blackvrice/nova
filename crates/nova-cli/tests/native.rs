@@ -31,6 +31,24 @@ fn module_program(main: &str, lib: &str, profile: &str) -> std::process::Output 
 
 #[test]
 #[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn nullary_constructors_produce_values_in_const_and_runtime_contexts() {
+    for profile in ["debug", "release"] {
+        let result = program_profile(
+            include_str!("../../../examples/nullary_variant_patterns.nova"),
+            profile,
+        );
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert_eq!(result.stdout, b"idle\nnone\ndata=7\nnone\n");
+        assert!(result.stderr.is_empty());
+    }
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
 fn p11_native_fixture_cycles_recursion_effect_order_string_lifetime_and_entry() {
     for profile in ["debug", "release"] {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
