@@ -469,6 +469,63 @@ fn json_diagnostics_for_output_commands_precede_artifacts_and_tools() {
 }
 
 #[test]
+fn tokens_shows_raw_bytes_normalized_ends_and_lexical_errors() {
+    let root = directory();
+    let source = root.join("tokens.nova");
+    let tokens = |options: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("tokens")
+            .arg(&source)
+            .args(options)
+            .current_dir(&root)
+            .output()
+            .unwrap()
+    };
+    std::fs::write(
+        &source,
+        "let 가=1; // comment\r\nlet 나=2\r\nuse missing::value",
+    )
+    .unwrap();
+    let raw = tokens(&[]);
+    assert!(raw.status.success() && raw.stderr.is_empty());
+    let raw = String::from_utf8(raw.stdout).unwrap();
+    assert!(raw.contains(r#"Identifier 4..7 "가""#));
+    assert!(raw.contains("Comment ") && raw.contains("NewLine "));
+    assert!(!raw.contains("End(NewLine)"));
+
+    let normalized = tokens(&["--normalized"]);
+    assert!(normalized.status.success() && normalized.stderr.is_empty());
+    let normalized = String::from_utf8(normalized.stdout).unwrap();
+    assert!(normalized.contains(r#"Identifier 4..7 "가""#));
+    assert!(normalized.contains("End(Semicolon)") && normalized.contains("End(NewLine)"));
+    assert!(!normalized.contains("Comment "));
+    assert_eq!(
+        tokens(&["--normalized", "--normalized"]).status.code(),
+        Some(2)
+    );
+    assert_eq!(tokens(&["--source-root", "."]).status.code(), Some(2));
+
+    std::fs::write(&source, "let x=`").unwrap();
+    let invalid = tokens(&["--diagnostic-format", "json"]);
+    assert_eq!(invalid.status.code(), Some(1));
+    assert!(String::from_utf8(invalid.stdout)
+        .unwrap()
+        .contains("Error "));
+    assert!(String::from_utf8(invalid.stderr)
+        .unwrap()
+        .starts_with(r#"{"code":"N10"#));
+
+    std::fs::write(&source, [b'x', 0xff]).unwrap();
+    let invalid_utf8 = tokens(&[]);
+    assert_eq!(invalid_utf8.status.code(), Some(1));
+    assert!(invalid_utf8.stdout.is_empty());
+    assert!(String::from_utf8(invalid_utf8.stderr)
+        .unwrap()
+        .contains("invalid UTF-8 at byte 1"));
+    assert!(!root.join("target").exists());
+}
+
+#[test]
 fn emit_ir_writes_module_ir_without_native_tools_or_artifacts() {
     let root = directory();
     let source = root.join("entry.nova");

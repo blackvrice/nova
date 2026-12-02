@@ -3,9 +3,18 @@
 명령은 저장소 root의 PowerShell에서 실행한다. Rust/MSVC와 Native용 LLVM 21.1.8이 필요하다.
 P41 float literal 패턴, Copy struct 필드 패턴 축약, 페이로드 없는 변형의 빈 괄호 표기를 지원한다.
 
+## CLI 토큰 출력
+
+`nova tokens`는 입력 파일만 읽고 토큰을 stdout에 출력한다. 토큰화 중 오류가 발생하면 오류 토큰을 포함한 출력을 유지하고, 진단은 stderr에 쓰고 1로 종료한다.
+
+```powershell
+cargo test -p nova-cli --offline --test cli tokens_shows
+cargo run -p nova-cli --offline -- tokens examples/grouped_patterns.nova --normalized
+```
+
 ## CLI JSON 진단
 
-`check`, `build`, `run`, `emit-ir`의 `--diagnostic-format json`은 소스 진단을 stderr에 한 줄당 JSON 객체 하나로 출력한다. 소스나 실행 진입점 오류 시 종료 코드는 1이고, `check` 성공 시 출력 없이 0으로 종료한다. 사용법 오류, 소스 위치가 없는 파일 읽기 오류, 외부 도구 오류는 일반 텍스트로 출력한다.
+`check`, `tokens`, `build`, `run`, `emit-ir`의 `--diagnostic-format json`은 소스 진단을 stderr에 한 줄당 JSON 객체 하나로 출력한다. 소스나 실행 진입점 오류 시 종료 코드는 1이고, `check` 성공 시 출력 없이 0으로 종료한다. 사용법 오류, 소스 위치가 없는 파일 읽기 오류, 외부 도구 오류는 일반 텍스트로 출력한다.
 
 ```powershell
 cargo test -p nova-cli --offline --test cli json_diagnostics

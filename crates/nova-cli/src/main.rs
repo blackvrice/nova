@@ -13,9 +13,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 static DIRECTORY_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 const RUNTIME: &str = include_str!("../runtime/stage_a.rs");
-const COMMON_USAGE: &str = "[--source-root <directory>] [--diagnostic-format plain|json]";
-const COMMAND_USAGE: [(&str, &str); 4] = [
+const DIAGNOSTIC_USAGE: &str = "[--diagnostic-format plain|json]";
+const COMMAND_USAGE: [(&str, &str); 5] = [
     ("check", "nova check <file.nova>"),
+    ("tokens", "nova tokens <file.nova> [--normalized]"),
     (
         "emit-ir",
         "nova emit-ir <file.nova> [-o <new-path>] [--executable] [--target x86_64-pc-windows-msvc|x86_64-unknown-linux-gnu]",
@@ -23,6 +24,15 @@ const COMMAND_USAGE: [(&str, &str); 4] = [
     ("build", "nova build <file.nova> [-o <new-path>] [--profile debug|release]"),
     ("run", "nova run <file.nova> [--profile debug|release]"),
 ];
+
+fn command_usage(command: &str, usage: &str) -> String {
+    if command == "tokens" {
+        format!("{usage} {DIAGNOSTIC_USAGE}")
+    } else {
+        format!("{usage} [--source-root <directory>] {DIAGNOSTIC_USAGE}")
+    }
+}
+
 fn main() -> ExitCode {
     match execute(std::env::args_os().skip(1).collect()) {
         Ok(code) => ExitCode::from(code),
@@ -39,22 +49,23 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
         return Ok(0);
     }
     if args.len() == 1 && (args[0] == "--help" || args[0] == "help") {
-        for (_, usage) in COMMAND_USAGE {
-            println!("{usage} {COMMON_USAGE}");
+        for (command, usage) in COMMAND_USAGE {
+            println!("{}", command_usage(command, usage));
         }
         println!("nova --version\nNOVA_CLANG / NOVA_RUSTC select native tools.");
         return Ok(0);
     }
     let command = args.first().ok_or((
         2,
-        "usage: nova check|emit-ir|build|run <file.nova>\nSee nova --help for options.".into(),
+        "usage: nova check|tokens|emit-ir|build|run <file.nova>\nSee nova --help for options."
+            .into(),
     ))?;
     let command = command.to_str().ok_or((2, "invalid command".into()))?;
     let (_, usage) = COMMAND_USAGE
         .iter()
         .find(|(name, _)| *name == command)
         .ok_or_else(|| (2, format!("unknown command: {command}")))?;
-    let usage = format!("{usage} {COMMON_USAGE}");
+    let usage = command_usage(command, usage);
     if args.len() == 2 && args[1] == "--help" {
         println!("{usage}");
         return Ok(0);
@@ -71,22 +82,28 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
     let mut source_root = None;
     let mut ir_target = None;
     let mut ir_executable = false;
+    let mut normalized_tokens = false;
     let mut diagnostic_format = None;
     let mut optimization = OptimizationLevel::None;
     let mut profile_seen = false;
     let mut remaining = args[2..].iter();
     while let Some(flag) = remaining.next() {
         let option = flag.to_string_lossy();
-        if option == "--executable" && command == "emit-ir" {
-            if ir_executable {
+        let toggle = match (command, option.as_ref()) {
+            ("emit-ir", "--executable") => Some(&mut ir_executable),
+            ("tokens", "--normalized") => Some(&mut normalized_tokens),
+            _ => None,
+        };
+        if let Some(enabled) = toggle {
+            if *enabled {
                 return Err(usage_error(format!("repeated option: {option}")));
             }
-            ir_executable = true;
+            *enabled = true;
             continue;
         }
         let seen = match option.as_ref() {
             "-o" if matches!(command, "build" | "emit-ir") => output.is_some(),
-            "--source-root" => source_root.is_some(),
+            "--source-root" if command != "tokens" => source_root.is_some(),
             "--profile" if matches!(command, "build" | "run") => profile_seen,
             "--target" if command == "emit-ir" => ir_target.is_some(),
             "--diagnostic-format" => diagnostic_format.is_some(),
@@ -137,12 +154,16 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
             profile_seen = true;
         }
     }
+    let diagnostic_format = diagnostic_format.unwrap_or(RenderFormat::Plain);
+    if command == "tokens" {
+        return dump_tokens(&source, normalized_tokens, diagnostic_format);
+    }
     let executable = ir_executable || matches!(command, "build" | "run");
     let unit = frontend(
         &source,
         executable,
         source_root.as_deref(),
-        diagnostic_format.unwrap_or(RenderFormat::Plain),
+        diagnostic_format,
     )?;
     if command == "check" {
         return Ok(0);
@@ -154,11 +175,7 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
             publish(&path, |file| file.write_all(ir.text.as_bytes()))?;
             return Ok(0);
         }
-        let mut stdout = std::io::stdout().lock();
-        stdout
-            .write_all(ir.text.as_bytes())
-            .and_then(|()| stdout.flush())
-            .map_err(|e| (3, format!("could not write LLVM IR: {e}")))?;
+        write_stdout(&ir.text, "LLVM IR")?;
         return Ok(0);
     }
     let target = if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
@@ -248,6 +265,30 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
         }
     }
 }
+fn write_stdout(text: &str, description: &str) -> Result<(), Failure> {
+    let mut stdout = std::io::stdout().lock();
+    stdout
+        .write_all(text.as_bytes())
+        .and_then(|()| stdout.flush())
+        .map_err(|e| (3, format!("could not write {description}: {e}")))
+}
+
+fn dump_tokens(path: &Path, normalized: bool, format: RenderFormat) -> Result<u8, Failure> {
+    let text = nova_driver::read_source(path).map_err(|e| (1, e.to_string()))?;
+    let mut sources = SourceDatabase::default();
+    let file = sources.add(path, text).map_err(|e| (101, e.to_string()))?;
+    let mut lexed = nova_lexer::lex(&sources, file).map_err(|e| (101, e.to_string()))?;
+    if normalized {
+        lexed.tokens = nova_lexer::normalize_ends(&lexed.tokens);
+    }
+    let dump = lexed.dump(&sources).map_err(|e| (101, e.to_string()))?;
+    write_stdout(&dump, "tokens")?;
+    if lexed.has_errors() {
+        return Err((1, render(&sources, &lexed.diagnostics, format)?));
+    }
+    Ok(0)
+}
+
 fn backend_error(error: CodegenError) -> Failure {
     let code = match error {
         CodegenError::InvalidMir(_) | CodegenError::VerificationFailed { .. } => 101,

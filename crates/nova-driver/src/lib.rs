@@ -62,7 +62,8 @@ fn diagnostic(code: u16, span: Span, message: String, previous: Option<Span>) ->
         suggestions: vec![],
     }
 }
-fn read(path: &Path) -> Result<String, InputError> {
+/// Read one UTF-8 source file without discovering its imports.
+pub fn read_source(path: &Path) -> Result<String, InputError> {
     let bytes = std::fs::read(path).map_err(|e| input(format!("{}: {e}", path.display())))?;
     String::from_utf8(bytes).map_err(|e| {
         input(format!(
@@ -231,7 +232,7 @@ pub fn load(entry: &Path, source_root: Option<&Path>) -> Result<Loaded, InputErr
         })
         .collect::<Result<Vec<_>, _>>()?
         .join("::");
-    let text = read(&physical)?;
+    let text = read_source(&physical)?;
     let mut discovery = SourceDatabase::default();
     let discovery_id = discovery.add(entry, text.clone()).map_err(internal)?;
     let mut files = BTreeMap::from([(
@@ -310,7 +311,7 @@ pub fn load(entry: &Path, source_root: Option<&Path>) -> Result<Loaded, InputErr
                 ));
                 continue;
             }
-            let text = match read(&path) {
+            let text = match read_source(&path) {
                 Ok(text) => text,
                 Err(error) => {
                     diagnostics.push(diagnostic(error.code, node.span, error.message, None));
