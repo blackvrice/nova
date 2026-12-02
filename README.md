@@ -48,7 +48,7 @@ Unit 값 `()`도 `(..)` 또는 `(..,)`에 매칭됩니다. 두 표기는 Unit �
 - `nova-codegen`: immutable verified CodegenUnit, Backend trait/Target/Options/Artifact/error 경계.
 - `nova-codegen-llvm`: LLVM 21.1.8 textual IR, checked arithmetic/CFG, verify와 COFF/ELF Object 생성, struct snapshot 인수/out 반환 private ABI.
 - `nova-driver`: root-relative 파일 discovery, exact spelling·canonical root·physical identity, 1,024-module 제한과 결정적 FileId.
-- `nova-cli`: `.nova` entry 및 reachable Module bundle의 check/build/run과 Windows x64 MSVC Rust Runtime 링크·실행.
+- `nova-cli`: `.nova` 파일과 의존 모듈의 검사, LLVM IR 출력, Windows x64 MSVC 빌드·실행.
 
 의존 방향은 `nova-diagnostics → nova-source → nova-core-ids`입니다.
 Lexer의 의존 방향은 `nova-lexer → nova-syntax/nova-source/nova-diagnostics`입니다.
@@ -60,6 +60,12 @@ HIR→TypeChecker, Types→LLVM 의존은 없습니다.
 MIR은 HIR/Resolve/Types/TypeCheck에 의존하고 LLVM을 포함하지 않습니다.
 Unicode 18.0.0의 XID 데이터는 고정된 unicode-ident 1.0.26을 vendor에 포함했습니다.
 Rust 1.80 이상이 필요하며 `cargo test --workspace --offline`으로 빌드할 수 있습니다.
+
+Clang과 링커 없이 모듈의 LLVM IR을 표준 출력으로 확인할 수 있습니다. 기본 대상은 Windows x64 MSVC이며, `--target`으로 Linux x64 GNU를 선택할 수 있습니다. 모듈 IR 생성에는 `main`이 필요하지 않습니다.
+
+```powershell
+cargo run -p nova-cli --offline -- emit-ir examples/hello.nova --target x86_64-unknown-linux-gnu
+```
 
 ```powershell
 cargo fmt --check

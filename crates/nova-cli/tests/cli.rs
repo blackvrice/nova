@@ -365,6 +365,63 @@ fn check_fragments_needs_no_tool_and_creates_no_artifacts() {
     assert!(result.stdout.is_empty() && result.stderr.is_empty());
     assert!(!directory.join("target").exists());
 }
+
+#[test]
+fn emit_ir_writes_module_ir_without_native_tools_or_artifacts() {
+    let root = directory();
+    let source = root.join("entry.nova");
+    std::fs::write(
+        root.join("helper.nova"),
+        "public func value()->int{return 2}",
+    )
+    .unwrap();
+    std::fs::write(&source, "use helper::value;func f()->int{return value()}").unwrap();
+    let emit = |options: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("emit-ir")
+            .arg(&source)
+            .arg("--source-root")
+            .arg(&root)
+            .args(options)
+            .env("NOVA_CLANG", "missing-clang")
+            .env("NOVA_RUSTC", "missing-rustc")
+            .current_dir(&root)
+            .output()
+            .unwrap()
+    };
+    for (options, triple) in [
+        (&[][..], "x86_64-pc-windows-msvc"),
+        (
+            &["--target", "x86_64-unknown-linux-gnu"][..],
+            "x86_64-unknown-linux-gnu",
+        ),
+    ] {
+        let result = emit(options);
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert!(result.stderr.is_empty());
+        let ir = String::from_utf8(result.stdout).unwrap();
+        assert!(ir.contains(&format!("target triple = \"{triple}\"")));
+        assert_eq!(ir.matches("define internal fastcc i32").count(), 2);
+        assert!(!ir.contains("@nova_stage_a_entry"));
+    }
+    let unsupported = emit(&["--target", "aarch64-unknown-linux-gnu"]);
+    assert_eq!(unsupported.status.code(), Some(2));
+    assert!(unsupported.stdout.is_empty());
+    assert!(String::from_utf8(unsupported.stderr)
+        .unwrap()
+        .contains("unsupported IR target"));
+
+    std::fs::write(&source, "func f()->int{return true}").unwrap();
+    let invalid = emit(&[]);
+    assert_eq!(invalid.status.code(), Some(1));
+    assert!(invalid.stdout.is_empty());
+    assert!(String::from_utf8(invalid.stderr).unwrap().contains("N2101"));
+    assert!(!root.join("target").exists());
+}
 #[test]
 fn invalid_source_reports_stable_diagnostics_before_output_or_tools() {
     let directory = directory();

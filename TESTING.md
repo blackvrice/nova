@@ -3,6 +3,15 @@
 명령은 저장소 root의 PowerShell에서 실행한다. Rust/MSVC와 Native용 LLVM 21.1.8이 필요하다.
 P41 float literal 패턴, Copy struct 필드 패턴 축약, 페이로드 없는 변형의 빈 괄호 표기를 지원한다.
 
+## CLI LLVM IR 출력
+
+`emit-ir`은 소스 검사에 성공하면 LLVM IR을 stdout으로 출력한다. `--target`을 생략하면 `x86_64-pc-windows-msvc`를 사용한다.
+
+```powershell
+cargo test -p nova-cli --offline --test cli emit_ir
+cargo run -p nova-cli --offline -- emit-ir examples/hello.nova --target x86_64-unknown-linux-gnu
+```
+
 ## 괄호로 묶은 패턴
 
 `(p)`는 매칭, 바인딩, 타입 검사에서 내부 패턴 `p`와 같은 의미다. 괄호 안의 끝 쉼표는 원소가 하나인 튜플을 나타낸다.

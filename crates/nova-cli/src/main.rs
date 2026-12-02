@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 static DIRECTORY_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 const RUNTIME: &str = include_str!("../runtime/stage_a.rs");
 const CHECK_USAGE: &str = "nova check <file.nova> [--source-root <directory>]";
+const EMIT_IR_USAGE: &str = "nova emit-ir <file.nova> [--target x86_64-pc-windows-msvc|x86_64-unknown-linux-gnu] [--source-root <directory>]";
 const BUILD_USAGE: &str =
     "nova build <file.nova> [-o <new-path>] [--profile debug|release] [--source-root <directory>]";
 const RUN_USAGE: &str =
@@ -34,16 +35,17 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
         return Ok(0);
     }
     if args.len() == 1 && (args[0] == "--help" || args[0] == "help") {
-        println!("{CHECK_USAGE}\n{BUILD_USAGE}\n{RUN_USAGE}\nnova --version\nNOVA_CLANG / NOVA_RUSTC select native tools.");
+        println!("{CHECK_USAGE}\n{EMIT_IR_USAGE}\n{BUILD_USAGE}\n{RUN_USAGE}\nnova --version\nNOVA_CLANG / NOVA_RUSTC select native tools.");
         return Ok(0);
     }
     let command = args.first().ok_or((
         2,
-        "usage: nova check|build|run <file.nova>\nSee nova --help for options.".into(),
+        "usage: nova check|emit-ir|build|run <file.nova>\nSee nova --help for options.".into(),
     ))?;
     let command = command.to_str().ok_or((2, "invalid command".into()))?;
     let usage = match command {
         "check" => CHECK_USAGE,
+        "emit-ir" => EMIT_IR_USAGE,
         "build" => BUILD_USAGE,
         "run" => RUN_USAGE,
         _ => return Err((2, format!("unknown command: {command}"))),
@@ -62,6 +64,7 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
     }
     let mut output = None;
     let mut source_root = None;
+    let mut ir_target = None;
     let mut optimization = OptimizationLevel::None;
     let mut profile_seen = false;
     let mut remaining = args[2..].iter();
@@ -70,7 +73,8 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
         let seen = match option.as_ref() {
             "-o" if command == "build" => output.is_some(),
             "--source-root" => source_root.is_some(),
-            "--profile" if command != "check" => profile_seen,
+            "--profile" if matches!(command, "build" | "run") => profile_seen,
+            "--target" if command == "emit-ir" => ir_target.is_some(),
             _ => return Err(usage_error(format!("unsupported option: {option}"))),
         };
         if seen {
@@ -83,6 +87,16 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
             output = Some(PathBuf::from(value));
         } else if flag == "--source-root" {
             source_root = Some(PathBuf::from(value));
+        } else if flag == "--target" {
+            ir_target = [TargetSpec::WindowsX64Msvc, TargetSpec::LinuxX64Gnu]
+                .into_iter()
+                .find(|target| value == target.triple());
+            if ir_target.is_none() {
+                return Err(usage_error(format!(
+                    "unsupported IR target: {}",
+                    value.to_string_lossy()
+                )));
+            }
         } else {
             optimization = if value == "debug" {
                 OptimizationLevel::None
@@ -97,8 +111,19 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
             profile_seen = true;
         }
     }
-    let unit = frontend(&source, command != "check", source_root.as_deref())?;
+    let executable = matches!(command, "build" | "run");
+    let unit = frontend(&source, executable, source_root.as_deref())?;
     if command == "check" {
+        return Ok(0);
+    }
+    if command == "emit-ir" {
+        let target = ir_target.unwrap_or(TargetSpec::WindowsX64Msvc);
+        let ir = emit_ir(&unit, target, false).map_err(backend_error)?;
+        let mut stdout = std::io::stdout().lock();
+        stdout
+            .write_all(ir.text.as_bytes())
+            .and_then(|()| stdout.flush())
+            .map_err(|e| (3, format!("could not write LLVM IR: {e}")))?;
         return Ok(0);
     }
     let target = if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
