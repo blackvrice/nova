@@ -651,6 +651,22 @@ fn codes(result: &Frontend) -> Vec<String> {
 }
 
 #[test]
+fn grouped_patterns_preserve_type_coverage_and_binding_rules() {
+    pass("func f(v:bool){match v{(true)=>{},((false))=>{}}}");
+    for (source, expected) in [
+        (
+            "func f(v:bool){match v{true=>{},(true)=>{},false=>{}}}",
+            "N3102",
+        ),
+        ("func f(v:bool){let ((true))=v}", "N3103"),
+        ("func f(v:bool){match v{(true,)=>{},_=>{}}}", "N2101"),
+        ("func f(){let ((x),x)=(true,false)}", "N2002"),
+    ] {
+        assert_eq!(codes(&frontend(source)), [expected], "{source}");
+    }
+}
+
+#[test]
 fn empty_variant_patterns_preserve_arity_refutability_and_coverage() {
     for (source, expected) in [
         ("enum E{A(int)}func f(e:E){match e{E::A()=>{}}}", "N2201"),

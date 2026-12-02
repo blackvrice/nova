@@ -128,6 +128,7 @@ pub enum HirKind {
         minus: Option<Span>,
     },
     PatternTuple,
+    PatternGroup,
     PatternUnit,
     Wildcard,
     Binder {
@@ -944,6 +945,7 @@ pub fn lower(
         if matches!(
             node.kind,
             NodeKind::PatternTuple
+                | NodeKind::PatternGroup
                 | NodeKind::PatternStruct { .. }
                 | NodeKind::PatternVariant { .. }
                 | NodeKind::PatternUnit
@@ -1322,6 +1324,7 @@ pub fn lower(
                 HirKind::PatternCharacter(decode_character(sources.slice(node.span)?)?)
             }
             NodeKind::PatternTuple => HirKind::PatternTuple,
+            NodeKind::PatternGroup => HirKind::PatternGroup,
             NodeKind::PatternUnit => HirKind::PatternUnit,
             NodeKind::Wildcard => HirKind::Wildcard,
             NodeKind::Struct { name } => HirKind::Struct {
@@ -1702,6 +1705,10 @@ fn valid_pattern_source(
     {
         return Ok(false);
     }
+    if node.kind == NodeKind::PatternGroup {
+        return Ok(gap(node.span.start(), children[0].span.start(), &["("])?
+            && gap(children[0].span.end(), node.span.end(), &[")"])?);
+    }
     if let NodeKind::Match { keyword } = node.kind {
         let punctuation = |start, end| -> Result<Option<String>, LoweringError> {
             Ok(source_punctuation(sources.slice(Span::new(
@@ -1842,6 +1849,7 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
             NodeKind::PatternVariant { .. }
                 | NodeKind::PatternStruct { .. }
                 | NodeKind::PatternTuple
+                | NodeKind::PatternGroup
                 | NodeKind::PatternUnit
                 | NodeKind::Binder { .. }
                 | NodeKind::Wildcard
@@ -2013,6 +2021,7 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
                 })
         }
         NodeKind::PatternField { .. } => kinds.len() == 1 && pattern(kinds[0]),
+        NodeKind::PatternGroup => kinds.len() == 1 && pattern(kinds[0]),
         NodeKind::PatternVariant { arguments, .. } => {
             (arguments || kinds.is_empty())
                 && kinds
@@ -2043,6 +2052,7 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
                 && matches!(
                     kinds[0],
                     NodeKind::PatternTuple
+                        | NodeKind::PatternGroup
                         | NodeKind::PatternStruct { .. }
                         | NodeKind::PatternUnit
                         | NodeKind::PatternVariant { .. }

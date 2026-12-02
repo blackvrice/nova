@@ -13,6 +13,16 @@ fn ir_without_comments(text: &str) -> Vec<&str> {
 }
 
 #[test]
+fn grouped_patterns_emit_for_const_binding_and_guarded_match() {
+    let unit = unit(include_str!("../../../examples/grouped_patterns.nova"));
+    for target in [TargetSpec::WindowsX64Msvc, TargetSpec::LinuxX64Gnu] {
+        let ir = emit_ir(&unit, target, true).unwrap();
+        assert!(ir.text.contains("define void @nova_stage_a_entry()"));
+        assert!(ir.text.contains("icmp eq i32"));
+    }
+}
+
+#[test]
 fn unit_rest_pattern_emits_the_same_instructions_as_unit_pattern() {
     let source = include_str!("../../../examples/unit_rest_patterns.nova");
     let explicit = source.replace("(..,)", "()   ").replace("(..)", "()  ");

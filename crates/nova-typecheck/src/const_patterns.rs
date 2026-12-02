@@ -64,9 +64,11 @@ impl Checker<'_> {
                     .expect("valid typed pattern");
                 if !typed.children.is_empty() {
                     let fields: &[ConstValue] = match (typed.kind, value) {
-                        (crate::RecursivePatternKind::NamedField, value) => {
-                            std::slice::from_ref(value)
-                        }
+                        (
+                            crate::RecursivePatternKind::NamedField
+                            | crate::RecursivePatternKind::Group,
+                            value,
+                        ) => std::slice::from_ref(value),
                         (
                             crate::RecursivePatternKind::Struct(expected),
                             ConstValue::Struct(actual, fields),

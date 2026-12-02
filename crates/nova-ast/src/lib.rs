@@ -136,6 +136,7 @@ pub enum NodeKind {
         minus: Option<Span>,
     },
     PatternTuple,
+    PatternGroup,
     PatternUnit,
     Wildcard,
     Binder {

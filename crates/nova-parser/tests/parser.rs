@@ -1549,7 +1549,11 @@ fn p26_destructuring_grammar_punctuation_end_recovery_and_depth() {
             }
         }
     }
-    for source in ["func f(){let(x)=1}", "func f(){let(a,b) if true=(1,2)}"] {
+    assert!(!run("func f(){let(x)=1}").2.has_errors());
+    for source in [
+        "func f(){let(x) if true=1}",
+        "func f(){let(a,b) if true=(1,2)}",
+    ] {
         let (_, _, p) = run(&format!("{source}func later(){{}}"));
         assert!(p.diagnostics.iter().any(|d| d.code.to_string() == "N1102"));
         assert!(p
@@ -1620,7 +1624,11 @@ fn p27_var_ast_flags_annotation_end_prefix_and_const_recovery() {
             db.slice(n.span).unwrap();
         }
     }
-    for s in ["func f(){var(a,b) if true=(1,2)}", "func f(){var(x)=1}"] {
+    assert!(!run("func f(){var(x)=1}").2.has_errors());
+    for s in [
+        "func f(){var(a,b) if true=(1,2)}",
+        "func f(){var(x) if true=1}",
+    ] {
         let (_, _, p) = run(&format!("{s}func later(){{}}"));
         assert!(p.diagnostics.iter().any(|d| d.code.to_string() == "N1102"));
         assert!(
@@ -1673,7 +1681,11 @@ fn p28_const_pattern_flags_prefix_and_local_grammar() {
     }
     let (_, _, p) = run("func f(){const(\n a,b,\n):(int8,bool)=\n(1,true)}");
     assert!(!p.has_errors());
-    for s in ["func f(){const(a,b) if true=(1,2)}", "func f(){const(x)=1}"] {
+    assert!(!run("func f(){const(x)=1}").2.has_errors());
+    for s in [
+        "func f(){const(a,b) if true=(1,2)}",
+        "func f(){const(x) if true=1}",
+    ] {
         let (_, _, p) = run(s);
         assert!(p.diagnostics.iter().any(|d| d.code.to_string() == "N1102"));
     }

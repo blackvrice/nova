@@ -515,23 +515,24 @@ impl<'a> Parser<'a> {
             if !self.eat(TokenKind::Comma) {
                 let closed = self.kind() == TokenKind::RightParen;
                 self.close(TokenKind::RightParen);
-                if has_rest {
-                    return self.node(
-                        if closed {
-                            NodeKind::PatternTuple
-                        } else {
-                            NodeKind::Error
-                        },
-                        start,
-                        vec![first],
+                let id = self.node(
+                    if !closed {
+                        NodeKind::Error
+                    } else if has_rest {
+                        NodeKind::PatternTuple
+                    } else {
+                        NodeKind::PatternGroup
+                    },
+                    start,
+                    vec![first],
+                );
+                if !closed && !has_rest {
+                    self.report(
+                        1102,
+                        self.arena.get(id).expect("pattern").span,
+                        "expected a comma or closing parenthesis in pattern",
                     );
                 }
-                let id = self.node(NodeKind::Error, start, vec![first]);
-                self.report(
-                    1102,
-                    self.arena.get(id).expect("pattern").span,
-                    "grouped patterns are outside P24",
-                );
                 return id;
             }
             let mut children = vec![first];

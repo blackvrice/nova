@@ -14,6 +14,7 @@ pub const MATRIX_CELL_LIMIT: usize = 1_000_000;
 pub enum RecursivePatternKind {
     Wildcard,
     NamedField,
+    Group,
     Bool(bool),
     Char(char),
     Integer(nova_types::IntegerValue),
@@ -141,6 +142,10 @@ impl Checker<'_> {
                 HirKind::PatternField { .. } => {
                     fields.push(expected);
                     RecursivePatternKind::NamedField
+                }
+                HirKind::PatternGroup => {
+                    fields.push(expected);
+                    RecursivePatternKind::Group
                 }
                 HirKind::PatternInteger {
                     ref spelling,
@@ -564,7 +569,10 @@ impl Checker<'_> {
                 work.push((
                     child,
                     fields.get(at).copied().unwrap_or(Type::Error),
-                    if kind == RecursivePatternKind::NamedField {
+                    if matches!(
+                        kind,
+                        RecursivePatternKind::NamedField | RecursivePatternKind::Group
+                    ) {
                         annotation
                     } else if let Some(annotations) = &component_annotations {
                         annotations[at].map(|s| self.module.nodes()[s.0].span)
@@ -1390,13 +1398,18 @@ fn analyze(
     let mut mapped = HashMap::new();
     for &id in all.iter().rev() {
         let p = patterns[id.0].as_ref().expect("typed pattern");
-        if p.kind == RecursivePatternKind::NamedField {
+        if matches!(
+            p.kind,
+            RecursivePatternKind::NamedField | RecursivePatternKind::Group
+        ) {
             mapped.insert(id.0, mapped[&p.children[0].0]);
             continue;
         }
         let constructor = match p.kind {
             RecursivePatternKind::Wildcard => None,
-            RecursivePatternKind::NamedField => unreachable!("transparent field wrapper"),
+            RecursivePatternKind::NamedField | RecursivePatternKind::Group => {
+                unreachable!("transparent pattern wrapper")
+            }
             RecursivePatternKind::Bool(b) => Some(Constructor::Bool(b)),
             RecursivePatternKind::Char(c) => Some(Constructor::Char(c)),
             RecursivePatternKind::Float(v) => {

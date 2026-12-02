@@ -1015,7 +1015,10 @@ fn p24_fixed_diagnostics_utf8_primary_and_cascade_suppression() {
             continue;
         }
         // Current overrides for historical INT and empty variant patterns.
-        if matches!(name, "literal_pattern.nova" | "nullary_parentheses.nova") {
+        if matches!(
+            name,
+            "literal_pattern.nova" | "nullary_parentheses.nova" | "grouped_pattern.nova"
+        ) {
             unit(&loaded);
             continue;
         }

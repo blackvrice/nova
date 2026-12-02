@@ -673,7 +673,7 @@ impl Builder<'_> {
                 if discard_wildcards && self.hir.nodes()[child.0].kind == HirKind::Wildcard {
                     continue;
                 }
-                if p.kind == Kind::NamedField {
+                if matches!(p.kind, Kind::NamedField | Kind::Group) {
                     work.push(Step::Test(child, value));
                     continue;
                 }

@@ -1,0 +1,13 @@
+struct Point{let x:int;let y:int}
+
+const ((base),) = (3,)
+
+func main() {
+    let (start) = base
+    var ((n)) = start
+    n = n + 1
+    match Option::Some(Point(n,0)) {
+        (Option::Some(Point(x:(value), y:(0)))) if value == 4 => { print("{value}") },
+        _ => {}
+    }
+}

@@ -1757,6 +1757,7 @@ fn p36_rest_does_not_remove_single_tuple_comma_source_requirement() {
     let f = db.add("api", source.into()).unwrap();
     let l = lex(&db, f).unwrap();
     let p = parse(&db, f, &normalize_ends(&l.tokens)).unwrap();
+    assert!(lower(&db, &p.arena, p.root).is_ok());
     let mut arena = Arena::default();
     let mut ids = vec![];
     for (_, n) in p.arena.iter() {
