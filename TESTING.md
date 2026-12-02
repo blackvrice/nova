@@ -3,6 +3,15 @@
 명령은 저장소 root의 PowerShell에서 실행한다. Rust/MSVC와 Native용 LLVM 21.1.8이 필요하다.
 P41 float literal 패턴, Copy struct 필드 패턴 축약, 페이로드 없는 변형의 빈 괄호 표기를 지원한다.
 
+## Unit rest 패턴
+
+Unit 값에 대한 `(..)`와 `(..,)`는 `()` 패턴과 동일하다. 구조 분해는 초기화 식을 평가하고, 매칭에서 두 표기를 중복 사용하면 `N3102`를 보고한다.
+
+```powershell
+cargo test --workspace --offline unit_rest
+cargo run -p nova-cli --offline -- check examples/unit_rest_patterns.nova
+```
+
 ## 페이로드 없는 변형의 빈 괄호 표기
 
 `Event::Idle()` 패턴은 `Event::Idle` 패턴과 같은 태그에 매칭된다. 두 표기는 도달 가능성과 완전성 검사에서 동일하다.

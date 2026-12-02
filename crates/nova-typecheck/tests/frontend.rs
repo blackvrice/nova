@@ -5841,7 +5841,6 @@ fn p36_tuple_rest_prefix_indices_marker_and_unit_distinction() {
         .all(|id| h.nodes()[id.0].kind != HirKind::PatternRest));
     pass("func f(){let(n,..)=(1,);let(..,)=(true,1);const(..)=(true,1);match(){()=>{}}}");
     for source in [
-        "func f(){let(..)=()}",
         "func f(){match 1{(..)=>{}}}",
         "struct S{let n:int}func f(s:S){match s{(..)=>{}}}",
     ] {
@@ -5850,6 +5849,31 @@ fn p36_tuple_rest_prefix_indices_marker_and_unit_distinction() {
     for source in ["func f(){let(a,b,..)=(1,)}", "func f(){let(a,)=(1,true)}"] {
         assert_eq!(codes(&frontend(source)), ["N2201"]);
     }
+}
+
+#[test]
+fn unit_rest_is_irrefutable_and_has_no_projections() {
+    let (hir, _, checked) = pass(include_str!("../../../examples/unit_rest_patterns.nova"))
+        .semantic
+        .unwrap();
+    let mut unit_patterns = 0;
+    for (index, node) in hir.nodes().iter().enumerate() {
+        if node.kind != HirKind::PatternTuple {
+            continue;
+        }
+        let pattern = checked.recursive_patterns[index].as_ref().unwrap();
+        if pattern.ty == Type::Unit {
+            assert_eq!(pattern.kind, nova_typecheck::RecursivePatternKind::Unit);
+            assert!(pattern.children.is_empty() && pattern.field_indices.is_empty());
+            unit_patterns += 1;
+        }
+    }
+    assert_eq!(unit_patterns, 3);
+    assert_eq!(
+        codes(&frontend("func f(){match (){()=>{},(..)=>{}}}")),
+        ["N3102"]
+    );
+    assert_eq!(codes(&frontend("func f(){let(..,x)=()}")), ["N2101"]);
 }
 #[test]
 fn p36_tuple_rest_coverage_matches_independent_bool_region_oracle() {

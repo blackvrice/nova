@@ -366,6 +366,17 @@ impl Checker<'_> {
                         RecursivePatternKind::Wildcard
                     }
                 }
+                HirKind::PatternTuple
+                    if expected == Type::Unit
+                        && matches!(
+                            p.children.as_slice(),
+                            [rest] if self.module.nodes()[rest.0].kind == HirKind::PatternRest
+                        ) =>
+                {
+                    pattern_children.clear();
+                    fields.push(Type::Unit);
+                    RecursivePatternKind::Unit
+                }
                 HirKind::PatternTuple => {
                     if let Type::Tuple(tuple) = expected {
                         fields = self.result.structs[&tuple]

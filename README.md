@@ -20,6 +20,8 @@ Copy struct 패턴의 `Data(n:, ..)`는 `Data(n: n, ..)`과 같은 이름 바인
 
 `Event::Idle(..)`과 `Option::None(..)`도 패턴에서 사용할 수 있습니다. `..`는 남은 필드가 0개인 경우도 허용하며, 지정한 변형의 태그를 검사합니다.
 
+Unit 값 `()`도 `(..)` 또는 `(..,)`에 매칭됩니다. 두 표기는 Unit 문맥에서 변수를 바인딩하지 않습니다. [예제](examples/unit_rest_patterns.nova)
+
 - `nova-core-ids`: 데이터베이스 내에서 안정적인 정수 `FileId`.
 - `nova-source`: append-only UTF-8 `SourceDatabase`, 반열린 바이트 `Span`,
   지연 계산되는 `LineIndex`, Unicode scalar 기준의 1-based 표시 위치.

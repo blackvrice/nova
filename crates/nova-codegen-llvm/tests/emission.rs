@@ -6,6 +6,33 @@ use nova_codegen_llvm::{
 };
 use nova_source::SourceDatabase;
 
+fn ir_without_comments(text: &str) -> Vec<&str> {
+    text.lines()
+        .filter(|line| !line.trim_start().starts_with(';'))
+        .collect()
+}
+
+#[test]
+fn unit_rest_pattern_emits_the_same_instructions_as_unit_pattern() {
+    let source = include_str!("../../../examples/unit_rest_patterns.nova");
+    let explicit = source.replace("(..,)", "()   ").replace("(..)", "()  ");
+    let rest = unit(source);
+    let explicit = unit(&explicit);
+    for target in [TargetSpec::WindowsX64Msvc, TargetSpec::LinuxX64Gnu] {
+        let rest_ir = emit_ir(&rest, target, true).unwrap();
+        let explicit_ir = emit_ir(&explicit, target, true).unwrap();
+        // The entry calls main, and main calls the initializer.
+        assert_eq!(
+            rest_ir.text.matches("call fastcc void @nova_fn_").count(),
+            2
+        );
+        assert_eq!(
+            ir_without_comments(&rest_ir.text),
+            ir_without_comments(&explicit_ir.text)
+        );
+    }
+}
+
 #[test]
 fn nullary_variant_patterns_emit_for_flat_and_nested_matches() {
     let source = include_str!("../../../examples/nullary_variant_patterns.nova");
@@ -20,15 +47,9 @@ fn nullary_variant_patterns_emit_for_flat_and_nested_matches() {
     for target in [TargetSpec::WindowsX64Msvc, TargetSpec::LinuxX64Gnu] {
         let with_parens = emit_ir(&parenthesized, target, true).unwrap();
         let without_parens = emit_ir(&bare, target, true).unwrap();
-        let instructions = |text: &str| {
-            text.lines()
-                .filter(|line| !line.trim_start().starts_with(';'))
-                .collect::<Vec<_>>()
-                .join("\n")
-        };
         assert_eq!(
-            instructions(&with_parens.text),
-            instructions(&without_parens.text)
+            ir_without_comments(&with_parens.text),
+            ir_without_comments(&without_parens.text)
         );
     }
 }

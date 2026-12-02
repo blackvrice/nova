@@ -1,0 +1,12 @@
+const (..) = ()
+
+func announce() {
+    print("initializer")
+}
+
+func main() {
+    let (..,) = announce()
+    match ((), true) {
+        ((..), flag) => { print("{flag}") }
+    }
+}

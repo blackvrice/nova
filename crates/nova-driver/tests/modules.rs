@@ -2233,6 +2233,11 @@ fn p36_tuple_rest_bundle_code_specific_spans_and_historical_override() {
             unit(&l);
             continue;
         }
+        // The frozen P36 fixture now succeeds for a rest-only Unit pattern.
+        if name == "unit_wrong.nova" {
+            unit(&l);
+            continue;
+        }
         let mut diagnostics = l.diagnostics.clone();
         if l.module.is_some() {
             let (_, c) = analyzed(&l);
