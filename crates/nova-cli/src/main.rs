@@ -13,13 +13,16 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 static DIRECTORY_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 const RUNTIME: &str = include_str!("../runtime/stage_a.rs");
-const CHECK_USAGE: &str =
-    "nova check <file.nova> [--source-root <directory>] [--diagnostic-format plain|json]";
-const EMIT_IR_USAGE: &str = "nova emit-ir <file.nova> [-o <new-path>] [--executable] [--target x86_64-pc-windows-msvc|x86_64-unknown-linux-gnu] [--source-root <directory>]";
-const BUILD_USAGE: &str =
-    "nova build <file.nova> [-o <new-path>] [--profile debug|release] [--source-root <directory>]";
-const RUN_USAGE: &str =
-    "nova run <file.nova> [--profile debug|release] [--source-root <directory>]";
+const COMMON_USAGE: &str = "[--source-root <directory>] [--diagnostic-format plain|json]";
+const COMMAND_USAGE: [(&str, &str); 4] = [
+    ("check", "nova check <file.nova>"),
+    (
+        "emit-ir",
+        "nova emit-ir <file.nova> [-o <new-path>] [--executable] [--target x86_64-pc-windows-msvc|x86_64-unknown-linux-gnu]",
+    ),
+    ("build", "nova build <file.nova> [-o <new-path>] [--profile debug|release]"),
+    ("run", "nova run <file.nova> [--profile debug|release]"),
+];
 fn main() -> ExitCode {
     match execute(std::env::args_os().skip(1).collect()) {
         Ok(code) => ExitCode::from(code),
@@ -36,7 +39,10 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
         return Ok(0);
     }
     if args.len() == 1 && (args[0] == "--help" || args[0] == "help") {
-        println!("{CHECK_USAGE}\n{EMIT_IR_USAGE}\n{BUILD_USAGE}\n{RUN_USAGE}\nnova --version\nNOVA_CLANG / NOVA_RUSTC select native tools.");
+        for (_, usage) in COMMAND_USAGE {
+            println!("{usage} {COMMON_USAGE}");
+        }
+        println!("nova --version\nNOVA_CLANG / NOVA_RUSTC select native tools.");
         return Ok(0);
     }
     let command = args.first().ok_or((
@@ -44,13 +50,11 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
         "usage: nova check|emit-ir|build|run <file.nova>\nSee nova --help for options.".into(),
     ))?;
     let command = command.to_str().ok_or((2, "invalid command".into()))?;
-    let usage = match command {
-        "check" => CHECK_USAGE,
-        "emit-ir" => EMIT_IR_USAGE,
-        "build" => BUILD_USAGE,
-        "run" => RUN_USAGE,
-        _ => return Err((2, format!("unknown command: {command}"))),
-    };
+    let (_, usage) = COMMAND_USAGE
+        .iter()
+        .find(|(name, _)| *name == command)
+        .ok_or_else(|| (2, format!("unknown command: {command}")))?;
+    let usage = format!("{usage} {COMMON_USAGE}");
     if args.len() == 2 && args[1] == "--help" {
         println!("{usage}");
         return Ok(0);
@@ -85,7 +89,7 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
             "--source-root" => source_root.is_some(),
             "--profile" if matches!(command, "build" | "run") => profile_seen,
             "--target" if command == "emit-ir" => ir_target.is_some(),
-            "--diagnostic-format" if command == "check" => diagnostic_format.is_some(),
+            "--diagnostic-format" => diagnostic_format.is_some(),
             _ => return Err(usage_error(format!("unsupported option: {option}"))),
         };
         if seen {

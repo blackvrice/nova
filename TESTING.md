@@ -5,10 +5,10 @@ P41 float literal 패턴, Copy struct 필드 패턴 축약, 페이로드 없는 
 
 ## CLI JSON 진단
 
-`nova check`의 `--diagnostic-format json`은 소스 진단을 stderr에 한 줄당 JSON 객체 하나로 출력한다. 소스 오류 시 종료 코드는 1이고, 검사 성공 시 출력 없이 0으로 종료한다. 사용법 오류와 소스 위치를 제공할 수 없는 파일 읽기 오류는 일반 텍스트로 출력한다.
+`check`, `build`, `run`, `emit-ir`의 `--diagnostic-format json`은 소스 진단을 stderr에 한 줄당 JSON 객체 하나로 출력한다. 소스나 실행 진입점 오류 시 종료 코드는 1이고, `check` 성공 시 출력 없이 0으로 종료한다. 사용법 오류, 소스 위치가 없는 파일 읽기 오류, 외부 도구 오류는 일반 텍스트로 출력한다.
 
 ```powershell
-cargo test -p nova-cli --offline --test cli check_json_diagnostics
+cargo test -p nova-cli --offline --test cli json_diagnostics
 ```
 
 ## CLI LLVM IR 출력

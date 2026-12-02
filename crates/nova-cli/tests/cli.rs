@@ -421,6 +421,54 @@ fn check_json_diagnostics_preserve_order_locations_and_exit_codes() {
 }
 
 #[test]
+fn json_diagnostics_for_output_commands_precede_artifacts_and_tools() {
+    let root = directory();
+    let source = root.join("main.nova");
+    let output = root.join("existing.out");
+    std::fs::write(&output, b"keep").unwrap();
+    for (program, code) in [
+        ("func main(){let x:int=true}", "N2101"),
+        ("func main(n:int){}", "N2201"),
+    ] {
+        std::fs::write(&source, program).unwrap();
+        for (command, options) in [
+            ("build", &["-o", "existing.out"][..]),
+            ("run", &[][..]),
+            ("emit-ir", &["--executable", "-o", "existing.out"][..]),
+        ] {
+            let result = Command::new(env!("CARGO_BIN_EXE_nova"))
+                .arg(command)
+                .arg(&source)
+                .args(["--diagnostic-format", "json"])
+                .args(options)
+                .env("NOVA_CLANG", "missing-clang")
+                .env("NOVA_RUSTC", "missing-rustc")
+                .current_dir(&root)
+                .output()
+                .unwrap();
+            assert_eq!(result.status.code(), Some(1), "{command}: {result:?}");
+            assert!(result.stdout.is_empty());
+            let stderr = String::from_utf8(result.stderr).unwrap();
+            assert_eq!(stderr.lines().count(), 1, "{stderr}");
+            assert!(
+                stderr.starts_with(&format!(r#"{{"code":"{code}","severity":"error","#)),
+                "{stderr}"
+            );
+            assert!(stderr.contains("main.nova"));
+        }
+    }
+    assert_eq!(std::fs::read(output).unwrap(), b"keep");
+    assert!(!root.join("target").exists());
+    for command in ["build", "run", "emit-ir"] {
+        let help = run(&[command, "--help"]);
+        assert!(help.status.success());
+        assert!(String::from_utf8(help.stdout)
+            .unwrap()
+            .contains("[--diagnostic-format plain|json]"));
+    }
+}
+
+#[test]
 fn emit_ir_writes_module_ir_without_native_tools_or_artifacts() {
     let root = directory();
     let source = root.join("entry.nova");
