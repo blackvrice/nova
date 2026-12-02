@@ -631,6 +631,68 @@ fn hir_shows_import_graph_and_stops_before_type_checking() {
 }
 
 #[test]
+fn mir_shows_checked_control_flow_without_native_tools_or_main() {
+    let root = directory();
+    let source = root.join("choose.nova");
+    std::fs::write(
+        root.join("helper.nova"),
+        "public func value()->int{return 7}",
+    )
+    .unwrap();
+    std::fs::write(
+        &source,
+        "use helper::value;func choose(flag:bool)->int{if flag{return value()}return 0}",
+    )
+    .unwrap();
+    let dump_mir = || {
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("mir")
+            .arg(&source)
+            .arg("--source-root")
+            .arg(&root)
+            .args(["--diagnostic-format", "json"])
+            .env("NOVA_CLANG", "missing-clang")
+            .env("NOVA_RUSTC", "missing-rustc")
+            .current_dir(&root)
+            .output()
+            .unwrap()
+    };
+    let result = dump_mir();
+    assert!(
+        result.status.success() && result.stderr.is_empty(),
+        "{result:?}"
+    );
+    let dump = String::from_utf8(result.stdout).unwrap();
+    assert!(dump.starts_with("nova-mir v1"));
+    assert_eq!(
+        dump.lines()
+            .filter(|line| line.starts_with("body "))
+            .count(),
+        2
+    );
+    for text in [
+        "\"choose\"",
+        "\"value\"",
+        "bb0:",
+        "Branch",
+        "Call",
+        "Return",
+    ] {
+        assert!(dump.contains(text), "{text}: {dump}");
+    }
+    assert_eq!(dump_mir().stdout, dump.as_bytes());
+
+    std::fs::write(&source, "func choose()->int{return false}").unwrap();
+    let invalid = dump_mir();
+    assert_eq!(invalid.status.code(), Some(1), "{invalid:?}");
+    assert!(invalid.stdout.is_empty());
+    assert!(String::from_utf8(invalid.stderr)
+        .unwrap()
+        .starts_with(r#"{"code":"N2101","#));
+    assert!(!root.join("target").exists());
+}
+
+#[test]
 fn emit_ir_writes_module_ir_without_native_tools_or_artifacts() {
     let root = directory();
     let source = root.join("entry.nova");

@@ -14,11 +14,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 static DIRECTORY_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 const RUNTIME: &str = include_str!("../runtime/stage_a.rs");
 const DIAGNOSTIC_USAGE: &str = "[--diagnostic-format plain|json]";
-const COMMAND_USAGE: [(&str, &str); 7] = [
+const COMMAND_USAGE: [(&str, &str); 8] = [
     ("check", "nova check <file.nova>"),
     ("tokens", "nova tokens <file.nova> [--normalized]"),
     ("ast", "nova ast <file.nova>"),
     ("hir", "nova hir <file.nova>"),
+    ("mir", "nova mir <file.nova>"),
     (
         "emit-ir",
         "nova emit-ir <file.nova> [-o <new-path>] [--executable] [--target x86_64-pc-windows-msvc|x86_64-unknown-linux-gnu]",
@@ -59,7 +60,7 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
     }
     let command = args.first().ok_or((
         2,
-        "usage: nova check|tokens|ast|hir|emit-ir|build|run <file.nova>\nSee nova --help for options."
+        "usage: nova check|tokens|ast|hir|mir|emit-ir|build|run <file.nova>\nSee nova --help for options."
             .into(),
     ))?;
     let command = command.to_str().ok_or((2, "invalid command".into()))?;
@@ -173,6 +174,10 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
         diagnostic_format,
     )?;
     if command == "check" {
+        return Ok(0);
+    }
+    if command == "mir" {
+        write_stdout(&unit.mir().dump(), "MIR")?;
         return Ok(0);
     }
     if command == "emit-ir" {
