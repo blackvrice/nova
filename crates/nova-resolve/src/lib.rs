@@ -60,6 +60,30 @@ pub struct Resolved {
     pub diagnostics: Vec<Diagnostic>,
 }
 impl Resolved {
+    /// Dump scope relationships, imported names, definitions, and references.
+    pub fn dump_with_scopes(&self) -> String {
+        let mut output = String::from("nova-resolve v1\n");
+        for (index, scope) in self.scopes.iter().enumerate() {
+            let _ = writeln!(output, "scope {index} parent {:?}", scope.parent);
+            for (namespace, imports, bindings) in [
+                ("value", &scope.import_spans, &scope.definitions),
+                ("type", &scope.type_import_spans, &scope.types),
+            ] {
+                for name in imports.keys() {
+                    if let Some(definition) = bindings.get(name) {
+                        let _ = writeln!(
+                            output,
+                            "import {namespace} {name:?} scope {index} -> def {}",
+                            definition.0
+                        );
+                    }
+                }
+            }
+        }
+        output.push_str(&self.dump());
+        output
+    }
+
     pub fn dump(&self) -> String {
         let mut output = String::new();
         for (index, definition) in self.definitions.iter().enumerate() {

@@ -61,13 +61,15 @@ MIR은 HIR/Resolve/Types/TypeCheck에 의존하고 LLVM을 포함하지 않습�
 Unicode 18.0.0의 XID 데이터는 고정된 unicode-ident 1.0.26을 vendor에 포함했습니다.
 Rust 1.80 이상이 필요하며 `cargo test --workspace --offline`으로 빌드할 수 있습니다.
 
-`check`, `tokens`, `ast`, `hir`, `mir`, `build`, `run`, `emit-ir`에 `--diagnostic-format json`을 지정하면 진단을 표준 오류에 한 줄당 JSON 객체 하나로 출력합니다. 각 객체에 진단 코드, 심각도, UTF-8 바이트 범위, 줄과 열이 포함됩니다. 기본 출력 형식은 `plain`입니다.
+`check`, `tokens`, `ast`, `hir`, `resolve`, `mir`, `build`, `run`, `emit-ir`에 `--diagnostic-format json`을 지정하면 진단을 표준 오류에 한 줄당 JSON 객체 하나로 출력합니다. 각 객체에 진단 코드, 심각도, UTF-8 바이트 범위, 줄과 열이 포함됩니다. 기본 출력 형식은 `plain`입니다.
 
 `nova tokens <file.nova>`는 한 파일의 토큰 종류, UTF-8 바이트 범위, 원문을 출력합니다. 기본 출력에는 공백과 주석도 포함되며, `--normalized`를 지정하면 파서가 받는 토큰과 문장 종료 토큰의 출처를 확인할 수 있습니다.
 
 `nova ast <file.nova>`는 한 파일의 구문 트리를 출력합니다. 첫 줄에 루트 노드 ID를 표시하고, 이어서 각 노드의 종류, 바이트 범위, 자식 ID를 보여줍니다. 구문 오류가 있어도 복구된 트리를 확인할 수 있습니다.
 
 `nova hir <file.nova>`는 입력 파일과 가져온 모듈의 HIR을 출력합니다. 모듈 간 연결, 심볼, 노드의 원본 바이트 범위 등을 타입 검사 전에 확인할 수 있습니다.
+
+`nova resolve <file.nova>`는 이름 해석 단계의 스코프, 가져온 이름, 선언 ID와 참조의 연결을 출력합니다. 이름을 해석하지 못해도 확인 가능한 결과를 출력하고 진단은 표준 오류에 기록합니다.
 
 `nova mir <file.nova>`는 타입 검사와 MIR 검증을 거친 뒤 함수별 지역 변수, 기본 블록, 분기, 호출, 반환을 출력합니다. `main`이 없는 모듈에도 사용할 수 있습니다.
 `--format dot`을 지정하면 함수별 제어 흐름을 Graphviz DOT로 출력합니다.

@@ -30,6 +30,15 @@ cargo test -p nova-cli --offline --test cli hir_shows
 cargo run -p nova-cli --offline -- hir examples/grouped_patterns.nova
 ```
 
+## CLI 이름 해석 출력
+
+`nova resolve`는 HIR을 읽어 스코프 관계와 선언·참조를 stdout에 출력한다. 이름 해석 오류 시 남은 결과를 출력하고 진단은 stderr에 쓰며 1로 종료한다. 타입 검사는 `nova check`에서 수행한다.
+
+```powershell
+cargo test -p nova-cli --offline --test cli resolve_shows
+cargo run -p nova-cli --offline -- resolve examples/grouped_patterns.nova
+```
+
 ## CLI MIR 출력
 
 `nova mir`는 입력 파일과 사용 모듈의 검증된 MIR을 stdout에 출력한다. 소스 오류가 있으면 진단을 stderr에 쓰고 1로 종료한다. LLVM과 링커 없이 실행할 수 있다.
@@ -45,7 +54,7 @@ cargo run -p nova-cli --offline -- mir examples/grouped_patterns.nova
 
 ## CLI JSON 진단
 
-`check`, `tokens`, `ast`, `hir`, `mir`, `build`, `run`, `emit-ir`의 `--diagnostic-format json`은 소스 진단을 stderr에 한 줄당 JSON 객체 하나로 출력한다. 소스나 실행 진입점 오류 시 종료 코드는 1이고, `check` 성공 시 출력 없이 0으로 종료한다. 사용법 오류, 소스 위치가 없는 파일 읽기 오류, 외부 도구 오류는 일반 텍스트로 출력한다.
+`check`, `tokens`, `ast`, `hir`, `resolve`, `mir`, `build`, `run`, `emit-ir`의 `--diagnostic-format json`은 소스 진단을 stderr에 한 줄당 JSON 객체 하나로 출력한다. 소스나 실행 진입점 오류 시 종료 코드는 1이고, `check` 성공 시 출력 없이 0으로 종료한다. 사용법 오류, 소스 위치가 없는 파일 읽기 오류, 외부 도구 오류는 일반 텍스트로 출력한다.
 
 ```powershell
 cargo test -p nova-cli --offline --test cli json_diagnostics

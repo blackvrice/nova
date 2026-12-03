@@ -631,6 +631,71 @@ fn hir_shows_import_graph_and_stops_before_type_checking() {
 }
 
 #[test]
+fn resolve_shows_scope_imports_and_references_before_type_checking() {
+    let root = directory();
+    let source = root.join("main.nova");
+    std::fs::write(
+        root.join("helper.nova"),
+        "public struct Item{};public func value()->int{return 7}",
+    )
+    .unwrap();
+    std::fs::write(
+        &source,
+        r#"
+        use helper::value as alias
+        use helper::Item as Imported
+        func inspect(item:Imported)->bool{
+            let n=alias()
+            if true{let n=1;print("{n}")}
+            return n
+        }
+        "#,
+    )
+    .unwrap();
+    let inspect = |command: &str| {
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg(command)
+            .arg(&source)
+            .args(["--diagnostic-format", "json"])
+            .current_dir(&root)
+            .output()
+            .unwrap()
+    };
+    let resolved = inspect("resolve");
+    assert!(
+        resolved.status.success() && resolved.stderr.is_empty(),
+        "{resolved:?}"
+    );
+    let dump = String::from_utf8(resolved.stdout).unwrap();
+    assert!(dump.starts_with("nova-resolve v1\nscope 0 parent None"));
+    assert!(dump.contains("parent Some(ScopeId("));
+    assert!(dump.contains("import value \"alias\"") && dump.contains("import type \"Imported\""));
+    let locals: Vec<_> = dump
+        .lines()
+        .filter(|line| line.starts_with("def ") && line.contains("\"n\" Local("))
+        .map(|line| line.split_whitespace().nth(1).unwrap())
+        .collect();
+    assert_eq!(locals.len(), 2);
+    for id in locals {
+        assert!(dump.contains(&format!("Definition(DefId({id}))")), "{dump}");
+    }
+    assert_eq!(inspect("resolve").stdout, dump.as_bytes());
+    assert_eq!(inspect("check").status.code(), Some(1));
+
+    std::fs::write(&source, "func f()->int{return unknown}").unwrap();
+    let invalid = inspect("resolve");
+    assert_eq!(invalid.status.code(), Some(1), "{invalid:?}");
+    assert!(String::from_utf8(invalid.stdout)
+        .unwrap()
+        .lines()
+        .any(|line| line.starts_with("ref ") && line.ends_with(" Error")));
+    assert!(String::from_utf8(invalid.stderr)
+        .unwrap()
+        .starts_with(r#"{"code":"N2001","#));
+    assert!(!root.join("target").exists());
+}
+
+#[test]
 fn mir_shows_checked_control_flow_without_native_tools_or_main() {
     let root = directory();
     let source = root.join("choose.nova");

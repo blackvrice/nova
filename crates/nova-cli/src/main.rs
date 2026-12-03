@@ -14,11 +14,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 static DIRECTORY_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 const RUNTIME: &str = include_str!("../runtime/stage_a.rs");
 const DIAGNOSTIC_USAGE: &str = "[--diagnostic-format plain|json]";
-const COMMAND_USAGE: [(&str, &str); 8] = [
+const COMMAND_USAGE: [(&str, &str); 9] = [
     ("check", "nova check <file.nova>"),
     ("tokens", "nova tokens <file.nova> [--normalized]"),
     ("ast", "nova ast <file.nova>"),
     ("hir", "nova hir <file.nova>"),
+    ("resolve", "nova resolve <file.nova>"),
     ("mir", "nova mir <file.nova> [--format text|dot] [--function <name|module::name>]"),
     (
         "emit-ir",
@@ -60,7 +61,7 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
     }
     let command = args.first().ok_or((
         2,
-        "usage: nova check|tokens|ast|hir|mir|emit-ir|build|run <file.nova>\nSee nova --help for options."
+        "usage: nova check|tokens|ast|hir|resolve|mir|emit-ir|build|run <file.nova>\nSee nova --help for options."
             .into(),
     ))?;
     let command = command.to_str().ok_or((2, "invalid command".into()))?;
@@ -186,6 +187,17 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
     let (sources, hir) = load_hir(&source, source_root.as_deref(), diagnostic_format)?;
     if command == "hir" {
         write_stdout(&format!("root {}\n{}", hir.root().0, hir.dump()), "HIR")?;
+        return Ok(0);
+    }
+    if command == "resolve" {
+        let resolved = nova_resolve::resolve(&hir);
+        write_stdout(&resolved.dump_with_scopes(), "name resolution")?;
+        if !resolved.diagnostics.is_empty() {
+            return Err((
+                1,
+                render(&sources, &resolved.diagnostics, diagnostic_format)?,
+            ));
+        }
         return Ok(0);
     }
     let executable = ir_executable || matches!(command, "build" | "run");
