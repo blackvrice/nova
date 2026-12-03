@@ -253,6 +253,7 @@ pub fn validate(module: &Module) -> Vec<ValidationError> {
                 }
                 if let Rvalue::Update(Operand::Place(root), _, _)
                 | Rvalue::ArrayUpdate(root, _, _)
+                | Rvalue::ArrayUpdatePath(root, _, _)
                 | Rvalue::ArrayPush(root, _)
                 | Rvalue::ArrayReserve(root, _) = value
                 {
@@ -620,6 +621,20 @@ impl Validator<'_> {
             Rvalue::ArrayUpdate(array, index, value) => {
                 let receiver = self.place_type(body, *array);
                 let element = self.indexed_type(body, receiver, index);
+                let actual = self.operand_type(body, value);
+                self.same_type(element, actual);
+                receiver
+            }
+            Rvalue::ArrayUpdatePath(array, indices, value) => {
+                let receiver = self.place_type(body, *array);
+                if indices.len() < 2 {
+                    self.report(Violation::InvalidArguments);
+                }
+                let mut element = receiver;
+                for (index, source) in indices {
+                    self.check_source(body, *source);
+                    element = self.indexed_type(body, element, index);
+                }
                 let actual = self.operand_type(body, value);
                 self.same_type(element, actual);
                 receiver
@@ -1468,6 +1483,13 @@ impl Validator<'_> {
                     Rvalue::ArrayUpdate(array, index, value) => {
                         read(self, &state, &Operand::Place(*array), before);
                         read(self, &state, index, before);
+                        read(self, &state, value, before);
+                    }
+                    Rvalue::ArrayUpdatePath(array, indices, value) => {
+                        read(self, &state, &Operand::Place(*array), before);
+                        for (index, _) in indices {
+                            read(self, &state, index, before);
+                        }
                         read(self, &state, value, before);
                     }
                     Rvalue::ArrayPush(array, value) | Rvalue::ArrayReserve(array, value) => {

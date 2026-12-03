@@ -1035,7 +1035,11 @@ impl Builder<'_> {
                                 } else {
                                     work.push(Work::Expression(element));
                                 }
-                                work.push(Work::Expression(target.children[1]));
+                                let mut target = target;
+                                while target.kind == HirKind::Index {
+                                    work.push(Work::Expression(target.children[1]));
+                                    target = &self.hir.nodes()[target.children[0].0];
+                                }
                             } else if implicit_move(self.hir, self.resolved, self.checked, id)
                                 .is_none()
                             {
@@ -2030,12 +2034,13 @@ impl Builder<'_> {
                     let children = &self.hir.nodes()[id.0].children;
                     let mut root = children[0];
                     let target = &self.hir.nodes()[root.0];
-                    let index = if target.kind == HirKind::Index {
-                        root = target.children[0];
-                        Some(self.value(target.children[1])?)
-                    } else {
-                        None
-                    };
+                    let mut indices = vec![];
+                    while self.hir.nodes()[root.0].kind == HirKind::Index {
+                        let index = &self.hir.nodes()[root.0];
+                        indices.push((self.value(index.children[1])?, self.sources[root.0]));
+                        root = index.children[0];
+                    }
+                    indices.reverse();
                     let mut path = vec![];
                     while matches!(
                         self.hir.nodes()[root.0].kind,
@@ -2068,7 +2073,9 @@ impl Builder<'_> {
                     let rhs = self.value(children[1])?;
                     self.assign(
                         Place(local),
-                        if let Some(index) = index {
+                        if indices.len() > 1 {
+                            Rvalue::ArrayUpdatePath(Place(local), indices, rhs)
+                        } else if let Some((index, _)) = indices.pop() {
                             Rvalue::ArrayUpdate(Place(local), index, rhs)
                         } else if path.is_empty() {
                             Rvalue::Use(rhs)

@@ -205,7 +205,13 @@ impl Checker<'_> {
         {
             return;
         }
-        let receiver = index.children[0];
+        let mut receiver = target;
+        let mut pending = vec![value];
+        while self.module.nodes()[receiver.0].kind == HirKind::Index {
+            let children = &self.module.nodes()[receiver.0].children;
+            pending.push(children[1]);
+            receiver = children[0];
+        }
         let Some(nova_resolve::Resolution::Definition(owner)) =
             self.resolved.references[receiver.0]
         else {
@@ -215,7 +221,6 @@ impl Checker<'_> {
             return;
         }
         let origin = index.span;
-        let mut pending = vec![value, index.children[1]];
         while let Some(expression) = pending.pop() {
             let node = &self.module.nodes()[expression.0];
             if let Some(place) = self.ownership_write_place(expression) {

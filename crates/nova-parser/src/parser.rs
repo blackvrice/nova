@@ -886,10 +886,11 @@ impl<'a> Parser<'a> {
                     TokenKind::RightBracket => {
                         depth -= 1;
                         if depth == 0 {
-                            return self
-                                .tokens
-                                .get(at + offset + 1)
-                                .is_some_and(|t| t.kind == TokenKind::Symbol(Symbol::Equal));
+                            match self.tokens.get(at + offset + 1).map(|t| t.kind) {
+                                Some(TokenKind::LeftBracket) => {}
+                                Some(TokenKind::Symbol(Symbol::Equal)) => return true,
+                                _ => return false,
+                            }
                         }
                     }
                     TokenKind::Eof | TokenKind::RightBrace | TokenKind::Keyword(Keyword::Func) => {
@@ -1545,7 +1546,7 @@ impl<'a> Parser<'a> {
             TokenKind::Identifier if self.assignment_ahead() => {
                 self.bump();
                 let mut target = self.node(NodeKind::Name, start, vec![]);
-                if self.kind() == TokenKind::LeftBracket {
+                while self.kind() == TokenKind::LeftBracket {
                     target = self.index_expression(target);
                 }
                 while self.kind() == TokenKind::Dot {

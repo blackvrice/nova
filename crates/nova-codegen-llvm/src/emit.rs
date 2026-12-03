@@ -269,6 +269,17 @@ impl Emitter<'_> {
         let (Type::Array(element), array) = self.operand(body, array) else {
             unreachable!("verified Array operand")
         };
+        self.array_index_value(body, element, array, index, source)
+    }
+
+    fn array_index_value(
+        &mut self,
+        body: &Body,
+        element: nova_types::TypeId,
+        array: String,
+        index: &Operand,
+        source: SourceInfo,
+    ) -> (Type, String, String) {
         let (index_type, index) = self.operand(body, index);
         let kind = index_type.integer().expect("verified index");
         let index = if kind.bits() == 64 {
@@ -286,6 +297,42 @@ impl Emitter<'_> {
             .array_element(element)
             .expect("verified array element");
         (ty_, array, index)
+    }
+
+    fn array_update_path(
+        &mut self,
+        body: &Body,
+        receiver: Place,
+        indices: &[(Operand, SourceInfo)],
+        value: &Operand,
+    ) {
+        let (_, value) = self.operand(body, value);
+        let mut array_type = body.locals[receiver.0 .0].ty;
+        let mut pointer = format!("%p{}", receiver.0 .0);
+        for (index, source) in indices {
+            let Type::Array(element) = array_type else {
+                unreachable!("verified indexed assignment path");
+            };
+            let array = self.instruction(format!("load %Array, ptr {pointer}"));
+            let (element_type, array, index) =
+                self.array_index_value(body, element, array, index, *source);
+            let llvm = ty(element_type);
+            let length = self.instruction(format!("extractvalue %Array {array}, 1"));
+            let capacity = self.instruction(format!("extractvalue %Array {array}, 2"));
+            let handle =
+                self.array_write_handle(&array, &length, &capacity, &capacity, &llvm, *source);
+            let updated = self.instruction(format!("insertvalue %Array {array}, ptr {handle}, 0"));
+            self.line(format!("store %Array {updated}, ptr {pointer}"));
+            pointer = self.array_slot(&handle, &index, &llvm);
+            array_type = element_type;
+        }
+        if matches!(array_type, Type::Array(_)) {
+            self.retain_array(&value);
+            let old = self.instruction(format!("load %Array, ptr {pointer}"));
+            let old_handle = self.instruction(format!("extractvalue %Array {old}, 0"));
+            self.line(format!("call void @nova_array_release(ptr {old_handle})"));
+        }
+        self.line(format!("store {} {value}, ptr {pointer}", ty(array_type)));
     }
 
     fn array_slot(&mut self, handle: &str, index: &str, llvm: &str) -> String {
@@ -885,36 +932,16 @@ impl Emitter<'_> {
                         Some(self.checked_index(body, array, index, statement.source))
                     }
                     Rvalue::ArrayUpdate(receiver, index, value) => {
-                        let (element, array, index) = self.array_index(
+                        self.array_update_path(
                             body,
-                            &Operand::Place(*receiver),
-                            index,
-                            statement.source,
+                            *receiver,
+                            &[(index.clone(), statement.source)],
+                            value,
                         );
-                        let (_, value) = self.operand(body, value);
-                        let llvm = ty(element);
-                        let length = self.instruction(format!("extractvalue %Array {array}, 1"));
-                        let capacity = self.instruction(format!("extractvalue %Array {array}, 2"));
-                        let handle = self.array_write_handle(
-                            &array,
-                            &length,
-                            &capacity,
-                            &capacity,
-                            &llvm,
-                            statement.source,
-                        );
-                        let slot = self.array_slot(&handle, &index, &llvm);
-                        if matches!(element, Type::Array(_)) {
-                            self.retain_array(&value);
-                            let old = self.instruction(format!("load %Array, ptr {slot}"));
-                            let old_handle =
-                                self.instruction(format!("extractvalue %Array {old}, 0"));
-                            self.line(format!("call void @nova_array_release(ptr {old_handle})"));
-                        }
-                        self.line(format!("store {llvm} {value}, ptr {slot}"));
-                        let result = self
-                            .instruction(format!("insertvalue %Array {array}, ptr {handle}, 0"));
-                        self.line(format!("store %Array {result}, ptr %p{}", destination.0));
+                        None
+                    }
+                    Rvalue::ArrayUpdatePath(receiver, indices, value) => {
+                        self.array_update_path(body, *receiver, indices, value);
                         None
                     }
                     Rvalue::ArrayLength(array) | Rvalue::ArrayCapacity(array) => {

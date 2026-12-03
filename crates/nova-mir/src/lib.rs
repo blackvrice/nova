@@ -154,6 +154,7 @@ pub enum Rvalue {
     CheckedIndex(Operand, Operand),
     /// Replace a Copy element in the array owned by the assignment destination.
     ArrayUpdate(Place, Operand, Operand),
+    ArrayUpdatePath(Place, Vec<(Operand, SourceInfo)>, Operand),
     ArrayLength(Operand),
     ArrayCapacity(Operand),
     /// Append an evaluated Copy element to the destination array.
