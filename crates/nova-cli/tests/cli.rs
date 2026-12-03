@@ -826,6 +826,42 @@ fn take_call_rejects_a_move_through_an_active_argument_loan() {
 }
 
 #[test]
+fn read_array_parameters_cannot_be_consumed_as_owned_values() {
+    let root = directory();
+    let path = root.join("read-array.nova");
+    let check = |source| {
+        std::fs::write(&path, source).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("check")
+            .arg(&path)
+            .args(["--diagnostic-format", "json"])
+            .output()
+            .unwrap()
+    };
+    for (source, code) in [
+        ("func f(a:Array<int>){let moved=take (a)}", "N4201"),
+        ("func f(a:Array<int>){let moved=(a)}", "N4201"),
+        ("func f(a:Array<int>){var b=[1];b=(a)}", "N4201"),
+        ("func f(a:Array<int>)->Array<int>{return (a)}", "N4202"),
+    ] {
+        let result = check(source);
+        assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
+        let stderr = String::from_utf8(result.stderr).unwrap();
+        assert!(
+            stderr.contains(code) && stderr.contains("borrow starts here"),
+            "{stderr}"
+        );
+    }
+    for source in [
+        "func f(a:Array<int>)->Array<int>{let n=a[0];return a.clone()}",
+        "func f(take a:Array<int>)->Array<int>{let b=(a);return b}",
+    ] {
+        let result = check(source);
+        assert!(result.status.success(), "{source}: {result:?}");
+    }
+}
+
+#[test]
 fn array_clone_keeps_the_source_initialized_and_checks_arity() {
     let root = directory();
     let path = root.join("clone.nova");
@@ -923,7 +959,7 @@ fn mir_cleans_arrays_on_try_error_and_transfers_array_returns() {
         &path,
         r#"func failure()->Result<int,int>{return Result::Error(8)}
 func early(a:Array<int>)->Result<int,int>{let b=[3];let n=try failure();return Result::Success(a[0]+b[0]+n)}
-func transfer(a:Array<int>)->Array<int>{return a}"#,
+func transfer(take a:Array<int>)->Array<int>{return a}"#,
     )
     .unwrap();
     let result = Command::new(env!("CARGO_BIN_EXE_nova"))

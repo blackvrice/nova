@@ -157,6 +157,46 @@ impl Checker<'_> {
         false
     }
 
+    pub(super) fn check_read_array_move(&mut self, value: HirId, returning: bool) -> bool {
+        if !matches!(self.ty(self.result.type_table[value.0]), Type::Array(_)) {
+            return false;
+        }
+        let place = self.module.ungroup(value);
+        let Some(nova_resolve::Resolution::Definition(owner)) = self.resolved.references[place.0]
+        else {
+            return false;
+        };
+        let nova_resolve::DefinitionKind::Parameter(parameter) =
+            self.resolved.definitions[owner.0].kind
+        else {
+            return false;
+        };
+        if !matches!(
+            self.module.nodes()[parameter.0].kind,
+            HirKind::Parameter { take: None, .. }
+        ) {
+            return false;
+        }
+        let (code, message) = if returning {
+            (
+                4202,
+                "cannot return a borrowed array as owned; clone it or use a take parameter",
+            )
+        } else {
+            (
+                4201,
+                "cannot move a borrowed array; clone it or use a take parameter",
+            )
+        };
+        self.report(
+            code,
+            self.module.nodes()[value.0].span,
+            message,
+            self.resolved.definitions[owner.0].span,
+        );
+        true
+    }
+
     pub(super) fn check_array_update_loan(&mut self, target: HirId, value: HirId) {
         let index = &self.module.nodes()[target.0];
         if index.kind != HirKind::Index

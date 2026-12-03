@@ -589,7 +589,7 @@ impl Checker<'_> {
                     span,
                     message: match code {
                         4103 => "owner of the selected part",
-                        4201 => "borrow starts here",
+                        4201 | 4202 => "borrow starts here",
                         _ => "expected type or declaration here",
                     }
                     .into(),
@@ -1634,7 +1634,7 @@ impl Checker<'_> {
                 let local = matches!(self.resolved.references[self.module.ungroup(target).0], Some(Resolution::Definition(def))
                     if matches!(self.resolved.definitions[def.0].kind, DefinitionKind::Local(_) | DefinitionKind::Parameter(_))
                         && !self.resolved.definitions[def.0].constant);
-                if ty == Type::Error {
+                if ty == Type::Error || self.check_read_array_move(target, false) {
                     self.set(id, Type::Error);
                 } else if local && matches!(ty, Type::Array(_) | Type::String) {
                     self.set(id, ty);
@@ -1759,7 +1759,10 @@ impl Checker<'_> {
                         None
                     },
                 );
-                let ty = if mismatch || self.ty(inferred) == Type::Error {
+                let ty = if mismatch
+                    || self.ty(inferred) == Type::Error
+                    || (!*constant && self.check_read_array_move(value, false))
+                {
                     self.result.types.intern(Type::Error)
                 } else {
                     declared
@@ -1813,7 +1816,9 @@ impl Checker<'_> {
             HirKind::Return => {
                 self.flow[id.0] = Flow::Return;
                 if let Some(&value) = node.children.first() {
-                    self.mismatch(value, context.return_type, context.return_span);
+                    if !self.mismatch(value, context.return_type, context.return_span) {
+                        self.check_read_array_move(value, true);
+                    }
                 } else if !matches!(self.ty(context.return_type), Type::Unit | Type::Error) {
                     self.report(
                         3002,
@@ -1826,6 +1831,12 @@ impl Checker<'_> {
             }
             HirKind::Assignment => {
                 self.check_array_update_loan(node.children[0], node.children[1]);
+                if matches!(
+                    self.module.nodes()[node.children[0].0].kind,
+                    HirKind::Name(_)
+                ) {
+                    self.check_read_array_move(node.children[1], false);
+                }
                 self.set(id, Type::Unit);
             }
             HirKind::Array => self.finish_array(id, context.expected, context.expected_span),
