@@ -851,7 +851,20 @@ impl Builder<'_> {
         }
         Ok(())
     }
-    fn end(&mut self, kind: TerminatorKind, id: HirId) -> Result<(), LoweringError> {
+    fn end(&mut self, mut kind: TerminatorKind, id: HirId) -> Result<(), LoweringError> {
+        if let TerminatorKind::Return(value) = &mut kind {
+            if let Operand::Place(source) = *value {
+                let ty = self.body.locals[source.0 .0].ty;
+                if matches!(ty, Type::Array(_)) {
+                    // The return slot transfers its reference to the caller.
+                    let returned = self.temporary(ty, id);
+                    self.scoped_arrays.pop();
+                    self.assign(returned, Rvalue::Take(source), id)?;
+                    *value = Operand::Place(returned);
+                }
+            }
+            self.drop_arrays_since(0, id)?;
+        }
         let block = self.current.take().ok_or(LoweringError::InvalidAnalysis)?;
         self.body.blocks[block.0].terminator = Some(Terminator {
             kind,

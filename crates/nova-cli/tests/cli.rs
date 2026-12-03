@@ -721,6 +721,41 @@ fn mir_drops_loop_arrays_in_reverse_order_on_each_scope_exit() {
 }
 
 #[test]
+fn mir_cleans_arrays_on_try_error_and_transfers_array_returns() {
+    let root = directory();
+    let path = root.join("return-drop.nova");
+    std::fs::write(
+        &path,
+        r#"func failure()->Result<int,int>{return Result::Error(8)}
+func early(a:Array<int>)->Result<int,int>{let b=[3];let n=try failure();return Result::Success(a[0]+b[0]+n)}
+func transfer(a:Array<int>)->Array<int>{return a}"#,
+    )
+    .unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_nova"))
+        .arg("mir")
+        .arg(path)
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    let dump = String::from_utf8(result.stdout).unwrap();
+    let error_block = dump
+        .split("\n  bb")
+        .find(|block| {
+            block
+                .lines()
+                .any(|line| line.contains("EnumPayload") && line.contains("index: 1"))
+                && block.contains("kind: Return")
+        })
+        .expect("try error block");
+    assert_eq!(error_block.matches("DropArray(").count(), 3, "{dump}");
+    let transfer = dump.rsplit_once("\nbody ").unwrap().1;
+    let take = transfer.find("Take(").unwrap();
+    let drop = transfer.find("DropArray(").unwrap();
+    let returned = transfer.find("kind: Return").unwrap();
+    assert!(take < drop && drop < returned, "{transfer}");
+}
+
+#[test]
 fn array_syntax_can_be_inspected_before_the_execution_gate() {
     let root = directory();
     let source = root.join("array.nova");

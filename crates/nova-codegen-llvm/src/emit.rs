@@ -1215,19 +1215,7 @@ impl Emitter<'_> {
                     ));
                 }
                 TerminatorKind::Return(value) => {
-                    let array_return = matches!(signature.return_type, Type::Array(_)).then(|| {
-                        let (_, value) = self.operand(body, value);
-                        self.retain_array(&value);
-                        value
-                    });
-                    for (index, local) in body.locals.iter().enumerate().rev() {
-                        if matches!(local.ty, Type::Array(_)) {
-                            self.release_array_local(index);
-                        }
-                    }
-                    if let Some(value) = array_return {
-                        self.line(format!("ret %Array {value}"));
-                    } else if signature.return_type.aggregate().is_some() {
+                    if signature.return_type.aggregate().is_some() {
                         let (t, v) = self.operand(body, value);
                         self.line(format!("store {} {v}, ptr %out", ty(t)));
                         self.line("ret void");

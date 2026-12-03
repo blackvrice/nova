@@ -120,7 +120,21 @@ fn array_scope_exits_preserve_transferred_and_returned_values() {
     if value[0]==3 {let result=[9];return result}
     return value
 }
-func main(){let result=samples();print("{result[0]}")}"#;
+func failure()->Result<int,int>{return Result::Error(8)}
+func early(values:Array<int>)->Result<int,int>{
+    let local=[3]
+    let n=try failure()
+    return Result::Success(values[0]+local[0]+n)
+}
+func transfer(values:Array<int>)->Array<int>{return values}
+func main(){
+    let original=samples()
+    let result=transfer(original)
+    match early(result){
+        Result::Success(n)=>{print("unexpected {n}")}
+        Result::Error(n)=>{print("{original[0]}/{result[0]}/{n}")}
+    }
+}"#;
     for profile in ["debug", "release"] {
         let result = program_profile(source, profile);
         assert!(
@@ -128,7 +142,7 @@ func main(){let result=samples();print("{result[0]}")}"#;
             "{}",
             String::from_utf8_lossy(&result.stderr)
         );
-        assert_eq!(result.stdout, b"9\n");
+        assert_eq!(result.stdout, b"9/9/8\n");
         assert!(result.stderr.is_empty());
     }
 }
