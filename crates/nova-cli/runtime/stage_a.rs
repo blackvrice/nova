@@ -150,7 +150,8 @@ pub unsafe extern "C" fn nova_array_release(handle: *mut u8) {
     }
 }
 
-/// Safety: the handle and counts describe a live Copy array. The caller transfers
+/// Safety: the handle and counts describe a live array. Nested arrays may only
+/// be detached at the same length and capacity. The caller transfers
 /// one reference and gets back the sole reference to storage of the new capacity.
 #[no_mangle]
 pub unsafe extern "C" fn nova_array_prepare_write(
@@ -172,7 +173,11 @@ pub unsafe extern "C" fn nova_array_prepare_write(
     {
         return handle;
     }
-    let copy = nova_array_new(new_capacity, stride, file, start, end);
+    let nested = !handle.is_null()
+        && unsafe { &*handle.cast::<ArrayAllocation>() }
+            .nested
+            .is_some();
+    let copy = allocate_array(new_capacity, stride, nested, file, start, end);
     let initialized = length
         .checked_mul(stride)
         .and_then(|n| usize::try_from(n).ok())
@@ -184,6 +189,13 @@ pub unsafe extern "C" fn nova_array_prepare_write(
                 nova_array_data(copy),
                 initialized,
             );
+        }
+        if nested {
+            let data = nova_array_data(copy);
+            for index in 0..length as usize {
+                let child = data.add(index * stride as usize).cast::<*mut u8>().read();
+                nova_array_retain(child);
+            }
         }
         nova_array_release(handle);
     }

@@ -127,6 +127,12 @@ func main(){
         retained=(deep[0][0]).clone()
     }
     print("{retained[0]}/{retained[1]}")
+    var changed=[[5],[6]]
+    let previous=changed.clone()
+    let replacement=[9]
+    changed[0]=(replacement)
+    changed[1]=[10]
+    print("{changed[0][0]}/{changed[1][0]}/{previous[0][0]}/{previous[1][0]}")
 }"#;
     for profile in ["debug", "release"] {
         let result = program_profile(source, profile);
@@ -135,7 +141,7 @@ func main(){
             "{}",
             String::from_utf8_lossy(&result.stderr)
         );
-        assert_eq!(result.stdout, b"2\n3/2/2/1\n7/8\n");
+        assert_eq!(result.stdout, b"2\n3/2/2/1\n7/8\n9/10/5/6\n");
         assert!(result.stderr.is_empty());
         for (expression, failed_index) in [("a[1][0]", "a[1]"), ("a[0][1]", "a[0][1]")] {
             let source = format!("func main(){{let a=[[4]];let n={expression};print(\"after\")}}");

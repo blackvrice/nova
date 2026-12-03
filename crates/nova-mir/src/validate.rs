@@ -581,7 +581,6 @@ impl Validator<'_> {
         body: &Body,
         receiver: Option<Type>,
         index: &Operand,
-        allow_array: bool,
     ) -> Option<Type> {
         if self
             .operand_type(body, index)
@@ -594,7 +593,7 @@ impl Validator<'_> {
             Some(Type::Array(element)) => self.module.array_element(element),
             _ => None,
         }
-        .filter(|ty| ty.is_copy_value() || (allow_array && matches!(ty, Type::Array(_))));
+        .filter(|ty| ty.is_copy_value() || matches!(ty, Type::Array(_)));
         if element.is_none() {
             self.report(Violation::InvalidType);
         }
@@ -616,11 +615,11 @@ impl Validator<'_> {
             }
             Rvalue::CheckedIndex(array, index) => {
                 let receiver = self.operand_type(body, array);
-                self.indexed_type(body, receiver, index, true)
+                self.indexed_type(body, receiver, index)
             }
             Rvalue::ArrayUpdate(array, index, value) => {
                 let receiver = self.place_type(body, *array);
-                let element = self.indexed_type(body, receiver, index, false);
+                let element = self.indexed_type(body, receiver, index);
                 let actual = self.operand_type(body, value);
                 self.same_type(element, actual);
                 receiver

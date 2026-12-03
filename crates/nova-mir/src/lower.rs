@@ -135,6 +135,17 @@ pub fn lower(
             array_element_move(hir, resolved, checked, child).map(|(_, def)| def.0)
         }));
     }
+    for node in hir
+        .nodes()
+        .iter()
+        .filter(|node| node.kind == HirKind::Assignment)
+    {
+        if hir.nodes()[node.children[0].0].kind == HirKind::Index {
+            taken_definitions.extend(
+                array_element_move(hir, resolved, checked, node.children[1]).map(|(_, def)| def.0),
+            );
+        }
+    }
     let mut array_source = None;
     let mut unsupported_array_source = None;
     let mut array_elements = BTreeMap::new();
@@ -1007,12 +1018,28 @@ impl Builder<'_> {
                         }
                         HirKind::Assignment => {
                             work.push(Work::Assignment(id));
-                            if implicit_move(self.hir, self.resolved, self.checked, id).is_none() {
-                                work.push(Work::Expression(node.children[1]));
-                            }
                             let target = &self.hir.nodes()[node.children[0].0];
+                            let element = node.children[1];
                             if target.kind == HirKind::Index {
+                                if let Some((source, definition)) = array_element_move(
+                                    self.hir,
+                                    self.resolved,
+                                    self.checked,
+                                    element,
+                                ) {
+                                    work.push(Work::MoveArrayElement {
+                                        element,
+                                        source,
+                                        definition,
+                                    });
+                                } else {
+                                    work.push(Work::Expression(element));
+                                }
                                 work.push(Work::Expression(target.children[1]));
+                            } else if implicit_move(self.hir, self.resolved, self.checked, id)
+                                .is_none()
+                            {
+                                work.push(Work::Expression(element));
                             }
                         }
                         HirKind::While => {

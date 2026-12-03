@@ -904,6 +904,13 @@ impl Emitter<'_> {
                             statement.source,
                         );
                         let slot = self.array_slot(&handle, &index, &llvm);
+                        if matches!(element, Type::Array(_)) {
+                            self.retain_array(&value);
+                            let old = self.instruction(format!("load %Array, ptr {slot}"));
+                            let old_handle =
+                                self.instruction(format!("extractvalue %Array {old}, 0"));
+                            self.line(format!("call void @nova_array_release(ptr {old_handle})"));
+                        }
                         self.line(format!("store {llvm} {value}, ptr {slot}"));
                         let result = self
                             .instruction(format!("insertvalue %Array {array}, ptr {handle}, 0"));

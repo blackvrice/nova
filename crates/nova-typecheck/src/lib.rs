@@ -1125,6 +1125,7 @@ impl Checker<'_> {
                 }
                 HirKind::Assignment => {
                     let target = node.children[0];
+                    self.mark_nested_read(target);
                     pending.push(Work::AssignmentValue(id, context));
                     pending.push(Work::Enter(
                         target,
@@ -1844,7 +1845,7 @@ impl Checker<'_> {
                 self.check_array_update_loan(node.children[0], node.children[1]);
                 if matches!(
                     self.module.nodes()[node.children[0].0].kind,
-                    HirKind::Name(_)
+                    HirKind::Name(_) | HirKind::Index
                 ) {
                     self.check_read_array_move(node.children[1], false);
                 }
