@@ -1,0 +1,15 @@
+func main(){
+    var values=[4,8]
+    let before=values
+    match values.pop(){
+        Option::Some(last)=>{print("{last}")}
+        none=>{print("unexpected")}
+    }
+    values.push(9)
+    print("{before[1]}/{values[1]}/{values.capacity()}")
+    var empty:Array<int>=[]
+    match empty.pop(){
+        Option::Some(last)=>{print("{last}")}
+        none=>{print("empty")}
+    }
+}

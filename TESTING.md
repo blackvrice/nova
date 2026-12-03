@@ -18,6 +18,7 @@ cargo test -p nova-cli --offline --test native array_ -- --ignored
 cargo run -p nova-cli --offline -- run examples/arrays.nova
 cargo run -p nova-cli --offline -- run examples/array_growth.nova
 cargo run -p nova-cli --offline -- run examples/array_reserve.nova
+cargo run -p nova-cli --offline -- run examples/array_pop.nova
 ```
 
 ## 정수 범위 패턴

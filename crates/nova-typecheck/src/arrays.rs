@@ -1,7 +1,7 @@
 use crate::Checker;
 use nova_hir::{HirId, HirKind, SymbolId};
 use nova_source::Span;
-use nova_types::{IntKind, Type, TypeId};
+use nova_types::{IntKind, SumFamily, SumKey, Type, TypeId};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ArrayMethod {
@@ -9,9 +9,13 @@ pub enum ArrayMethod {
     Capacity,
     Push,
     Reserve,
+    Pop,
 }
 impl ArrayMethod {
     pub fn mutates(self) -> bool {
+        matches!(self, Self::Push | Self::Reserve | Self::Pop)
+    }
+    pub fn takes_argument(self) -> bool {
         matches!(self, Self::Push | Self::Reserve)
     }
 }
@@ -29,6 +33,7 @@ impl Checker<'_> {
             Some("capacity") => ArrayMethod::Capacity,
             Some("push") => ArrayMethod::Push,
             Some("reserve") => ArrayMethod::Reserve,
+            Some("pop") => ArrayMethod::Pop,
             _ => {
                 self.report(2001, span, "unknown Array method", None);
                 self.set(id, Type::Error);
@@ -48,7 +53,7 @@ impl Checker<'_> {
         let node = &self.module.nodes()[id.0];
         let method = self.result.array_methods[node.children[0].0].expect("checked Array method");
         let args = &node.children[1..];
-        if args.len() != usize::from(method.mutates()) {
+        if args.len() != usize::from(method.takes_argument()) {
             self.report(
                 2201,
                 node.span,
@@ -66,10 +71,12 @@ impl Checker<'_> {
         let element = self
             .array_element(Some(self.result.type_table[receiver.0]))
             .expect("Array receiver");
-        let valid = if matches!(
-            self.module.nodes()[args[0].0].kind,
-            HirKind::NamedArgument { .. }
-        ) {
+        let valid = if args.first().is_some_and(|arg| {
+            matches!(
+                self.module.nodes()[arg.0].kind,
+                HirKind::NamedArgument { .. }
+            )
+        }) {
             self.report(
                 1102,
                 self.module.nodes()[args[0].0].span,
@@ -95,9 +102,25 @@ impl Checker<'_> {
             false
         } else {
             self.assignment_target(receiver)
-                && self.ty(self.result.type_table[args[0].0]) != Type::Error
+                && args.first().map_or(true, |arg| {
+                    self.ty(self.result.type_table[arg.0]) != Type::Error
+                })
         };
-        self.set(id, if valid { Type::Unit } else { Type::Error });
+        let ty = if !valid {
+            Type::Error
+        } else if method == ArrayMethod::Pop {
+            self.intern_sum(
+                id,
+                SumKey {
+                    family: SumFamily::Option,
+                    arguments: vec![self.ty(element)],
+                },
+                true,
+            )
+        } else {
+            Type::Unit
+        };
+        self.set(id, ty);
     }
 
     pub(super) fn array_type_syntax(&mut self, id: HirId) -> Option<Type> {

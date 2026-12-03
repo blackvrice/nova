@@ -3240,6 +3240,8 @@ fn array_growth_mir_keeps_queries_and_push_distinct() {
     assert_eq!(dump.matches("ArrayPush(").count(), 6);
     let reserve = pass(include_str!("../../../examples/array_reserve.nova"));
     assert_eq!(reserve.dump().matches("ArrayReserve(").count(), 3);
+    let pop = pass(include_str!("../../../examples/array_pop.nova"));
+    assert_eq!(pop.dump().matches("ArrayPop(").count(), 2);
 }
 
 #[test]

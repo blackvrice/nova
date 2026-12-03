@@ -32,6 +32,8 @@ Copy 원소를 담는 배열을 `[1, 2]`처럼 만들고 `values[0]`으로 읽�
 
 `values.reserve(additional)`은 현재 길이에 `additional`을 더한 만큼의 용량을 확보합니다. 배열 길이와 기존 원소는 그대로입니다. [예제](examples/array_reserve.nova)
 
+가변 지역 배열의 `values.pop()`은 마지막 원소를 제거하고 `Option<T>`로 반환합니다. 배열이 비어 있으면 `none`을 반환합니다. [예제](examples/array_pop.nova)
+
 `let (_) = expression`은 초기화 식을 평가하고 그 결과를 버립니다. 구조 분해 안에서 `(_)`나 `field: (_)`로 표시한 필드는 따로 읽지 않습니다.
 
 - `nova-core-ids`: 데이터베이스 내에서 안정적인 정수 `FileId`.

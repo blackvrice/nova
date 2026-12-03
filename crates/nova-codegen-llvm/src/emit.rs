@@ -916,6 +916,46 @@ impl Emitter<'_> {
                         self.array_reserve(body, *receiver, additional, statement.source);
                         None
                     }
+                    Rvalue::ArrayPop(receiver, option) => {
+                        let (Type::Array(element), array) =
+                            self.operand(body, &Operand::Place(*receiver))
+                        else {
+                            unreachable!("verified Array operand")
+                        };
+                        let length = self.instruction(format!("extractvalue %Array {array}, 1"));
+                        let empty = self.instruction(format!("icmp eq i64 {length}, 0"));
+                        let label = self.next();
+                        self.line(format!(
+                            "br i1 {empty}, label %pop.empty.{label}, label %pop.some.{label}"
+                        ));
+                        let variant = |index| nova_types::VariantId {
+                            enumeration: *option,
+                            index,
+                        };
+                        let sum = ty(Type::Enum(*option));
+                        let _ = writeln!(self.output, "pop.empty.{label}:");
+                        let none = self.enum_value(variant(1), vec![]);
+                        self.line(format!("store {sum} {none}, ptr %p{}", destination.0));
+                        self.line(format!("br label %pop.done.{label}"));
+                        let _ = writeln!(self.output, "pop.some.{label}:");
+                        let last = self.instruction(format!("sub i64 {length}, 1"));
+                        let element = self
+                            .mir
+                            .array_element(element)
+                            .expect("verified element type");
+                        let llvm = ty(element);
+                        let handle = self.instruction(format!("extractvalue %Array {array}, 0"));
+                        let slot = self.array_slot(&handle, &last, &llvm);
+                        let value = self.instruction(format!("load {llvm}, ptr {slot}"));
+                        let shortened =
+                            self.instruction(format!("insertvalue %Array {array}, i64 {last}, 1"));
+                        self.line(format!("store %Array {shortened}, ptr %p{}", receiver.0 .0));
+                        let some = self.enum_value(variant(0), vec![(element, value)]);
+                        self.line(format!("store {sum} {some}, ptr %p{}", destination.0));
+                        self.line(format!("br label %pop.done.{label}"));
+                        let _ = writeln!(self.output, "pop.done.{label}:");
+                        None
+                    }
                     Rvalue::Use(value) => Some(self.operand(body, value)),
                     Rvalue::Unary(op, value) => {
                         let (type_, value) = self.operand(body, value);

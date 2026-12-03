@@ -150,6 +150,8 @@ pub enum Rvalue {
     /// Append an evaluated Copy element to the destination array.
     ArrayPush(Place, Operand),
     ArrayReserve(Place, Operand),
+    /// Shorten an array and return its last Copy element as an Option.
+    ArrayPop(Place, nova_types::EnumId),
     Project(Operand, FieldId),
     /// Whole-root reconstruction through a checked mutable field path.
     Update(Operand, Vec<FieldId>, Operand),

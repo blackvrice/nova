@@ -1206,9 +1206,9 @@ impl Builder<'_> {
                             // Callee identity is statically resolved; it is not a function value.
                             work.push(Work::FinishExpression(id));
                             if let Some(method) = self.checked.array_methods[node.children[0].0] {
-                                if method.mutates() {
+                                if method.takes_argument() {
                                     work.push(Work::Expression(node.children[1]));
-                                } else {
+                                } else if !method.mutates() {
                                     work.push(Work::Expression(
                                         self.hir.nodes()[node.children[0].0].children[0],
                                     ));
@@ -1501,7 +1501,9 @@ impl Builder<'_> {
                                 ArrayMethod::Capacity => {
                                     Rvalue::ArrayCapacity(self.value(receiver)?)
                                 }
-                                method @ (ArrayMethod::Push | ArrayMethod::Reserve) => {
+                                method @ (ArrayMethod::Push
+                                | ArrayMethod::Reserve
+                                | ArrayMethod::Pop) => {
                                     let Some(Resolution::Definition(definition)) =
                                         self.resolved.references[receiver.0]
                                     else {
@@ -1513,6 +1515,21 @@ impl Builder<'_> {
                                             .get(&definition.0)
                                             .ok_or(LoweringError::InvalidAnalysis)?,
                                     );
+                                    if method == ArrayMethod::Pop {
+                                        let Some(Type::Enum(option)) =
+                                            self.checked.types.get(self.checked.type_table[id.0])
+                                        else {
+                                            return Err(LoweringError::InvalidAnalysis);
+                                        };
+                                        let destination = Place(self.local(id, None)?);
+                                        self.assign(
+                                            destination,
+                                            Rvalue::ArrayPop(place, option),
+                                            id,
+                                        )?;
+                                        self.values[id.0] = Some(Operand::Place(destination));
+                                        continue;
+                                    }
                                     let argument = self.value(node.children[1])?;
                                     let value = if method == ArrayMethod::Push {
                                         Rvalue::ArrayPush(place, argument)

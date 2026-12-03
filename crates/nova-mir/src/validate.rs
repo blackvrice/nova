@@ -261,6 +261,16 @@ pub fn validate(module: &Module) -> Vec<ValidationError> {
                         validator.report(Violation::InvalidLocal);
                     }
                 }
+                if let Rvalue::ArrayPop(root, _) = value {
+                    if !body
+                        .locals
+                        .get(root.0 .0)
+                        .and_then(|local| local.definition)
+                        .is_some_and(|def| module.mutable_definitions.contains(&def.0))
+                    {
+                        validator.report(Violation::InvalidLocal);
+                    }
+                }
                 let key = statement.source.hir.0;
                 match value {
                     Rvalue::Enum(v, _)
@@ -604,6 +614,22 @@ impl Validator<'_> {
                     self.report(Violation::InvalidType);
                 }
                 Some(Type::UInt64)
+            }
+            Rvalue::ArrayPop(array, option) => {
+                let element = match self.place_type(body, *array) {
+                    Some(Type::Array(element)) => self.module.array_element(element),
+                    _ => None,
+                };
+                if !element.is_some_and(|element| {
+                    element.is_copy_value()
+                        && self.module.sums.get(option).is_some_and(|key| {
+                            key.family == nova_types::SumFamily::Option
+                                && key.arguments == [element]
+                        })
+                }) {
+                    self.report(Violation::InvalidType);
+                }
+                Some(Type::Enum(*option))
             }
             Rvalue::ArrayPush(array, argument) | Rvalue::ArrayReserve(array, argument) => {
                 let receiver = self.place_type(body, *array);
@@ -1372,6 +1398,7 @@ impl Validator<'_> {
                         self.read(&state, &Operand::Place(*array));
                         self.read(&state, value);
                     }
+                    Rvalue::ArrayPop(array, _) => self.read(&state, &Operand::Place(*array)),
                     Rvalue::Enum(_, parts)
                     | Rvalue::Aggregate(_, parts)
                     | Rvalue::Array(_, parts)
