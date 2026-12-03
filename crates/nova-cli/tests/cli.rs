@@ -693,6 +693,57 @@ fn mir_shows_checked_control_flow_without_native_tools_or_main() {
 }
 
 #[test]
+fn mir_dot_outputs_labeled_edges_and_preserves_the_default_text_dump() {
+    let root = directory();
+    let source = root.join("flow.nova");
+    std::fs::write(
+        &source,
+        r#"
+        enum Choice{Empty;Number(int)}
+        func pick(v:Choice)->int{match v{Choice::Empty=>{return 0},Choice::Number(n)=>{return n}}}
+        func relay(r:Result<int,bool>)->Result<int,bool>{let n=try r;return Result::Success(n)}
+        func select(flag:bool)->int{if flag{return pick(Choice::Empty)}return 0}
+        "#,
+    )
+    .unwrap();
+    let mir = |options: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("mir")
+            .arg(&source)
+            .args(options)
+            .current_dir(&root)
+            .output()
+            .unwrap()
+    };
+    let output = mir(&["--format", "dot"]);
+    assert!(
+        output.status.success() && output.stderr.is_empty(),
+        "{output:?}"
+    );
+    let dot = String::from_utf8(output.stdout).unwrap();
+    assert!(dot.starts_with("digraph nova_mir {\n") && dot.ends_with("}\n"));
+    assert_eq!(dot.matches("subgraph cluster_").count(), 3);
+    assert_eq!(dot.matches("shape=doubleoctagon").count(), 3);
+    for label in ["true", "false", "success", "error", "continue"] {
+        assert!(dot.contains(&format!("[label=\"{label}\"]")), "{dot}");
+    }
+    assert_eq!(dot.matches("[label=\"Variant(").count(), 2, "{dot}");
+    for line in dot.lines().filter(|line| line.contains(" -> ")) {
+        let mut words = line.split_whitespace();
+        let from = words.next().unwrap();
+        let to = words.nth(1).unwrap();
+        for block in [from, to] {
+            assert!(dot.contains(&format!("    {block} [label=\"bb")), "{line}");
+        }
+    }
+    let default = mir(&[]);
+    assert!(default.status.success());
+    assert_eq!(default.stdout, mir(&["--format", "text"]).stdout);
+    assert_eq!(mir(&["--format", "svg"]).status.code(), Some(2));
+    assert!(!root.join("target").exists());
+}
+
+#[test]
 fn emit_ir_writes_module_ir_without_native_tools_or_artifacts() {
     let root = directory();
     let source = root.join("entry.nova");

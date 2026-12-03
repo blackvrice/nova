@@ -191,6 +191,22 @@ pub enum TerminatorKind {
     /// Structural orphan join after two returning branches; never a panic operation.
     Unreachable,
 }
+
+impl TerminatorKind {
+    fn successors(&self) -> Vec<BlockId> {
+        match self {
+            Self::Goto(target) | Self::Call { target, .. } => vec![*target],
+            Self::Match { arms, .. } => arms.iter().map(|(_, block)| *block).collect(),
+            Self::Try { success, error, .. } => vec![*success, *error],
+            Self::Branch {
+                then_block,
+                else_block,
+                ..
+            } => vec![*then_block, *else_block],
+            Self::Return(_) | Self::Unreachable => vec![],
+        }
+    }
+}
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Terminator {
     pub kind: TerminatorKind,
@@ -331,6 +347,56 @@ impl Module {
                 let _ = writeln!(text, "    {:?}", block.terminator);
             }
         }
+        text
+    }
+
+    /// Render the control-flow graph of each function as a DOT subgraph.
+    pub fn dump_dot(&self) -> String {
+        let mut text = String::from("digraph nova_mir {\n");
+        for body in &self.bodies {
+            let function = body.callee.0;
+            let _ = writeln!(text, "  subgraph cluster_{function} {{");
+            if let Some(callee) = self.callees.get(function) {
+                let _ = writeln!(text, "    label = {:?};", callee.name);
+            }
+            for (index, block) in body.blocks.iter().enumerate() {
+                let detail = match block.terminator.as_ref().map(|term| &term.kind) {
+                    Some(TerminatorKind::Return(_)) => "\\nreturn",
+                    Some(TerminatorKind::Unreachable) => "\\nunreachable",
+                    _ => "",
+                };
+                let entry = if index == body.entry.0 {
+                    ", shape=doubleoctagon"
+                } else {
+                    ""
+                };
+                let _ = writeln!(
+                    text,
+                    "    f{function}_bb{index} [label=\"bb{index}{detail}\"{entry}];"
+                );
+                let Some(terminator) = &block.terminator else {
+                    continue;
+                };
+                for (edge, target) in terminator.kind.successors().into_iter().enumerate() {
+                    let label = match &terminator.kind {
+                        TerminatorKind::Branch { .. } if edge == 0 => "true".into(),
+                        TerminatorKind::Branch { .. } => "false".into(),
+                        TerminatorKind::Try { .. } if edge == 0 => "success".into(),
+                        TerminatorKind::Try { .. } => "error".into(),
+                        TerminatorKind::Match { arms, .. } => format!("{:?}", arms[edge].0),
+                        TerminatorKind::Call { .. } => "continue".into(),
+                        _ => "goto".into(),
+                    };
+                    let _ = writeln!(
+                        text,
+                        "    f{function}_bb{index} -> f{function}_bb{} [label={label:?}];",
+                        target.0
+                    );
+                }
+            }
+            text.push_str("  }\n");
+        }
+        text.push_str("}\n");
         text
     }
 }

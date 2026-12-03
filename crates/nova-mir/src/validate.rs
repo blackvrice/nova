@@ -293,7 +293,7 @@ pub fn validate(module: &Module) -> Vec<ValidationError> {
             };
             validator.source = Some(terminator.source);
             validator.check_source(body, terminator.source);
-            for target in successors(&terminator.kind) {
+            for target in terminator.kind.successors() {
                 if target.0 >= body.blocks.len() {
                     validator.report(Violation::InvalidTarget);
                 }
@@ -411,19 +411,6 @@ fn value_type(ty: Type, module: &Module) -> bool {
             module.aggregate_type(id) == ty
                 && module.structs.get(&id).is_some_and(|s| s.layout.is_some())
         })
-}
-fn successors(kind: &TerminatorKind) -> Vec<BlockId> {
-    match kind {
-        TerminatorKind::Goto(target) | TerminatorKind::Call { target, .. } => vec![*target],
-        TerminatorKind::Match { arms, .. } => arms.iter().map(|(_, b)| *b).collect(),
-        TerminatorKind::Try { success, error, .. } => vec![*success, *error],
-        TerminatorKind::Branch {
-            then_block,
-            else_block,
-            ..
-        } => vec![*then_block, *else_block],
-        TerminatorKind::Return(_) | TerminatorKind::Unreachable => vec![],
-    }
 }
 fn try_statement(module: &Module, body: &Body, statement: &Statement) -> bool {
     module
@@ -1090,7 +1077,7 @@ impl Validator<'_> {
             if let TerminatorKind::Call { destination, .. } = &term.kind {
                 facts.remove(&destination.0 .0);
             }
-            for target in successors(&term.kind) {
+            for target in term.kind.successors() {
                 if target.0 >= incoming.len() {
                     continue;
                 }
@@ -1192,7 +1179,7 @@ impl Validator<'_> {
             }
             reachable[block.0] = true;
             if let Some(term) = &body.blocks[block.0].terminator {
-                for target in successors(&term.kind) {
+                for target in term.kind.successors() {
                     if target.0 < count {
                         predecessors[target.0].push(block);
                         pending.push(target);
@@ -1242,7 +1229,7 @@ impl Validator<'_> {
             if outgoing[index] != state {
                 outgoing[index] = state;
                 if let Some(term) = &body.blocks[index].terminator {
-                    for target in successors(&term.kind) {
+                    for target in term.kind.successors() {
                         if target.0 < count && !queued[target.0] {
                             queue.push_back(target.0);
                             queued[target.0] = true;

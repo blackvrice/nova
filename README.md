@@ -70,6 +70,11 @@ Rust 1.80 이상이 필요하며 `cargo test --workspace --offline`으로 빌드
 `nova hir <file.nova>`는 입력 파일과 가져온 모듈의 HIR을 출력합니다. 모듈 간 연결, 심볼, 노드의 원본 바이트 범위 등을 타입 검사 전에 확인할 수 있습니다.
 
 `nova mir <file.nova>`는 타입 검사와 MIR 검증을 거친 뒤 함수별 지역 변수, 기본 블록, 분기, 호출, 반환을 출력합니다. `main`이 없는 모듈에도 사용할 수 있습니다.
+`--format dot`을 지정하면 함수별 제어 흐름을 Graphviz DOT로 출력합니다.
+
+```powershell
+cargo run -p nova-cli --offline -- mir examples/grouped_patterns.nova --format dot > flow.dot
+```
 
 Clang과 링커 없이 모듈의 LLVM IR을 표준 출력으로 확인할 수 있습니다. 기본 대상은 Windows x64 MSVC이며, `--target`으로 Linux x64 GNU를 선택할 수 있습니다. 모듈 IR 생성에는 `main`이 필요하지 않습니다.
 실행 파일의 시작 코드를 포함하려면 `--executable`을 사용합니다. `-o`를 지정하면 새 파일에 IR을 쓰며, 같은 이름의 파일이 이미 있으면 오류를 반환합니다.

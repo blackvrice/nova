@@ -19,7 +19,7 @@ const COMMAND_USAGE: [(&str, &str); 8] = [
     ("tokens", "nova tokens <file.nova> [--normalized]"),
     ("ast", "nova ast <file.nova>"),
     ("hir", "nova hir <file.nova>"),
-    ("mir", "nova mir <file.nova>"),
+    ("mir", "nova mir <file.nova> [--format text|dot]"),
     (
         "emit-ir",
         "nova emit-ir <file.nova> [-o <new-path>] [--executable] [--target x86_64-pc-windows-msvc|x86_64-unknown-linux-gnu]",
@@ -86,6 +86,7 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
     let mut ir_target = None;
     let mut ir_executable = false;
     let mut normalized_tokens = false;
+    let mut mir_dot = None;
     let mut diagnostic_format = None;
     let mut optimization = OptimizationLevel::None;
     let mut profile_seen = false;
@@ -109,6 +110,7 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
             "--source-root" if !matches!(command, "tokens" | "ast") => source_root.is_some(),
             "--profile" if matches!(command, "build" | "run") => profile_seen,
             "--target" if command == "emit-ir" => ir_target.is_some(),
+            "--format" if command == "mir" => mir_dot.is_some(),
             "--diagnostic-format" => diagnostic_format.is_some(),
             _ => return Err(usage_error(format!("unsupported option: {option}"))),
         };
@@ -132,6 +134,17 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
                     value.to_string_lossy()
                 )));
             }
+        } else if flag == "--format" {
+            mir_dot = Some(match value.to_str() {
+                Some("text") => false,
+                Some("dot") => true,
+                _ => {
+                    return Err(usage_error(format!(
+                        "invalid MIR format: {} (expected text or dot)",
+                        value.to_string_lossy()
+                    )));
+                }
+            });
         } else if flag == "--diagnostic-format" {
             diagnostic_format = Some(match value.to_str() {
                 Some("plain") => RenderFormat::Plain,
@@ -177,7 +190,13 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
         return Ok(0);
     }
     if command == "mir" {
-        write_stdout(&unit.mir().dump(), "MIR")?;
+        let mir = unit.mir();
+        let dump = if mir_dot.unwrap_or(false) {
+            mir.dump_dot()
+        } else {
+            mir.dump()
+        };
+        write_stdout(&dump, "MIR")?;
         return Ok(0);
     }
     if command == "emit-ir" {
