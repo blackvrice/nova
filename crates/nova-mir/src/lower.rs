@@ -1661,6 +1661,7 @@ impl Builder<'_> {
                         {
                             let receiver = self.hir.nodes()[node.children[0].0].children[0];
                             match self.checked.array_methods[node.children[0].0].unwrap() {
+                                ArrayMethod::Clone => Rvalue::Use(self.value(receiver)?),
                                 ArrayMethod::Length => Rvalue::ArrayLength(self.value(receiver)?),
                                 ArrayMethod::Capacity => {
                                     Rvalue::ArrayCapacity(self.value(receiver)?)

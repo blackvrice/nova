@@ -821,6 +821,29 @@ fn take_call_rejects_a_move_through_an_active_argument_loan() {
 }
 
 #[test]
+fn array_clone_keeps_the_source_initialized_and_checks_arity() {
+    let root = directory();
+    let path = root.join("clone.nova");
+    let check = |source| {
+        std::fs::write(&path, source).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("check")
+            .arg(&path)
+            .args(["--diagnostic-format", "json"])
+            .output()
+            .unwrap()
+    };
+    let result = check("func f(){let source=[[1]];let owned=source.clone();let moved=take owned;let size=source.length()+moved.length()}");
+    assert!(result.status.success(), "{result:?}");
+    let result = check("func f(){let source=[1];let value=source.clone(2)}");
+    assert_eq!(result.status.code(), Some(1), "{result:?}");
+    assert!(String::from_utf8(result.stderr).unwrap().contains("N2201"));
+    let result = check("func f(){let source=[1];let moved=take source;let value=source.clone()}");
+    assert_eq!(result.status.code(), Some(1), "{result:?}");
+    assert!(String::from_utf8(result.stderr).unwrap().contains("N4101"));
+}
+
+#[test]
 fn array_mutations_check_receiver_and_indexed_assignment_loans() {
     let root = directory();
     let path = root.join("receiver-loan.nova");

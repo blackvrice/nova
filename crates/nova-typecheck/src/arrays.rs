@@ -7,6 +7,7 @@ use nova_types::{IntKind, SumFamily, SumKey, Type, TypeId};
 pub enum ArrayMethod {
     Length,
     Capacity,
+    Clone,
     Push,
     Reserve,
     Pop,
@@ -31,6 +32,7 @@ impl Checker<'_> {
         let method = match self.module.symbol(name) {
             Some("length") => ArrayMethod::Length,
             Some("capacity") => ArrayMethod::Capacity,
+            Some("clone") => ArrayMethod::Clone,
             Some("push") => ArrayMethod::Push,
             Some("reserve") => ArrayMethod::Reserve,
             Some("pop") => ArrayMethod::Pop,
@@ -63,11 +65,16 @@ impl Checker<'_> {
             self.set(id, Type::Error);
             return;
         }
+        let receiver = self.module.nodes()[node.children[0].0].children[0];
         if !method.mutates() {
-            self.set(id, Type::UInt64);
+            let ty = if method == ArrayMethod::Clone {
+                self.ty(self.result.type_table[receiver.0])
+            } else {
+                Type::UInt64
+            };
+            self.set(id, ty);
             return;
         }
-        let receiver = self.module.nodes()[node.children[0].0].children[0];
         let element = self
             .array_element(Some(self.result.type_table[receiver.0]))
             .expect("Array receiver");

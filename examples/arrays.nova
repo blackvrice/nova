@@ -10,13 +10,13 @@ func read(values:Array<int>, index:int)->int{
 
 func main(){
     var values = make(3)
-    let original = values
+    let original = values.clone()
     values = make(10)
     let points = [Point(1,2), Point(5,8)]
     let point = points[1]
     let units = [(),()]
     let unit = units[1]
-    let snapshot = values
+    let snapshot = values.clone()
     values[1] = 42
     values[0] = 20
     print("{read(original,1)}/{read(values,0)}/{point.y}")

@@ -1,6 +1,6 @@
 func main(){
     var values=[4,8]
-    let before=values
+    let before=values.clone()
     match values.pop(){
         Option::Some(last)=>{print("{last}")}
         none=>{print("unexpected")}

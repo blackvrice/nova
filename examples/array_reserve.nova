@@ -3,7 +3,7 @@ func main(){
     values.reserve(0)
     print("{values.length()}/{values.capacity()}")
     values.push(7)
-    let before=values
+    let before=values.clone()
     values.reserve(5)
     values.reserve(1)
     values.push(8)

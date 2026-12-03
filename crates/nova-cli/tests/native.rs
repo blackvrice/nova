@@ -129,7 +129,7 @@ func early(values:Array<int>)->Result<int,int>{
 func transfer(take values:Array<int>)->Array<int>{return values}
 func main(){
     let original=samples()
-    let input=original
+    let input=original.clone()
     let forwarded=transfer(take input)
     let result=transfer(values:(take ((forwarded))))
     match early(result){
