@@ -272,6 +272,7 @@ struct NamedConstructorCertificate {
 pub struct Module {
     entry: SourceInfo,
     array_source: Option<SourceInfo>,
+    unsupported_array_source: Option<SourceInfo>,
     array_elements: std::collections::BTreeMap<nova_types::TypeId, Type>,
     array_bodies: std::collections::BTreeMap<usize, Body>,
     pub structs: StructRegistry,
@@ -315,6 +316,10 @@ pub struct Module {
 impl Module {
     pub fn array_source(&self) -> Option<SourceInfo> {
         self.array_source
+    }
+
+    pub fn unsupported_native_array(&self) -> Option<SourceInfo> {
+        self.unsupported_array_source
     }
 
     pub fn array_element(&self, id: nova_types::TypeId) -> Option<Type> {

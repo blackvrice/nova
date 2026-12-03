@@ -56,6 +56,11 @@ impl Type {
     pub const fn numeric(self) -> bool {
         self.integer().is_some() || self.float().is_some()
     }
+    pub const fn is_copy_value(self) -> bool {
+        self.numeric()
+            || matches!(self, Self::Unit | Self::Bool | Self::Char)
+            || self.aggregate().is_some()
+    }
     pub fn widens_to(self, dest: Self) -> bool {
         if let (Some(source), Some(dest)) = (self.integer(), dest.integer()) {
             return source.widens_to(dest);

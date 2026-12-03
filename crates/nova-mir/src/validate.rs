@@ -570,11 +570,7 @@ impl Validator<'_> {
                     Some(Type::Array(element)) => self.module.array_element(element),
                     _ => None,
                 };
-                let element = element.filter(|ty| {
-                    ty.numeric()
-                        || matches!(ty, Type::Unit | Type::Bool | Type::Char)
-                        || ty.aggregate().is_some()
-                });
+                let element = element.filter(|ty| ty.is_copy_value());
                 if element.is_none() {
                     self.report(Violation::InvalidType);
                 }

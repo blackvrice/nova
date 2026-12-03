@@ -13,12 +13,30 @@ fn ir_without_comments(text: &str) -> Vec<&str> {
 }
 
 #[test]
-fn array_mir_is_rejected_before_llvm_emission() {
-    let unit = unit("func main(){let a=[1];let x=a[0]}");
+fn array_mir_with_non_copy_elements_is_rejected_before_llvm_emission() {
+    let unit = unit("func main(){let a=[\"hello\"]}");
     assert_eq!(
         emit_ir(&unit, TargetSpec::WindowsX64Msvc, true),
         Err(CodegenError::UnsupportedArray)
     );
+}
+
+#[test]
+fn array_native_ir_checks_bounds_before_loading_and_tracks_local_references() {
+    let program = unit(include_str!("../../../examples/arrays.nova"));
+    for target in [TargetSpec::WindowsX64Msvc, TargetSpec::LinuxX64Gnu] {
+        let ir = emit_ir(&program, target, true).unwrap().text;
+        assert!(ir.contains("%Array = type { ptr, i64, i64 }"));
+        assert!(ir.contains("call ptr @nova_array_new(i64 2, i64 ptrtoint"));
+        assert!(ir.contains("call void @nova_array_retain("));
+        assert!(ir.contains("call void @nova_array_release("));
+        assert!(ir.contains("ret %Array"));
+        let check = ir.find("icmp uge i64").unwrap();
+        let tail = &ir[check..];
+        let trap = tail.find("call void @nova_panic(i32 5").unwrap();
+        let data = tail.find("call ptr @nova_array_data(").unwrap();
+        assert!(trap < data);
+    }
 }
 
 #[test]

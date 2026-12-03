@@ -19,7 +19,7 @@ pub fn emit_ir(
         return Err(CodegenError::UnsupportedTarget(target));
     }
     let mir = unit.mir();
-    if mir.array_source().is_some() {
+    if mir.unsupported_native_array().is_some() {
         return Err(CodegenError::UnsupportedArray);
     }
     let entry = if executable {
@@ -28,6 +28,15 @@ pub fn emit_ir(
         None
     };
     let mut emitter=Emitter {mir,output:format!("; Nova Stage A / P03 / LLVM 21.1.8\nsource_filename = \"nova-stage-a\"\ntarget triple = \"{}\"\n%String = type {{ ptr, i64 }}\n",target.triple()),strings:BTreeMap::new(),sequence:0};
+    if mir.array_source().is_some() {
+        emitter.output.push_str(concat!(
+            "%Array = type { ptr, i64, i64 }\n",
+            "declare ptr @nova_array_new(i64, i64, i32, i32, i32)\n",
+            "declare ptr @nova_array_data(ptr)\n",
+            "declare void @nova_array_retain(ptr)\n",
+            "declare void @nova_array_release(ptr)\n",
+        ));
+    }
     for (eid, shape) in &mir.enums {
         let payload_align = shape
             .variants
@@ -174,6 +183,7 @@ fn ty(ty: Type) -> String {
         Type::Float64 => "double".into(),
         Type::Bool => "i1".into(),
         Type::String => "%String".into(),
+        Type::Array(_) => "%Array".into(),
         Type::Unit => "{}".into(),
         _ => unreachable!("verified value type"),
     }
@@ -192,6 +202,84 @@ struct Emitter<'a> {
     sequence: usize,
 }
 impl Emitter<'_> {
+    fn retain_array(&mut self, value: &str) {
+        let handle = self.instruction(format!("extractvalue %Array {value}, 0"));
+        self.line(format!("call void @nova_array_retain(ptr {handle})"));
+    }
+
+    fn release_array_local(&mut self, local: usize) {
+        let value = self.instruction(format!("load %Array, ptr %p{local}"));
+        let handle = self.instruction(format!("extractvalue %Array {value}, 0"));
+        self.line(format!("call void @nova_array_release(ptr {handle})"));
+    }
+
+    fn array_value(
+        &mut self,
+        body: &Body,
+        element: nova_types::TypeId,
+        elements: &[Operand],
+        source: SourceInfo,
+    ) -> String {
+        if elements.is_empty() {
+            return "zeroinitializer".into();
+        }
+        let llvm = ty(self
+            .mir
+            .array_element(element)
+            .expect("verified array element"));
+        let count = elements.len();
+        let stride = format!("ptrtoint (ptr getelementptr ({llvm}, ptr null, i64 1) to i64)");
+        let handle = self.instruction(format!(
+            "call ptr @nova_array_new(i64 {count}, i64 {stride}, {})",
+            Self::location(source)
+        ));
+        let data = self.instruction(format!("call ptr @nova_array_data(ptr {handle})"));
+        for (index, element) in elements.iter().enumerate() {
+            let (_, value) = self.operand(body, element);
+            let slot = self.instruction(format!("getelementptr {llvm}, ptr {data}, i64 {index}"));
+            self.line(format!("store {llvm} {value}, ptr {slot}"));
+        }
+        let array = self.instruction(format!(
+            "insertvalue %Array zeroinitializer, ptr {handle}, 0"
+        ));
+        let array = self.instruction(format!("insertvalue %Array {array}, i64 {count}, 1"));
+        self.instruction(format!("insertvalue %Array {array}, i64 {count}, 2"))
+    }
+
+    fn checked_index(
+        &mut self,
+        body: &Body,
+        array: &Operand,
+        index: &Operand,
+        source: SourceInfo,
+    ) -> (Type, String) {
+        let (Type::Array(element), array) = self.operand(body, array) else {
+            unreachable!("verified Array operand")
+        };
+        let (index_type, index) = self.operand(body, index);
+        let kind = index_type.integer().expect("verified index");
+        let index = if kind.bits() == 64 {
+            index
+        } else {
+            let extend = if kind.signed() { "sext" } else { "zext" };
+            self.instruction(format!("{extend} {} {index} to i64", ty(index_type)))
+        };
+        let length = self.instruction(format!("extractvalue %Array {array}, 1"));
+        // Sign extension makes every negative index larger than any valid length.
+        let invalid = self.instruction(format!("icmp uge i64 {index}, {length}"));
+        self.guard(&invalid, 5, source);
+        let handle = self.instruction(format!("extractvalue %Array {array}, 0"));
+        let data = self.instruction(format!("call ptr @nova_array_data(ptr {handle})"));
+        let ty_ = self
+            .mir
+            .array_element(element)
+            .expect("verified array element");
+        let llvm = ty(ty_);
+        let slot = self.instruction(format!("getelementptr {llvm}, ptr {data}, i64 {index}"));
+        let value = self.instruction(format!("load {llvm}, ptr {slot}"));
+        (ty_, value)
+    }
+
     fn next(&mut self) -> String {
         let id = self.sequence;
         self.sequence += 1;
@@ -514,6 +602,9 @@ impl Emitter<'_> {
         // All allocas are hoisted so a future cyclic CFG does not grow the stack.
         for (id, local) in body.locals.iter().enumerate() {
             self.line(format!("%p{id} = alloca {}", ty(local.ty)));
+            if matches!(local.ty, Type::Array(_)) {
+                self.line(format!("store %Array zeroinitializer, ptr %p{id}"));
+            }
         }
         for (bb, block) in body.blocks.iter().enumerate() {
             if let Some(Terminator {
@@ -551,6 +642,9 @@ impl Emitter<'_> {
                 let v = self.instruction(format!("load {t}, ptr %arg{id}"));
                 self.line(format!("store {t} {v}, ptr %p{}", parameter.0));
                 continue;
+            }
+            if matches!(signature.parameters[id], Type::Array(_)) {
+                self.retain_array(&format!("%arg{id}"));
             }
             self.line(format!(
                 "store {} %arg{id}, ptr %p{}",
@@ -670,8 +764,12 @@ impl Emitter<'_> {
                         };
                         Some((*dest, result))
                     }
-                    Rvalue::Array(..) | Rvalue::CheckedIndex(..) => {
-                        unreachable!("the LLVM backend rejects array MIR before emission")
+                    Rvalue::Array(element, elements) => Some((
+                        Type::Array(*element),
+                        self.array_value(body, *element, elements, statement.source),
+                    )),
+                    Rvalue::CheckedIndex(array, index) => {
+                        Some(self.checked_index(body, array, index, statement.source))
                     }
                     Rvalue::Use(value) => Some(self.operand(body, value)),
                     Rvalue::Unary(op, value) => {
@@ -833,6 +931,12 @@ impl Emitter<'_> {
                     }
                 };
                 if let Some((type_, value)) = result {
+                    if matches!(type_, Type::Array(_)) {
+                        if !matches!(rvalue, Rvalue::Array(..)) {
+                            self.retain_array(&value);
+                        }
+                        self.release_array_local(destination.0);
+                    }
                     self.line(format!(
                         "store {} {value}, ptr %p{}",
                         ty(type_),
@@ -908,7 +1012,19 @@ impl Emitter<'_> {
                     ));
                 }
                 TerminatorKind::Return(value) => {
-                    if signature.return_type.aggregate().is_some() {
+                    let array_return = matches!(signature.return_type, Type::Array(_)).then(|| {
+                        let (_, value) = self.operand(body, value);
+                        self.retain_array(&value);
+                        value
+                    });
+                    for (index, local) in body.locals.iter().enumerate() {
+                        if matches!(local.ty, Type::Array(_)) {
+                            self.release_array_local(index);
+                        }
+                    }
+                    if let Some(value) = array_return {
+                        self.line(format!("ret %Array {value}"));
+                    } else if signature.return_type.aggregate().is_some() {
                         let (t, v) = self.operand(body, value);
                         self.line(format!("store {} {v}, ptr %out", ty(t)));
                         self.line("ret void");
@@ -975,6 +1091,9 @@ impl Emitter<'_> {
                             ));
                         } else {
                             let result = self.instruction(call);
+                            if matches!(callee_.return_type, Type::Array(_)) {
+                                self.release_array_local(destination.0);
+                            }
                             self.line(format!(
                                 "store {} {result}, ptr %p{}",
                                 ty(callee_.return_type),

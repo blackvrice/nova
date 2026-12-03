@@ -243,12 +243,12 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
         write_stdout(&dump, "MIR")?;
         return Ok(0);
     }
-    if let Some(source) = unit.mir().array_source() {
+    if let Some(source) = unit.mir().unsupported_native_array() {
         return source_failure(
             &sources,
             source.span,
             1102,
-            "Array types are checked but Array execution is not supported yet".into(),
+            "native Array execution requires Copy elements".into(),
             diagnostic_format,
         );
     }

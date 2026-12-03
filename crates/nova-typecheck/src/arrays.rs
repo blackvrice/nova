@@ -112,10 +112,7 @@ impl Checker<'_> {
         let element = match base_type {
             Type::Array(element) => {
                 let ty = self.ty(element);
-                if ty.numeric()
-                    || matches!(ty, Type::Unit | Type::Bool | Type::Char)
-                    || ty.aggregate().is_some()
-                {
+                if ty.is_copy_value() {
                     ty
                 } else {
                     self.report(

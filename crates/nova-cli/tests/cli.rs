@@ -658,10 +658,22 @@ fn array_syntax_can_be_inspected_before_the_execution_gate() {
     let dump = String::from_utf8(mir.stdout).unwrap();
     assert!(dump.contains("Array(TypeId(") && dump.contains("CheckedIndex("));
     let result = inspect("emit-ir");
+    assert!(
+        result.status.success() && result.stderr.is_empty(),
+        "{result:?}"
+    );
+    assert!(String::from_utf8(result.stdout)
+        .unwrap()
+        .contains("call void @nova_panic(i32 5"));
+    std::fs::write(&source, "func main(){let values=[\"hello\"]}").unwrap();
+    let result = inspect("emit-ir");
     assert_eq!(result.status.code(), Some(1));
     assert!(result.stdout.is_empty());
     let stderr = String::from_utf8(result.stderr).unwrap();
-    assert!(stderr.contains("N1102") && stderr.contains("Array execution is not supported yet"));
+    assert!(
+        stderr.contains("N1102")
+            && stderr.contains("native Array execution requires Copy elements")
+    );
     assert!(!root.join("target").exists());
 }
 

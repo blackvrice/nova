@@ -54,16 +54,22 @@ pub fn lower(
         .collect::<Vec<_>>();
     let ty = |id| checked.types.get(id).ok_or(LoweringError::InvalidAnalysis);
     let mut array_source = None;
+    let mut unsupported_array_source = None;
     let mut array_elements = BTreeMap::new();
     for (index, &id) in checked.type_table.iter().enumerate() {
         if let Type::Array(element) = ty(id)? {
             array_source.get_or_insert(sources[index]);
-            array_elements.insert(element, ty(element)?);
+            let element_type = ty(element)?;
+            if !element_type.is_copy_value() {
+                unsupported_array_source.get_or_insert(sources[index]);
+            }
+            array_elements.insert(element, element_type);
         }
     }
     let mut result = Module {
         entry: sources[hir.root().0],
         array_source,
+        unsupported_array_source,
         array_elements,
         array_bodies: BTreeMap::new(),
         structs: checked.structs.clone(),

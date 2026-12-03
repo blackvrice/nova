@@ -25,12 +25,94 @@ pub extern "C" fn nova_panic(reason: i32, file: u32, start: u32, end: u32) -> ! 
             2 => "division or remainder by zero",
             3 => "integer overflow",
             4 => "numeric cast out of range",
+            5 => "Array index out of bounds",
             _ => "runtime invariant failure",
         },
         file,
         start,
         end,
     )
+}
+
+struct ArrayAllocation {
+    references: std::cell::Cell<usize>,
+    layout: std::alloc::Layout,
+    data_offset: usize,
+}
+
+#[no_mangle]
+pub extern "C" fn nova_array_new(
+    count: u64,
+    stride: u64,
+    file: u32,
+    start: u32,
+    end: u32,
+) -> *mut u8 {
+    if count == 0 {
+        return std::ptr::null_mut();
+    }
+    if count > isize::MAX as u64 {
+        fatal("Array allocation size overflow", file, start, end);
+    }
+    let layout = count
+        .checked_mul(stride)
+        .and_then(|size| usize::try_from(size.max(1)).ok())
+        .and_then(|size| std::alloc::Layout::from_size_align(size, 8).ok())
+        .and_then(|data| {
+            std::alloc::Layout::new::<ArrayAllocation>()
+                .extend(data)
+                .ok()
+        });
+    let Some((layout, data_offset)) = layout else {
+        fatal("Array allocation size overflow", file, start, end);
+    };
+    // Nova 0.1 Copy element layouts on both LLVM targets have alignment at most 8.
+    let pointer = unsafe { std::alloc::alloc(layout) };
+    if pointer.is_null() {
+        fatal("Array allocation failed", file, start, end);
+    }
+    unsafe {
+        pointer.cast::<ArrayAllocation>().write(ArrayAllocation {
+            references: std::cell::Cell::new(1),
+            layout,
+            data_offset,
+        });
+    }
+    pointer
+}
+
+/// Safety: the handle was returned by nova_array_new and has a live owner.
+#[no_mangle]
+pub unsafe extern "C" fn nova_array_data(handle: *mut u8) -> *mut u8 {
+    let allocation = unsafe { &*handle.cast::<ArrayAllocation>() };
+    unsafe { handle.add(allocation.data_offset) }
+}
+
+/// Safety: a non-null handle has at least one live owner.
+#[no_mangle]
+pub unsafe extern "C" fn nova_array_retain(handle: *mut u8) {
+    if !handle.is_null() {
+        let allocation = unsafe { &*handle.cast::<ArrayAllocation>() };
+        let Some(references) = allocation.references.get().checked_add(1) else {
+            std::process::abort();
+        };
+        allocation.references.set(references);
+    }
+}
+
+/// Safety: a non-null handle represents a live reference that the caller gives up.
+#[no_mangle]
+pub unsafe extern "C" fn nova_array_release(handle: *mut u8) {
+    if !handle.is_null() {
+        let allocation = unsafe { &*handle.cast::<ArrayAllocation>() };
+        let references = allocation.references.get();
+        if references == 1 {
+            let layout = allocation.layout;
+            unsafe { std::alloc::dealloc(handle, layout) };
+        } else {
+            allocation.references.set(references - 1);
+        }
+    }
 }
 /// Safety: only generated code passes valid, live immutable UTF-8 buffers.
 unsafe fn bytes<'a>(value: NovaString, file: u32, start: u32, end: u32) -> &'a [u8] {
