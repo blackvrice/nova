@@ -735,6 +735,9 @@ impl Emitter<'_> {
                 }
             }
         }
+        let transferred = signature
+            .array_transfers()
+            .collect::<std::collections::BTreeSet<_>>();
         for (id, parameter) in body.parameters.iter().enumerate() {
             if signature.parameters[id].aggregate().is_some() {
                 let t = ty(signature.parameters[id]);
@@ -742,7 +745,7 @@ impl Emitter<'_> {
                 self.line(format!("store {t} {v}, ptr %p{}", parameter.0));
                 continue;
             }
-            if matches!(signature.parameters[id], Type::Array(_)) {
+            if matches!(signature.parameters[id], Type::Array(_)) && !transferred.contains(&id) {
                 self.retain_array(&format!("%arg{id}"));
             }
             self.line(format!(
@@ -1238,6 +1241,15 @@ impl Emitter<'_> {
                         .iter()
                         .map(|arg| self.operand(body, arg))
                         .collect::<Vec<_>>();
+                    for index in callee_.array_transfers() {
+                        let Operand::Place(place) = arguments[index] else {
+                            unreachable!("validated array transfer");
+                        };
+                        self.line(format!(
+                            "store %Array zeroinitializer, ptr %p{}",
+                            place.0 .0
+                        ));
+                    }
                     if callee_.builtin_print {
                         let string = &args[0].1;
                         let ptr = self.instruction(format!("extractvalue %String {string}, 0"));

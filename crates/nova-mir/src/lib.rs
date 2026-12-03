@@ -33,8 +33,17 @@ pub struct Callee {
     pub definition: DefId,
     pub name: String,
     pub parameters: Vec<Type>,
+    pub take_parameters: Vec<usize>,
     pub return_type: Type,
     pub builtin_print: bool,
+}
+impl Callee {
+    pub fn array_transfers(&self) -> impl Iterator<Item = usize> + '_ {
+        self.take_parameters
+            .iter()
+            .copied()
+            .filter(|&index| matches!(self.parameters.get(index), Some(Type::Array(_))))
+    }
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Local {

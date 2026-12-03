@@ -201,6 +201,21 @@ pub fn lower(
             .as_ref()
             .ok_or(LoweringError::InvalidAnalysis)?;
         callees.insert(index, CalleeId(result.callees.len()));
+        let take_parameters = if let DefinitionKind::Function(function) = definition.kind {
+            hir.nodes()[function.0].children[..signature.parameters.len()]
+                .iter()
+                .enumerate()
+                .filter_map(|(index, node)| {
+                    matches!(
+                        hir.nodes()[node.0].kind,
+                        HirKind::Parameter { take: Some(_), .. }
+                    )
+                    .then_some(index)
+                })
+                .collect()
+        } else {
+            vec![]
+        };
         result.callees.push(Callee {
             definition: DefId(index),
             name: definition.name.clone(),
@@ -210,6 +225,7 @@ pub fn lower(
                 .copied()
                 .map(ty)
                 .collect::<Result<_, _>>()?,
+            take_parameters,
             return_type: ty(signature.return_type)?,
             builtin_print: definition.kind == DefinitionKind::BuiltinPrint,
         });
@@ -1410,7 +1426,27 @@ impl Builder<'_> {
                         )
                         .ok_or(LoweringError::InvalidAnalysis)?;
                     let snapshot = self.temporary(ty, argument);
-                    self.assign(snapshot, Rvalue::Use(self.value(argument)?), argument)?;
+                    let operand = self.value(argument)?;
+                    let mut expression = argument;
+                    while matches!(
+                        self.hir.nodes()[expression.0].kind,
+                        HirKind::Group | HirKind::NamedArgument { .. }
+                    ) {
+                        expression = self.hir.nodes()[expression.0].children[0];
+                    }
+                    let value = match operand {
+                        Operand::Place(place)
+                            if matches!(ty, Type::Array(_))
+                                && matches!(
+                                    self.hir.nodes()[expression.0].kind,
+                                    HirKind::Take { .. }
+                                ) =>
+                        {
+                            Rvalue::Take(place)
+                        }
+                        _ => Rvalue::Use(operand),
+                    };
+                    self.assign(snapshot, value, argument)?;
                     let block = self.current.ok_or(LoweringError::InvalidAnalysis)?;
                     let statement = self.body.blocks[block.0]
                         .statements

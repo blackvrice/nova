@@ -130,7 +130,8 @@ func transfer(take values:Array<int>)->Array<int>{return values}
 func main(){
     let original=samples()
     let input=original
-    let result=transfer(take input)
+    let forwarded=transfer(take input)
+    let result=transfer(values:(take forwarded))
     match early(result){
         Result::Success(n)=>{print("unexpected {n}")}
         Result::Error(n)=>{print("{original[0]}/{result[0]}/{n}")}

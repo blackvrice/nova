@@ -414,6 +414,15 @@ pub fn validate(module: &Module) -> Vec<ValidationError> {
                         for (&expected, actual) in signature.parameters.iter().zip(argument_types) {
                             validator.same_type(Some(expected), actual);
                         }
+                        let mut transferred = BTreeSet::new();
+                        for index in signature.array_transfers() {
+                            if !matches!(arguments.get(index), Some(Operand::Place(place))
+                                if transferred.insert(place.0) && body.locals.get(place.0.0)
+                                    .is_some_and(|local| local.definition.is_none()))
+                            {
+                                validator.report(Violation::InvalidArguments);
+                            }
+                        }
                     } else {
                         validator.report(Violation::InvalidCallee);
                     }
@@ -882,7 +891,10 @@ impl Validator<'_> {
         let mut writes = vec![0usize; body.locals.len()];
         for block in &body.blocks {
             for statement in &block.statements {
-                let StatementKind::Assign(place, _) = statement.kind;
+                let StatementKind::Assign(place, ref value) = statement.kind;
+                if matches!(value, Rvalue::DropArray(_)) {
+                    continue;
+                }
                 if let Some(n) = writes.get_mut(place.0 .0) {
                     *n += 1;
                 }
@@ -936,7 +948,8 @@ impl Validator<'_> {
                 c.snapshots.iter().zip(&c.mapping.arguments).enumerate()
             {
                 let parameter = c.mapping.parameters[source];
-                let StatementKind::Assign(place, Rvalue::Use(_)) = &snapshot.kind else {
+                let StatementKind::Assign(place, Rvalue::Use(_) | Rvalue::Take(_)) = &snapshot.kind
+                else {
                     self.report(Violation::InvalidArguments);
                     continue;
                 };
@@ -1072,7 +1085,8 @@ impl Validator<'_> {
                 .zip(&c.mapping.arguments)
                 .zip(&c.snapshots)
             {
-                let StatementKind::Assign(place, Rvalue::Use(_)) = &snapshot.kind else {
+                let StatementKind::Assign(place, Rvalue::Use(_) | Rvalue::Take(_)) = &snapshot.kind
+                else {
                     self.report(Violation::InvalidArguments);
                     continue;
                 };
@@ -1371,10 +1385,23 @@ impl Validator<'_> {
                 }
             }
             if let Some(Terminator {
-                kind: TerminatorKind::Call { destination, .. },
+                kind:
+                    TerminatorKind::Call {
+                        callee,
+                        arguments,
+                        destination,
+                        ..
+                    },
                 ..
             }) = &body.blocks[index].terminator
             {
+                if let Some(signature) = self.module.callees.get(callee.0) {
+                    for at in signature.array_transfers() {
+                        if let Some(Operand::Place(place)) = arguments.get(at) {
+                            clear(&mut state, place.0);
+                        }
+                    }
+                }
                 set(&mut state, destination.0);
             }
             if outgoing[index] != state {
