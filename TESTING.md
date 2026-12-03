@@ -3,6 +3,14 @@
 명령은 저장소 root의 PowerShell에서 실행한다. Rust/MSVC와 Native용 LLVM 21.1.8이 필요하다.
 P41 float literal 패턴, Copy struct 필드 패턴 축약, 페이로드 없는 변형의 빈 괄호 표기를 지원한다.
 
+## 배열 구문
+
+`[]`, `[a, b,]`, `items[index]`는 AST와 HIR에 나타난다. 인덱스는 호출과 필드 접근과 같은 후위 우선순위를 갖는다. 배열 타입과 저장소를 구현할 때까지 `check`, `emit-ir`, `build`, `run`은 이 구문에 `N1102` 진단을 반환한다.
+
+```powershell
+cargo test --workspace --offline array_
+```
+
 ## 정수 범위 패턴
 
 `low through high`의 양 끝은 부호가 선택적인 정수 리터럴이다. 끝값은 대상 정수 타입에 들어가야 하며 시작값은 끝값 이하여야 한다.

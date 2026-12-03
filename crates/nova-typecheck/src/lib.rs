@@ -1710,6 +1710,15 @@ impl Checker<'_> {
                 self.set(id, Type::Unit);
             }
             HirKind::Assignment => self.set(id, Type::Unit),
+            HirKind::Array | HirKind::Index => {
+                self.report(
+                    1102,
+                    node.span,
+                    "Array literals and indexing are not executable in this compiler stage",
+                    None,
+                );
+                self.set(id, Type::Error);
+            }
             HirKind::Tuple => {
                 if let Some(expected) = context.expected {
                     if let Type::Tuple(sid) = self.ty(expected) {

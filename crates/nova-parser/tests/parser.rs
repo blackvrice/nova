@@ -427,7 +427,6 @@ fn missing_brace_preserves_the_next_function() {
 fn unsupported_stage_features_are_not_silently_accepted() {
     for body in [
         "struct X {}",
-        "let x=[1,2]",
         "let x=lambda () => 1",
         // Named calls are accepted by P17 and covered below.
         "let x=f<int>(1)",
@@ -459,6 +458,61 @@ fn unsupported_stage_features_are_not_silently_accepted() {
                 .diagnostics
                 .iter()
                 .any(|d| d.code.to_string() == "N1102"),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn array_and_index_syntax_preserves_precedence_and_recovers() {
+    let (sources, _, parsed) =
+        run("func f(){let empty=[/* gap */];let n=1+[\n [1,2,],\n [3,4]\n][0][1]*2}");
+    assert!(!parsed.has_errors(), "{:?}", parsed.diagnostics);
+    let nodes = parsed
+        .arena
+        .iter()
+        .map(|(_, node)| node)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        nodes
+            .iter()
+            .filter(|node| node.kind == NodeKind::Array)
+            .count(),
+        4
+    );
+    assert_eq!(
+        nodes
+            .iter()
+            .filter(|node| node.kind == NodeKind::Index)
+            .count(),
+        2
+    );
+    let plus = nodes
+        .iter()
+        .find(|node| node.kind == NodeKind::Binary(Symbol::Plus))
+        .unwrap();
+    let times = parsed.arena.get(plus.children[1]).unwrap();
+    assert_eq!(times.kind, NodeKind::Binary(Symbol::Star));
+    let outer_index = parsed.arena.get(times.children[0]).unwrap();
+    assert_eq!(outer_index.kind, NodeKind::Index);
+    assert_eq!(
+        sources
+            .slice(parsed.arena.get(outer_index.children[1]).unwrap().span)
+            .unwrap(),
+        "1"
+    );
+
+    for source in [
+        "func f(){let x=[1,2}\nfunc later(){}",
+        "func f(){let x=a[]}\nfunc later(){}",
+    ] {
+        let (sources, _, parsed) = run(source);
+        assert!(parsed.has_errors(), "{source}");
+        assert!(
+            parsed.arena.iter().any(|(_, node)| matches!(
+                node.kind,
+                NodeKind::Function { name, .. } if sources.slice(name).unwrap() == "later"
+            )),
             "{source}"
         );
     }

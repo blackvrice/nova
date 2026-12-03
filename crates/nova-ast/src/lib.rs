@@ -146,6 +146,8 @@ pub enum NodeKind {
         name: Span,
     },
     Tuple,
+    Array,
+    Index,
     TupleType,
     GenericType {
         name: Span,

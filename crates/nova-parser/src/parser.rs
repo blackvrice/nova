@@ -1251,7 +1251,10 @@ impl<'a> Parser<'a> {
             if nested == 0
                 && (matches!(
                     self.kind(),
-                    TokenKind::Comma | TokenKind::RightParen | TokenKind::LeftBrace
+                    TokenKind::Comma
+                        | TokenKind::RightParen
+                        | TokenKind::RightBracket
+                        | TokenKind::LeftBrace
                 ) || self.at_end())
             {
                 break;
@@ -1699,6 +1702,28 @@ impl<'a> Parser<'a> {
                 left = self.call(left);
                 continue;
             }
+            if self.kind() == TokenKind::LeftBracket && minimum <= 15 {
+                let start = self
+                    .arena
+                    .get(left)
+                    .expect("indexed expression")
+                    .span
+                    .start();
+                self.open(TokenKind::LeftBracket);
+                let index = self.expression(0);
+                let closed = self.kind() == TokenKind::RightBracket;
+                self.close(TokenKind::RightBracket);
+                left = self.node(
+                    if closed {
+                        NodeKind::Index
+                    } else {
+                        NodeKind::Error
+                    },
+                    start,
+                    vec![left, index],
+                );
+                continue;
+            }
             if self.kind() == TokenKind::Keyword(Keyword::As) && minimum <= 15 {
                 let keyword = self.bump().span;
                 let target = self.type_node_with_comparison(true);
@@ -1828,6 +1853,7 @@ impl<'a> Parser<'a> {
             TokenKind::Keyword(Keyword::None) => NodeKind::None,
             TokenKind::Keyword(Keyword::True) => NodeKind::Boolean(true),
             TokenKind::Keyword(Keyword::False) => NodeKind::Boolean(false),
+            TokenKind::LeftBracket => return self.array_literal(),
             TokenKind::LeftParen => {
                 self.open(TokenKind::LeftParen);
                 if self.kind() == TokenKind::RightParen {
@@ -1870,6 +1896,7 @@ impl<'a> Parser<'a> {
                         token.kind,
                         TokenKind::LeftBrace
                             | TokenKind::RightParen
+                            | TokenKind::RightBracket
                             | TokenKind::Comma
                             | TokenKind::InterpolationEnd
                             | TokenKind::StringEnd
@@ -1882,6 +1909,35 @@ impl<'a> Parser<'a> {
         };
         self.bump();
         self.node(kind, start, vec![])
+    }
+    fn array_literal(&mut self) -> AstNodeId {
+        let start = self.open(TokenKind::LeftBracket).span.start();
+        let mut elements = vec![];
+        while !matches!(
+            self.kind(),
+            TokenKind::RightBracket
+                | TokenKind::RightParen
+                | TokenKind::RightBrace
+                | TokenKind::Eof
+                | TokenKind::Keyword(Keyword::Func)
+        ) && !self.at_end()
+        {
+            elements.push(self.expression(0));
+            if !self.eat(TokenKind::Comma) {
+                break;
+            }
+        }
+        let closed = self.kind() == TokenKind::RightBracket;
+        self.close(TokenKind::RightBracket);
+        self.node(
+            if closed {
+                NodeKind::Array
+            } else {
+                NodeKind::Error
+            },
+            start,
+            elements,
+        )
     }
     fn call(&mut self, callee: AstNodeId) -> AstNodeId {
         let start = self.arena.get(callee).expect("callee exists").span.start();
@@ -1985,8 +2041,7 @@ fn binary(kind: TokenKind) -> Option<(Symbol, u8)> {
 fn unsupported(kind: TokenKind) -> bool {
     matches!(
         kind,
-        TokenKind::LeftBracket
-            | TokenKind::Dot
+        TokenKind::Dot
             | TokenKind::Symbol(
                 Symbol::Equal
                     | Symbol::Question

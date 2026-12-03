@@ -139,6 +139,8 @@ pub enum HirKind {
         name_span: Span,
     },
     Tuple,
+    Array,
+    Index,
     TupleType,
     GenericType {
         name: SymbolId,
@@ -1173,6 +1175,11 @@ pub fn lower(
         {
             return Err(LoweringError::MalformedAst);
         }
+        if matches!(node.kind, NodeKind::Array | NodeKind::Index)
+            && !valid_bracket_expression(sources, arena, node)?
+        {
+            return Err(LoweringError::MalformedAst);
+        }
     }
     let mut module = Module {
         method_sources: HashMap::new(),
@@ -1392,6 +1399,8 @@ pub fn lower(
                 index_span: index,
             },
             NodeKind::Tuple => HirKind::Tuple,
+            NodeKind::Array => HirKind::Array,
+            NodeKind::Index => HirKind::Index,
             NodeKind::TupleType => HirKind::TupleType,
             NodeKind::GenericType { name } => HirKind::GenericType {
                 name: intern(name, &mut module, &mut interned)?,
@@ -1856,6 +1865,51 @@ fn valid_pattern_source(
     )
 }
 
+fn valid_bracket_expression(
+    sources: &SourceDatabase,
+    arena: &Arena,
+    node: &AstNode,
+) -> Result<bool, LoweringError> {
+    let gap = |start, end, expected: &[&str]| -> Result<bool, LoweringError> {
+        if start > end {
+            return Ok(false);
+        }
+        Ok(type_punctuation(
+            sources.slice(Span::new(node.span.file(), start, end)?)?,
+            expected,
+        ))
+    };
+    let children: Vec<_> = node
+        .children
+        .iter()
+        .map(|id| arena.get(*id).expect("validated expression child").span)
+        .collect();
+    if children.iter().any(|&span| !inside(node.span, span)) {
+        return Ok(false);
+    }
+    if let NodeKind::Index = node.kind {
+        return Ok(children[0].start() == node.span.start()
+            && gap(children[0].end(), children[1].start(), &["["])?
+            && gap(children[1].end(), node.span.end(), &["]"])?);
+    }
+    let Some(first) = children.first() else {
+        return gap(node.span.start(), node.span.end(), &["[]"]);
+    };
+    if !gap(node.span.start(), first.start(), &["["])? {
+        return Ok(false);
+    }
+    for pair in children.windows(2) {
+        if !gap(pair[0].end(), pair[1].start(), &[","])? {
+            return Ok(false);
+        }
+    }
+    gap(
+        children.last().unwrap().end(),
+        node.span.end(),
+        &["]", ",]"],
+    )
+}
+
 fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
     fn pattern(kind: NodeKind) -> bool {
         matches!(
@@ -1926,6 +1980,8 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
                 | NodeKind::Cast { .. }
                 | NodeKind::Call
                 | NodeKind::Tuple
+                | NodeKind::Array
+                | NodeKind::Index
                 | NodeKind::TupleProjection { .. }
                 | NodeKind::Projection { .. }
                 | NodeKind::InterpolatedString
@@ -2104,6 +2160,8 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
                     .all(|k| pattern(*k) || *k == NodeKind::PatternRest)
         }
         NodeKind::Tuple => !kinds.is_empty() && kinds.iter().all(|k| expr(*k)),
+        NodeKind::Array => kinds.iter().all(|k| expr(*k)),
+        NodeKind::Index => kinds.len() == 2 && kinds.iter().all(|k| expr(*k)),
         NodeKind::GenericType { .. } => !kinds.is_empty() && kinds.iter().all(|k| ty(*k)),
         NodeKind::NullableType => kinds.len() == 1 && ty(kinds[0]),
         NodeKind::TupleType => !kinds.is_empty() && kinds.iter().all(|k| ty(*k)),
@@ -2339,7 +2397,7 @@ fn source_punctuation(mut text: &str) -> Option<String> {
             let c = text.chars().next().expect("nonempty text");
             if !matches!(
                 c,
-                '<' | '>' | ',' | '?' | '-' | '(' | ')' | ':' | '=' | '{' | '}' | ';'
+                '<' | '>' | ',' | '?' | '-' | '(' | ')' | '[' | ']' | ':' | '=' | '{' | '}' | ';'
             ) {
                 return None;
             }

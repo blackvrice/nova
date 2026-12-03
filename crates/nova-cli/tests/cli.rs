@@ -631,6 +631,36 @@ fn hir_shows_import_graph_and_stops_before_type_checking() {
 }
 
 #[test]
+fn array_syntax_can_be_inspected_before_the_execution_gate() {
+    let root = directory();
+    let source = root.join("array.nova");
+    std::fs::write(&source, "func main(){let values=[1,2];let first=values[0]}").unwrap();
+    let inspect = |command: &str| {
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg(command)
+            .arg(&source)
+            .current_dir(&root)
+            .output()
+            .unwrap()
+    };
+    for command in ["ast", "hir"] {
+        let result = inspect(command);
+        assert!(
+            result.status.success() && result.stderr.is_empty(),
+            "{result:?}"
+        );
+        let dump = String::from_utf8(result.stdout).unwrap();
+        assert!(dump.contains(" Array ") && dump.contains(" Index "));
+    }
+    let result = inspect("emit-ir");
+    assert_eq!(result.status.code(), Some(1));
+    assert!(result.stdout.is_empty());
+    let stderr = String::from_utf8(result.stderr).unwrap();
+    assert!(stderr.contains("N1102") && stderr.contains("Array literals and indexing"));
+    assert!(!root.join("target").exists());
+}
+
+#[test]
 fn resolve_shows_scope_imports_and_references_before_type_checking() {
     let root = directory();
     let source = root.join("main.nova");

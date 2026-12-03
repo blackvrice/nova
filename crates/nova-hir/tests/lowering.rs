@@ -1751,6 +1751,41 @@ fn p36_tuple_rest_source_spelling_shape_order_forgery() {
     }
 }
 #[test]
+fn array_syntax_lowering_checks_brackets_and_preserves_children() {
+    let mut db = SourceDatabase::default();
+    let f = db
+        .add("api", "func f(){let x=[1,2,][0];let y=(1,)}".into())
+        .unwrap();
+    let tokens = lex(&db, f).unwrap();
+    let parsed = parse(&db, f, &normalize_ends(&tokens.tokens)).unwrap();
+    let hir = lower(&db, &parsed.arena, parsed.root).unwrap();
+    let index = hir
+        .nodes()
+        .iter()
+        .find(|n| n.kind == HirKind::Index)
+        .unwrap();
+    assert_eq!(db.slice(index.span).unwrap(), "[1,2,][0]");
+    assert_eq!(hir.node(index.children[0]).unwrap().kind, HirKind::Array);
+    assert_eq!(
+        hir.node(index.children[1]).unwrap().kind,
+        HirKind::Integer("0".into())
+    );
+
+    let mut forged = Arena::default();
+    let mut ids = vec![];
+    for (_, node) in parsed.arena.iter() {
+        let kind = if node.kind == NodeKind::Tuple {
+            NodeKind::Array
+        } else {
+            node.kind
+        };
+        let children = node.children.iter().map(|id| ids[id.index()]).collect();
+        ids.push(forged.insert(kind, node.span, children).unwrap());
+    }
+    assert!(lower(&db, &forged, ids[parsed.root.index()]).is_err());
+}
+
+#[test]
 fn p36_rest_does_not_remove_single_tuple_comma_source_requirement() {
     let source = "func f(){match x{(a)=>{}}}";
     let mut db = SourceDatabase::default();
