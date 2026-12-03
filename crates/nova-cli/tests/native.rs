@@ -119,7 +119,7 @@ func main(){
         let deep=[outer,snapshot.clone()]
         print("{deep.length()}")
     }
-    print("{snapshot.length()}")
+    print("{snapshot.length()}/{snapshot[0].length()}/{snapshot[1].capacity()}/{snapshot[1][0]}")
     var retained:Array<int>=[]
     if true {
         let inner=[7,8]
@@ -135,8 +135,23 @@ func main(){
             "{}",
             String::from_utf8_lossy(&result.stderr)
         );
-        assert_eq!(result.stdout, b"2\n3\n7/8\n");
+        assert_eq!(result.stdout, b"2\n3/2/2/1\n7/8\n");
         assert!(result.stderr.is_empty());
+        for (expression, failed_index) in [("a[1][0]", "a[1]"), ("a[0][1]", "a[0][1]")] {
+            let source = format!("func main(){{let a=[[4]];let n={expression};print(\"after\")}}");
+            let result = program_profile(&source, profile);
+            assert!(!result.status.success(), "{result:?}");
+            assert!(result.stdout.is_empty(), "{result:?}");
+            let start = source.find(failed_index).unwrap();
+            let end = start + failed_index.len();
+            let stderr = String::from_utf8(result.stderr).unwrap();
+            assert!(
+                stderr.contains(&format!(
+                    "Array index out of bounds at file#0:{start}..{end}"
+                )),
+                "{stderr}"
+            );
+        }
     }
 }
 

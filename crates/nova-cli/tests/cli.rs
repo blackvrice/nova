@@ -884,6 +884,8 @@ fn array_clone_keeps_the_source_initialized_and_checks_arity() {
     let result =
         check("func f(){let source=[[1]];let owned=(source[0]).clone();let value=owned[0]}");
     assert!(result.status.success(), "{result:?}");
+    let result = check("func f(){let source=[[1]];let value=(source[0])[0];let size=source[0].length()+source[0].capacity()}");
+    assert!(result.status.success(), "{result:?}");
     let result = check("func f(){let source=[[1]];let value=source[0]}");
     assert_eq!(result.status.code(), Some(1), "{result:?}");
     assert!(String::from_utf8(result.stderr)

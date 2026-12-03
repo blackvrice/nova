@@ -341,6 +341,13 @@ impl Checker<'_> {
         );
     }
 
+    pub(super) fn mark_nested_read(&mut self, receiver: HirId) {
+        let receiver = self.module.ungroup(receiver);
+        if self.module.nodes()[receiver.0].kind == HirKind::Index {
+            self.nested_read_indices.insert(receiver.0);
+        }
+    }
+
     pub(super) fn finish_index(&mut self, id: HirId) {
         let node = &self.module.nodes()[id.0];
         let base = node.children[0];
@@ -359,7 +366,7 @@ impl Checker<'_> {
             Type::Array(element) => {
                 let ty = self.ty(element);
                 if ty.is_copy_value()
-                    || (matches!(ty, Type::Array(_)) && self.nested_clone_indices.contains(&id.0))
+                    || (matches!(ty, Type::Array(_)) && self.nested_read_indices.contains(&id.0))
                 {
                     ty
                 } else {
