@@ -724,6 +724,25 @@ fn integer_range_patterns_nested_coverage_matches_finite_oracle() {
 }
 
 #[test]
+fn array_growth_methods_require_valid_arity_and_a_mutable_push_receiver() {
+    pass(include_str!("../../../examples/array_growth.nova"));
+    pass("func f(a:Array<int>)->uint64{return a.length()+a.capacity()}");
+    pass("func f(){var a:Array<uint8>=[];a.push(255)}");
+    for (source, expected) in [
+        ("func f(){let a=[1];a.push(2)}", "N3004"),
+        ("func f(){[1].push(2)}", "N3004"),
+        ("func f(){var a=[1];a.push()}", "N2201"),
+        ("func f(){let a=[1];a.capacity(0)}", "N2201"),
+        ("func f(){let a=[1];let n=a.length}", "N1102"),
+        ("func f(){var a:Array<uint8>=[];a.push(256)}", "N2102"),
+        ("func f(){var a=[1];a.push(value:2)}", "N1102"),
+        ("func f(){var a=[1];a.push(false)}", "N2101"),
+    ] {
+        assert_eq!(codes(&frontend(source)), [expected], "{source}");
+    }
+}
+
+#[test]
 fn array_update_requires_mutable_target_and_compatible_operands() {
     pass("func f(){var a:Array<uint8>=[1,2];a[[0][0]]=9}");
     for (source, expected) in [

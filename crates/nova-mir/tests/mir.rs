@@ -3233,6 +3233,14 @@ fn p26_discard_has_no_local_and_unit_call_is_preserved() {
 }
 
 #[test]
+fn array_growth_mir_keeps_queries_and_push_distinct() {
+    let module = pass(include_str!("../../../examples/array_growth.nova"));
+    let dump = module.dump();
+    assert!(dump.contains("ArrayLength(") && dump.contains("ArrayCapacity("));
+    assert_eq!(dump.matches("ArrayPush(").count(), 6);
+}
+
+#[test]
 fn array_update_targets_the_mutable_root_and_cannot_be_retargeted() {
     let mut module = pass("func main(){var a=[1];let old=a;a[0]=old[0]+1;print(\"{a[0]}\")}");
     let body = body_named(&module, "main");

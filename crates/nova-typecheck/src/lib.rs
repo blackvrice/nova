@@ -12,6 +12,7 @@ mod enums;
 mod nested_patterns;
 pub use nested_patterns::{RecursivePattern, RecursivePatternKind};
 mod arrays;
+pub use arrays::ArrayMethod;
 mod sums;
 pub use arguments::{NamedCall, NamedConstructor};
 pub use enums::MatchPattern;
@@ -56,6 +57,7 @@ pub struct DestructuringBinding {
 }
 #[derive(Debug, Eq, PartialEq)]
 pub struct Checked {
+    pub array_methods: Vec<Option<ArrayMethod>>,
     /// P22 direct method projection identity; no bound function values.
     pub method_callees: Vec<Option<DefId>>,
     /// P21 original alias DefId to canonical TypeId; source target remains in HIR.
@@ -390,6 +392,7 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
         types.intern(ty);
     }
     let result = Checked {
+        array_methods: vec![None; size],
         method_callees: vec![None; size],
         aliases: Default::default(),
         types,
@@ -936,8 +939,28 @@ impl Checker<'_> {
                     continue;
                 }
                 Work::MethodArguments(id, cx) => {
-                    self.prepare_named_call(id);
                     let node = &self.module.nodes()[id.0];
+                    if let Some(method) = self.result.array_methods[node.children[0].0] {
+                        let receiver = self.module.nodes()[node.children[0].0].children[0];
+                        let element = self.array_element(Some(self.result.type_table[receiver.0]));
+                        for (index, &child) in node.children[1..].iter().enumerate().rev() {
+                            pending.push(Work::Enter(
+                                child,
+                                Context {
+                                    expected: if method == ArrayMethod::Push && index == 0 {
+                                        element
+                                    } else {
+                                        None
+                                    },
+                                    expected_span: Some(self.module.nodes()[receiver.0].span),
+                                    direct_callee: false,
+                                    ..cx
+                                },
+                            ));
+                        }
+                        continue;
+                    }
+                    self.prepare_named_call(id);
                     let def = self.callee_definition(node.children[0]);
                     for (ordinal, &child) in node.children[1..].iter().enumerate().rev() {
                         let at = self.argument_mappings[id.0]
@@ -1583,6 +1606,9 @@ impl Checker<'_> {
                 self.finish_sum_value(id, context.expected)
             }
             HirKind::VariantPath { .. } => self.finish_variant(id, context.direct_callee),
+            HirKind::Call if self.result.array_methods[node.children[0].0].is_some() => {
+                self.finish_array_method(id);
+            }
             HirKind::Call if self.argument_mappings[id.0].is_some() => self.finish_named_call(id),
             HirKind::Call if self.sum_head(node.children[0]).is_some() => {
                 self.finish_sum_call(id, context.expected)

@@ -62,6 +62,21 @@ fn array_native_values_and_bounds_in_both_profiles() {
 
 #[test]
 #[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn array_growth_native_preserves_prior_values_and_initialized_elements() {
+    for profile in ["debug", "release"] {
+        let result = program_profile(include_str!("../../../examples/array_growth.nova"), profile);
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert_eq!(result.stdout, b"0/0\n3/4/8\n5/8/13/21\n1/1\n");
+        assert!(result.stderr.is_empty());
+    }
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
 fn array_update_native_checks_the_target_and_evaluates_index_before_value() {
     let source = r#"func position()->int{print("index");return -1}
 func replacement()->int{print("value");return 9}

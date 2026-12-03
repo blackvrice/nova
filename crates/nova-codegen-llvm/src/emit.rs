@@ -35,7 +35,7 @@ pub fn emit_ir(
             "declare ptr @nova_array_data(ptr)\n",
             "declare void @nova_array_retain(ptr)\n",
             "declare void @nova_array_release(ptr)\n",
-            "declare ptr @nova_array_make_unique(ptr, i32, i32, i32)\n",
+            "declare ptr @nova_array_prepare_write(ptr, i64, i64, i64, i64, i32, i32, i32)\n",
         ));
     }
     for (eid, shape) in &mir.enums {
@@ -279,6 +279,53 @@ impl Emitter<'_> {
     fn array_slot(&mut self, handle: &str, index: &str, llvm: &str) -> String {
         let data = self.instruction(format!("call ptr @nova_array_data(ptr {handle})"));
         self.instruction(format!("getelementptr {llvm}, ptr {data}, i64 {index}"))
+    }
+
+    fn array_write_handle(
+        &mut self,
+        array: &str,
+        length: &str,
+        capacity: &str,
+        new_capacity: &str,
+        element: &str,
+        source: SourceInfo,
+    ) -> String {
+        let handle = self.instruction(format!("extractvalue %Array {array}, 0"));
+        let stride = format!("ptrtoint (ptr getelementptr ({element}, ptr null, i64 1) to i64)");
+        self.instruction(format!(
+            "call ptr @nova_array_prepare_write(ptr {handle}, i64 {length}, i64 {capacity}, i64 {new_capacity}, i64 {stride}, {})",
+            Self::location(source)
+        ))
+    }
+
+    fn array_push(&mut self, body: &Body, receiver: Place, value: &Operand, source: SourceInfo) {
+        let (_, array) = self.operand(body, &Operand::Place(receiver));
+        let (element, value) = self.operand(body, value);
+        let element = ty(element);
+        let length = self.instruction(format!("extractvalue %Array {array}, 1"));
+        let capacity = self.instruction(format!("extractvalue %Array {array}, 2"));
+        let new_length = self.instruction(format!("add i64 {length}, 1"));
+        let overflow = self.instruction(format!("icmp ugt i64 {new_length}, {}", i64::MAX));
+        self.guard(&overflow, 6, source);
+        let full = self.instruction(format!("icmp eq i64 {length}, {capacity}"));
+        let empty = self.instruction(format!("icmp eq i64 {capacity}, 0"));
+        let doubled = self.instruction(format!("mul i64 {capacity}, 2"));
+        let too_large = self.instruction(format!("icmp ugt i64 {doubled}, {}", i64::MAX));
+        let bounded = self.instruction(format!(
+            "select i1 {too_large}, i64 {}, i64 {doubled}",
+            i64::MAX
+        ));
+        let grown = self.instruction(format!("select i1 {empty}, i64 1, i64 {bounded}"));
+        let new_capacity =
+            self.instruction(format!("select i1 {full}, i64 {grown}, i64 {capacity}"));
+        let handle =
+            self.array_write_handle(&array, &length, &capacity, &new_capacity, &element, source);
+        let slot = self.array_slot(&handle, &length, &element);
+        self.line(format!("store {element} {value}, ptr {slot}"));
+        let array = self.instruction(format!("insertvalue %Array {array}, ptr {handle}, 0"));
+        let array = self.instruction(format!("insertvalue %Array {array}, i64 {new_length}, 1"));
+        let array = self.instruction(format!("insertvalue %Array {array}, i64 {new_capacity}, 2"));
+        self.line(format!("store %Array {array}, ptr %p{}", receiver.0 .0));
     }
 
     fn checked_index(
@@ -795,17 +842,38 @@ impl Emitter<'_> {
                             statement.source,
                         );
                         let (_, value) = self.operand(body, value);
-                        let handle = self.instruction(format!("extractvalue %Array {array}, 0"));
-                        let handle = self.instruction(format!(
-                            "call ptr @nova_array_make_unique(ptr {handle}, {})",
-                            Self::location(statement.source)
-                        ));
                         let llvm = ty(element);
+                        let length = self.instruction(format!("extractvalue %Array {array}, 1"));
+                        let capacity = self.instruction(format!("extractvalue %Array {array}, 2"));
+                        let handle = self.array_write_handle(
+                            &array,
+                            &length,
+                            &capacity,
+                            &capacity,
+                            &llvm,
+                            statement.source,
+                        );
                         let slot = self.array_slot(&handle, &index, &llvm);
                         self.line(format!("store {llvm} {value}, ptr {slot}"));
                         let result = self
                             .instruction(format!("insertvalue %Array {array}, ptr {handle}, 0"));
                         self.line(format!("store %Array {result}, ptr %p{}", destination.0));
+                        None
+                    }
+                    Rvalue::ArrayLength(array) | Rvalue::ArrayCapacity(array) => {
+                        let (_, array) = self.operand(body, array);
+                        let field = if matches!(rvalue, Rvalue::ArrayLength(_)) {
+                            1
+                        } else {
+                            2
+                        };
+                        Some((
+                            Type::UInt64,
+                            self.instruction(format!("extractvalue %Array {array}, {field}")),
+                        ))
+                    }
+                    Rvalue::ArrayPush(receiver, value) => {
+                        self.array_push(body, *receiver, value, statement.source);
                         None
                     }
                     Rvalue::Use(value) => Some(self.operand(body, value)),

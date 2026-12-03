@@ -28,6 +28,8 @@ Unit 값 `()`도 `(..)` 또는 `(..,)`에 매칭됩니다. 두 표기는 Unit �
 
 Copy 원소를 담는 배열을 `[1, 2]`처럼 만들고 `values[0]`으로 읽을 수 있습니다. `var`로 선언한 배열은 `values[0] = 3`처럼 갱신할 수 있으며, 이전에 다른 변수에 대입한 배열 값은 유지됩니다. 잘못된 인덱스는 해당 소스 위치에서 실행을 중단합니다. [예제](examples/arrays.nova)
 
+`values.length()`와 `values.capacity()`는 각각 길이와 용량을 `uint64`로 반환합니다. 가변 지역 배열에서 `values.push(value)`를 호출하면 Copy 원소를 끝에 추가하고, 공간이 부족하면 용량을 늘립니다. [예제](examples/array_growth.nova)
+
 `let (_) = expression`은 초기화 식을 평가하고 그 결과를 버립니다. 구조 분해 안에서 `(_)`나 `field: (_)`로 표시한 필드는 따로 읽지 않습니다.
 
 - `nova-core-ids`: 데이터베이스 내에서 안정적인 정수 `FileId`.

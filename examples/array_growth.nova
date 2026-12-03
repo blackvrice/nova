@@ -1,0 +1,16 @@
+func main(){
+    var values:Array<int>=[]
+    print("{values.length()}/{values.capacity()}")
+    values.push(3)
+    values.push(5)
+    values.push(8)
+    let before=values
+    values.push(13)
+    values.push(21)
+    print("{before.length()}/{before.capacity()}/{before[2]}")
+    print("{values.length()}/{values.capacity()}/{values[3]}/{values[4]}")
+    var units:Array<()>=[]
+    units.push(())
+    let last=units[0]
+    print("{units.length()}/{units.capacity()}")
+}

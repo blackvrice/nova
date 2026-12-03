@@ -247,7 +247,8 @@ pub fn validate(module: &Module) -> Vec<ValidationError> {
                 let StatementKind::Assign(place, value) = &statement.kind;
                 let expected = validator.place_type(body, *place);
                 if let Rvalue::Update(Operand::Place(root), _, _)
-                | Rvalue::ArrayUpdate(root, _, _) = value
+                | Rvalue::ArrayUpdate(root, _, _)
+                | Rvalue::ArrayPush(root, _) = value
                 {
                     if *root != *place
                         || !body
@@ -593,6 +594,26 @@ impl Validator<'_> {
             Rvalue::ArrayUpdate(array, index, value) => {
                 let receiver = self.place_type(body, *array);
                 let element = self.indexed_type(body, receiver, index);
+                let actual = self.operand_type(body, value);
+                self.same_type(element, actual);
+                receiver
+            }
+            Rvalue::ArrayLength(array) | Rvalue::ArrayCapacity(array) => {
+                if !matches!(self.operand_type(body, array), Some(Type::Array(_))) {
+                    self.report(Violation::InvalidType);
+                }
+                Some(Type::UInt64)
+            }
+            Rvalue::ArrayPush(array, value) => {
+                let receiver = self.place_type(body, *array);
+                let element = match receiver {
+                    Some(Type::Array(element)) => self.module.array_element(element),
+                    _ => None,
+                }
+                .filter(|ty| ty.is_copy_value());
+                if element.is_none() {
+                    self.report(Violation::InvalidType);
+                }
                 let actual = self.operand_type(body, value);
                 self.same_type(element, actual);
                 receiver
@@ -1321,6 +1342,8 @@ impl Validator<'_> {
                 match value {
                     Rvalue::EnumPayload(op, _, _)
                     | Rvalue::Use(op)
+                    | Rvalue::ArrayLength(op)
+                    | Rvalue::ArrayCapacity(op)
                     | Rvalue::Project(op, _)
                     | Rvalue::Unary(_, op)
                     | Rvalue::Widen(op, _)
@@ -1337,6 +1360,10 @@ impl Validator<'_> {
                     Rvalue::ArrayUpdate(array, index, value) => {
                         self.read(&state, &Operand::Place(*array));
                         self.read(&state, index);
+                        self.read(&state, value);
+                    }
+                    Rvalue::ArrayPush(array, value) => {
+                        self.read(&state, &Operand::Place(*array));
                         self.read(&state, value);
                     }
                     Rvalue::Enum(_, parts)

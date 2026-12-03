@@ -1,9 +1,98 @@
 use crate::Checker;
-use nova_hir::{HirId, HirKind};
+use nova_hir::{HirId, HirKind, SymbolId};
 use nova_source::Span;
 use nova_types::{IntKind, Type, TypeId};
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ArrayMethod {
+    Length,
+    Capacity,
+    Push,
+}
+
 impl Checker<'_> {
+    pub(super) fn array_method_projection(
+        &mut self,
+        id: HirId,
+        name: SymbolId,
+        span: Span,
+        direct: bool,
+    ) {
+        let method = match self.module.symbol(name) {
+            Some("length") => ArrayMethod::Length,
+            Some("capacity") => ArrayMethod::Capacity,
+            Some("push") => ArrayMethod::Push,
+            _ => {
+                self.report(2001, span, "unknown Array method", None);
+                self.set(id, Type::Error);
+                return;
+            }
+        };
+        if !direct {
+            self.report(1102, span, "Array methods require a direct call", None);
+            self.set(id, Type::Error);
+            return;
+        }
+        self.result.array_methods[id.0] = Some(method);
+        self.set(id, Type::Function);
+    }
+
+    pub(super) fn finish_array_method(&mut self, id: HirId) {
+        let node = &self.module.nodes()[id.0];
+        let method = self.result.array_methods[node.children[0].0].expect("checked Array method");
+        let args = &node.children[1..];
+        if args.len() != usize::from(method == ArrayMethod::Push) {
+            self.report(
+                2201,
+                node.span,
+                "Array method argument arity does not match",
+                None,
+            );
+            self.set(id, Type::Error);
+            return;
+        }
+        if method != ArrayMethod::Push {
+            self.set(id, Type::UInt64);
+            return;
+        }
+        let receiver = self.module.nodes()[node.children[0].0].children[0];
+        let element = self
+            .array_element(Some(self.result.type_table[receiver.0]))
+            .expect("Array receiver");
+        let valid = if matches!(
+            self.module.nodes()[args[0].0].kind,
+            HirKind::NamedArgument { .. }
+        ) {
+            self.report(
+                1102,
+                self.module.nodes()[args[0].0].span,
+                "Array push requires a positional argument",
+                None,
+            );
+            false
+        } else if !self.ty(element).is_copy_value() {
+            self.report(
+                1102,
+                node.span,
+                "Array push of a non-Copy element requires ownership support",
+                None,
+            );
+            false
+        } else if !matches!(self.module.nodes()[receiver.0].kind, HirKind::Name(_)) {
+            self.report(
+                3004,
+                self.module.nodes()[receiver.0].span,
+                "Array push requires a mutable local var",
+                None,
+            );
+            false
+        } else {
+            self.assignment_target(receiver)
+                && self.ty(self.result.type_table[args[0].0]) != Type::Error
+        };
+        self.set(id, if valid { Type::Unit } else { Type::Error });
+    }
+
     pub(super) fn array_type_syntax(&mut self, id: HirId) -> Option<Type> {
         let node = &self.module.nodes()[id.0];
         let HirKind::GenericType { name, .. } = node.kind else {

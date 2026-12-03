@@ -26,6 +26,7 @@ pub extern "C" fn nova_panic(reason: i32, file: u32, start: u32, end: u32) -> ! 
             3 => "integer overflow",
             4 => "numeric cast out of range",
             5 => "Array index out of bounds",
+            6 => "Array capacity overflow",
             _ => "runtime invariant failure",
         },
         file,
@@ -115,39 +116,43 @@ pub unsafe extern "C" fn nova_array_release(handle: *mut u8) {
     }
 }
 
-/// Safety: the non-null handle owns one reference to an initialized Copy buffer.
-/// The caller transfers this reference and receives the sole reference to the result.
+/// Safety: the handle and counts describe a live Copy array. The caller transfers
+/// one reference and gets back the sole reference to storage of the new capacity.
 #[no_mangle]
-pub unsafe extern "C" fn nova_array_make_unique(
+pub unsafe extern "C" fn nova_array_prepare_write(
     handle: *mut u8,
+    length: u64,
+    capacity: u64,
+    new_capacity: u64,
+    stride: u64,
     file: u32,
     start: u32,
     end: u32,
 ) -> *mut u8 {
-    let allocation = unsafe { &*handle.cast::<ArrayAllocation>() };
-    let references = allocation.references.get();
-    if references == 1 {
+    if capacity == new_capacity
+        && !handle.is_null()
+        && unsafe { &*handle.cast::<ArrayAllocation>() }
+            .references
+            .get()
+            == 1
+    {
         return handle;
     }
-    let layout = allocation.layout;
-    let data_offset = allocation.data_offset;
-    let copy = unsafe { std::alloc::alloc(layout) };
-    if copy.is_null() {
-        fatal("Array allocation failed", file, start, end);
-    }
+    let copy = nova_array_new(new_capacity, stride, file, start, end);
+    let initialized = length
+        .checked_mul(stride)
+        .and_then(|n| usize::try_from(n).ok())
+        .unwrap_or_else(|| fatal("Array allocation size overflow", file, start, end));
     unsafe {
-        copy.cast::<ArrayAllocation>().write(ArrayAllocation {
-            references: std::cell::Cell::new(1),
-            layout,
-            data_offset,
-        });
-        std::ptr::copy_nonoverlapping(
-            handle.add(data_offset),
-            copy.add(data_offset),
-            layout.size() - data_offset,
-        );
+        if initialized != 0 {
+            std::ptr::copy_nonoverlapping(
+                nova_array_data(handle),
+                nova_array_data(copy),
+                initialized,
+            );
+        }
+        nova_array_release(handle);
     }
-    allocation.references.set(references - 1);
     copy
 }
 /// Safety: only generated code passes valid, live immutable UTF-8 buffers.

@@ -1,7 +1,7 @@
 use crate::*;
 use nova_hir::{HirKind, Module as HirModule};
 use nova_resolve::{DefinitionKind, Resolution, Resolved};
-use nova_typecheck::{Checked, ConstEvaluation};
+use nova_typecheck::{ArrayMethod, Checked, ConstEvaluation};
 use std::collections::BTreeMap;
 use std::fmt;
 
@@ -1205,6 +1205,16 @@ impl Builder<'_> {
                         HirKind::Call => {
                             // Callee identity is statically resolved; it is not a function value.
                             work.push(Work::FinishExpression(id));
+                            if let Some(method) = self.checked.array_methods[node.children[0].0] {
+                                if method == ArrayMethod::Push {
+                                    work.push(Work::Expression(node.children[1]));
+                                } else {
+                                    work.push(Work::Expression(
+                                        self.hir.nodes()[node.children[0].0].children[0],
+                                    ));
+                                }
+                                continue;
+                            }
                             if self.checked.named_calls[id.0].is_some()
                                 || self.checked.named_constructors[id.0].is_some()
                             {
@@ -1482,6 +1492,37 @@ impl Builder<'_> {
                                 .map(|&c| self.value(c))
                                 .collect::<Result<_, _>>()?,
                         ),
+                        HirKind::Call
+                            if self.checked.array_methods[node.children[0].0].is_some() =>
+                        {
+                            let receiver = self.hir.nodes()[node.children[0].0].children[0];
+                            match self.checked.array_methods[node.children[0].0].unwrap() {
+                                ArrayMethod::Length => Rvalue::ArrayLength(self.value(receiver)?),
+                                ArrayMethod::Capacity => {
+                                    Rvalue::ArrayCapacity(self.value(receiver)?)
+                                }
+                                ArrayMethod::Push => {
+                                    let Some(Resolution::Definition(definition)) =
+                                        self.resolved.references[receiver.0]
+                                    else {
+                                        return Err(LoweringError::InvalidAnalysis);
+                                    };
+                                    let place = Place(
+                                        *self
+                                            .declarations
+                                            .get(&definition.0)
+                                            .ok_or(LoweringError::InvalidAnalysis)?,
+                                    );
+                                    self.assign(
+                                        place,
+                                        Rvalue::ArrayPush(place, self.value(node.children[1])?),
+                                        id,
+                                    )?;
+                                    self.values[id.0] = Some(Operand::Constant(Constant::Unit));
+                                    continue;
+                                }
+                            }
+                        }
                         HirKind::Call if self.checked.variants[id.0].is_some() => Rvalue::Enum(
                             self.checked.variants[id.0].expect("variant"),
                             node.children[1..]

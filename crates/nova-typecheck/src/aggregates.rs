@@ -452,6 +452,10 @@ impl Checker<'_> {
         let direct = direct && self.method_heads.contains(&id.0);
         let recv = self.module.nodes()[id.0].children[0];
         let ty = self.ty(self.result.type_table[recv.0]);
+        if matches!(ty, Type::Array(_)) {
+            self.array_method_projection(id, name, span, direct);
+            return;
+        }
         let Type::Struct(sid) = ty else {
             if ty != Type::Error {
                 self.report(
