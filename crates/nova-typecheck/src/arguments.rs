@@ -331,7 +331,7 @@ impl Checker<'_> {
         &mut self,
         def: DefId,
         index: usize,
-        mut argument: HirId,
+        argument: HirId,
     ) -> bool {
         let DefinitionKind::Function(function) = self.resolved.definitions[def.0].kind else {
             return false;
@@ -348,9 +348,7 @@ impl Checker<'_> {
             return false;
         }
         let span = self.module.nodes()[argument.0].span;
-        while matches!(self.module.nodes()[argument.0].kind, HirKind::Group) {
-            argument = self.module.nodes()[argument.0].children[0];
-        }
+        let argument = self.module.ungroup(argument);
         if matches!(self.module.nodes()[argument.0].kind, HirKind::Take { .. }) {
             return false;
         }
@@ -381,11 +379,9 @@ impl Checker<'_> {
         let mut reads = std::collections::BTreeMap::new();
         let mut conflict = false;
         for (argument, at) in arguments {
-            let mut value = self.argument_value(argument);
-            let span = self.module.nodes()[value.0].span;
-            while matches!(self.module.nodes()[value.0].kind, HirKind::Group) {
-                value = self.module.nodes()[value.0].children[0];
-            }
+            let argument = self.argument_value(argument);
+            let span = self.module.nodes()[argument.0].span;
+            let value = self.module.ungroup(argument);
             let takes = matches!(
                 self.module.nodes()[parameters[at].0].kind,
                 HirKind::Parameter { take: Some(_), .. }
@@ -401,7 +397,7 @@ impl Checker<'_> {
                         pending.extend(node.children.iter().rev().copied());
                         let (place, message) = match node.kind {
                             HirKind::Take { .. } => (
-                                node.children[0],
+                                self.module.ungroup(node.children[0]),
                                 "cannot move a value borrowed by an earlier argument",
                             ),
                             HirKind::Call

@@ -448,6 +448,13 @@ impl Module {
     pub fn root(&self) -> HirId {
         self.root
     }
+    pub fn ungroup(&self, mut expression: HirId) -> HirId {
+        while matches!(self.nodes()[expression.0].kind, HirKind::Group) {
+            expression = self.nodes()[expression.0].children[0];
+        }
+        expression
+    }
+
     pub fn nodes(&self) -> &[HirNode] {
         &self.nodes
     }

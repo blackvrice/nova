@@ -654,6 +654,7 @@ fn owned_moves_reject_reads_after_moves_and_allow_reinitialization() {
         r#"func f(){let a="a";var b="b";b=(a);print(a)}"#,
         r#"func read(s:string){print(s)} func f(){let s="x";read(take s);read(s)}"#,
         "func f(){let a=[1];let b=take a;let c=a[0]}",
+        "func f(){let a=[1];let b=take ((a));let c=a[0]}",
         "func f(flag:bool){var a=[1];if flag{let b=take a};let c=a.length()}",
         "func f(flag:bool){var a=[1];while flag{let b=take a}}",
         "func f(){var a=[1];let b=take a;a.push(2)}",
@@ -743,7 +744,7 @@ fn take_parameters_require_explicit_moves_for_positional_and_named_arguments() {
             .unwrap()
     };
     let good = check(
-        r#"func receive(take value:string,n:int=1){print(value)} func f(){let first="a";receive(take first,2);let second="b";receive(value:(take second))}"#,
+        r#"func receive(take value:string,n:int=1){print(value)} func f(){let first="a";receive(take first,2);let second="b";receive(value:(take ((second))))}"#,
     );
     assert!(good.status.success(), "{good:?}");
     for (source, message) in [
@@ -792,7 +793,7 @@ fn take_call_rejects_a_move_through_an_active_argument_loan() {
     for body in [
         "let a=[1];receive((a),take a)",
         "let a=[1];receive(read:a,owned:(take a))",
-        "let a=[1];report(a,count(take a))",
+        "let a=[1];report(a,count(take ((a))))",
         "let a=[1];report(read:a,size:1+count(owned:(take a)))",
         "var a=[1];update(a,a.push(2))",
         "var a=[1];update(read:a,effect:a.reserve(1))",

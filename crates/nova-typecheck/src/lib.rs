@@ -1631,7 +1631,7 @@ impl Checker<'_> {
             HirKind::Take { .. } => {
                 let target = node.children[0];
                 let ty = self.ty(self.result.type_table[target.0]);
-                let local = matches!(self.resolved.references[target.0], Some(Resolution::Definition(def))
+                let local = matches!(self.resolved.references[self.module.ungroup(target).0], Some(Resolution::Definition(def))
                     if matches!(self.resolved.definitions[def.0].kind, DefinitionKind::Local(_) | DefinitionKind::Parameter(_))
                         && !self.resolved.definitions[def.0].constant);
                 if ty == Type::Error {

@@ -25,7 +25,7 @@ fn implicit_string_move(
     statement: HirId,
 ) -> Option<(HirId, DefId)> {
     let node = &hir.nodes()[statement.0];
-    let mut source = match node.kind {
+    let source = match node.kind {
         HirKind::Binding {
             constant: false, ..
         }
@@ -40,9 +40,7 @@ fn implicit_string_move(
         }
         _ => return None,
     };
-    while matches!(hir.nodes()[source.0].kind, HirKind::Group) {
-        source = hir.nodes()[source.0].children[0];
-    }
+    let source = hir.ungroup(source);
     let Some(Resolution::Definition(def)) = resolved.references[source.0] else {
         return None;
     };
@@ -96,7 +94,7 @@ pub fn lower(
         .enumerate()
         .filter_map(|(index, node)| {
             if matches!(node.kind, HirKind::Take { .. }) {
-                match resolved.references[node.children[0].0] {
+                match resolved.references[hir.ungroup(node.children[0]).0] {
                     Some(Resolution::Definition(def)) => Some(def.0),
                     _ => None,
                 }
@@ -1323,7 +1321,7 @@ impl Builder<'_> {
                             self.values[id.0] = Some(Operand::Place(place));
                         }
                         HirKind::Take { .. } => {
-                            let target = node.children[0];
+                            let target = self.hir.ungroup(node.children[0]);
                             let Some(Resolution::Definition(def)) =
                                 self.resolved.references[target.0]
                             else {
