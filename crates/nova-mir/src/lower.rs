@@ -18,23 +18,28 @@ impl fmt::Display for LoweringError {
 }
 impl std::error::Error for LoweringError {}
 
-fn string_binding_source(
+fn implicit_string_move(
     hir: &HirModule,
     resolved: &Resolved,
     checked: &Checked,
-    binding: HirId,
+    statement: HirId,
 ) -> Option<(HirId, DefId)> {
-    let node = &hir.nodes()[binding.0];
-    if !matches!(
-        node.kind,
+    let node = &hir.nodes()[statement.0];
+    let mut source = match node.kind {
         HirKind::Binding {
-            constant: false,
-            ..
+            constant: false, ..
         }
-    ) {
-        return None;
-    }
-    let mut source = *node.children.last()?;
+        | HirKind::Return => *node.children.last()?,
+        HirKind::Assignment
+            if matches!(
+                resolved.references[node.children[0].0],
+                Some(Resolution::Definition(_))
+            ) =>
+        {
+            node.children[1]
+        }
+        _ => return None,
+    };
     while matches!(hir.nodes()[source.0].kind, HirKind::Group) {
         source = hir.nodes()[source.0].children[0];
     }
@@ -96,7 +101,7 @@ pub fn lower(
                     _ => None,
                 }
             } else {
-                string_binding_source(hir, resolved, checked, HirId(index)).map(|(_, def)| def.0)
+                implicit_string_move(hir, resolved, checked, HirId(index)).map(|(_, def)| def.0)
             }
         })
         .collect();
@@ -897,7 +902,7 @@ impl Builder<'_> {
                         HirKind::Binding { constant, .. } => {
                             work.push(Work::Binding(id));
                             if !constant
-                                && string_binding_source(self.hir, self.resolved, self.checked, id)
+                                && implicit_string_move(self.hir, self.resolved, self.checked, id)
                                     .is_none()
                             {
                                 work.push(Work::Expression(
@@ -907,8 +912,10 @@ impl Builder<'_> {
                         }
                         HirKind::Return => {
                             work.push(Work::Return(id));
-                            if let Some(&value) = node.children.first() {
-                                work.push(Work::Expression(value));
+                            if implicit_string_move(self.hir, self.resolved, self.checked, id)
+                                .is_none()
+                            {
+                                work.extend(node.children.first().copied().map(Work::Expression));
                             }
                         }
                         HirKind::Match { .. } => {
@@ -921,7 +928,11 @@ impl Builder<'_> {
                         }
                         HirKind::Assignment => {
                             work.push(Work::Assignment(id));
-                            work.push(Work::Expression(node.children[1]));
+                            if implicit_string_move(self.hir, self.resolved, self.checked, id)
+                                .is_none()
+                            {
+                                work.push(Work::Expression(node.children[1]));
+                            }
                             let target = &self.hir.nodes()[node.children[0].0];
                             if target.kind == HirKind::Index {
                                 work.push(Work::Expression(target.children[1]));
@@ -1792,7 +1803,7 @@ impl Builder<'_> {
                         .last()
                         .ok_or(LoweringError::InvalidAnalysis)?;
                     if let Some((source, def)) =
-                        string_binding_source(self.hir, self.resolved, self.checked, id)
+                        implicit_string_move(self.hir, self.resolved, self.checked, id)
                     {
                         let origin = *self
                             .declarations
@@ -1812,9 +1823,21 @@ impl Builder<'_> {
                     self.declarations.insert(definition.0, local);
                 }
                 Work::Return(id) => {
-                    let value = match self.hir.nodes()[id.0].children.first() {
-                        Some(&child) => self.value(child)?,
-                        None => Operand::Constant(Constant::Unit),
+                    let value = if let Some((source, def)) =
+                        implicit_string_move(self.hir, self.resolved, self.checked, id)
+                    {
+                        let origin = *self
+                            .declarations
+                            .get(&def.0)
+                            .ok_or(LoweringError::InvalidAnalysis)?;
+                        let result = self.temporary(Type::String, source);
+                        self.assign(result, Rvalue::Take(Place(origin)), source)?;
+                        Operand::Place(result)
+                    } else {
+                        match self.hir.nodes()[id.0].children.first() {
+                            Some(&child) => self.value(child)?,
+                            None => Operand::Constant(Constant::Unit),
+                        }
                     };
                     self.end(TerminatorKind::Return(value), id)?;
                 }
@@ -1869,6 +1892,16 @@ impl Builder<'_> {
                         .declarations
                         .get(&def.0)
                         .ok_or(LoweringError::InvalidAnalysis)?;
+                    if let Some((source, def)) =
+                        implicit_string_move(self.hir, self.resolved, self.checked, id)
+                    {
+                        let origin = *self
+                            .declarations
+                            .get(&def.0)
+                            .ok_or(LoweringError::InvalidAnalysis)?;
+                        self.assign(Place(local), Rvalue::Take(Place(origin)), source)?;
+                        continue;
+                    }
                     let rhs = self.value(children[1])?;
                     self.assign(
                         Place(local),

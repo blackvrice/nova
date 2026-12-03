@@ -645,8 +645,13 @@ fn owned_moves_reject_reads_after_moves_and_allow_reinitialization() {
     };
     let good = check(include_str!("../../../examples/array_take.nova"));
     assert!(good.status.success(), "{good:?}");
+    let good = check(
+        r#"func f(flag:bool)->string{var a="a";var b="b";if flag{b=a;a="new"};a=a;return (a)}"#,
+    );
+    assert!(good.status.success(), "{good:?}");
     for source in [
         include_str!("../../../docs/development-v0.1/fixtures/use-after-move.nova"),
+        r#"func f(){let a="a";var b="b";b=(a);print(a)}"#,
         r#"func read(s:string){print(s)} func f(){let s="x";read(take s);read(s)}"#,
         "func f(){let a=[1];let b=take a;let c=a[0]}",
         "func f(flag:bool){var a=[1];if flag{let b=take a};let c=a.length()}",
@@ -658,6 +663,15 @@ fn owned_moves_reject_reads_after_moves_and_allow_reinitialization() {
         let stderr = String::from_utf8(result.stderr).unwrap();
         assert!(stderr.contains(r#""code":"N4101""#), "{stderr}");
         assert!(stderr.contains("value moved here"), "{stderr}");
+    }
+    for source in [
+        r#"func f()->string{let a="a";let b=a;return a}"#,
+        r#"func f(flag:bool)->string{let a="a";var b="b";if flag{b=a};return a}"#,
+    ] {
+        let result = check(source);
+        assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
+        let stderr = String::from_utf8(result.stderr).unwrap();
+        assert!(stderr.contains(r#""code":"N4101""#), "{stderr}");
     }
 }
 

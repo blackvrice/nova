@@ -81,13 +81,16 @@ fn string_moves_preserve_previous_arguments_and_reinitialized_values() {
     for profile in ["debug", "release"] {
         let result = program_profile(
             r#"func pair(left:string,right:string){print("{left}/{right}")}
+func forward(message:string)->string{return (message)}
 func main(){
     var message="first"
     pair(message,take message)
     message="second"
-    let moved=(message)
+    var moved="unused"
+    moved=(message)
+    moved=moved
     message="third"
-    pair(moved,message)
+    pair(forward(moved),message)
 }"#,
             profile,
         );
