@@ -37,7 +37,6 @@ pub fn validate(module: &Module) -> Vec<ValidationError> {
         body: None,
         block: None,
         source: None,
-        move_origins: Default::default(),
     };
     if module.enums != module.enums_original
         || module.structs != module.structs_original
@@ -466,7 +465,6 @@ struct Validator<'a> {
     body: Option<usize>,
     block: Option<BlockId>,
     source: Option<SourceInfo>,
-    move_origins: std::collections::BTreeMap<LocalId, Option<SourceInfo>>,
 }
 impl Validator<'_> {
     fn report(&mut self, violation: Violation) {
@@ -1323,19 +1321,6 @@ impl Validator<'_> {
                 }
             }
         }
-        self.move_origins.clear();
-        for (index, block) in body.blocks.iter().enumerate() {
-            if reachable[index] {
-                for statement in &block.statements {
-                    if let StatementKind::Assign(_, Rvalue::Take(Place(local))) = statement.kind {
-                        self.move_origins
-                            .entry(local)
-                            .and_modify(|origin| *origin = None)
-                            .or_insert(Some(statement.source));
-                    }
-                }
-            }
-        }
         // Must-initialized analysis: intersect incoming edge facts. Parameters
         // are the entry boundary; a Call destination is defined only on its edge.
         // Bitsets avoid a BTreeSet per (block, local) for large flat inputs.
@@ -1396,7 +1381,29 @@ impl Validator<'_> {
             }
             self.block = Some(BlockId(index));
             let mut state = incoming[index].clone();
-            for statement in &body.blocks[index].statements {
+            let block = &body.blocks[index];
+            let read = |validator: &mut Self, state: &[u64], operand: &Operand, before: usize| {
+                let Operand::Place(Place(local)) = operand else {
+                    return;
+                };
+                if state
+                    .get(local.0 / 64)
+                    .map_or(true, |word| word & (1 << (local.0 % 64)) == 0)
+                {
+                    match reaching_move(body, &predecessors, *local, index, before) {
+                        Some(origin) => {
+                            validator.report(Violation::MovedRead);
+                            validator
+                                .errors
+                                .last_mut()
+                                .expect("reported move")
+                                .move_origin = origin;
+                        }
+                        None => validator.report(Violation::UninitializedRead),
+                    }
+                }
+            };
+            for (before, statement) in block.statements.iter().enumerate() {
                 self.source = Some(statement.source);
                 let StatementKind::Assign(place, value) = &statement.kind;
                 match value {
@@ -1408,27 +1415,29 @@ impl Validator<'_> {
                     | Rvalue::Unary(_, op)
                     | Rvalue::Widen(op, _)
                     | Rvalue::CheckedCast(op, _)
-                    | Rvalue::NumericConvert(op, _) => self.read(&state, op),
+                    | Rvalue::NumericConvert(op, _) => read(self, &state, op, before),
                     Rvalue::Binary(_, left, right) | Rvalue::CheckedIndex(left, right) => {
-                        self.read(&state, left);
-                        self.read(&state, right);
+                        read(self, &state, left, before);
+                        read(self, &state, right, before);
                     }
                     Rvalue::Update(receiver, _, value) => {
-                        self.read(&state, receiver);
-                        self.read(&state, value);
+                        read(self, &state, receiver, before);
+                        read(self, &state, value, before);
                     }
                     Rvalue::ArrayUpdate(array, index, value) => {
-                        self.read(&state, &Operand::Place(*array));
-                        self.read(&state, index);
-                        self.read(&state, value);
+                        read(self, &state, &Operand::Place(*array), before);
+                        read(self, &state, index, before);
+                        read(self, &state, value, before);
                     }
                     Rvalue::ArrayPush(array, value) | Rvalue::ArrayReserve(array, value) => {
-                        self.read(&state, &Operand::Place(*array));
-                        self.read(&state, value);
+                        read(self, &state, &Operand::Place(*array), before);
+                        read(self, &state, value, before);
                     }
-                    Rvalue::ArrayPop(array, _) => self.read(&state, &Operand::Place(*array)),
+                    Rvalue::ArrayPop(array, _) => {
+                        read(self, &state, &Operand::Place(*array), before)
+                    }
                     Rvalue::Take(source) => {
-                        self.read(&state, &Operand::Place(*source));
+                        read(self, &state, &Operand::Place(*source), before);
                         clear(&mut state, source.0);
                     }
                     Rvalue::Enum(_, parts)
@@ -1436,7 +1445,7 @@ impl Validator<'_> {
                     | Rvalue::Array(_, parts)
                     | Rvalue::Interpolate(parts) => {
                         for part in parts {
-                            self.read(&state, part);
+                            read(self, &state, part, before);
                         }
                     }
                 }
@@ -1445,15 +1454,20 @@ impl Validator<'_> {
             if let Some(term) = &body.blocks[index].terminator {
                 self.source = Some(term.source);
                 match &term.kind {
-                    TerminatorKind::Try { snapshot, .. } => {
-                        self.read(&state, &Operand::Place(*snapshot))
-                    }
+                    TerminatorKind::Try { snapshot, .. } => read(
+                        self,
+                        &state,
+                        &Operand::Place(*snapshot),
+                        block.statements.len(),
+                    ),
                     TerminatorKind::Match { scrutinee: op, .. }
                     | TerminatorKind::Return(op)
-                    | TerminatorKind::Branch { condition: op, .. } => self.read(&state, op),
+                    | TerminatorKind::Branch { condition: op, .. } => {
+                        read(self, &state, op, block.statements.len())
+                    }
                     TerminatorKind::Call { arguments, .. } => {
                         for op in arguments {
-                            self.read(&state, op);
+                            read(self, &state, op, block.statements.len());
                         }
                     }
                     TerminatorKind::Unreachable => {
@@ -1468,24 +1482,52 @@ impl Validator<'_> {
             }
         }
     }
-    fn read(&mut self, state: &[u64], operand: &Operand) {
-        if let Operand::Place(Place(local)) = operand {
-            if state
-                .get(local.0 / 64)
-                .map_or(true, |word| word & (1 << (local.0 % 64)) == 0)
-            {
-                if let Some(&origin) = self.move_origins.get(local) {
-                    self.report(Violation::MovedRead);
-                    self.errors
-                        .last_mut()
-                        .expect("reported move error")
-                        .move_origin = origin;
-                } else {
-                    self.report(Violation::UninitializedRead);
+}
+// Search backward only for failed reads. Each path stops at the first write
+// or move of the local. A call result is a write on its outgoing edge.
+fn reaching_move(
+    body: &Body,
+    predecessors: &[Vec<BlockId>],
+    local: LocalId,
+    block: usize,
+    before: usize,
+) -> Option<Option<SourceInfo>> {
+    let mut pending = vec![(block, before)];
+    let mut visited = BTreeSet::new();
+    let mut origin = None;
+    while let Some((index, end)) = pending.pop() {
+        let last_access = body.blocks[index].statements[..end]
+            .iter()
+            .rev()
+            .find(|statement| {
+                let StatementKind::Assign(place, value) = &statement.kind;
+                place.0 == local || matches!(value, Rvalue::Take(Place(source)) if *source == local)
+            });
+        if let Some(statement) = last_access {
+            let StatementKind::Assign(place, value) = &statement.kind;
+            if place.0 != local && matches!(value, Rvalue::Take(_)) {
+                if origin.is_some_and(|previous| previous != statement.source) {
+                    return Some(None);
                 }
+                origin = Some(statement.source);
+            }
+            continue;
+        }
+        for pred in &predecessors[index] {
+            let predecessor = &body.blocks[pred.0];
+            if matches!(
+                &predecessor.terminator,
+                Some(Terminator { kind: TerminatorKind::Call { destination, .. }, .. })
+                    if destination.0 == local
+            ) {
+                continue;
+            }
+            if visited.insert(*pred) {
+                pending.push((pred.0, predecessor.statements.len()));
             }
         }
     }
+    origin.map(Some)
 }
 fn set(state: &mut [u64], local: LocalId) {
     if let Some(word) = state.get_mut(local.0 / 64) {

@@ -664,15 +664,36 @@ fn owned_moves_reject_reads_after_moves_and_allow_reinitialization() {
         assert!(stderr.contains(r#""code":"N4101""#), "{stderr}");
         assert!(stderr.contains("value moved here"), "{stderr}");
     }
-    for source in [
-        r#"func f()->string{let a="a";let b=a;return a}"#,
-        r#"func f(flag:bool)->string{let a="a";var b="b";if flag{b=a};return a}"#,
+    for (source, last_move) in [
+        (r#"func f()->string{let a="a";let b=a;return a}"#, "b=a"),
+        (
+            r#"func f(flag:bool)->string{let a="a";var b="b";if flag{b=a};return a}"#,
+            "b=a",
+        ),
+        (
+            r#"func f(){var a="a";let b=a;a="new";let c=a;print(a)}"#,
+            "c=a",
+        ),
     ] {
         let result = check(source);
         assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
         let stderr = String::from_utf8(result.stderr).unwrap();
         assert!(stderr.contains(r#""code":"N4101""#), "{stderr}");
+        let start = source.find(last_move).unwrap() + 2;
+        let secondary = stderr.split_once(r#""secondary":"#).unwrap().1;
+        assert!(
+            secondary.contains(&format!(r#""start":{start},"end":{}"#, start + 1)),
+            "{stderr}"
+        );
+        assert!(secondary.contains("value moved here"), "{stderr}");
     }
+    let result = check(r#"func f(flag:bool){let a="a";if flag{let b=a}else{let c=a};print(a)}"#);
+    assert_eq!(result.status.code(), Some(1), "{result:?}");
+    let stderr = String::from_utf8(result.stderr).unwrap();
+    assert!(
+        stderr.contains(r#""code":"N4101""#) && stderr.contains(r#""secondary":[]"#),
+        "{stderr}"
+    );
 }
 
 #[test]
