@@ -1206,7 +1206,7 @@ impl Builder<'_> {
                             // Callee identity is statically resolved; it is not a function value.
                             work.push(Work::FinishExpression(id));
                             if let Some(method) = self.checked.array_methods[node.children[0].0] {
-                                if method == ArrayMethod::Push {
+                                if method.mutates() {
                                     work.push(Work::Expression(node.children[1]));
                                 } else {
                                     work.push(Work::Expression(
@@ -1501,7 +1501,7 @@ impl Builder<'_> {
                                 ArrayMethod::Capacity => {
                                     Rvalue::ArrayCapacity(self.value(receiver)?)
                                 }
-                                ArrayMethod::Push => {
+                                method @ (ArrayMethod::Push | ArrayMethod::Reserve) => {
                                     let Some(Resolution::Definition(definition)) =
                                         self.resolved.references[receiver.0]
                                     else {
@@ -1513,11 +1513,13 @@ impl Builder<'_> {
                                             .get(&definition.0)
                                             .ok_or(LoweringError::InvalidAnalysis)?,
                                     );
-                                    self.assign(
-                                        place,
-                                        Rvalue::ArrayPush(place, self.value(node.children[1])?),
-                                        id,
-                                    )?;
+                                    let argument = self.value(node.children[1])?;
+                                    let value = if method == ArrayMethod::Push {
+                                        Rvalue::ArrayPush(place, argument)
+                                    } else {
+                                        Rvalue::ArrayReserve(place, argument)
+                                    };
+                                    self.assign(place, value, id)?;
                                     self.values[id.0] = Some(Operand::Constant(Constant::Unit));
                                     continue;
                                 }

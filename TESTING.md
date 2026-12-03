@@ -10,12 +10,14 @@ P41 float literal 패턴, Copy struct 필드 패턴 축약, 페이로드 없는 
 `nova mir`에서 배열 생성과 검사된 인덱스 읽기·갱신을 확인할 수 있다. Copy 원소 배열은 함수 인자나 반환값으로 사용할 수 있다. `var` 지역 배열의 `values[index] = value`는 인덱스, 우변, 경계 검사, 저장 순으로 진행한다. 여러 값이 같은 저장소를 참조하는 경우 갱신 전에 복사한다. 잘못된 인덱스는 인덱스 식을 가리켜 실행을 중단한다. 네이티브 실행에서 Move 원소 배열에는 `N1102`를 반환한다.
 
 `length()`와 `capacity()`는 `uint64`를 반환한다. 가변 지역 배열의 `push(value)`는 Copy 원소를 끝에 추가하며 `Unit`을 반환한다. 초기화된 원소는 용량 증가 후에도 유지된다.
+`reserve(additional)`은 `uint64` 인자를 받아 현재 길이에 인자를 더한 용량을 확보하고 `Unit`을 반환한다. 충분한 공간이 있으면 할당 없이 반환한다. 길이 덧셈과 필요한 저장소 크기에서 오버플로가 발생하면 호출 위치를 가리키는 런타임 오류를 보고한다.
 
 ```powershell
 cargo test --workspace --offline array_
 cargo test -p nova-cli --offline --test native array_ -- --ignored
 cargo run -p nova-cli --offline -- run examples/arrays.nova
 cargo run -p nova-cli --offline -- run examples/array_growth.nova
+cargo run -p nova-cli --offline -- run examples/array_reserve.nova
 ```
 
 ## 정수 범위 패턴

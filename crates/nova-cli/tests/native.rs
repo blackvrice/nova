@@ -62,6 +62,41 @@ fn array_native_values_and_bounds_in_both_profiles() {
 
 #[test]
 #[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn array_reserve_native_preserves_values_and_checks_overflow() {
+    for profile in ["debug", "release"] {
+        let result = program_profile(
+            include_str!("../../../examples/array_reserve.nova"),
+            profile,
+        );
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert_eq!(result.stdout, b"0/0\n1/1/7\n2/6/7/8\n");
+        assert!(result.stderr.is_empty());
+        for (count, reason) in [
+            ("18446744073709551615", "Array capacity overflow"),
+            ("4611686018427387904", "Array allocation size overflow"),
+        ] {
+            let call = format!("values.reserve({count})");
+            let source = format!("func main(){{var values=[7];{call};print(\"after\")}}");
+            let start = source.find(&call).unwrap();
+            let end = start + call.len();
+            let result = program_profile(&source, profile);
+            assert!(!result.status.success());
+            assert!(result.stdout.is_empty());
+            let stderr = String::from_utf8(result.stderr).unwrap();
+            assert!(
+                stderr.contains(&format!("Nova panic: {reason} at file#0:{start}..{end}")),
+                "{stderr}"
+            );
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
 fn array_growth_native_preserves_prior_values_and_initialized_elements() {
     for profile in ["debug", "release"] {
         let result = program_profile(include_str!("../../../examples/array_growth.nova"), profile);

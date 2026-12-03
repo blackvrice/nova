@@ -942,16 +942,18 @@ impl Checker<'_> {
                     let node = &self.module.nodes()[id.0];
                     if let Some(method) = self.result.array_methods[node.children[0].0] {
                         let receiver = self.module.nodes()[node.children[0].0].children[0];
-                        let element = self.array_element(Some(self.result.type_table[receiver.0]));
+                        let expected = match method {
+                            ArrayMethod::Push => {
+                                self.array_element(Some(self.result.type_table[receiver.0]))
+                            }
+                            ArrayMethod::Reserve => Some(self.result.types.intern(Type::UInt64)),
+                            _ => None,
+                        };
                         for (index, &child) in node.children[1..].iter().enumerate().rev() {
                             pending.push(Work::Enter(
                                 child,
                                 Context {
-                                    expected: if method == ArrayMethod::Push && index == 0 {
-                                        element
-                                    } else {
-                                        None
-                                    },
+                                    expected: if index == 0 { expected } else { None },
                                     expected_span: Some(self.module.nodes()[receiver.0].span),
                                     direct_callee: false,
                                     ..cx

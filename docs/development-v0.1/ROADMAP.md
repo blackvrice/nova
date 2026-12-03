@@ -1,6 +1,6 @@
 # 문서 동결과 Nova 구현 로드맵
 
-Copy 원소를 담는 배열의 생성·읽기·갱신, 함수 인자·반환, 런타임 경계 검사, `length()`·`capacity()`·`push(value)`와 용량 증가를 Stage B에 구현했다. 명시적 `reserve`, `pop`, Move 원소와 사용자 소유권·뷰 규칙은 후속 작업이다. [직접 테스트](../../TESTING.md#배열-구문과-타입-검사)
+Copy 원소를 담는 배열의 생성·읽기·갱신, 함수 인자·반환, 런타임 경계 검사, `length()`·`capacity()`·`push(value)`·`reserve(additional)`을 Stage B에 구현했다. `pop`, Move 원소와 사용자 소유권·뷰 규칙은 후속 작업이다. [직접 테스트](../../TESTING.md#배열-구문과-타입-검사)
 
 Stage B는 정수 리터럴 범위 패턴 `low through high`를 지원한다. 두 끝값은 스크루티니의 정수 타입으로 검사하고 포함 범위로 비교한다. 완전성과 도달 가능성은 범위 경계로 나눈 구간에서 검사한다. [직접 테스트](../../TESTING.md#정수-범위-패턴)
 

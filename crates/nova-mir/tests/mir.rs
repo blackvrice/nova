@@ -3238,6 +3238,8 @@ fn array_growth_mir_keeps_queries_and_push_distinct() {
     let dump = module.dump();
     assert!(dump.contains("ArrayLength(") && dump.contains("ArrayCapacity("));
     assert_eq!(dump.matches("ArrayPush(").count(), 6);
+    let reserve = pass(include_str!("../../../examples/array_reserve.nova"));
+    assert_eq!(reserve.dump().matches("ArrayReserve(").count(), 3);
 }
 
 #[test]

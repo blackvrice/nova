@@ -1,0 +1,12 @@
+func main(){
+    var values:Array<int>=[]
+    values.reserve(0)
+    print("{values.length()}/{values.capacity()}")
+    values.push(7)
+    let before=values
+    values.reserve(5)
+    values.reserve(1)
+    values.push(8)
+    print("{before.length()}/{before.capacity()}/{before[0]}")
+    print("{values.length()}/{values.capacity()}/{values[0]}/{values[1]}")
+}

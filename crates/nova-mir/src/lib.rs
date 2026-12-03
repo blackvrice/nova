@@ -149,6 +149,7 @@ pub enum Rvalue {
     ArrayCapacity(Operand),
     /// Append an evaluated Copy element to the destination array.
     ArrayPush(Place, Operand),
+    ArrayReserve(Place, Operand),
     Project(Operand, FieldId),
     /// Whole-root reconstruction through a checked mutable field path.
     Update(Operand, Vec<FieldId>, Operand),

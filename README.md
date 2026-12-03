@@ -30,6 +30,8 @@ Copy 원소를 담는 배열을 `[1, 2]`처럼 만들고 `values[0]`으로 읽�
 
 `values.length()`와 `values.capacity()`는 각각 길이와 용량을 `uint64`로 반환합니다. 가변 지역 배열에서 `values.push(value)`를 호출하면 Copy 원소를 끝에 추가하고, 공간이 부족하면 용량을 늘립니다. [예제](examples/array_growth.nova)
 
+`values.reserve(additional)`은 현재 길이에 `additional`을 더한 만큼의 용량을 확보합니다. 배열 길이와 기존 원소는 그대로입니다. [예제](examples/array_reserve.nova)
+
 `let (_) = expression`은 초기화 식을 평가하고 그 결과를 버립니다. 구조 분해 안에서 `(_)`나 `field: (_)`로 표시한 필드는 따로 읽지 않습니다.
 
 - `nova-core-ids`: 데이터베이스 내에서 안정적인 정수 `FileId`.

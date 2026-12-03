@@ -726,6 +726,8 @@ fn integer_range_patterns_nested_coverage_matches_finite_oracle() {
 #[test]
 fn array_growth_methods_require_valid_arity_and_a_mutable_push_receiver() {
     pass(include_str!("../../../examples/array_growth.nova"));
+    pass(include_str!("../../../examples/array_reserve.nova"));
+    pass("func f(n:uint8){var a=[1];a.reserve(n)}");
     pass("func f(a:Array<int>)->uint64{return a.length()+a.capacity()}");
     pass("func f(){var a:Array<uint8>=[];a.push(255)}");
     for (source, expected) in [
@@ -737,6 +739,8 @@ fn array_growth_methods_require_valid_arity_and_a_mutable_push_receiver() {
         ("func f(){var a:Array<uint8>=[];a.push(256)}", "N2102"),
         ("func f(){var a=[1];a.push(value:2)}", "N1102"),
         ("func f(){var a=[1];a.push(false)}", "N2101"),
+        ("func f(){let a=[1];a.reserve(7)}", "N3004"),
+        ("func f(){var a=[1];a.reserve(-1)}", "N2102"),
     ] {
         assert_eq!(codes(&frontend(source)), [expected], "{source}");
     }

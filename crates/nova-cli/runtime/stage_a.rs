@@ -155,6 +155,35 @@ pub unsafe extern "C" fn nova_array_prepare_write(
     }
     copy
 }
+
+/// Safety: the same ownership and capacity contract as nova_array_prepare_write.
+#[no_mangle]
+pub unsafe extern "C" fn nova_array_reserve(
+    handle: *mut u8,
+    length: u64,
+    capacity: u64,
+    new_capacity: u64,
+    stride: u64,
+    file: u32,
+    start: u32,
+    end: u32,
+) -> *mut u8 {
+    if new_capacity == capacity {
+        return handle;
+    }
+    unsafe {
+        nova_array_prepare_write(
+            handle,
+            length,
+            capacity,
+            new_capacity,
+            stride,
+            file,
+            start,
+            end,
+        )
+    }
+}
 /// Safety: only generated code passes valid, live immutable UTF-8 buffers.
 unsafe fn bytes<'a>(value: NovaString, file: u32, start: u32, end: u32) -> &'a [u8] {
     if value.len > isize::MAX as u64 {

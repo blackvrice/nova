@@ -36,6 +36,7 @@ pub fn emit_ir(
             "declare void @nova_array_retain(ptr)\n",
             "declare void @nova_array_release(ptr)\n",
             "declare ptr @nova_array_prepare_write(ptr, i64, i64, i64, i64, i32, i32, i32)\n",
+            "declare ptr @nova_array_reserve(ptr, i64, i64, i64, i64, i32, i32, i32)\n",
         ));
     }
     for (eid, shape) in &mir.enums {
@@ -324,6 +325,41 @@ impl Emitter<'_> {
         self.line(format!("store {element} {value}, ptr {slot}"));
         let array = self.instruction(format!("insertvalue %Array {array}, ptr {handle}, 0"));
         let array = self.instruction(format!("insertvalue %Array {array}, i64 {new_length}, 1"));
+        let array = self.instruction(format!("insertvalue %Array {array}, i64 {new_capacity}, 2"));
+        self.line(format!("store %Array {array}, ptr %p{}", receiver.0 .0));
+    }
+
+    fn array_reserve(
+        &mut self,
+        body: &Body,
+        receiver: Place,
+        additional: &Operand,
+        source: SourceInfo,
+    ) {
+        let (Type::Array(element), array) = self.operand(body, &Operand::Place(receiver)) else {
+            unreachable!("verified Array operand")
+        };
+        let (_, additional) = self.operand(body, additional);
+        let length = self.instruction(format!("extractvalue %Array {array}, 1"));
+        let capacity = self.instruction(format!("extractvalue %Array {array}, 2"));
+        let available = self.instruction(format!("sub i64 {}, {length}", i64::MAX));
+        let overflow = self.instruction(format!("icmp ugt i64 {additional}, {available}"));
+        self.guard(&overflow, 6, source);
+        let needed = self.instruction(format!("add i64 {length}, {additional}"));
+        let grow = self.instruction(format!("icmp ugt i64 {needed}, {capacity}"));
+        let new_capacity =
+            self.instruction(format!("select i1 {grow}, i64 {needed}, i64 {capacity}"));
+        let handle = self.instruction(format!("extractvalue %Array {array}, 0"));
+        let llvm = ty(self
+            .mir
+            .array_element(element)
+            .expect("verified element type"));
+        let stride = format!("ptrtoint (ptr getelementptr ({llvm}, ptr null, i64 1) to i64)");
+        let handle = self.instruction(format!(
+            "call ptr @nova_array_reserve(ptr {handle}, i64 {length}, i64 {capacity}, i64 {new_capacity}, i64 {stride}, {})",
+            Self::location(source)
+        ));
+        let array = self.instruction(format!("insertvalue %Array {array}, ptr {handle}, 0"));
         let array = self.instruction(format!("insertvalue %Array {array}, i64 {new_capacity}, 2"));
         self.line(format!("store %Array {array}, ptr %p{}", receiver.0 .0));
     }
@@ -874,6 +910,10 @@ impl Emitter<'_> {
                     }
                     Rvalue::ArrayPush(receiver, value) => {
                         self.array_push(body, *receiver, value, statement.source);
+                        None
+                    }
+                    Rvalue::ArrayReserve(receiver, additional) => {
+                        self.array_reserve(body, *receiver, additional, statement.source);
                         None
                     }
                     Rvalue::Use(value) => Some(self.operand(body, value)),

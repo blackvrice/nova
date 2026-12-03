@@ -248,7 +248,8 @@ pub fn validate(module: &Module) -> Vec<ValidationError> {
                 let expected = validator.place_type(body, *place);
                 if let Rvalue::Update(Operand::Place(root), _, _)
                 | Rvalue::ArrayUpdate(root, _, _)
-                | Rvalue::ArrayPush(root, _) = value
+                | Rvalue::ArrayPush(root, _)
+                | Rvalue::ArrayReserve(root, _) = value
                 {
                     if *root != *place
                         || !body
@@ -604,7 +605,7 @@ impl Validator<'_> {
                 }
                 Some(Type::UInt64)
             }
-            Rvalue::ArrayPush(array, value) => {
+            Rvalue::ArrayPush(array, argument) | Rvalue::ArrayReserve(array, argument) => {
                 let receiver = self.place_type(body, *array);
                 let element = match receiver {
                     Some(Type::Array(element)) => self.module.array_element(element),
@@ -614,8 +615,13 @@ impl Validator<'_> {
                 if element.is_none() {
                     self.report(Violation::InvalidType);
                 }
-                let actual = self.operand_type(body, value);
-                self.same_type(element, actual);
+                let expected = if matches!(value, Rvalue::ArrayReserve(..)) {
+                    Some(Type::UInt64)
+                } else {
+                    element
+                };
+                let actual = self.operand_type(body, argument);
+                self.same_type(expected, actual);
                 receiver
             }
             Rvalue::Enum(v, fields) => {
@@ -1362,7 +1368,7 @@ impl Validator<'_> {
                         self.read(&state, index);
                         self.read(&state, value);
                     }
-                    Rvalue::ArrayPush(array, value) => {
+                    Rvalue::ArrayPush(array, value) | Rvalue::ArrayReserve(array, value) => {
                         self.read(&state, &Operand::Place(*array));
                         self.read(&state, value);
                     }

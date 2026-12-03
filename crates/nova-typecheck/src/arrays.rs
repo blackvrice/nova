@@ -8,6 +8,12 @@ pub enum ArrayMethod {
     Length,
     Capacity,
     Push,
+    Reserve,
+}
+impl ArrayMethod {
+    pub fn mutates(self) -> bool {
+        matches!(self, Self::Push | Self::Reserve)
+    }
 }
 
 impl Checker<'_> {
@@ -22,6 +28,7 @@ impl Checker<'_> {
             Some("length") => ArrayMethod::Length,
             Some("capacity") => ArrayMethod::Capacity,
             Some("push") => ArrayMethod::Push,
+            Some("reserve") => ArrayMethod::Reserve,
             _ => {
                 self.report(2001, span, "unknown Array method", None);
                 self.set(id, Type::Error);
@@ -41,7 +48,7 @@ impl Checker<'_> {
         let node = &self.module.nodes()[id.0];
         let method = self.result.array_methods[node.children[0].0].expect("checked Array method");
         let args = &node.children[1..];
-        if args.len() != usize::from(method == ArrayMethod::Push) {
+        if args.len() != usize::from(method.mutates()) {
             self.report(
                 2201,
                 node.span,
@@ -51,7 +58,7 @@ impl Checker<'_> {
             self.set(id, Type::Error);
             return;
         }
-        if method != ArrayMethod::Push {
+        if !method.mutates() {
             self.set(id, Type::UInt64);
             return;
         }
@@ -66,7 +73,7 @@ impl Checker<'_> {
             self.report(
                 1102,
                 self.module.nodes()[args[0].0].span,
-                "Array push requires a positional argument",
+                "Array mutation requires a positional argument",
                 None,
             );
             false
@@ -74,7 +81,7 @@ impl Checker<'_> {
             self.report(
                 1102,
                 node.span,
-                "Array push of a non-Copy element requires ownership support",
+                "Array mutation of a non-Copy element requires ownership support",
                 None,
             );
             false
@@ -82,7 +89,7 @@ impl Checker<'_> {
             self.report(
                 3004,
                 self.module.nodes()[receiver.0].span,
-                "Array push requires a mutable local var",
+                "Array mutation requires a mutable local var",
                 None,
             );
             false
