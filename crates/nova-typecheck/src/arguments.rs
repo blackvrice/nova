@@ -363,6 +363,67 @@ impl Checker<'_> {
         true
     }
 
+    pub(super) fn check_call_loans(
+        &mut self,
+        def: DefId,
+        arguments: impl Iterator<Item = (HirId, usize)>,
+    ) -> bool {
+        let DefinitionKind::Function(function) = self.resolved.definitions[def.0].kind else {
+            return false;
+        };
+        let declaration = &self.module.nodes()[function.0];
+        let HirKind::Function { parameters, .. } = declaration.kind else {
+            return false;
+        };
+        let parameters = &declaration.children[..parameters];
+        if !parameters.iter().any(|parameter| {
+            matches!(
+                self.module.nodes()[parameter.0].kind,
+                HirKind::Parameter { take: Some(_), .. }
+            )
+        }) {
+            return false;
+        }
+
+        // A direct Read argument holds its loan through the call. Computed
+        // arguments have already produced independent values at this point.
+        let mut reads = std::collections::BTreeMap::new();
+        let mut conflict = false;
+        for (argument, at) in arguments {
+            let mut value = self.argument_value(argument);
+            let span = self.module.nodes()[value.0].span;
+            while matches!(self.module.nodes()[value.0].kind, HirKind::Group) {
+                value = self.module.nodes()[value.0].children[0];
+            }
+            let takes = matches!(
+                self.module.nodes()[parameters[at].0].kind,
+                HirKind::Parameter { take: Some(_), .. }
+            );
+            let place = match self.module.nodes()[value.0].kind {
+                HirKind::Take { .. } if takes => self.module.nodes()[value.0].children[0],
+                HirKind::Name(_) if !takes => value,
+                _ => continue,
+            };
+            let Some(Resolution::Definition(local)) = self.resolved.references[place.0] else {
+                continue;
+            };
+            if takes {
+                if let Some(&read) = reads.get(&local.0) {
+                    self.report(
+                        4201,
+                        span,
+                        "cannot move a value borrowed by an earlier argument",
+                        Some(read),
+                    );
+                    conflict = true;
+                }
+            } else {
+                reads.entry(local.0).or_insert(span);
+            }
+        }
+        conflict
+    }
+
     pub(super) fn finish_named_call(&mut self, id: HirId) {
         let node = &self.module.nodes()[id.0];
         let Some(def) = self.callee_definition(node.children[0]) else {
@@ -395,6 +456,15 @@ impl Checker<'_> {
                 }
             }
             wrong |= self.ty(self.result.type_table[argument.0]) == Type::Error;
+        }
+        if !wrong {
+            wrong = self.check_call_loans(
+                def,
+                node.children[1..]
+                    .iter()
+                    .copied()
+                    .zip(parameters.iter().flatten().copied()),
+            );
         }
         self.result.calls[id.0] = Some(def);
         if wrong {

@@ -1967,6 +1967,10 @@ impl Checker<'_> {
                             wrong |= self.check_take_argument(def, index, argument);
                         }
                     }
+                    if !wrong {
+                        wrong =
+                            self.check_call_loans(def, node.children[1..].iter().copied().zip(0..));
+                    }
                     if wrong {
                         self.set(id, Type::Error);
                     } else {

@@ -740,6 +740,44 @@ fn take_parameters_require_explicit_moves_for_positional_and_named_arguments() {
 }
 
 #[test]
+fn take_call_rejects_a_move_through_an_active_argument_loan() {
+    let root = directory();
+    let path = root.join("loan.nova");
+    let check = |body| {
+        std::fs::write(
+            &path,
+            format!("func receive(read:Array<int>,take owned:Array<int>){{}} func f(){{{body}}}"),
+        )
+        .unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("check")
+            .arg(&path)
+            .args(["--diagnostic-format", "json"])
+            .output()
+            .unwrap()
+    };
+    for body in [
+        "let a=[1];receive((a),take a)",
+        "let a=[1];receive(read:a,owned:(take a))",
+    ] {
+        let result = check(body);
+        assert_eq!(result.status.code(), Some(1), "{result:?}");
+        let stderr = String::from_utf8(result.stderr).unwrap();
+        assert!(
+            stderr.contains(r#""code":"N4201""#) && stderr.contains(r#""secondary":[{"#),
+            "{stderr}"
+        );
+    }
+    for body in [
+        "let a=[1];let b=[2];receive(a,take b)",
+        "let a=[1];let b=[2];receive(read:a,owned:take b)",
+    ] {
+        let result = check(body);
+        assert!(result.status.success(), "{result:?}");
+    }
+}
+
+#[test]
 fn mir_drops_loop_arrays_in_reverse_order_on_each_scope_exit() {
     let root = directory();
     let path = root.join("drop.nova");
