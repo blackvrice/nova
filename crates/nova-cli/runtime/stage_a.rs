@@ -39,12 +39,37 @@ struct ArrayAllocation {
     references: std::cell::Cell<usize>,
     layout: std::alloc::Layout,
     data_offset: usize,
+    nested: Option<(usize, usize)>,
 }
 
 #[no_mangle]
 pub extern "C" fn nova_array_new(
     count: u64,
     stride: u64,
+    file: u32,
+    start: u32,
+    end: u32,
+) -> *mut u8 {
+    allocate_array(count, stride, false, file, start, end)
+}
+
+/// Safety: a slot has an aligned owning Array handle at offset zero. The
+/// caller initializes every slot before publishing or releasing the allocation.
+#[no_mangle]
+pub unsafe extern "C" fn nova_array_new_nested(
+    count: u64,
+    stride: u64,
+    file: u32,
+    start: u32,
+    end: u32,
+) -> *mut u8 {
+    allocate_array(count, stride, true, file, start, end)
+}
+
+fn allocate_array(
+    count: u64,
+    stride: u64,
+    nested: bool,
     file: u32,
     start: u32,
     end: u32,
@@ -77,6 +102,7 @@ pub extern "C" fn nova_array_new(
             references: std::cell::Cell::new(1),
             layout,
             data_offset,
+            nested: nested.then_some((count as usize, stride as usize)),
         });
     }
     pointer
@@ -109,6 +135,14 @@ pub unsafe extern "C" fn nova_array_release(handle: *mut u8) {
         let references = allocation.references.get();
         if references == 1 {
             let layout = allocation.layout;
+            if let Some((count, stride)) = allocation.nested {
+                let data = unsafe { nova_array_data(handle) };
+                // A nested slot begins with the inner Array's owning handle.
+                for index in (0..count).rev() {
+                    let child = unsafe { data.add(index * stride).cast::<*mut u8>().read() };
+                    unsafe { nova_array_release(child) };
+                }
+            }
             unsafe { std::alloc::dealloc(handle, layout) };
         } else {
             allocation.references.set(references - 1);
@@ -577,6 +611,30 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn nested_array_release_releases_each_slot_only_for_the_last_outer_owner() {
+        unsafe {
+            let inner = nova_array_new(1, 4, 0, 0, 0);
+            let stride = (3 * std::mem::size_of::<u64>()) as u64;
+            let outer = nova_array_new_nested(2, stride, 0, 0, 0);
+            let slots = nova_array_data(outer);
+            for index in 0..2 {
+                nova_array_retain(inner);
+                slots
+                    .add(index * stride as usize)
+                    .cast::<*mut u8>()
+                    .write(inner);
+            }
+            nova_array_retain(outer);
+            let header = &*inner.cast::<ArrayAllocation>();
+            nova_array_release(outer);
+            assert_eq!(header.references.get(), 3);
+            nova_array_release(outer);
+            assert_eq!(header.references.get(), 1);
+            nova_array_release(inner);
+        }
+    }
+
     #[test]
     fn p09_actual_formatters_match_independent_shortest_rational_oracle() {
         for row in include_str!("../../../tools/tests/fixtures/float-format.tsv").lines() {

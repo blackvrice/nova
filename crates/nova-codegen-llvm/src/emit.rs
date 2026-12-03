@@ -32,6 +32,7 @@ pub fn emit_ir(
         emitter.output.push_str(concat!(
             "%Array = type { ptr, i64, i64 }\n",
             "declare ptr @nova_array_new(i64, i64, i32, i32, i32)\n",
+            "declare ptr @nova_array_new_nested(i64, i64, i32, i32, i32)\n",
             "declare ptr @nova_array_data(ptr)\n",
             "declare void @nova_array_retain(ptr)\n",
             "declare void @nova_array_release(ptr)\n",
@@ -225,19 +226,29 @@ impl Emitter<'_> {
         if elements.is_empty() {
             return "zeroinitializer".into();
         }
-        let llvm = ty(self
+        let element_type = self
             .mir
             .array_element(element)
-            .expect("verified array element"));
+            .expect("verified array element");
+        let nested = matches!(element_type, Type::Array(_));
+        let allocator = if nested {
+            "nova_array_new_nested"
+        } else {
+            "nova_array_new"
+        };
+        let llvm = ty(element_type);
         let count = elements.len();
         let stride = format!("ptrtoint (ptr getelementptr ({llvm}, ptr null, i64 1) to i64)");
         let handle = self.instruction(format!(
-            "call ptr @nova_array_new(i64 {count}, i64 {stride}, {})",
+            "call ptr @{allocator}(i64 {count}, i64 {stride}, {})",
             Self::location(source)
         ));
         let data = self.instruction(format!("call ptr @nova_array_data(ptr {handle})"));
         for (index, element) in elements.iter().enumerate() {
             let (_, value) = self.operand(body, element);
+            if nested {
+                self.retain_array(&value);
+            }
             let slot = self.instruction(format!("getelementptr {llvm}, ptr {data}, i64 {index}"));
             self.line(format!("store {llvm} {value}, ptr {slot}"));
         }

@@ -106,6 +106,35 @@ func main(){
 
 #[test]
 #[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn array_nested_collections_survive_moves_and_drop_in_both_profiles() {
+    let source = r#"func collect(take inner:Array<int>)->Array<Array<int>> {
+    let empty:Array<int>=[]
+    return [inner.clone(),inner,empty]
+}
+func main(){
+    let inner=[1,2]
+    let outer=collect(take inner)
+    let snapshot=outer.clone()
+    if true {
+        let deep=[outer,snapshot.clone()]
+        print("{deep.length()}")
+    }
+    print("{snapshot.length()}")
+}"#;
+    for profile in ["debug", "release"] {
+        let result = program_profile(source, profile);
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert_eq!(result.stdout, b"2\n3\n");
+        assert!(result.stderr.is_empty());
+    }
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
 fn array_scope_exits_preserve_transferred_and_returned_values() {
     let source = r#"func samples()->Array<int>{
     var value=[0]

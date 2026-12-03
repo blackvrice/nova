@@ -142,7 +142,7 @@ pub fn lower(
         if let Type::Array(element) = ty(id)? {
             array_source.get_or_insert(sources[index]);
             let element_type = ty(element)?;
-            if !element_type.is_copy_value() {
+            if !element_type.is_copy_value() && !matches!(element_type, Type::Array(_)) {
                 unsupported_array_source.get_or_insert(sources[index]);
             }
             array_elements.insert(element, element_type);
