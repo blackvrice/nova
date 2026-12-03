@@ -106,6 +106,35 @@ func main(){
 
 #[test]
 #[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn array_scope_exits_preserve_transferred_and_returned_values() {
+    let source = r#"func samples()->Array<int>{
+    var value=[0]
+    var i=0
+    while i<4 {
+        i=i+1
+        var local=[i]
+        value=take local
+        if i==1 {continue}
+        if i==3 {break}
+    }
+    if value[0]==3 {let result=[9];return result}
+    return value
+}
+func main(){let result=samples();print("{result[0]}")}"#;
+    for profile in ["debug", "release"] {
+        let result = program_profile(source, profile);
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert_eq!(result.stdout, b"9\n");
+        assert!(result.stderr.is_empty());
+    }
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
 fn array_pop_native_preserves_aliases_and_handles_empty_arrays() {
     for profile in ["debug", "release"] {
         let result = program_profile(include_str!("../../../examples/array_pop.nova"), profile);

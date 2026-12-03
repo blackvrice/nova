@@ -697,6 +697,30 @@ fn owned_moves_reject_reads_after_moves_and_allow_reinitialization() {
 }
 
 #[test]
+fn mir_drops_loop_arrays_in_reverse_order_on_each_scope_exit() {
+    let root = directory();
+    let path = root.join("drop.nova");
+    std::fs::write(
+        &path,
+        "func f(){var i=0;while i<3{let data=[i];i=i+1;if i==1{continue};if i==2{break};let n=data[0]}}",
+    )
+    .unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_nova"))
+        .arg("mir")
+        .arg(path)
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    let dump = String::from_utf8(result.stdout).unwrap();
+    let order: Vec<_> = dump
+        .lines()
+        .filter_map(|line| line.split_once("DropArray(Place(LocalId("))
+        .map(|(_, tail)| tail.split_once(')').unwrap().0)
+        .collect();
+    assert_eq!(order, ["3", "2", "3", "2", "3", "2"], "{dump}");
+}
+
+#[test]
 fn array_syntax_can_be_inspected_before_the_execution_gate() {
     let root = directory();
     let source = root.join("array.nova");

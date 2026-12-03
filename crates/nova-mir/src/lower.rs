@@ -388,6 +388,7 @@ pub fn lower(
             values: &mut values,
             current: None,
             loops: vec![],
+            scoped_arrays: vec![],
             match_falls: Default::default(),
             tries: vec![],
             named_snapshots: BTreeMap::new(),
@@ -522,6 +523,10 @@ enum Work {
         exit: BlockId,
     },
     Statement(HirId),
+    ScopeExit {
+        id: HirId,
+        array_base: usize,
+    },
     Expression(HirId),
     Convert(HirId),
     FinishExpression(HirId),
@@ -597,8 +602,9 @@ struct Builder<'a> {
     declarations: BTreeMap<usize, LocalId>,
     values: &'a mut [Option<Operand>],
     current: Option<BlockId>,
-    /// Active lexical loops: continue condition and break exit.
-    loops: Vec<(BlockId, BlockId)>,
+    /// Active lexical loops: continue target, break target, and array scope boundary.
+    loops: Vec<(BlockId, BlockId, usize)>,
+    scoped_arrays: Vec<Place>,
     match_falls: std::collections::BTreeSet<usize>,
     tries: Vec<TryCertificate>,
     named_snapshots: BTreeMap<usize, Vec<(BlockId, usize, Statement)>>,
@@ -821,12 +827,8 @@ impl Builder<'_> {
             .types
             .get(type_id)
             .ok_or(LoweringError::InvalidAnalysis)?;
-        let local = LocalId(self.body.locals.len());
-        self.body.locals.push(Local {
-            ty,
-            definition,
-            source: self.sources[id.0],
-        });
+        let local = self.temporary(ty, id).0;
+        self.body.locals[local.0].definition = definition;
         Ok(local)
     }
     fn temporary(&mut self, ty: Type, id: HirId) -> Place {
@@ -836,7 +838,18 @@ impl Builder<'_> {
             definition: None,
             source: self.sources[id.0],
         });
-        Place(local)
+        let place = Place(local);
+        if matches!(ty, Type::Array(_)) {
+            self.scoped_arrays.push(place);
+        }
+        place
+    }
+    fn drop_arrays_since(&mut self, base: usize, id: HirId) -> Result<(), LoweringError> {
+        for index in (base..self.scoped_arrays.len()).rev() {
+            let place = self.scoped_arrays[index];
+            self.assign(place, Rvalue::DropArray(place), id)?;
+        }
+        Ok(())
     }
     fn end(&mut self, kind: TerminatorKind, id: HirId) -> Result<(), LoweringError> {
         let block = self.current.take().ok_or(LoweringError::InvalidAnalysis)?;
@@ -880,7 +893,7 @@ impl Builder<'_> {
                             let exit = self.block();
                             self.end(TerminatorKind::Goto(body), id)?;
                             self.current = Some(body);
-                            self.loops.push((body, exit));
+                            self.loops.push((body, exit, self.scoped_arrays.len()));
                             work.push(Work::AfterLoop {
                                 id,
                                 condition: body,
@@ -889,7 +902,11 @@ impl Builder<'_> {
                             work.push(Work::Statement(node.children[0]));
                         }
                         HirKind::Block => {
-                            work.extend(node.children.iter().rev().copied().map(Work::Statement))
+                            work.push(Work::ScopeExit {
+                                id,
+                                array_base: self.scoped_arrays.len(),
+                            });
+                            work.extend(node.children.iter().rev().copied().map(Work::Statement));
                         }
                         HirKind::DestructuringBinding { constant, .. } => {
                             work.push(Work::Destructuring(id));
@@ -953,8 +970,9 @@ impl Builder<'_> {
                             work.push(Work::Expression(node.children[0]));
                         }
                         HirKind::Break | HirKind::Continue => {
-                            let &(condition, exit) =
+                            let &(condition, exit, array_base) =
                                 self.loops.last().ok_or(LoweringError::InvalidAnalysis)?;
+                            self.drop_arrays_since(array_base, id)?;
                             self.end(
                                 TerminatorKind::Goto(if node.kind == HirKind::Break {
                                     exit
@@ -969,6 +987,12 @@ impl Builder<'_> {
                         }
                         _ => return Err(LoweringError::InvalidAnalysis),
                     }
+                }
+                Work::ScopeExit { id, array_base } => {
+                    if self.current.is_some() {
+                        self.drop_arrays_since(array_base, id)?;
+                    }
+                    self.scoped_arrays.truncate(array_base);
                 }
                 Work::Match(id) => {
                     let node = &self.hir.nodes()[id.0];
@@ -1985,7 +2009,7 @@ impl Builder<'_> {
                         Rvalue::Use(Operand::Place(counter)),
                         node.children[0],
                     )?;
-                    self.loops.push((advance, exit));
+                    self.loops.push((advance, exit, self.scoped_arrays.len()));
                     work.push(Work::RangeDone {
                         id,
                         counter,
@@ -2007,7 +2031,9 @@ impl Builder<'_> {
                     if self.current.is_some() {
                         self.end(TerminatorKind::Goto(advance), id)?;
                     }
-                    if self.loops.pop() != Some((advance, exit)) {
+                    if self.loops.pop().map(|(target, exit, _)| (target, exit))
+                        != Some((advance, exit))
+                    {
                         return Err(LoweringError::InvalidAnalysis);
                     }
                     self.current = Some(advance);
@@ -2074,7 +2100,7 @@ impl Builder<'_> {
                         },
                         id,
                     )?;
-                    self.loops.push((condition, exit));
+                    self.loops.push((condition, exit, self.scoped_arrays.len()));
                     self.current = Some(body);
                     work.push(Work::AfterLoop {
                         id,
@@ -2091,7 +2117,9 @@ impl Builder<'_> {
                     if self.current.is_some() {
                         self.end(TerminatorKind::Goto(condition), id)?;
                     }
-                    if self.loops.pop() != Some((condition, exit)) {
+                    if self.loops.pop().map(|(target, exit, _)| (target, exit))
+                        != Some((condition, exit))
+                    {
                         return Err(LoweringError::InvalidAnalysis);
                     }
                     self.current = Some(exit);

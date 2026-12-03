@@ -153,6 +153,7 @@ pub enum Rvalue {
     /// Shorten an array and return its last Copy element as an Option.
     ArrayPop(Place, nova_types::EnumId),
     Take(Place),
+    DropArray(Place),
     Project(Operand, FieldId),
     /// Whole-root reconstruction through a checked mutable field path.
     Update(Operand, Vec<FieldId>, Operand),

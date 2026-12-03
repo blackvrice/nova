@@ -248,6 +248,9 @@ pub fn validate(module: &Module) -> Vec<ValidationError> {
                 validator.check_source(body, statement.source);
                 let StatementKind::Assign(place, value) = &statement.kind;
                 let expected = validator.place_type(body, *place);
+                if matches!(value, Rvalue::DropArray(source) if source != place) {
+                    validator.report(Violation::InvalidLocal);
+                }
                 if let Rvalue::Update(Operand::Place(root), _, _)
                 | Rvalue::ArrayUpdate(root, _, _)
                 | Rvalue::ArrayPush(root, _)
@@ -633,6 +636,13 @@ impl Validator<'_> {
                     self.report(Violation::InvalidType);
                 }
                 Some(Type::Enum(*option))
+            }
+            Rvalue::DropArray(place) => {
+                let ty = self.place_type(body, *place);
+                if !matches!(ty, Some(Type::Array(_))) {
+                    self.report(Violation::InvalidType);
+                }
+                ty
             }
             Rvalue::Take(source) => {
                 let ty = self.place_type(body, *source);
@@ -1354,7 +1364,11 @@ impl Validator<'_> {
                 if let Rvalue::Take(Place(local)) = value {
                     clear(&mut state, *local);
                 }
-                set(&mut state, place.0);
+                if matches!(value, Rvalue::DropArray(_)) {
+                    clear(&mut state, place.0);
+                } else {
+                    set(&mut state, place.0);
+                }
             }
             if let Some(Terminator {
                 kind: TerminatorKind::Call { destination, .. },
@@ -1436,6 +1450,7 @@ impl Validator<'_> {
                     Rvalue::ArrayPop(array, _) => {
                         read(self, &state, &Operand::Place(*array), before)
                     }
+                    Rvalue::DropArray(_) => {}
                     Rvalue::Take(source) => {
                         read(self, &state, &Operand::Place(*source), before);
                         clear(&mut state, source.0);
@@ -1449,7 +1464,11 @@ impl Validator<'_> {
                         }
                     }
                 }
-                set(&mut state, place.0);
+                if matches!(value, Rvalue::DropArray(_)) {
+                    clear(&mut state, place.0);
+                } else {
+                    set(&mut state, place.0);
+                }
             }
             if let Some(term) = &body.blocks[index].terminator {
                 self.source = Some(term.source);

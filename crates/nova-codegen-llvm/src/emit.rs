@@ -916,6 +916,11 @@ impl Emitter<'_> {
                         self.array_reserve(body, *receiver, additional, statement.source);
                         None
                     }
+                    Rvalue::DropArray(Place(local)) => {
+                        self.release_array_local(local.0);
+                        self.line(format!("store %Array zeroinitializer, ptr %p{}", local.0));
+                        None
+                    }
                     Rvalue::Take(source) => {
                         let (source_ty, value) = self.operand(body, &Operand::Place(*source));
                         let llvm_ty = ty(source_ty);
@@ -1215,7 +1220,7 @@ impl Emitter<'_> {
                         self.retain_array(&value);
                         value
                     });
-                    for (index, local) in body.locals.iter().enumerate() {
+                    for (index, local) in body.locals.iter().enumerate().rev() {
                         if matches!(local.ty, Type::Array(_)) {
                             self.release_array_local(index);
                         }
