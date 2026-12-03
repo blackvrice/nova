@@ -916,6 +916,16 @@ impl Emitter<'_> {
                         self.array_reserve(body, *receiver, additional, statement.source);
                         None
                     }
+                    Rvalue::TakeArray(source) => {
+                        let (_, array) = self.operand(body, &Operand::Place(*source));
+                        self.line(format!(
+                            "store %Array zeroinitializer, ptr %p{}",
+                            source.0 .0
+                        ));
+                        self.release_array_local(destination.0);
+                        self.line(format!("store %Array {array}, ptr %p{}", destination.0));
+                        None
+                    }
                     Rvalue::ArrayPop(receiver, option) => {
                         let (Type::Array(element), array) =
                             self.operand(body, &Operand::Place(*receiver))

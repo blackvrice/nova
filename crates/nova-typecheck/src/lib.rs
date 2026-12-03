@@ -1360,7 +1360,7 @@ impl Checker<'_> {
                     };
                     pending.push(Work::Enter(child, cx));
                 }
-                HirKind::Try { .. } | HirKind::Exists { .. } => {
+                HirKind::Try { .. } | HirKind::Exists { .. } | HirKind::Take { .. } => {
                     pending.push(Work::Enter(
                         node.children[0],
                         Context {
@@ -1600,6 +1600,26 @@ impl Checker<'_> {
                         source_key.map_or(Type::Error, |k| k.arguments[0])
                     },
                 );
+            }
+            HirKind::Take { .. } => {
+                let target = node.children[0];
+                let ty = self.ty(self.result.type_table[target.0]);
+                let local = matches!(self.resolved.references[target.0], Some(Resolution::Definition(def))
+                    if matches!(self.resolved.definitions[def.0].kind, DefinitionKind::Local(_) | DefinitionKind::Parameter(_))
+                        && !self.resolved.definitions[def.0].constant);
+                if ty == Type::Error {
+                    self.set(id, Type::Error);
+                } else if local && matches!(ty, Type::Array(_)) {
+                    self.set(id, ty);
+                } else {
+                    self.report(
+                        1102,
+                        node.span,
+                        "take requires an owned Array local or parameter",
+                        None,
+                    );
+                    self.set(id, Type::Error);
+                }
             }
             HirKind::None => self.finish_sum_value(id, context.expected),
             HirKind::VariantPath { .. }

@@ -3,6 +3,16 @@
 명령은 저장소 root의 PowerShell에서 실행한다. Rust/MSVC와 Native용 LLVM 21.1.8이 필요하다.
 P41 float literal 패턴, Copy struct 필드 패턴 축약, 페이로드 없는 변형의 빈 괄호 표기를 지원한다.
 
+## 배열 이동
+
+`take values`는 지역 배열이나 배열 인자의 값을 옮긴다. 분기나 반복 경로 중 하나에서 이동한 값을 다시 쓰면 `N4101`을 보고한다. 가변 지역 변수는 새 배열로 초기화한 뒤 다시 사용할 수 있다.
+
+```powershell
+cargo test -p nova-cli --offline --test cli array_take
+cargo test -p nova-cli --offline --test native array_take -- --ignored
+cargo run -p nova-cli --offline -- run examples/array_take.nova
+```
+
 ## 배열 구문과 타입 검사
 
 `[]`, `[a, b,]`, `items[index]`는 AST와 HIR에 나타난다. 인덱스는 호출과 필드 접근과 같은 후위 우선순위를 갖는다. `nova check`는 `Array<T>` 문맥으로 리터럴의 원소를 검사하고, 문맥이 없는 비어 있지 않은 리터럴은 동일하거나 손실 없이 승격할 수 있는 원소 타입을 추론한다. 빈 배열은 기대 타입이 필요하다. 인덱스는 정수여야 하며 현재 읽기 타입 검사는 Copy 원소에 적용된다.

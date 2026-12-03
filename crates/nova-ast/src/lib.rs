@@ -208,6 +208,9 @@ pub enum NodeKind {
     Try {
         keyword: Span,
     },
+    Take {
+        keyword: Span,
+    },
     /// One operand; exact postfix keyword subspan.
     Exists {
         keyword: Span,

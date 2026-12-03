@@ -1,0 +1,12 @@
+func combine(left:Array<int>,right:Array<int>)->int{
+    return left[0]+right[0]
+}
+
+func main(){
+    var values=[7]
+    let total=combine(values,take values)
+    values=[9]
+    let moved=take values
+    values=[3]
+    print("{total}/{moved[0]}/{values[0]}")
+}

@@ -1837,6 +1837,17 @@ impl<'a> Parser<'a> {
                     vec![operand],
                 );
             }
+            TokenKind::Keyword(Keyword::Take) => {
+                self.bump();
+                let operand = self.expression(13);
+                return self.node(
+                    NodeKind::Take {
+                        keyword: token.span,
+                    },
+                    start,
+                    vec![operand],
+                );
+            }
             TokenKind::Symbol(operator @ (Symbol::Plus | Symbol::Minus | Symbol::Bang)) => {
                 self.bump();
                 let operand = self.expression(13);
@@ -2091,7 +2102,6 @@ fn unsupported(kind: TokenKind) -> bool {
                     | Keyword::Match
                     | Keyword::None
                     | Keyword::Change
-                    | Keyword::Take
                     | Keyword::Shared
                     | Keyword::Weak
                     | Keyword::View

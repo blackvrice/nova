@@ -631,6 +631,35 @@ fn hir_shows_import_graph_and_stops_before_type_checking() {
 }
 
 #[test]
+fn array_take_rejects_reads_after_moves_and_allows_reinitialization() {
+    let root = directory();
+    let path = root.join("take.nova");
+    let check = |source| {
+        std::fs::write(&path, source).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("check")
+            .arg(&path)
+            .args(["--diagnostic-format", "json"])
+            .output()
+            .unwrap()
+    };
+    let good = check(include_str!("../../../examples/array_take.nova"));
+    assert!(good.status.success(), "{good:?}");
+    for source in [
+        "func f(){let a=[1];let b=take a;let c=a[0]}",
+        "func f(flag:bool){var a=[1];if flag{let b=take a};let c=a.length()}",
+        "func f(flag:bool){var a=[1];while flag{let b=take a}}",
+        "func f(){var a=[1];let b=take a;a.push(2)}",
+    ] {
+        let result = check(source);
+        assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
+        let stderr = String::from_utf8(result.stderr).unwrap();
+        assert!(stderr.contains(r#""code":"N4101""#), "{stderr}");
+        assert!(stderr.contains("Array moved here"), "{stderr}");
+    }
+}
+
+#[test]
 fn array_syntax_can_be_inspected_before_the_execution_gate() {
     let root = directory();
     let source = root.join("array.nova");

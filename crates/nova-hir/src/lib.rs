@@ -196,6 +196,9 @@ pub enum HirKind {
     Try {
         keyword: Span,
     },
+    Take {
+        keyword: Span,
+    },
     Exists {
         keyword: Span,
     },
@@ -1120,6 +1123,19 @@ pub fn lower(
                 return Err(LoweringError::MalformedAst);
             }
         }
+        if let NodeKind::Take { keyword } = node.kind {
+            if !inside(node.span, keyword)
+                || keyword.start() != node.span.start()
+                || sources.slice(keyword)? != "take"
+                || !token_boundary(sources.file(keyword.file())?.text(), keyword)
+                || node.children.len() != 1
+                || arena.get(node.children[0]).map_or(true, |n| {
+                    n.span.start() < keyword.end() || n.span.end() != node.span.end()
+                })
+            {
+                return Err(LoweringError::MalformedAst);
+            }
+        }
         if let NodeKind::Exists { keyword } = node.kind {
             if node.children.len() != 1 {
                 return Err(LoweringError::MalformedAst);
@@ -1481,6 +1497,7 @@ pub fn lower(
             NodeKind::Group => HirKind::Group,
             NodeKind::Prefix(op) => HirKind::Prefix(op),
             NodeKind::Try { keyword } => HirKind::Try { keyword },
+            NodeKind::Take { keyword } => HirKind::Take { keyword },
             NodeKind::Exists { keyword } => HirKind::Exists { keyword },
             NodeKind::Binary(op) => HirKind::Binary(op),
             NodeKind::Call => HirKind::Call,
@@ -1974,6 +1991,7 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
                 | NodeKind::Unit
                 | NodeKind::Group
                 | NodeKind::Try { .. }
+                | NodeKind::Take { .. }
                 | NodeKind::Exists { .. }
                 | NodeKind::Prefix(_)
                 | NodeKind::Binary(_)
@@ -2245,6 +2263,7 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
         | NodeKind::Group
         | NodeKind::Prefix(_)
         | NodeKind::Try { .. }
+        | NodeKind::Take { .. }
         | NodeKind::Exists { .. }
         | NodeKind::NamedArgument { .. }
         | NodeKind::Interpolation => kinds.len() == 1 && expr(kinds[0]),

@@ -16,6 +16,7 @@ pub enum Violation {
     TypeMismatch,
     InvalidArguments,
     UninitializedRead,
+    MovedRead,
     ReachableUnreachable,
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -24,6 +25,7 @@ pub struct ValidationError {
     pub block: Option<BlockId>,
     pub source: Option<SourceInfo>,
     pub violation: Violation,
+    pub move_origin: Option<SourceInfo>,
 }
 
 /// Independent verification for both lowering output and future MIR transformations.
@@ -35,6 +37,7 @@ pub fn validate(module: &Module) -> Vec<ValidationError> {
         body: None,
         block: None,
         source: None,
+        move_origins: Default::default(),
     };
     if module.enums != module.enums_original
         || module.structs != module.structs_original
@@ -463,6 +466,7 @@ struct Validator<'a> {
     body: Option<usize>,
     block: Option<BlockId>,
     source: Option<SourceInfo>,
+    move_origins: std::collections::BTreeMap<LocalId, Option<SourceInfo>>,
 }
 impl Validator<'_> {
     fn report(&mut self, violation: Violation) {
@@ -471,6 +475,7 @@ impl Validator<'_> {
             block: self.block,
             source: self.source,
             violation,
+            move_origin: None,
         });
     }
     fn check_source(&mut self, body: &Body, info: SourceInfo) {
@@ -630,6 +635,13 @@ impl Validator<'_> {
                     self.report(Violation::InvalidType);
                 }
                 Some(Type::Enum(*option))
+            }
+            Rvalue::TakeArray(source) => {
+                let ty = self.place_type(body, *source);
+                if !matches!(ty, Some(Type::Array(_))) {
+                    self.report(Violation::InvalidType);
+                }
+                ty
             }
             Rvalue::ArrayPush(array, argument) | Rvalue::ArrayReserve(array, argument) => {
                 let receiver = self.place_type(body, *array);
@@ -1311,6 +1323,21 @@ impl Validator<'_> {
                 }
             }
         }
+        self.move_origins.clear();
+        for (index, block) in body.blocks.iter().enumerate() {
+            if reachable[index] {
+                for statement in &block.statements {
+                    if let StatementKind::Assign(_, Rvalue::TakeArray(Place(local))) =
+                        statement.kind
+                    {
+                        self.move_origins
+                            .entry(local)
+                            .and_modify(|origin| *origin = None)
+                            .or_insert(Some(statement.source));
+                    }
+                }
+            }
+        }
         // Must-initialized analysis: intersect incoming edge facts. Parameters
         // are the entry boundary; a Call destination is defined only on its edge.
         // Bitsets avoid a BTreeSet per (block, local) for large flat inputs.
@@ -1340,7 +1367,10 @@ impl Validator<'_> {
             }
             incoming[index] = state.clone();
             for statement in &body.blocks[index].statements {
-                let StatementKind::Assign(place, _) = statement.kind;
+                let StatementKind::Assign(place, ref value) = statement.kind;
+                if let Rvalue::TakeArray(Place(local)) = value {
+                    clear(&mut state, *local);
+                }
                 set(&mut state, place.0);
             }
             if let Some(Terminator {
@@ -1399,6 +1429,10 @@ impl Validator<'_> {
                         self.read(&state, value);
                     }
                     Rvalue::ArrayPop(array, _) => self.read(&state, &Operand::Place(*array)),
+                    Rvalue::TakeArray(source) => {
+                        self.read(&state, &Operand::Place(*source));
+                        clear(&mut state, source.0);
+                    }
                     Rvalue::Enum(_, parts)
                     | Rvalue::Aggregate(_, parts)
                     | Rvalue::Array(_, parts)
@@ -1442,7 +1476,15 @@ impl Validator<'_> {
                 .get(local.0 / 64)
                 .map_or(true, |word| word & (1 << (local.0 % 64)) == 0)
             {
-                self.report(Violation::UninitializedRead);
+                if let Some(&origin) = self.move_origins.get(local) {
+                    self.report(Violation::MovedRead);
+                    self.errors
+                        .last_mut()
+                        .expect("reported move error")
+                        .move_origin = origin;
+                } else {
+                    self.report(Violation::UninitializedRead);
+                }
             }
         }
     }
@@ -1450,5 +1492,10 @@ impl Validator<'_> {
 fn set(state: &mut [u64], local: LocalId) {
     if let Some(word) = state.get_mut(local.0 / 64) {
         *word |= 1 << (local.0 % 64);
+    }
+}
+fn clear(state: &mut [u64], local: LocalId) {
+    if let Some(word) = state.get_mut(local.0 / 64) {
+        *word &= !(1 << (local.0 % 64));
     }
 }

@@ -438,7 +438,40 @@ fn frontend(
     if checked.has_errors() {
         return Err((1, render(sources, &checked.diagnostics, diagnostic_format)?));
     }
-    let mir = nova_mir::lower(hir, &resolved, &checked, false).map_err(|e| (101, e.to_string()))?;
+    let mir = match nova_mir::lower(hir, &resolved, &checked, false) {
+        Ok(mir) => mir,
+        Err(nova_mir::LoweringError::InvalidMir(errors))
+            if !errors.is_empty()
+                && errors.iter().all(|e| {
+                    e.violation == nova_mir::Violation::MovedRead && e.source.is_some()
+                }) =>
+        {
+            let diagnostics: Vec<_> = errors
+                .into_iter()
+                .map(|error| Diagnostic {
+                    code: DiagnosticCode::new(4101).expect("registered move diagnostic"),
+                    severity: Severity::Error,
+                    message: "use of an Array after a move on at least one path".into(),
+                    primary: Label {
+                        span: error.source.expect("move use source").span,
+                        message: "moved Array used here".into(),
+                    },
+                    secondary: error
+                        .move_origin
+                        .into_iter()
+                        .map(|source| Label {
+                            span: source.span,
+                            message: "Array moved here".into(),
+                        })
+                        .collect(),
+                    notes: vec![],
+                    suggestions: vec![],
+                })
+                .collect();
+            return Err((1, render(sources, &diagnostics, diagnostic_format)?));
+        }
+        Err(error) => return Err((101, error.to_string())),
+    };
     let unit = CodegenUnit::new(mir).map_err(backend_error)?;
     if executable {
         if let Err(error) = unit.executable_entry() {

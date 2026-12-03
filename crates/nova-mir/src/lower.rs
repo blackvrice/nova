@@ -53,6 +53,20 @@ pub fn lower(
         })
         .collect::<Vec<_>>();
     let ty = |id| checked.types.get(id).ok_or(LoweringError::InvalidAnalysis);
+    let taken_definitions: std::collections::BTreeSet<_> = hir
+        .nodes()
+        .iter()
+        .filter_map(|node| {
+            if matches!(node.kind, HirKind::Take { .. }) {
+                match resolved.references[node.children[0].0] {
+                    Some(Resolution::Definition(def)) => Some(def.0),
+                    _ => None,
+                }
+            } else {
+                None
+            }
+        })
+        .collect();
     let mut array_source = None;
     let mut unsupported_array_source = None;
     let mut array_elements = BTreeMap::new();
@@ -328,6 +342,7 @@ pub fn lower(
             hir,
             resolved,
             checked,
+            taken_definitions: &taken_definitions,
             sources: &result.sources,
             callees: &callees,
             body,
@@ -530,6 +545,7 @@ struct Builder<'a> {
     hir: &'a HirModule,
     resolved: &'a Resolved,
     checked: &'a Checked,
+    taken_definitions: &'a std::collections::BTreeSet<usize>,
     sources: &'a [SourceInfo],
     callees: &'a BTreeMap<usize, CalleeId>,
     body: Body,
@@ -1191,7 +1207,30 @@ impl Builder<'_> {
                                 .declarations
                                 .get(&def.0)
                                 .ok_or(LoweringError::InvalidAnalysis)?;
-                            self.values[id.0] = Some(Operand::Place(Place(local)));
+                            let mut place = Place(local);
+                            if self.taken_definitions.contains(&def.0) {
+                                let snapshot = Place(self.local(id, None)?);
+                                self.assign(snapshot, Rvalue::Use(Operand::Place(place)), id)?;
+                                place = snapshot;
+                            }
+                            self.values[id.0] = Some(Operand::Place(place));
+                        }
+                        HirKind::Take { .. } => {
+                            let target = node.children[0];
+                            let Some(Resolution::Definition(def)) =
+                                self.resolved.references[target.0]
+                            else {
+                                return Err(LoweringError::InvalidAnalysis);
+                            };
+                            let source = Place(
+                                *self
+                                    .declarations
+                                    .get(&def.0)
+                                    .ok_or(LoweringError::InvalidAnalysis)?,
+                            );
+                            let destination = Place(self.local(id, None)?);
+                            self.assign(destination, Rvalue::TakeArray(source), id)?;
+                            self.values[id.0] = Some(Operand::Place(destination));
                         }
                         HirKind::Binary(Symbol::AndAnd | Symbol::OrOr) => {
                             work.push(Work::Logical(id));
