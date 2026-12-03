@@ -36,6 +36,7 @@ pub enum Type {
     Struct(StructId),
     Tuple(StructId),
     Enum(EnumId),
+    Array(TypeId),
 }
 impl Type {
     pub const fn aggregate(self) -> Option<StructId> {

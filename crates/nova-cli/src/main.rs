@@ -201,10 +201,16 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
         return Ok(0);
     }
     let executable = ir_executable || matches!(command, "build" | "run");
-    let unit = frontend(&sources, &hir, executable, diagnostic_format)?;
-    if command == "check" {
+    let Some(unit) = frontend(
+        &sources,
+        &hir,
+        executable,
+        command == "check",
+        diagnostic_format,
+    )?
+    else {
         return Ok(0);
-    }
+    };
     if command == "mir" {
         let mir = unit.mir();
         let selected = if let Some(selector) = mir_function {
@@ -415,8 +421,9 @@ fn frontend(
     sources: &SourceDatabase,
     hir: &nova_hir::Module,
     executable: bool,
+    check_only: bool,
     diagnostic_format: RenderFormat,
-) -> Result<CodegenUnit, Failure> {
+) -> Result<Option<CodegenUnit>, Failure> {
     let resolved = nova_resolve::resolve(hir);
     let checked = nova_typecheck::check(hir, &resolved).map_err(|e| {
         let code = if e == nova_typecheck::CheckError::UnsupportedFloatHost {
@@ -429,7 +436,20 @@ fn frontend(
     if checked.has_errors() {
         return Err((1, render(sources, &checked.diagnostics, diagnostic_format)?));
     }
-    let mir = nova_mir::lower(hir, &resolved, &checked, false).map_err(|e| (101, e.to_string()))?;
+    let mir = match nova_mir::lower(hir, &resolved, &checked, false) {
+        Ok(mir) => mir,
+        Err(nova_mir::LoweringError::UnsupportedArray(_)) if check_only => return Ok(None),
+        Err(nova_mir::LoweringError::UnsupportedArray(node)) => {
+            return source_failure(
+                sources,
+                hir.nodes()[node.0].span,
+                1102,
+                "Array types are checked but Array execution is not supported yet".into(),
+                diagnostic_format,
+            );
+        }
+        Err(error) => return Err((101, error.to_string())),
+    };
     let unit = CodegenUnit::new(mir).map_err(backend_error)?;
     if executable {
         if let Err(error) = unit.executable_entry() {
@@ -439,24 +459,31 @@ fn frontend(
                 source: Some(source),
             } = error
             {
-                let diagnostic = Diagnostic {
-                    code: DiagnosticCode::new(code).expect("stable entry diagnostic code"),
-                    severity: Severity::Error,
-                    message: message.clone(),
-                    primary: Label {
-                        span: source.span,
-                        message,
-                    },
-                    secondary: vec![],
-                    notes: vec![],
-                    suggestions: vec![],
-                };
-                return Err((1, render(sources, &[diagnostic], diagnostic_format)?));
+                return source_failure(sources, source.span, code, message, diagnostic_format);
             }
             return Err(backend_error(error));
         }
     }
-    Ok(unit)
+    Ok((!check_only).then_some(unit))
+}
+
+fn source_failure<T>(
+    sources: &SourceDatabase,
+    span: nova_source::Span,
+    code: u16,
+    message: String,
+    format: RenderFormat,
+) -> Result<T, Failure> {
+    let diagnostic = Diagnostic {
+        code: DiagnosticCode::new(code).expect("stable diagnostic code"),
+        severity: Severity::Error,
+        message: message.clone(),
+        primary: Label { span, message },
+        secondary: vec![],
+        notes: vec![],
+        suggestions: vec![],
+    };
+    Err((1, render(sources, &[diagnostic], format)?))
 }
 fn render(
     sources: &SourceDatabase,

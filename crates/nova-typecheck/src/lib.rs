@@ -11,6 +11,7 @@ pub use ranges::RangeInfo;
 mod enums;
 mod nested_patterns;
 pub use nested_patterns::{RecursivePattern, RecursivePatternKind};
+mod arrays;
 mod sums;
 pub use arguments::{NamedCall, NamedConstructor};
 pub use enums::MatchPattern;
@@ -618,7 +619,9 @@ impl Checker<'_> {
                 node.kind,
                 HirKind::NullableType | HirKind::GenericType { .. }
             ) {
-                let ty = self.sum_type_syntax(at);
+                let ty = self
+                    .array_type_syntax(at)
+                    .unwrap_or_else(|| self.sum_type_syntax(at));
                 self.set(at, ty);
             } else {
                 self.type_syntax_atom(at);
@@ -1389,6 +1392,19 @@ impl Checker<'_> {
                         ));
                     }
                 }
+                HirKind::Array => {
+                    let expected = self.array_element(context.expected);
+                    pending.extend(node.children.iter().rev().map(|&child| {
+                        Work::Enter(
+                            child,
+                            Context {
+                                expected,
+                                direct_callee: false,
+                                ..context
+                            },
+                        )
+                    }));
+                }
                 HirKind::Group | HirKind::NamedArgument { .. } => {
                     pending.push(Work::Enter(node.children[0], context));
                 }
@@ -1710,15 +1726,8 @@ impl Checker<'_> {
                 self.set(id, Type::Unit);
             }
             HirKind::Assignment => self.set(id, Type::Unit),
-            HirKind::Array | HirKind::Index => {
-                self.report(
-                    1102,
-                    node.span,
-                    "Array literals and indexing are not executable in this compiler stage",
-                    None,
-                );
-                self.set(id, Type::Error);
-            }
+            HirKind::Array => self.finish_array(id, context.expected, context.expected_span),
+            HirKind::Index => self.finish_index(id),
             HirKind::Tuple => {
                 if let Some(expected) = context.expected {
                     if let Type::Tuple(sid) = self.ty(expected) {

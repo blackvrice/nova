@@ -652,11 +652,12 @@ fn array_syntax_can_be_inspected_before_the_execution_gate() {
         let dump = String::from_utf8(result.stdout).unwrap();
         assert!(dump.contains(" Array ") && dump.contains(" Index "));
     }
+    assert!(inspect("check").status.success());
     let result = inspect("emit-ir");
     assert_eq!(result.status.code(), Some(1));
     assert!(result.stdout.is_empty());
     let stderr = String::from_utf8(result.stderr).unwrap();
-    assert!(stderr.contains("N1102") && stderr.contains("Array literals and indexing"));
+    assert!(stderr.contains("N1102") && stderr.contains("Array execution is not supported yet"));
     assert!(!root.join("target").exists());
 }
 

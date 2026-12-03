@@ -724,6 +724,68 @@ fn integer_range_patterns_nested_coverage_matches_finite_oracle() {
 }
 
 #[test]
+fn array_types_contextualize_elements_and_check_read_indices() {
+    let (_, resolved, checked) = pass(
+        r#"
+        type Bytes=Array<uint8>
+        func first(values:Bytes)->uint8{return values[0]}
+        func make()->Bytes{return []}
+        func f(n:int16, s:int8, u:uint16, real:float32){
+            let typed:Bytes=[1,255]
+            let inferred=[n,2]
+            let nested:Array<Bytes>=[[],typed]
+            let value=first([7])
+            let index=typed[0 as uint64]
+            let floats=[s,u,real]
+            let reordered=[u,real,s]
+        }
+        "#,
+    )
+    .semantic
+    .unwrap();
+    let definition_type = |name| {
+        let index = resolved
+            .definitions
+            .iter()
+            .position(|d| d.name == name)
+            .unwrap();
+        checked.types.get(checked.definition_types[index]).unwrap()
+    };
+    let Type::Array(byte) = definition_type("typed") else {
+        panic!("typed array")
+    };
+    assert_eq!(checked.types.get(byte), Some(Type::UInt8));
+    let Type::Array(inferred) = definition_type("inferred") else {
+        panic!("inferred array")
+    };
+    assert_eq!(checked.types.get(inferred), Some(Type::Int32));
+    let Type::Array(nested) = definition_type("nested") else {
+        panic!("nested array")
+    };
+    assert_eq!(checked.types.get(nested), Some(Type::Array(byte)));
+    assert_eq!(definition_type("value"), Type::UInt8);
+    assert_eq!(definition_type("index"), Type::UInt8);
+    let Type::Array(float) = definition_type("floats") else {
+        panic!("inferred float array")
+    };
+    assert_eq!(checked.types.get(float), Some(Type::Float32));
+    assert_eq!(definition_type("reordered"), Type::Array(float));
+
+    for (source, expected) in [
+        ("func f(){let a=[]}", "N2103"),
+        ("func f(){let a=[1,true]}", "N2101"),
+        ("func f(){let a:Array<uint8>=[256]}", "N2102"),
+        ("func f(){let a=[1];let x=a[false]}", "N2101"),
+        ("func f(){let a=1;let x=a[0]}", "N2101"),
+        ("func f(a:Array<int,bool>){}", "N2101"),
+        ("func f(a:Array<string>){let x=a[0]}", "N1102"),
+        ("struct Array{}func f(a:Array<int>){}", "N1102"),
+    ] {
+        assert_eq!(codes(&frontend(source)), [expected], "{source}");
+    }
+}
+
+#[test]
 fn grouped_patterns_preserve_type_coverage_and_binding_rules() {
     pass("func f(v:bool){match v{(true)=>{},((false))=>{}}}");
     for (source, expected) in [
@@ -2764,7 +2826,6 @@ fn p15_context_identity_shadow_const_and_match_flow() {
     for (source, code) in [
         ("func f(){let x=Option}", "N2101"),
         ("func f(a:Option){}", "N2101"),
-        ("func f(a:Array<int>){}", "N2001"),
         ("func f(a:int<int>){}", "N1102"),
         ("func f(a:Option<int>){let x=a==a}", "N2101"),
         ("func f(a:int?){print(\"{a}\")}", "N2101"),

@@ -8,6 +8,7 @@ use std::fmt;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum LoweringError {
     FrontendErrors,
+    UnsupportedArray(HirId),
     InvalidAnalysis,
     InvalidMir(Vec<ValidationError>),
 }
@@ -41,6 +42,13 @@ pub fn lower(
             != *checked
     {
         return Err(LoweringError::InvalidAnalysis);
+    }
+    if let Some(index) = checked
+        .type_table
+        .iter()
+        .position(|&id| matches!(checked.types.get(id), Some(Type::Array(_))))
+    {
+        return Err(LoweringError::UnsupportedArray(HirId(index)));
     }
     let sources = hir
         .nodes()
