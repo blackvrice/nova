@@ -19,6 +19,9 @@ pub fn emit_ir(
         return Err(CodegenError::UnsupportedTarget(target));
     }
     let mir = unit.mir();
+    if mir.array_source().is_some() {
+        return Err(CodegenError::UnsupportedArray);
+    }
     let entry = if executable {
         Some(unit.executable_entry()?.0)
     } else {
@@ -666,6 +669,9 @@ impl Emitter<'_> {
                             ))
                         };
                         Some((*dest, result))
+                    }
+                    Rvalue::Array(..) | Rvalue::CheckedIndex(..) => {
+                        unreachable!("the LLVM backend rejects array MIR before emission")
                     }
                     Rvalue::Use(value) => Some(self.operand(body, value)),
                     Rvalue::Unary(op, value) => {

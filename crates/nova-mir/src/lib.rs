@@ -139,6 +139,10 @@ pub enum Rvalue {
     EnumPayload(Operand, nova_types::VariantId, usize),
     Use(Operand),
     Aggregate(StructId, Vec<Operand>),
+    /// Construct an owning array from evaluated elements in source order.
+    Array(nova_types::TypeId, Vec<Operand>),
+    /// Read a Copy element, trapping for a negative or out-of-bounds index.
+    CheckedIndex(Operand, Operand),
     Project(Operand, FieldId),
     /// Whole-root reconstruction through a checked mutable field path.
     Update(Operand, Vec<FieldId>, Operand),
@@ -267,6 +271,9 @@ struct NamedConstructorCertificate {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Module {
     entry: SourceInfo,
+    array_source: Option<SourceInfo>,
+    array_elements: std::collections::BTreeMap<nova_types::TypeId, Type>,
+    array_bodies: std::collections::BTreeMap<usize, Body>,
     pub structs: StructRegistry,
     pub enums: nova_types::EnumRegistry,
     enums_original: nova_types::EnumRegistry,
@@ -306,6 +313,14 @@ pub struct Module {
     pub sources: Vec<SourceInfo>,
 }
 impl Module {
+    pub fn array_source(&self) -> Option<SourceInfo> {
+        self.array_source
+    }
+
+    pub fn array_element(&self, id: nova_types::TypeId) -> Option<Type> {
+        self.array_elements.get(&id).copied()
+    }
+
     pub fn aggregate_type(&self, id: StructId) -> Type {
         if self.enums_original.contains_key(&nova_types::EnumId(id.0)) {
             Type::Enum(nova_types::EnumId(id.0))
@@ -354,6 +369,9 @@ impl Module {
             ids
         });
         let mut text = String::from("nova-mir v1 (abstract-runtime)\n");
+        for (id, element) in &self.array_elements {
+            let _ = writeln!(text, "array {id:?} element {element:?}");
+        }
         for (id, callee) in self.callees.iter().enumerate() {
             if callees.as_ref().map_or(true, |ids| ids.contains(&id)) {
                 let _ = writeln!(text, "callee {id} {callee:?}");

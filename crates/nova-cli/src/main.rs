@@ -201,16 +201,10 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
         return Ok(0);
     }
     let executable = ir_executable || matches!(command, "build" | "run");
-    let Some(unit) = frontend(
-        &sources,
-        &hir,
-        executable,
-        command == "check",
-        diagnostic_format,
-    )?
-    else {
+    let unit = frontend(&sources, &hir, executable, diagnostic_format)?;
+    if command == "check" {
         return Ok(0);
-    };
+    }
     if command == "mir" {
         let mir = unit.mir();
         let selected = if let Some(selector) = mir_function {
@@ -248,6 +242,15 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
         };
         write_stdout(&dump, "MIR")?;
         return Ok(0);
+    }
+    if let Some(source) = unit.mir().array_source() {
+        return source_failure(
+            &sources,
+            source.span,
+            1102,
+            "Array types are checked but Array execution is not supported yet".into(),
+            diagnostic_format,
+        );
     }
     drop(hir);
     drop(sources);
@@ -421,9 +424,8 @@ fn frontend(
     sources: &SourceDatabase,
     hir: &nova_hir::Module,
     executable: bool,
-    check_only: bool,
     diagnostic_format: RenderFormat,
-) -> Result<Option<CodegenUnit>, Failure> {
+) -> Result<CodegenUnit, Failure> {
     let resolved = nova_resolve::resolve(hir);
     let checked = nova_typecheck::check(hir, &resolved).map_err(|e| {
         let code = if e == nova_typecheck::CheckError::UnsupportedFloatHost {
@@ -436,20 +438,7 @@ fn frontend(
     if checked.has_errors() {
         return Err((1, render(sources, &checked.diagnostics, diagnostic_format)?));
     }
-    let mir = match nova_mir::lower(hir, &resolved, &checked, false) {
-        Ok(mir) => mir,
-        Err(nova_mir::LoweringError::UnsupportedArray(_)) if check_only => return Ok(None),
-        Err(nova_mir::LoweringError::UnsupportedArray(node)) => {
-            return source_failure(
-                sources,
-                hir.nodes()[node.0].span,
-                1102,
-                "Array types are checked but Array execution is not supported yet".into(),
-                diagnostic_format,
-            );
-        }
-        Err(error) => return Err((101, error.to_string())),
-    };
+    let mir = nova_mir::lower(hir, &resolved, &checked, false).map_err(|e| (101, e.to_string()))?;
     let unit = CodegenUnit::new(mir).map_err(backend_error)?;
     if executable {
         if let Err(error) = unit.executable_entry() {
@@ -464,7 +453,7 @@ fn frontend(
             return Err(backend_error(error));
         }
     }
-    Ok((!check_only).then_some(unit))
+    Ok(unit)
 }
 
 fn source_failure<T>(

@@ -3233,6 +3233,67 @@ fn p26_discard_has_no_local_and_unit_call_is_preserved() {
 }
 
 #[test]
+fn array_mir_preserves_operand_order_and_validates_checked_reads() {
+    let module = pass(
+        "func first()->int{return 3}func second()->int{return 8}func offset()->int{return 1}func main(){let values=[first(),second()];print(\"{values[offset()]}\")}",
+    );
+    let body = body_named(&module, "main");
+    let calls: Vec<_> = body
+        .blocks
+        .iter()
+        .filter_map(|block| match &block.terminator.as_ref()?.kind {
+            TerminatorKind::Call {
+                callee,
+                destination,
+                ..
+            } => Some((module.callees[callee.0].name.as_str(), *destination)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        calls.iter().map(|&(name, _)| name).collect::<Vec<_>>(),
+        ["first", "second", "offset", "print"]
+    );
+    let statements = body.blocks.iter().flat_map(|block| &block.statements);
+    let Some(StatementKind::Assign(_, Rvalue::Array(element, operands))) =
+        statements.clone().find_map(|statement| {
+            matches!(statement.kind, StatementKind::Assign(_, Rvalue::Array(..)))
+                .then_some(&statement.kind)
+        })
+    else {
+        panic!("array construction")
+    };
+    assert_eq!(module.array_element(*element), Some(Type::Int32));
+    assert_eq!(
+        operands,
+        &[Operand::Place(calls[0].1), Operand::Place(calls[1].1)]
+    );
+    assert!(statements.clone().any(|statement| matches!(
+        statement.kind, StatementKind::Assign(_, Rvalue::CheckedIndex(_, Operand::Place(offset))) if offset == calls[2].1
+    )));
+    assert!(module.array_source().is_some());
+
+    let mut forged = module.clone();
+    let indexed = forged
+        .bodies
+        .iter_mut()
+        .flat_map(|body| &mut body.blocks)
+        .flat_map(|block| &mut block.statements)
+        .find_map(|statement| match &mut statement.kind {
+            StatementKind::Assign(_, Rvalue::CheckedIndex(_, index)) => Some(index),
+            _ => None,
+        })
+        .unwrap();
+    *indexed = Operand::Constant(Constant::Bool(false));
+    assert!(validate(&forged)
+        .iter()
+        .any(|error| error.violation == Violation::InvalidType));
+
+    let nested = pass("func make()->Array<Array<int>>{return [[],[1]]}");
+    assert!(nested.dump().contains("element Array("));
+}
+
+#[test]
 fn wrapped_discard_patterns_preserve_initializers_and_skip_projections() {
     let module = pass(
         r#"

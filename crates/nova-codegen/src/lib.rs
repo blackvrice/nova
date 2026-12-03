@@ -115,6 +115,7 @@ pub struct ObjectArtifact {
 pub enum CodegenError {
     InvalidMir(Vec<ValidationError>),
     UnsupportedTarget(TargetSpec),
+    UnsupportedArray,
     MissingTool(PathBuf),
     ToolInvocation {
         tool: PathBuf,
@@ -154,6 +155,7 @@ impl fmt::Display for CodegenError {
             Self::UnsupportedTarget(target) => {
                 write!(f, "unsupported backend target {}", target.triple())
             }
+            Self::UnsupportedArray => f.write_str("Array execution is not supported yet"),
             Self::MissingTool(tool) => write!(f, "tool not found: {}", tool.display()),
             Self::ToolInvocation { tool, message } => {
                 write!(f, "could not invoke {}: {message}", tool.display())

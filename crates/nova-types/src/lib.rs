@@ -186,7 +186,7 @@ impl ConstValue {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
 pub struct TypeId(usize);
 
 #[derive(Debug, Default, Eq, PartialEq)]

@@ -7,7 +7,7 @@ P41 float literal 패턴, Copy struct 필드 패턴 축약, 페이로드 없는 
 
 `[]`, `[a, b,]`, `items[index]`는 AST와 HIR에 나타난다. 인덱스는 호출과 필드 접근과 같은 후위 우선순위를 갖는다. `nova check`는 `Array<T>` 문맥으로 리터럴의 원소를 검사하고, 문맥이 없는 비어 있지 않은 리터럴은 동일하거나 손실 없이 승격할 수 있는 원소 타입을 추론한다. 빈 배열은 기대 타입이 필요하다. 인덱스는 정수여야 하며 현재 읽기 타입 검사는 Copy 원소에 적용된다.
 
-배열 저장소와 경계 검사 구현 전까지 `mir`, `emit-ir`, `build`, `run`은 배열 타입이 포함된 프로그램에 `N1102`를 반환한다.
+`nova mir`에서 원소를 소스 순서로 평가하는 배열 생성과 검사된 인덱스 읽기를 확인할 수 있다. LLVM 변환과 저장소 구현 전까지 `emit-ir`, `build`, `run`은 배열 타입이 포함된 프로그램에 `N1102`를 반환한다.
 
 ```powershell
 cargo test --workspace --offline array_

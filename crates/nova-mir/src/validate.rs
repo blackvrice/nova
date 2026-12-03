@@ -111,6 +111,7 @@ pub fn validate(module: &Module) -> Vec<ValidationError> {
         .chain(module.loop_bodies.keys())
         .chain(module.exists_bodies.keys())
         .chain(module.method_bodies.keys())
+        .chain(module.array_bodies.keys())
         .any(|id| !body_ids.contains(id))
     {
         validator.report(Violation::InvalidBody);
@@ -224,6 +225,17 @@ pub fn validate(module: &Module) -> Vec<ValidationError> {
             .exists_bodies
             .get(&body.callee.0)
             .is_some_and(|original| original != body)
+        {
+            validator.report(Violation::InvalidBody);
+        }
+        if let Some(original) = module.array_bodies.get(&body.callee.0) {
+            if original != body {
+                validator.report(Violation::InvalidBody);
+            }
+        } else if body
+            .locals
+            .iter()
+            .any(|local| matches!(local.ty, Type::Array(_)))
         {
             validator.report(Violation::InvalidBody);
         }
@@ -404,7 +416,18 @@ pub fn validate(module: &Module) -> Vec<ValidationError> {
     validator.errors
 }
 
-fn value_type(ty: Type, module: &Module) -> bool {
+fn value_type(mut ty: Type, module: &Module) -> bool {
+    let mut remaining = module.array_elements.len();
+    while let Type::Array(element) = ty {
+        let Some(element) = module.array_element(element) else {
+            return false;
+        };
+        if remaining == 0 {
+            return false;
+        }
+        remaining -= 1;
+        ty = element;
+    }
     ty.numeric()
         || matches!(ty, Type::Unit | Type::Bool | Type::Char | Type::String)
         || ty.aggregate().is_some_and(|id| {
@@ -526,6 +549,37 @@ impl Validator<'_> {
     }
     fn rvalue_type(&mut self, body: &Body, value: &Rvalue) -> Option<Type> {
         match value {
+            Rvalue::Array(element, elements) => {
+                let expected = self.module.array_element(*element);
+                if expected.is_none() {
+                    self.report(Violation::InvalidType);
+                }
+                for value in elements {
+                    let actual = self.operand_type(body, value);
+                    self.same_type(expected, actual);
+                }
+                Some(Type::Array(*element))
+            }
+            Rvalue::CheckedIndex(array, index) => {
+                let receiver = self.operand_type(body, array);
+                let index = self.operand_type(body, index);
+                if index.and_then(Type::integer).is_none() {
+                    self.report(Violation::InvalidType);
+                }
+                let element = match receiver {
+                    Some(Type::Array(element)) => self.module.array_element(element),
+                    _ => None,
+                };
+                let element = element.filter(|ty| {
+                    ty.numeric()
+                        || matches!(ty, Type::Unit | Type::Bool | Type::Char)
+                        || ty.aggregate().is_some()
+                });
+                if element.is_none() {
+                    self.report(Violation::InvalidType);
+                }
+                element
+            }
             Rvalue::Enum(v, fields) => {
                 let expected = self
                     .module
@@ -1255,7 +1309,7 @@ impl Validator<'_> {
                     | Rvalue::Widen(op, _)
                     | Rvalue::CheckedCast(op, _)
                     | Rvalue::NumericConvert(op, _) => self.read(&state, op),
-                    Rvalue::Binary(_, left, right) => {
+                    Rvalue::Binary(_, left, right) | Rvalue::CheckedIndex(left, right) => {
                         self.read(&state, left);
                         self.read(&state, right);
                     }
@@ -1265,6 +1319,7 @@ impl Validator<'_> {
                     }
                     Rvalue::Enum(_, parts)
                     | Rvalue::Aggregate(_, parts)
+                    | Rvalue::Array(_, parts)
                     | Rvalue::Interpolate(parts) => {
                         for part in parts {
                             self.read(&state, part);

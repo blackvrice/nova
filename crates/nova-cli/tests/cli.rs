@@ -653,6 +653,10 @@ fn array_syntax_can_be_inspected_before_the_execution_gate() {
         assert!(dump.contains(" Array ") && dump.contains(" Index "));
     }
     assert!(inspect("check").status.success());
+    let mir = inspect("mir");
+    assert!(mir.status.success() && mir.stderr.is_empty(), "{mir:?}");
+    let dump = String::from_utf8(mir.stdout).unwrap();
+    assert!(dump.contains("Array(TypeId(") && dump.contains("CheckedIndex("));
     let result = inspect("emit-ir");
     assert_eq!(result.status.code(), Some(1));
     assert!(result.stdout.is_empty());

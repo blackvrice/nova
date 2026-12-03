@@ -8,7 +8,6 @@ use std::fmt;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum LoweringError {
     FrontendErrors,
-    UnsupportedArray(HirId),
     InvalidAnalysis,
     InvalidMir(Vec<ValidationError>),
 }
@@ -43,13 +42,6 @@ pub fn lower(
     {
         return Err(LoweringError::InvalidAnalysis);
     }
-    if let Some(index) = checked
-        .type_table
-        .iter()
-        .position(|&id| matches!(checked.types.get(id), Some(Type::Array(_))))
-    {
-        return Err(LoweringError::UnsupportedArray(HirId(index)));
-    }
     let sources = hir
         .nodes()
         .iter()
@@ -61,8 +53,19 @@ pub fn lower(
         })
         .collect::<Vec<_>>();
     let ty = |id| checked.types.get(id).ok_or(LoweringError::InvalidAnalysis);
+    let mut array_source = None;
+    let mut array_elements = BTreeMap::new();
+    for (index, &id) in checked.type_table.iter().enumerate() {
+        if let Type::Array(element) = ty(id)? {
+            array_source.get_or_insert(sources[index]);
+            array_elements.insert(element, ty(element)?);
+        }
+    }
     let mut result = Module {
         entry: sources[hir.root().0],
+        array_source,
+        array_elements,
+        array_bodies: BTreeMap::new(),
         structs: checked.structs.clone(),
         enums: checked.enums.clone(),
         enums_original: checked.enums.clone(),
@@ -382,6 +385,14 @@ pub fn lower(
         }
         if builder.has_range_loop {
             result.loop_bodies.insert(callee.0, builder.body.clone());
+        }
+        if builder
+            .body
+            .locals
+            .iter()
+            .any(|local| matches!(local.ty, Type::Array(_)))
+        {
+            result.array_bodies.insert(callee.0, builder.body.clone());
         }
         if builder.has_nested_match {
             result.nested_bodies.insert(callee.0, builder.body.clone());
@@ -1226,6 +1237,8 @@ impl Builder<'_> {
                         | HirKind::NamedArgument { .. }
                         | HirKind::Interpolation
                         | HirKind::Tuple
+                        | HirKind::Array
+                        | HirKind::Index
                         | HirKind::TupleProjection { .. }
                         | HirKind::Projection { .. }
                         | HirKind::Prefix(_)
@@ -1428,6 +1441,24 @@ impl Builder<'_> {
                                 .iter()
                                 .map(|&c| self.value(c))
                                 .collect::<Result<_, _>>()?,
+                        ),
+                        HirKind::Array => {
+                            let Some(Type::Array(element)) =
+                                self.checked.types.get(self.checked.type_table[id.0])
+                            else {
+                                return Err(LoweringError::InvalidAnalysis);
+                            };
+                            Rvalue::Array(
+                                element,
+                                node.children
+                                    .iter()
+                                    .map(|&child| self.value(child))
+                                    .collect::<Result<_, _>>()?,
+                            )
+                        }
+                        HirKind::Index => Rvalue::CheckedIndex(
+                            self.value(node.children[0])?,
+                            self.value(node.children[1])?,
                         ),
                         HirKind::Prefix(op) => Rvalue::Unary(op, self.value(node.children[0])?),
                         HirKind::Binary(op) => Rvalue::Binary(

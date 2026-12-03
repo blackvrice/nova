@@ -13,6 +13,15 @@ fn ir_without_comments(text: &str) -> Vec<&str> {
 }
 
 #[test]
+fn array_mir_is_rejected_before_llvm_emission() {
+    let unit = unit("func main(){let a=[1];let x=a[0]}");
+    assert_eq!(
+        emit_ir(&unit, TargetSpec::WindowsX64Msvc, true),
+        Err(CodegenError::UnsupportedArray)
+    );
+}
+
+#[test]
 fn integer_range_patterns_emit_signed_and_unsigned_inclusive_comparisons() {
     let signed = unit(include_str!(
         "../../../examples/integer_range_patterns.nova"
