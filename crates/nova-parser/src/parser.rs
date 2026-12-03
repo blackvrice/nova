@@ -459,30 +459,25 @@ impl<'a> Parser<'a> {
             token.kind,
             TokenKind::Integer | TokenKind::Float | TokenKind::Symbol(Symbol::Minus)
         ) {
-            let minus = if token.kind == TokenKind::Symbol(Symbol::Minus) {
-                Some(self.bump().span)
-            } else {
-                None
-            };
-            let floating = self.kind() == TokenKind::Float;
-            if !matches!(self.kind(), TokenKind::Integer | TokenKind::Float) {
-                self.report(
-                    1102,
-                    self.current().span,
-                    "numeric pattern requires INT or FLOAT after minus",
-                );
-                return self.node(NodeKind::Error, start, vec![]);
+            let first = self.numeric_pattern();
+            if self.kind() != TokenKind::Keyword(Keyword::Through) {
+                return first;
             }
-            let digits = self.bump().span;
-            return self.node(
-                if floating {
-                    NodeKind::PatternFloat { digits, minus }
-                } else {
-                    NodeKind::PatternInteger { digits, minus }
-                },
-                start,
-                vec![],
-            );
+            let through = self.bump().span;
+            let last = self.numeric_pattern();
+            let integer = |id| {
+                matches!(
+                    self.arena.get(id).expect("numeric pattern").kind,
+                    NodeKind::PatternInteger { .. }
+                )
+            };
+            let kind = if integer(first) && integer(last) {
+                NodeKind::PatternIntegerRange { through }
+            } else {
+                self.report(1102, through, "range pattern requires two integer literals");
+                NodeKind::Error
+            };
+            return self.node(kind, start, vec![first, last]);
         }
         if token.kind == TokenKind::Character {
             self.bump();
@@ -742,6 +737,34 @@ impl<'a> Parser<'a> {
             self.bump();
         }
         self.node(NodeKind::Error, start, vec![])
+    }
+
+    fn numeric_pattern(&mut self) -> AstNodeId {
+        let start = self.current().span.start();
+        let minus = if self.kind() == TokenKind::Symbol(Symbol::Minus) {
+            Some(self.bump().span)
+        } else {
+            None
+        };
+        let floating = self.kind() == TokenKind::Float;
+        if !matches!(self.kind(), TokenKind::Integer | TokenKind::Float) {
+            self.report(
+                1102,
+                self.current().span,
+                "numeric pattern requires INT or FLOAT",
+            );
+            return self.node(NodeKind::Error, start, vec![]);
+        }
+        let digits = self.bump().span;
+        self.node(
+            if floating {
+                NodeKind::PatternFloat { digits, minus }
+            } else {
+                NodeKind::PatternInteger { digits, minus }
+            },
+            start,
+            vec![],
+        )
     }
 
     fn structure(&mut self) -> AstNodeId {

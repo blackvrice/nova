@@ -18,6 +18,7 @@ pub enum RecursivePatternKind {
     Bool(bool),
     Char(char),
     Integer(nova_types::IntegerValue),
+    IntegerRange(nova_types::IntegerValue, nova_types::IntegerValue),
     Float(nova_types::FloatValue),
     Unit,
     Struct(StructId),
@@ -170,6 +171,46 @@ impl Checker<'_> {
                                 2101,
                                 p.span,
                                 "integer pattern requires integer component",
+                                annotation,
+                            );
+                        }
+                        RecursivePatternKind::Wildcard
+                    }
+                }
+                HirKind::PatternIntegerRange { .. } => {
+                    pattern_children.clear();
+                    if let Some(kind) = expected.integer() {
+                        fields.extend([expected; 2]);
+                        let endpoint = |index: usize| {
+                            let HirKind::PatternInteger {
+                                spelling, minus, ..
+                            } = &self.module.nodes()[p.children[index].0].kind
+                            else {
+                                unreachable!("validated range endpoint")
+                            };
+                            crate::integer(spelling, minus.is_some(), kind)
+                        };
+                        match (endpoint(0), endpoint(1)) {
+                            (Some(low), Some(high)) if low.value() <= high.value() => {
+                                RecursivePatternKind::IntegerRange(low, high)
+                            }
+                            (Some(_), Some(_)) => {
+                                self.report(
+                                    2201,
+                                    p.span,
+                                    "integer range pattern is reversed",
+                                    annotation,
+                                );
+                                RecursivePatternKind::Wildcard
+                            }
+                            _ => RecursivePatternKind::Wildcard,
+                        }
+                    } else {
+                        if expected != Type::Error {
+                            self.report(
+                                2101,
+                                p.span,
+                                "integer range pattern requires integer component",
                                 annotation,
                             );
                         }
@@ -657,6 +698,7 @@ impl Checker<'_> {
                         RecursivePatternKind::Bool(_)
                         | RecursivePatternKind::Char(_)
                         | RecursivePatternKind::Integer(_)
+                        | RecursivePatternKind::IntegerRange(..)
                         | RecursivePatternKind::Float(_) => true,
                         RecursivePatternKind::Variant(v) => {
                             self.result.enums[&v.enumeration].variants.len() > 1
@@ -838,12 +880,31 @@ enum Constructor {
     Bool(bool),
     Char(char),
     Integer(nova_types::IntKind, i128),
+    IntegerRange(nova_types::IntKind, i128, i128),
     Float(nova_types::FloatKind, u64),
     Unit,
     Struct(StructId),
     Tuple(StructId),
     Variant(VariantId),
     Opaque,
+}
+impl Constructor {
+    fn integer_interval(self) -> Option<(nova_types::IntKind, i128, i128)> {
+        match self {
+            Self::Integer(kind, value) => Some((kind, value, value)),
+            Self::IntegerRange(kind, low, high) => Some((kind, low, high)),
+            _ => None,
+        }
+    }
+
+    fn overlaps(self, other: Self) -> bool {
+        match (self.integer_interval(), other.integer_interval()) {
+            (Some((kind, low, high)), Some((other_kind, other_low, other_high))) => {
+                kind == other_kind && low <= other_high && other_low <= high
+            }
+            _ => self == other,
+        }
+    }
 }
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 struct Pattern {
@@ -962,7 +1023,39 @@ impl<'a> Engine<'a> {
         }
     }
     fn constructors(&self, key: &Key) -> Vec<Constructor> {
-        if let Some(c) = self.patterns[key.candidate[0]].constructor {
+        let candidate = self.patterns[key.candidate[0]].constructor;
+        if let Some(kind) = key.types[0].integer() {
+            if !matches!(candidate, Some(Constructor::Integer(..)))
+                && (matches!(candidate, Some(Constructor::IntegerRange(..)))
+                    || key.rows.iter().any(|row| {
+                        matches!(
+                            self.patterns[row[0]].constructor,
+                            Some(Constructor::IntegerRange(..))
+                        )
+                    }))
+            {
+                let (_, low, high) = candidate
+                    .and_then(Constructor::integer_interval)
+                    .unwrap_or((kind, kind.min(), kind.max()));
+                // Membership in every row is constant between consecutive boundaries.
+                let mut cuts = BTreeSet::from([low, high + 1]);
+                for row in &key.rows {
+                    if let Some((_, start, end)) = self.patterns[row[0]]
+                        .constructor
+                        .and_then(Constructor::integer_interval)
+                    {
+                        cuts.insert(start.clamp(low, high + 1));
+                        cuts.insert((end + 1).clamp(low, high + 1));
+                    }
+                }
+                return cuts
+                    .iter()
+                    .zip(cuts.iter().skip(1))
+                    .map(|(&start, &end)| Constructor::IntegerRange(kind, start, end - 1))
+                    .collect();
+            }
+        }
+        if let Some(c) = candidate {
             return vec![c];
         }
         if let Some(kind) = key.types[0].integer() {
@@ -1117,7 +1210,9 @@ impl<'a> Engine<'a> {
             .enumerate()
             .filter_map(|(at, row)| {
                 let p = &self.patterns[row[0]];
-                (p.constructor.is_none() || p.constructor == Some(constructor)).then_some(at)
+                p.constructor
+                    .map_or(true, |head| head.overlaps(constructor))
+                    .then_some(at)
             })
             .collect::<Vec<_>>();
         let cells = columns
@@ -1303,6 +1398,14 @@ impl<'a> Engine<'a> {
                             out.push_str(&v.to_string());
                             continue;
                         }
+                        Some(Constructor::IntegerRange(_, low, high)) => {
+                            out.push_str(&low.to_string());
+                            if low != high {
+                                out.push_str(" through ");
+                                out.push_str(&high.to_string());
+                            }
+                            continue;
+                        }
                         Some(Constructor::Float(kind, bits)) => {
                             out.push_str(&match kind {
                                 nova_types::FloatKind::F32 => {
@@ -1370,10 +1473,10 @@ impl<'a> Engine<'a> {
         while let Some((first, second)) = work.pop() {
             let a = &self.patterns[first];
             let b = &self.patterns[second];
-            if a.constructor.is_none() || b.constructor.is_none() {
+            let (Some(a_head), Some(b_head)) = (a.constructor, b.constructor) else {
                 continue;
-            }
-            if a.constructor != b.constructor {
+            };
+            if !a_head.overlaps(b_head) {
                 return false;
             }
             work.extend(a.children.iter().zip(&b.children).map(|(&a, &b)| (a, b)));
@@ -1420,6 +1523,11 @@ fn analyze(
                 ))
             }
             RecursivePatternKind::Integer(v) => Some(Constructor::Integer(v.kind(), v.value())),
+            RecursivePatternKind::IntegerRange(low, high) => Some(Constructor::IntegerRange(
+                low.kind(),
+                low.value(),
+                high.value(),
+            )),
             RecursivePatternKind::Unit => Some(Constructor::Unit),
             RecursivePatternKind::Struct(id) => Some(Constructor::Struct(id)),
             RecursivePatternKind::Tuple(id) => Some(Constructor::Tuple(id)),

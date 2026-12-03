@@ -13,6 +13,20 @@ fn ir_without_comments(text: &str) -> Vec<&str> {
 }
 
 #[test]
+fn integer_range_patterns_emit_signed_and_unsigned_inclusive_comparisons() {
+    let signed = unit(include_str!(
+        "../../../examples/integer_range_patterns.nova"
+    ));
+    let unsigned = unit("func f(n:uint64){match n{0 through 18446744073709551615=>{}}}");
+    for target in [TargetSpec::WindowsX64Msvc, TargetSpec::LinuxX64Gnu] {
+        let signed = emit_ir(&signed, target, true).unwrap().text;
+        assert!(signed.contains("icmp sge i8") && signed.contains("icmp sle i8"));
+        let unsigned = emit_ir(&unsigned, target, false).unwrap().text;
+        assert!(unsigned.contains("icmp uge i64") && unsigned.contains("icmp ule i64"));
+    }
+}
+
+#[test]
 fn grouped_patterns_emit_for_const_binding_and_guarded_match() {
     let unit = unit(include_str!("../../../examples/grouped_patterns.nova"));
     for target in [TargetSpec::WindowsX64Msvc, TargetSpec::LinuxX64Gnu] {

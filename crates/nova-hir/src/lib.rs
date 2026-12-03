@@ -127,6 +127,9 @@ pub enum HirKind {
         digits: Span,
         minus: Option<Span>,
     },
+    PatternIntegerRange {
+        through: Span,
+    },
     PatternTuple,
     PatternGroup,
     PatternUnit,
@@ -945,6 +948,7 @@ pub fn lower(
         if matches!(
             node.kind,
             NodeKind::PatternTuple
+                | NodeKind::PatternIntegerRange { .. }
                 | NodeKind::PatternGroup
                 | NodeKind::PatternStruct { .. }
                 | NodeKind::PatternVariant { .. }
@@ -1324,6 +1328,7 @@ pub fn lower(
                 HirKind::PatternCharacter(decode_character(sources.slice(node.span)?)?)
             }
             NodeKind::PatternTuple => HirKind::PatternTuple,
+            NodeKind::PatternIntegerRange { through } => HirKind::PatternIntegerRange { through },
             NodeKind::PatternGroup => HirKind::PatternGroup,
             NodeKind::PatternUnit => HirKind::PatternUnit,
             NodeKind::Wildcard => HirKind::Wildcard,
@@ -1709,6 +1714,15 @@ fn valid_pattern_source(
         return Ok(gap(node.span.start(), children[0].span.start(), &["("])?
             && gap(children[0].span.end(), node.span.end(), &[")"])?);
     }
+    if let NodeKind::PatternIntegerRange { through } = node.kind {
+        return Ok(inside(node.span, through)
+            && children[0].span.start() == node.span.start()
+            && children[1].span.end() == node.span.end()
+            && sources.slice(through)? == "through"
+            && token_boundary(sources.file(through.file())?.text(), through)
+            && gap(children[0].span.end(), through.start(), &[""])?
+            && gap(through.end(), children[1].span.start(), &[""])?);
+    }
     if let NodeKind::Match { keyword } = node.kind {
         let punctuation = |start, end| -> Result<Option<String>, LoweringError> {
             Ok(source_punctuation(sources.slice(Span::new(
@@ -1858,6 +1872,7 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
                 | NodeKind::PatternBoolean(_)
                 | NodeKind::PatternCharacter
                 | NodeKind::PatternInteger { .. }
+                | NodeKind::PatternIntegerRange { .. }
                 | NodeKind::PatternFloat { .. }
                 | NodeKind::Error
         )
@@ -2021,6 +2036,13 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
                 })
         }
         NodeKind::PatternField { .. } => kinds.len() == 1 && pattern(kinds[0]),
+        NodeKind::PatternIntegerRange { .. } => matches!(
+            kinds.as_slice(),
+            [
+                NodeKind::PatternInteger { .. },
+                NodeKind::PatternInteger { .. }
+            ]
+        ),
         NodeKind::PatternGroup => kinds.len() == 1 && pattern(kinds[0]),
         NodeKind::PatternVariant { arguments, .. } => {
             (arguments || kinds.is_empty())

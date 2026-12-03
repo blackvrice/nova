@@ -31,6 +31,24 @@ fn module_program(main: &str, lib: &str, profile: &str) -> std::process::Output 
 
 #[test]
 #[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn integer_range_patterns_run_at_inclusive_bounds() {
+    for profile in ["debug", "release"] {
+        let result = program_profile(
+            include_str!("../../../examples/integer_range_patterns.nova"),
+            profile,
+        );
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert_eq!(result.stdout, b"1/1/2/2/3/3\nnested\n");
+        assert!(result.stderr.is_empty());
+    }
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
 fn nullary_constructors_produce_values_in_const_and_runtime_contexts() {
     for profile in ["debug", "release"] {
         let result = program_profile(

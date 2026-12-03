@@ -563,27 +563,36 @@ impl Builder<'_> {
                 .as_ref()
                 .ok_or(LoweringError::InvalidAnalysis)?;
             match p.kind {
-                Kind::Integer(wanted) => {
-                    let condition = self.temporary(Type::Bool, id);
-                    self.assign(
-                        condition,
-                        Rvalue::Binary(
-                            Symbol::EqualEqual,
-                            Operand::Place(value),
-                            Operand::Constant(Constant::from_integer(wanted)),
-                        ),
-                        id,
-                    )?;
-                    let success = self.block();
-                    self.end(
-                        TerminatorKind::Branch {
-                            condition: Operand::Place(condition),
-                            then_block: success,
-                            else_block: failure,
-                        },
-                        id,
-                    )?;
-                    self.current = Some(success);
+                Kind::Integer(_) | Kind::IntegerRange(..) => {
+                    let (first, second) = match p.kind {
+                        Kind::Integer(wanted) => ((Symbol::EqualEqual, wanted), None),
+                        Kind::IntegerRange(low, high) => {
+                            ((Symbol::GreaterEqual, low), Some((Symbol::LessEqual, high)))
+                        }
+                        _ => unreachable!("integer pattern"),
+                    };
+                    for (op, wanted) in std::iter::once(first).chain(second) {
+                        let condition = self.temporary(Type::Bool, id);
+                        self.assign(
+                            condition,
+                            Rvalue::Binary(
+                                op,
+                                Operand::Place(value),
+                                Operand::Constant(Constant::from_integer(wanted)),
+                            ),
+                            id,
+                        )?;
+                        let success = self.block();
+                        self.end(
+                            TerminatorKind::Branch {
+                                condition: Operand::Place(condition),
+                                then_block: success,
+                                else_block: failure,
+                            },
+                            id,
+                        )?;
+                        self.current = Some(success);
+                    }
                 }
                 Kind::Char(wanted) => {
                     let condition = self.temporary(Type::Bool, id);

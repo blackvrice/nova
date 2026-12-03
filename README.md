@@ -24,6 +24,8 @@ Unit 값 `()`도 `(..)` 또는 `(..,)`에 매칭됩니다. 두 표기는 Unit �
 
 패턴을 괄호로 묶을 수 있습니다. `(p)`는 내부 패턴 `p`를 그대로 적용하고, `(p,)`는 원소가 하나인 튜플을 매칭합니다. [예제](examples/grouped_patterns.nova)
 
+정수 패턴 `low through high`는 양 끝을 포함합니다. 예를 들어 `-3 through 3`은 `-3`부터 `3`까지 매칭합니다. 겹치는 범위와 누락된 구간은 `match` 검사에 반영됩니다. [예제](examples/integer_range_patterns.nova)
+
 `let (_) = expression`은 초기화 식을 평가하고 그 결과를 버립니다. 구조 분해 안에서 `(_)`나 `field: (_)`로 표시한 필드는 따로 읽지 않습니다.
 
 - `nova-core-ids`: 데이터베이스 내에서 안정적인 정수 `FileId`.

@@ -651,6 +651,79 @@ fn codes(result: &Frontend) -> Vec<String> {
 }
 
 #[test]
+fn integer_range_patterns_preserve_arity_and_check_exact_coverage() {
+    pass(include_str!(
+        "../../../examples/integer_range_patterns.nova"
+    ));
+    pass("func f(n:uint64){match n{0 through 18446744073709551614=>{},18446744073709551615=>{}}}");
+    pass("func f(n:int64){match n{-9223372036854775808 through 9223372036854775807=>{}}}");
+    pass("func f(n:uint8){let (0 through 255)=n}");
+    for (source, expected) in [
+        (
+            "func f(n:int8){match n{-128 through -1=>{},0 through 126=>{}}}",
+            "N3101",
+        ),
+        (
+            "func f(n:int8){match n{-128 through 0=>{},1 through 127=>{},-1 through 1=>{}}}",
+            "N3102",
+        ),
+        (
+            "func f(n:uint8){match n{0 through 255 if true=>{}}}",
+            "N3101",
+        ),
+        ("func f(n:int8){let (0 through 1)=n}", "N3103"),
+        ("func f(n:int8){match n{2 through 1=>{},_=>{}}}", "N2201"),
+        ("func f(n:uint8){match n{0 through 256=>{},_=>{}}}", "N2102"),
+        ("func f(n:bool){match n{0 through 1=>{},_=>{}}}", "N2101"),
+    ] {
+        assert_eq!(codes(&frontend(source)), [expected], "{source}");
+    }
+}
+
+#[test]
+fn integer_range_patterns_nested_coverage_matches_finite_oracle() {
+    let patterns = [
+        ("(0 through 120,true)", 0u8, 120u8, true),
+        ("(120 through 255,true)", 120, 255, true),
+        ("(0 through 200,false)", 0, 200, false),
+        ("(201 through 255,false)", 201, 255, false),
+        ("(120,false)", 120, 120, false),
+    ];
+    for mask in 0..1 << patterns.len() {
+        let mut covered = [[false; 2]; 256];
+        let mut unreachable = false;
+        let mut arms = String::new();
+        for (index, (pattern, low, high, flag)) in patterns.into_iter().enumerate() {
+            if mask & (1 << index) == 0 {
+                continue;
+            }
+            let region = &mut covered[usize::from(low)..=usize::from(high)];
+            unreachable |= region.iter().all(|row| row[usize::from(flag)]);
+            for row in region {
+                row[usize::from(flag)] = true;
+            }
+            arms.push_str(&format!("{pattern}=>{{}},"));
+        }
+        let diagnostics = codes(&frontend(&format!(
+            "func f(n:(uint8,bool)){{match n{{{arms}}}}}"
+        )));
+        assert_eq!(
+            diagnostics.iter().any(|code| code == "N3102"),
+            unreachable,
+            "{mask}"
+        );
+        if !unreachable {
+            let incomplete = covered.iter().flatten().any(|covered| !covered);
+            assert_eq!(
+                diagnostics.iter().any(|code| code == "N3101"),
+                incomplete,
+                "{mask}"
+            );
+        }
+    }
+}
+
+#[test]
 fn grouped_patterns_preserve_type_coverage_and_binding_rules() {
     pass("func f(v:bool){match v{(true)=>{},((false))=>{}}}");
     for (source, expected) in [

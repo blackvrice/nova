@@ -1,0 +1,15 @@
+func classify(n:int8)->int{
+    match n {
+        -128 through -1 => { return 1 }
+        0 through 9 => { return 2 }
+        10 through 127 => { return 3 }
+    }
+}
+
+func main(){
+    print("{classify(-128)}/{classify(-1)}/{classify(0)}/{classify(9)}/{classify(10)}/{classify(127)}")
+    match (true, Option::Some(8)) {
+        (true, Option::Some(4 through 8)) if true => { print("nested") }
+        _ => {}
+    }
+}

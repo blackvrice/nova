@@ -1,5 +1,7 @@
 # 문서 동결과 Nova 구현 로드맵
 
+Stage B는 정수 리터럴 범위 패턴 `low through high`를 지원한다. 두 끝값은 스크루티니의 정수 타입으로 검사하고 포함 범위로 비교한다. 완전성과 도달 가능성은 범위 경계로 나눈 구간에서 검사한다. [직접 테스트](../../TESTING.md#정수-범위-패턴)
+
 현재 구현은 **P41 float literal 패턴까지 완료**다.
 [P41 계약](FLOAT_PATTERN_STAGE_B_PROPOSAL.md)·[71-production EBNF](GRAMMAR_STAGE_B_FLOAT_PATTERN.ebnf)·[수용 fixture](float-pattern-proposal-fixtures/README.md)·[구현 기록](FLOAT_PATTERN_IMPLEMENTATION.md)·[직접 테스트](../../TESTING.md).
 Float32/64 literal pattern·직접 반올림·signed-zero/NaN IEEE 비교·finite/complement coverage·nested/guard/try를 지원한다. range/or·string literal·Array·일반 Move/Drop은 후속 계약이다.

@@ -135,6 +135,9 @@ pub enum NodeKind {
         digits: Span,
         minus: Option<Span>,
     },
+    PatternIntegerRange {
+        through: Span,
+    },
     PatternTuple,
     PatternGroup,
     PatternUnit,

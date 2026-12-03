@@ -3,6 +3,17 @@
 명령은 저장소 root의 PowerShell에서 실행한다. Rust/MSVC와 Native용 LLVM 21.1.8이 필요하다.
 P41 float literal 패턴, Copy struct 필드 패턴 축약, 페이로드 없는 변형의 빈 괄호 표기를 지원한다.
 
+## 정수 범위 패턴
+
+`low through high`의 양 끝은 부호가 선택적인 정수 리터럴이다. 끝값은 대상 정수 타입에 들어가야 하며 시작값은 끝값 이하여야 한다.
+`match`는 중첩 범위 패턴과 가드를 지원한다. 구조 분해에는 해당 타입의 모든 값에 매칭되는 패턴만 허용된다.
+
+```powershell
+cargo test --workspace --offline integer_range_patterns
+cargo run -p nova-cli --offline -- check examples/integer_range_patterns.nova
+cargo test -p nova-cli --offline --test native integer_range_patterns -- --ignored
+```
+
 ## CLI 토큰 출력
 
 `nova tokens`는 입력 파일만 읽고 토큰을 stdout에 출력한다. 토큰화 중 오류가 발생하면 오류 토큰을 포함한 출력을 유지하고, 진단은 stderr에 쓰고 1로 종료한다.
