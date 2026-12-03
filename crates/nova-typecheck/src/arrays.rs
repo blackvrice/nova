@@ -358,7 +358,9 @@ impl Checker<'_> {
         let element = match base_type {
             Type::Array(element) => {
                 let ty = self.ty(element);
-                if ty.is_copy_value() {
+                if ty.is_copy_value()
+                    || (matches!(ty, Type::Array(_)) && self.nested_clone_indices.contains(&id.0))
+                {
                     ty
                 } else {
                     self.report(

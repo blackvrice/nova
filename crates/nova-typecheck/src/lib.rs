@@ -241,6 +241,7 @@ struct Checker<'a> {
     resolved: &'a Resolved,
     result: Checked,
     flow: Vec<Flow>,
+    nested_clone_indices: std::collections::BTreeSet<usize>,
     literal_only: Vec<bool>,
     float_literal_only: Vec<bool>,
 }
@@ -487,6 +488,7 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
         resolved,
         result,
         flow: vec![Flow::Fallthrough; size],
+        nested_clone_indices: Default::default(),
         float_literal_only,
         literal_only: module
             .nodes()
@@ -1032,6 +1034,18 @@ impl Checker<'_> {
                     HirKind::Projection { .. }
                 )
             {
+                let projection = &self.module.nodes()[node.children[0].0];
+                if matches!(projection.kind, HirKind::Projection { name, .. }
+                    if self.module.symbol(name) == Some("clone"))
+                {
+                    let mut receiver = self.module.ungroup(projection.children[0]);
+                    while self.module.nodes()[receiver.0].kind == HirKind::Index {
+                        self.nested_clone_indices.insert(receiver.0);
+                        receiver = self
+                            .module
+                            .ungroup(self.module.nodes()[receiver.0].children[0]);
+                    }
+                }
                 pending.push(Work::MethodArguments(id, context));
                 pending.push(Work::Enter(
                     node.children[0],

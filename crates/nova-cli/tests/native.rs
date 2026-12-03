@@ -120,6 +120,13 @@ func main(){
         print("{deep.length()}")
     }
     print("{snapshot.length()}")
+    var retained:Array<int>=[]
+    if true {
+        let inner=[7,8]
+        let deep=[[inner]]
+        retained=(deep[0][0]).clone()
+    }
+    print("{retained[0]}/{retained[1]}")
 }"#;
     for profile in ["debug", "release"] {
         let result = program_profile(source, profile);
@@ -128,7 +135,7 @@ func main(){
             "{}",
             String::from_utf8_lossy(&result.stderr)
         );
-        assert_eq!(result.stdout, b"2\n3\n");
+        assert_eq!(result.stdout, b"2\n3\n7/8\n");
         assert!(result.stderr.is_empty());
     }
 }
