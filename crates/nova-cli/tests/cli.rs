@@ -746,7 +746,7 @@ fn take_call_rejects_a_move_through_an_active_argument_loan() {
     let check = |body| {
         std::fs::write(
             &path,
-            format!("func receive(read:Array<int>,take owned:Array<int>){{}} func count(take owned:Array<int>)->int{{return owned[0]}} func report(read:Array<int>,size:int){{}} func f(){{{body}}}"),
+            format!("func receive(read:Array<int>,take owned:Array<int>){{}} func count(take owned:Array<int>)->int{{return owned[0]}} func report(read:Array<int>,size:int){{}} func inspect(read:Array<int>,size:uint64){{}} func update(read:Array<int>,effect:void){{}} func remove(read:Array<int>,value:int?){{}} func f(){{{body}}}"),
         )
         .unwrap();
         Command::new(env!("CARGO_BIN_EXE_nova"))
@@ -761,6 +761,9 @@ fn take_call_rejects_a_move_through_an_active_argument_loan() {
         "let a=[1];receive(read:a,owned:(take a))",
         "let a=[1];report(a,count(take a))",
         "let a=[1];report(read:a,size:1+count(owned:(take a)))",
+        "var a=[1];update(a,a.push(2))",
+        "var a=[1];update(read:a,effect:a.reserve(1))",
+        "var a=[1];remove(a,a.pop())",
     ] {
         let result = check(body);
         assert_eq!(result.status.code(), Some(1), "{result:?}");
@@ -775,6 +778,8 @@ fn take_call_rejects_a_move_through_an_active_argument_loan() {
         "let a=[1];let b=[2];receive(read:a,owned:take b)",
         "let a=[1];report(a,0);let n=count(take a)",
         "let a=[1];let b=[2];report(a,count(take b))",
+        "var a=[1];inspect(a,a.length());a.push(2)",
+        "var a=[1];var b=[2];update(a,b.push(3))",
     ] {
         let result = check(body);
         assert!(result.status.success(), "{result:?}");

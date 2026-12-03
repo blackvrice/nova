@@ -398,23 +398,31 @@ impl Checker<'_> {
                     let mut pending = vec![value];
                     while let Some(expression) = pending.pop() {
                         let node = &self.module.nodes()[expression.0];
-                        if matches!(node.kind, HirKind::Take { .. }) {
-                            let place = node.children[0];
-                            if let Some(Resolution::Definition(local)) =
-                                self.resolved.references[place.0]
+                        pending.extend(node.children.iter().rev().copied());
+                        let (place, message) = match node.kind {
+                            HirKind::Take { .. } => (
+                                node.children[0],
+                                "cannot move a value borrowed by an earlier argument",
+                            ),
+                            HirKind::Call
+                                if self.result.array_methods[node.children[0].0]
+                                    .is_some_and(ArrayMethod::mutates) =>
                             {
-                                if let Some(&read) = reads.get(&local.0) {
-                                    self.report(
-                                        4201,
-                                        node.span,
-                                        "cannot move a value borrowed by an earlier argument",
-                                        Some(read),
-                                    );
-                                    conflict = true;
-                                }
+                                (
+                                    self.module.nodes()[node.children[0].0].children[0],
+                                    "cannot change an array borrowed by an earlier argument",
+                                )
+                            }
+                            _ => continue,
+                        };
+                        if let Some(Resolution::Definition(local)) =
+                            self.resolved.references[place.0]
+                        {
+                            if let Some(&read) = reads.get(&local.0) {
+                                self.report(4201, node.span, message, Some(read));
+                                conflict = true;
                             }
                         }
-                        pending.extend(node.children.iter().rev().copied());
                     }
                 }
             }
