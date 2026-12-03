@@ -325,11 +325,41 @@ impl Module {
     }
     /// Deterministic, versioned debug representation, not a serialized ABI.
     pub fn dump(&self) -> String {
+        self.dump_selected(None)
+    }
+
+    /// Dump one function body and its call target declarations.
+    pub fn dump_body(&self, callee: CalleeId) -> String {
+        self.dump_selected(Some(callee))
+    }
+
+    fn dump_selected(&self, selected: Option<CalleeId>) -> String {
+        let bodies = self
+            .bodies
+            .iter()
+            .filter(|body| selected.map_or(true, |callee| body.callee == callee));
+        let callees = selected.map(|callee| {
+            let mut ids = std::collections::BTreeSet::from([callee.0]);
+            for body in bodies.clone() {
+                for block in &body.blocks {
+                    if let Some(Terminator {
+                        kind: TerminatorKind::Call { callee, .. },
+                        ..
+                    }) = &block.terminator
+                    {
+                        ids.insert(callee.0);
+                    }
+                }
+            }
+            ids
+        });
         let mut text = String::from("nova-mir v1 (abstract-runtime)\n");
         for (id, callee) in self.callees.iter().enumerate() {
-            let _ = writeln!(text, "callee {id} {callee:?}");
+            if callees.as_ref().map_or(true, |ids| ids.contains(&id)) {
+                let _ = writeln!(text, "callee {id} {callee:?}");
+            }
         }
-        for body in &self.bodies {
+        for body in bodies {
             let _ = writeln!(
                 text,
                 "body {} entry {} {:?}",
@@ -352,8 +382,21 @@ impl Module {
 
     /// Render the control-flow graph of each function as a DOT subgraph.
     pub fn dump_dot(&self) -> String {
+        self.dump_selected_dot(None)
+    }
+
+    /// Render the control-flow graph of one function.
+    pub fn dump_body_dot(&self, callee: CalleeId) -> String {
+        self.dump_selected_dot(Some(callee))
+    }
+
+    fn dump_selected_dot(&self, selected: Option<CalleeId>) -> String {
         let mut text = String::from("digraph nova_mir {\n");
-        for body in &self.bodies {
+        for body in self
+            .bodies
+            .iter()
+            .filter(|body| selected.map_or(true, |callee| body.callee == callee))
+        {
             let function = body.callee.0;
             let _ = writeln!(text, "  subgraph cluster_{function} {{");
             if let Some(callee) = self.callees.get(function) {

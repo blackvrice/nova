@@ -19,7 +19,7 @@ const COMMAND_USAGE: [(&str, &str); 8] = [
     ("tokens", "nova tokens <file.nova> [--normalized]"),
     ("ast", "nova ast <file.nova>"),
     ("hir", "nova hir <file.nova>"),
-    ("mir", "nova mir <file.nova> [--format text|dot]"),
+    ("mir", "nova mir <file.nova> [--format text|dot] [--function <name>]"),
     (
         "emit-ir",
         "nova emit-ir <file.nova> [-o <new-path>] [--executable] [--target x86_64-pc-windows-msvc|x86_64-unknown-linux-gnu]",
@@ -87,6 +87,7 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
     let mut ir_executable = false;
     let mut normalized_tokens = false;
     let mut mir_dot = None;
+    let mut mir_function = None;
     let mut diagnostic_format = None;
     let mut optimization = OptimizationLevel::None;
     let mut profile_seen = false;
@@ -111,6 +112,7 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
             "--profile" if matches!(command, "build" | "run") => profile_seen,
             "--target" if command == "emit-ir" => ir_target.is_some(),
             "--format" if command == "mir" => mir_dot.is_some(),
+            "--function" if command == "mir" => mir_function.is_some(),
             "--diagnostic-format" => diagnostic_format.is_some(),
             _ => return Err(usage_error(format!("unsupported option: {option}"))),
         };
@@ -134,6 +136,13 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
                     value.to_string_lossy()
                 )));
             }
+        } else if flag == "--function" {
+            mir_function = Some(
+                value
+                    .to_str()
+                    .filter(|name| !name.is_empty())
+                    .ok_or_else(|| usage_error("invalid MIR function name".into()))?,
+            );
         } else if flag == "--format" {
             mir_dot = Some(match value.to_str() {
                 Some("text") => false,
@@ -191,10 +200,26 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
     }
     if command == "mir" {
         let mir = unit.mir();
-        let dump = if mir_dot.unwrap_or(false) {
-            mir.dump_dot()
+        let selected = if let Some(name) = mir_function {
+            let mut bodies = mir
+                .bodies
+                .iter()
+                .filter(|body| mir.callees[body.callee.0].name == name);
+            let body = bodies
+                .next()
+                .ok_or_else(|| usage_error(format!("no MIR function body named {name}")))?;
+            if bodies.next().is_some() {
+                return Err(usage_error(format!("ambiguous MIR function name: {name}")));
+            }
+            Some(body.callee)
         } else {
-            mir.dump()
+            None
+        };
+        let dump = match (mir_dot.unwrap_or(false), selected) {
+            (false, None) => mir.dump(),
+            (true, None) => mir.dump_dot(),
+            (false, Some(callee)) => mir.dump_body(callee),
+            (true, Some(callee)) => mir.dump_body_dot(callee),
         };
         write_stdout(&dump, "MIR")?;
         return Ok(0);

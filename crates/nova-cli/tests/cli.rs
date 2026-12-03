@@ -693,6 +693,71 @@ fn mir_shows_checked_control_flow_without_native_tools_or_main() {
 }
 
 #[test]
+fn mir_function_filters_bodies_and_rejects_missing_or_ambiguous_names() {
+    let root = directory();
+    let source = root.join("main.nova");
+    std::fs::write(
+        root.join("helper.nova"),
+        "public func value()->int{return 7};public func common(){}",
+    )
+    .unwrap();
+    std::fs::write(
+        &source,
+        "use helper::value;func 가()->int{return value()};func common(){}",
+    )
+    .unwrap();
+    let mir = |options: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("mir")
+            .arg(&source)
+            .args(options)
+            .current_dir(&root)
+            .output()
+            .unwrap()
+    };
+    let result = mir(&["--function", "가"]);
+    assert!(
+        result.status.success() && result.stderr.is_empty(),
+        "{result:?}"
+    );
+    let dump = String::from_utf8(result.stdout).unwrap();
+    assert_eq!(
+        dump.lines()
+            .filter(|line| line.starts_with("body "))
+            .count(),
+        1
+    );
+    assert_eq!(
+        dump.lines()
+            .filter(|line| line.starts_with("callee "))
+            .count(),
+        2
+    );
+    assert!(dump.contains("\"가\"") && dump.contains("\"value\""));
+    assert!(!dump.contains("\"common\""));
+
+    let result = mir(&["--format", "dot", "--function", "value"]);
+    assert!(
+        result.status.success() && result.stderr.is_empty(),
+        "{result:?}"
+    );
+    let graph = String::from_utf8(result.stdout).unwrap();
+    assert_eq!(graph.matches("subgraph cluster_").count(), 1);
+    assert!(graph.contains("label = \"value\""));
+    assert!(!graph.contains("label = \"가\""));
+
+    for (function, message) in [
+        ("print", "no MIR function body named print"),
+        ("common", "ambiguous MIR function name: common"),
+    ] {
+        let result = mir(&["--function", function]);
+        assert_eq!(result.status.code(), Some(2), "{result:?}");
+        assert!(result.stdout.is_empty());
+        assert!(String::from_utf8(result.stderr).unwrap().contains(message));
+    }
+}
+
+#[test]
 fn mir_dot_outputs_labeled_edges_and_preserves_the_default_text_dump() {
     let root = directory();
     let source = root.join("flow.nova");
