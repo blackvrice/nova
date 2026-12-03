@@ -18,7 +18,7 @@ impl fmt::Display for LoweringError {
 }
 impl std::error::Error for LoweringError {}
 
-fn implicit_string_move(
+fn implicit_move(
     hir: &HirModule,
     resolved: &Resolved,
     checked: &Checked,
@@ -49,7 +49,12 @@ fn implicit_string_move(
         definition.kind,
         DefinitionKind::Local(_) | DefinitionKind::Parameter(_)
     ) && !definition.constant
-        && checked.types.get(checked.type_table[source.0]) == Some(Type::String))
+        && match checked.types.get(checked.type_table[source.0]) {
+            Some(Type::String) => true,
+            // Array returns already transfer ownership in Builder::end.
+            Some(Type::Array(_)) => node.kind != HirKind::Return,
+            _ => false,
+        })
     .then_some((source, def))
 }
 
@@ -99,7 +104,7 @@ pub fn lower(
                     _ => None,
                 }
             } else {
-                implicit_string_move(hir, resolved, checked, HirId(index)).map(|(_, def)| def.0)
+                implicit_move(hir, resolved, checked, HirId(index)).map(|(_, def)| def.0)
             }
         })
         .collect();
@@ -946,7 +951,7 @@ impl Builder<'_> {
                         HirKind::Binding { constant, .. } => {
                             work.push(Work::Binding(id));
                             if !constant
-                                && implicit_string_move(self.hir, self.resolved, self.checked, id)
+                                && implicit_move(self.hir, self.resolved, self.checked, id)
                                     .is_none()
                             {
                                 work.push(Work::Expression(
@@ -956,9 +961,7 @@ impl Builder<'_> {
                         }
                         HirKind::Return => {
                             work.push(Work::Return(id));
-                            if implicit_string_move(self.hir, self.resolved, self.checked, id)
-                                .is_none()
-                            {
+                            if implicit_move(self.hir, self.resolved, self.checked, id).is_none() {
                                 work.extend(node.children.first().copied().map(Work::Expression));
                             }
                         }
@@ -972,9 +975,7 @@ impl Builder<'_> {
                         }
                         HirKind::Assignment => {
                             work.push(Work::Assignment(id));
-                            if implicit_string_move(self.hir, self.resolved, self.checked, id)
-                                .is_none()
-                            {
+                            if implicit_move(self.hir, self.resolved, self.checked, id).is_none() {
                                 work.push(Work::Expression(node.children[1]));
                             }
                             let target = &self.hir.nodes()[node.children[0].0];
@@ -1875,7 +1876,7 @@ impl Builder<'_> {
                         .last()
                         .ok_or(LoweringError::InvalidAnalysis)?;
                     if let Some((source, def)) =
-                        implicit_string_move(self.hir, self.resolved, self.checked, id)
+                        implicit_move(self.hir, self.resolved, self.checked, id)
                     {
                         let origin = *self
                             .declarations
@@ -1896,7 +1897,7 @@ impl Builder<'_> {
                 }
                 Work::Return(id) => {
                     let value = if let Some((source, def)) =
-                        implicit_string_move(self.hir, self.resolved, self.checked, id)
+                        implicit_move(self.hir, self.resolved, self.checked, id)
                     {
                         let origin = *self
                             .declarations
@@ -1965,7 +1966,7 @@ impl Builder<'_> {
                         .get(&def.0)
                         .ok_or(LoweringError::InvalidAnalysis)?;
                     if let Some((source, def)) =
-                        implicit_string_move(self.hir, self.resolved, self.checked, id)
+                        implicit_move(self.hir, self.resolved, self.checked, id)
                     {
                         let origin = *self
                             .declarations

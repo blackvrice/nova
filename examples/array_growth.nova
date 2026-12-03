@@ -4,7 +4,7 @@ func main(){
     values.push(3)
     values.push(5)
     values.push(8)
-    let before=values
+    let before=values.clone()
     values.push(13)
     values.push(21)
     print("{before.length()}/{before.capacity()}/{before[2]}")

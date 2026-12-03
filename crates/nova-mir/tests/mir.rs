@@ -3246,7 +3246,8 @@ fn array_growth_mir_keeps_queries_and_push_distinct() {
 
 #[test]
 fn array_update_targets_the_mutable_root_and_cannot_be_retargeted() {
-    let mut module = pass("func main(){var a=[1];let old=a;a[0]=old[0]+1;print(\"{a[0]}\")}");
+    let mut module =
+        pass("func main(){var a=[1];let old=a.clone();a[0]=old[0]+1;print(\"{a[0]}\")}");
     let body = body_named(&module, "main");
     assert!(body.blocks.iter().flat_map(|b| &b.statements).any(|s| matches!(
         s.kind,

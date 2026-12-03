@@ -113,7 +113,7 @@ fn array_scope_exits_preserve_transferred_and_returned_values() {
     while i<4 {
         i=i+1
         var local=[i]
-        value=take local
+        value=(local)
         if i==1 {continue}
         if i==3 {break}
     }
@@ -131,7 +131,8 @@ func main(){
     let original=samples()
     let input=original.clone()
     let forwarded=transfer(take input)
-    let result=transfer(values:(take ((forwarded))))
+    let moved=forwarded
+    let result=transfer(values:(take ((moved))))
     match early(result){
         Result::Success(n)=>{print("unexpected {n}")}
         Result::Error(n)=>{print("{original[0]}/{result[0]}/{n}")}

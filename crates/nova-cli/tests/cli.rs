@@ -645,6 +645,8 @@ fn owned_moves_reject_reads_after_moves_and_allow_reinitialization() {
     };
     let good = check(include_str!("../../../examples/array_take.nova"));
     assert!(good.status.success(), "{good:?}");
+    let good = check("func f(){var a=[1];var b=[2];b=(a);a=[3];a=a;let c=a[0]+b[0]}");
+    assert!(good.status.success(), "{good:?}");
     let good = check(
         r#"func f(flag:bool)->string{var a="a";var b="b";if flag{b=a;a="new"};a=a;return (a)}"#,
     );
@@ -654,6 +656,9 @@ fn owned_moves_reject_reads_after_moves_and_allow_reinitialization() {
         r#"func f(){let a="a";var b="b";b=(a);print(a)}"#,
         r#"func read(s:string){print(s)} func f(){let s="x";read(take s);read(s)}"#,
         "func f(){let a=[1];let b=take a;let c=a[0]}",
+        "func f(){let a=[1];let b=(a);let c=a[0]}",
+        "func f(){let a=[1];var b=[2];b=a;let c=a.length()}",
+        "func f(flag:bool){let a=[1];var b=[2];if flag{b=a};let c=a[0]}",
         "func f(){let a=[1];let b=take ((a));let c=a[0]}",
         "func f(flag:bool){var a=[1];if flag{let b=take a};let c=a.length()}",
         "func f(flag:bool){var a=[1];while flag{let b=take a}}",
