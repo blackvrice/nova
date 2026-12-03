@@ -376,15 +376,6 @@ impl Checker<'_> {
             return false;
         };
         let parameters = &declaration.children[..parameters];
-        if !parameters.iter().any(|parameter| {
-            matches!(
-                self.module.nodes()[parameter.0].kind,
-                HirKind::Parameter { take: Some(_), .. }
-            )
-        }) {
-            return false;
-        }
-
         // A direct Read argument holds its loan through the call. Computed
         // arguments have already produced independent values at this point.
         let mut reads = std::collections::BTreeMap::new();
@@ -399,26 +390,38 @@ impl Checker<'_> {
                 self.module.nodes()[parameters[at].0].kind,
                 HirKind::Parameter { take: Some(_), .. }
             );
-            let place = match self.module.nodes()[value.0].kind {
-                HirKind::Take { .. } if takes => self.module.nodes()[value.0].children[0],
-                HirKind::Name(_) if !takes => value,
-                _ => continue,
-            };
-            let Some(Resolution::Definition(local)) = self.resolved.references[place.0] else {
-                continue;
-            };
-            if takes {
-                if let Some(&read) = reads.get(&local.0) {
-                    self.report(
-                        4201,
-                        span,
-                        "cannot move a value borrowed by an earlier argument",
-                        Some(read),
-                    );
-                    conflict = true;
+            if !reads.is_empty() {
+                // Preserve direct take expressions passed to legacy Read
+                // parameters. A nested move still conflicts with the outer loan.
+                let node = &self.module.nodes()[value.0];
+                if takes || !matches!(node.kind, HirKind::Take { .. }) {
+                    let mut pending = vec![value];
+                    while let Some(expression) = pending.pop() {
+                        let node = &self.module.nodes()[expression.0];
+                        if matches!(node.kind, HirKind::Take { .. }) {
+                            let place = node.children[0];
+                            if let Some(Resolution::Definition(local)) =
+                                self.resolved.references[place.0]
+                            {
+                                if let Some(&read) = reads.get(&local.0) {
+                                    self.report(
+                                        4201,
+                                        node.span,
+                                        "cannot move a value borrowed by an earlier argument",
+                                        Some(read),
+                                    );
+                                    conflict = true;
+                                }
+                            }
+                        }
+                        pending.extend(node.children.iter().rev().copied());
+                    }
                 }
-            } else {
-                reads.entry(local.0).or_insert(span);
+            }
+            if !takes && matches!(self.module.nodes()[value.0].kind, HirKind::Name(_)) {
+                if let Some(Resolution::Definition(local)) = self.resolved.references[value.0] {
+                    reads.entry(local.0).or_insert(span);
+                }
             }
         }
         conflict
