@@ -40,6 +40,16 @@ fn implicit_move(
         }
         _ => return None,
     };
+    let (source, def) = local_source(hir, resolved, source)?;
+    match checked.types.get(checked.type_table[source.0]) {
+        Some(Type::String) => Some((source, def)),
+        // Array returns already transfer ownership in Builder::end.
+        Some(Type::Array(_)) if node.kind != HirKind::Return => Some((source, def)),
+        _ => None,
+    }
+}
+
+fn local_source(hir: &HirModule, resolved: &Resolved, source: HirId) -> Option<(HirId, DefId)> {
     let source = hir.ungroup(source);
     let Some(Resolution::Definition(def)) = resolved.references[source.0] else {
         return None;
@@ -48,13 +58,21 @@ fn implicit_move(
     (matches!(
         definition.kind,
         DefinitionKind::Local(_) | DefinitionKind::Parameter(_)
-    ) && !definition.constant
-        && match checked.types.get(checked.type_table[source.0]) {
-            Some(Type::String) => true,
-            // Array returns already transfer ownership in Builder::end.
-            Some(Type::Array(_)) => node.kind != HirKind::Return,
-            _ => false,
-        })
+    ) && !definition.constant)
+        .then_some((source, def))
+}
+
+fn array_element_move(
+    hir: &HirModule,
+    resolved: &Resolved,
+    checked: &Checked,
+    element: HirId,
+) -> Option<(HirId, DefId)> {
+    let (source, def) = local_source(hir, resolved, element)?;
+    matches!(
+        checked.types.get(checked.type_table[source.0]),
+        Some(Type::Array(_))
+    )
     .then_some((source, def))
 }
 
@@ -93,7 +111,7 @@ pub fn lower(
         })
         .collect::<Vec<_>>();
     let ty = |id| checked.types.get(id).ok_or(LoweringError::InvalidAnalysis);
-    let taken_definitions: std::collections::BTreeSet<_> = hir
+    let mut taken_definitions: std::collections::BTreeSet<_> = hir
         .nodes()
         .iter()
         .enumerate()
@@ -108,6 +126,15 @@ pub fn lower(
             }
         })
         .collect();
+    for node in hir
+        .nodes()
+        .iter()
+        .filter(|node| node.kind == HirKind::Array)
+    {
+        taken_definitions.extend(node.children.iter().filter_map(|&child| {
+            array_element_move(hir, resolved, checked, child).map(|(_, def)| def.0)
+        }));
+    }
     let mut array_source = None;
     let mut unsupported_array_source = None;
     let mut array_elements = BTreeMap::new();
@@ -549,6 +576,11 @@ enum Work {
     Expression(HirId),
     Convert(HirId),
     FinishExpression(HirId),
+    MoveArrayElement {
+        element: HirId,
+        source: HirId,
+        definition: DefId,
+    },
     SnapshotArgument {
         call: HirId,
         argument: HirId,
@@ -1398,11 +1430,29 @@ impl Builder<'_> {
                             work.push(Work::FinishExpression(id));
                             work.push(Work::Expression(node.children[0]));
                         }
+                        HirKind::Array => {
+                            work.push(Work::FinishExpression(id));
+                            for &element in node.children.iter().rev() {
+                                if let Some((source, definition)) = array_element_move(
+                                    self.hir,
+                                    self.resolved,
+                                    self.checked,
+                                    element,
+                                ) {
+                                    work.push(Work::MoveArrayElement {
+                                        element,
+                                        source,
+                                        definition,
+                                    });
+                                } else {
+                                    work.push(Work::Expression(element));
+                                }
+                            }
+                        }
                         HirKind::Group
                         | HirKind::NamedArgument { .. }
                         | HirKind::Interpolation
                         | HirKind::Tuple
-                        | HirKind::Array
                         | HirKind::Index
                         | HirKind::TupleProjection { .. }
                         | HirKind::Projection { .. }
@@ -1414,6 +1464,19 @@ impl Builder<'_> {
                         }
                         _ => return Err(LoweringError::InvalidAnalysis),
                     }
+                }
+                Work::MoveArrayElement {
+                    element,
+                    source,
+                    definition,
+                } => {
+                    let origin = *self
+                        .declarations
+                        .get(&definition.0)
+                        .ok_or(LoweringError::InvalidAnalysis)?;
+                    let destination = Place(self.local(element, None)?);
+                    self.assign(destination, Rvalue::Take(Place(origin)), source)?;
+                    self.values[element.0] = Some(Operand::Place(destination));
                 }
                 Work::SnapshotArgument { call, argument } => {
                     let ty = self

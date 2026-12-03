@@ -328,7 +328,8 @@ impl Checker<'_> {
         let mut valid = self.ty(element) != Type::Error;
         for &child in &node.children {
             valid &= self.ty(self.result.type_table[child.0]) != Type::Error
-                && !self.mismatch(child, element, expected_span);
+                && !self.mismatch(child, element, expected_span)
+                && !self.check_read_array_move(child, false);
         }
         self.set(
             id,

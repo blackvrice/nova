@@ -657,6 +657,8 @@ fn owned_moves_reject_reads_after_moves_and_allow_reinitialization() {
         r#"func read(s:string){print(s)} func f(){let s="x";read(take s);read(s)}"#,
         "func f(){let a=[1];let b=take a;let c=a[0]}",
         "func f(){let a=[1];let b=(a);let c=a[0]}",
+        "func f(){let a=[1];let b=[(a),a]}",
+        "func f(){let a=[1];let b=[a];let c=a[0]}",
         "func f(){let a=[1];var b=[2];b=a;let c=a.length()}",
         "func f(flag:bool){let a=[1];var b=[2];if flag{b=a};let c=a[0]}",
         "func f(){let a=[1];let b=take ((a));let c=a[0]}",
@@ -841,6 +843,7 @@ fn read_array_parameters_cannot_be_consumed_as_owned_values() {
     for (source, code) in [
         ("func f(a:Array<int>){let moved=take (a)}", "N4201"),
         ("func f(a:Array<int>){let moved=(a)}", "N4201"),
+        ("func f(a:Array<int>){let nested=[a]}", "N4201"),
         ("func f(a:Array<int>){var b=[1];b=(a)}", "N4201"),
         ("func f(a:Array<int>)->Array<int>{return (a)}", "N4202"),
     ] {
@@ -854,6 +857,8 @@ fn read_array_parameters_cannot_be_consumed_as_owned_values() {
     }
     for source in [
         "func f(a:Array<int>)->Array<int>{let n=a[0];return a.clone()}",
+        "func f(a:Array<int>){let nested=[a.clone()];let n=a[0]}",
+        "func f(){let a=[1];let nested=[a.clone(),a]}",
         "func f(take a:Array<int>)->Array<int>{let b=(a);return b}",
     ] {
         let result = check(source);
