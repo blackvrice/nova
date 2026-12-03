@@ -696,14 +696,15 @@ fn mir_shows_checked_control_flow_without_native_tools_or_main() {
 fn mir_function_filters_bodies_and_rejects_missing_or_ambiguous_names() {
     let root = directory();
     let source = root.join("main.nova");
+    std::fs::create_dir(root.join("lib")).unwrap();
     std::fs::write(
-        root.join("helper.nova"),
+        root.join("lib/helper.nova"),
         "public func value()->int{return 7};public func common(){}",
     )
     .unwrap();
     std::fs::write(
         &source,
-        "use helper::value;func 가()->int{return value()};func common(){}",
+        "use lib::helper::value;func 가()->int{return value()};func common(){}",
     )
     .unwrap();
     let mir = |options: &[&str]| {
@@ -746,9 +747,25 @@ fn mir_function_filters_bodies_and_rejects_missing_or_ambiguous_names() {
     assert!(graph.contains("label = \"value\""));
     assert!(!graph.contains("label = \"가\""));
 
+    let local = mir(&["--format", "dot", "--function", "main::common"]);
+    let imported = mir(&["--format", "dot", "--function", "lib::helper::common"]);
+    for result in [&local, &imported] {
+        assert!(
+            result.status.success() && result.stderr.is_empty(),
+            "{result:?}"
+        );
+        let graph = String::from_utf8_lossy(&result.stdout);
+        assert_eq!(graph.matches("subgraph cluster_").count(), 1);
+        assert!(graph.contains("label = \"common\""));
+    }
+    assert_ne!(local.stdout, imported.stdout);
+    assert_eq!(mir(&["--function", "main::가"]).stdout, dump.as_bytes());
+
     for (function, message) in [
         ("print", "no MIR function body named print"),
         ("common", "ambiguous MIR function name: common"),
+        ("main::value", "no MIR function body named main::value"),
+        ("wrong::common", "no MIR module named wrong"),
     ] {
         let result = mir(&["--function", function]);
         assert_eq!(result.status.code(), Some(2), "{result:?}");

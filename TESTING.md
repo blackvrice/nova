@@ -34,7 +34,7 @@ cargo run -p nova-cli --offline -- hir examples/grouped_patterns.nova
 
 `nova mir`는 입력 파일과 사용 모듈의 검증된 MIR을 stdout에 출력한다. 소스 오류가 있으면 진단을 stderr에 쓰고 1로 종료한다. LLVM과 링커 없이 실행할 수 있다.
 `--format dot`은 함수별 기본 블록과 제어 흐름 연결을 DOT로 출력한다. 기본값과 `--format text`는 기존 텍스트 덤프를 출력한다.
-`--function <name>`은 타입 검사를 완료한 모듈에서 정확한 이름으로 함수 하나를 선택한다. 이름을 찾을 수 없거나 여러 본문이 일치하면 종료 코드 2를 반환한다.
+`--function <name>`은 타입 검사를 완료한 모듈에서 정확한 이름으로 함수 하나를 선택한다. `module::name`이나 `lib::helper::name`으로 모듈을 지정할 수 있다. 모듈 또는 함수를 찾을 수 없거나 여러 본문이 일치하면 종료 코드 2를 반환한다.
 
 ```powershell
 cargo test -p nova-cli --offline --test cli mir_shows

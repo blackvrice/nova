@@ -19,7 +19,7 @@ const COMMAND_USAGE: [(&str, &str); 8] = [
     ("tokens", "nova tokens <file.nova> [--normalized]"),
     ("ast", "nova ast <file.nova>"),
     ("hir", "nova hir <file.nova>"),
-    ("mir", "nova mir <file.nova> [--format text|dot] [--function <name>]"),
+    ("mir", "nova mir <file.nova> [--format text|dot] [--function <name|module::name>]"),
     (
         "emit-ir",
         "nova emit-ir <file.nova> [-o <new-path>] [--executable] [--target x86_64-pc-windows-msvc|x86_64-unknown-linux-gnu]",
@@ -183,33 +183,40 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
     if matches!(command, "tokens" | "ast") {
         return inspect_source(&source, command, normalized_tokens, diagnostic_format);
     }
+    let (sources, hir) = load_hir(&source, source_root.as_deref(), diagnostic_format)?;
     if command == "hir" {
-        let (_, hir) = load_hir(&source, source_root.as_deref(), diagnostic_format)?;
         write_stdout(&format!("root {}\n{}", hir.root().0, hir.dump()), "HIR")?;
         return Ok(0);
     }
     let executable = ir_executable || matches!(command, "build" | "run");
-    let unit = frontend(
-        &source,
-        executable,
-        source_root.as_deref(),
-        diagnostic_format,
-    )?;
+    let unit = frontend(&sources, &hir, executable, diagnostic_format)?;
     if command == "check" {
         return Ok(0);
     }
     if command == "mir" {
         let mir = unit.mir();
-        let selected = if let Some(name) = mir_function {
-            let mut bodies = mir
-                .bodies
-                .iter()
-                .filter(|body| mir.callees[body.callee.0].name == name);
+        let selected = if let Some(selector) = mir_function {
+            let (file, name) = if let Some((module, name)) = selector.rsplit_once("::") {
+                let module = hir
+                    .units()
+                    .iter()
+                    .find(|unit| unit.path == module)
+                    .ok_or_else(|| usage_error(format!("no MIR module named {module}")))?;
+                (Some(module.file), name)
+            } else {
+                (None, selector)
+            };
+            let mut bodies = mir.bodies.iter().filter(|body| {
+                mir.callees[body.callee.0].name == name
+                    && file.map_or(true, |file| body.source.span.file() == file)
+            });
             let body = bodies
                 .next()
-                .ok_or_else(|| usage_error(format!("no MIR function body named {name}")))?;
+                .ok_or_else(|| usage_error(format!("no MIR function body named {selector}")))?;
             if bodies.next().is_some() {
-                return Err(usage_error(format!("ambiguous MIR function name: {name}")));
+                return Err(usage_error(format!(
+                    "ambiguous MIR function name: {selector}"
+                )));
             }
             Some(body.callee)
         } else {
@@ -224,6 +231,8 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
         write_stdout(&dump, "MIR")?;
         return Ok(0);
     }
+    drop(hir);
+    drop(sources);
     if command == "emit-ir" {
         let target = ir_target.unwrap_or(TargetSpec::WindowsX64Msvc);
         let ir = emit_ir(&unit, target, executable).map_err(backend_error)?;
@@ -391,14 +400,13 @@ fn load_hir(
 }
 
 fn frontend(
-    path: &Path,
+    sources: &SourceDatabase,
+    hir: &nova_hir::Module,
     executable: bool,
-    source_root: Option<&Path>,
     diagnostic_format: RenderFormat,
 ) -> Result<CodegenUnit, Failure> {
-    let (sources, hir) = load_hir(path, source_root, diagnostic_format)?;
-    let resolved = nova_resolve::resolve(&hir);
-    let checked = nova_typecheck::check(&hir, &resolved).map_err(|e| {
+    let resolved = nova_resolve::resolve(hir);
+    let checked = nova_typecheck::check(hir, &resolved).map_err(|e| {
         let code = if e == nova_typecheck::CheckError::UnsupportedFloatHost {
             3
         } else {
@@ -407,13 +415,9 @@ fn frontend(
         (code, e.to_string())
     })?;
     if checked.has_errors() {
-        return Err((
-            1,
-            render(&sources, &checked.diagnostics, diagnostic_format)?,
-        ));
+        return Err((1, render(sources, &checked.diagnostics, diagnostic_format)?));
     }
-    let mir =
-        nova_mir::lower(&hir, &resolved, &checked, false).map_err(|e| (101, e.to_string()))?;
+    let mir = nova_mir::lower(hir, &resolved, &checked, false).map_err(|e| (101, e.to_string()))?;
     let unit = CodegenUnit::new(mir).map_err(backend_error)?;
     if executable {
         if let Err(error) = unit.executable_entry() {
@@ -435,7 +439,7 @@ fn frontend(
                     notes: vec![],
                     suggestions: vec![],
                 };
-                return Err((1, render(&sources, &[diagnostic], diagnostic_format)?));
+                return Err((1, render(sources, &[diagnostic], diagnostic_format)?));
             }
             return Err(backend_error(error));
         }
