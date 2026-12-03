@@ -697,6 +697,39 @@ fn owned_moves_reject_reads_after_moves_and_allow_reinitialization() {
 }
 
 #[test]
+fn partial_take_reports_the_owner_without_masking_invalid_accesses() {
+    let root = directory();
+    let path = root.join("partial-take.nova");
+    let check = |source| {
+        std::fs::write(&path, source).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("check")
+            .arg(&path)
+            .args(["--diagnostic-format", "json"])
+            .output()
+            .unwrap()
+    };
+    for source in [
+        "func f(){let a=[1];let n=take (a[0])}",
+        "func f(){let point=(1,2);let n=take point.0}",
+        "struct Point { let x:int } func f(){let point=Point(1);let n=take point.x}",
+    ] {
+        let result = check(source);
+        assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
+        let stderr = String::from_utf8(result.stderr).unwrap();
+        assert!(
+            stderr.contains(r#""code":"N4103""#) && stderr.contains(r#""secondary":[{"#),
+            "{stderr}"
+        );
+    }
+    let result = check("func f(){let a=[1];let n=take a.unknown}");
+    assert_eq!(result.status.code(), Some(1), "{result:?}");
+    assert!(!String::from_utf8(result.stderr).unwrap().contains("N4103"));
+    let result = check("func f(){let a=[1];let n=a[0];let owned=take a}");
+    assert!(result.status.success(), "{result:?}");
+}
+
+#[test]
 fn take_parameters_require_explicit_moves_for_positional_and_named_arguments() {
     let root = directory();
     let path = root.join("take-parameter.nova");

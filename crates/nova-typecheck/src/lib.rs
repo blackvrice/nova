@@ -587,7 +587,12 @@ impl Checker<'_> {
                 .into_iter()
                 .map(|span| Label {
                     span,
-                    message: "expected type or declaration here".into(),
+                    message: match code {
+                        4103 => "owner of the selected part",
+                        4201 => "borrow starts here",
+                        _ => "expected type or declaration here",
+                    }
+                    .into(),
                 })
                 .collect(),
             notes: vec![],
@@ -1634,12 +1639,36 @@ impl Checker<'_> {
                 } else if local && matches!(ty, Type::Array(_) | Type::String) {
                     self.set(id, ty);
                 } else {
-                    self.report(
-                        1102,
-                        node.span,
-                        "take requires an owned String or Array local or parameter",
-                        None,
-                    );
+                    let mut owner = target;
+                    let mut projected = false;
+                    loop {
+                        let place = &self.module.nodes()[owner.0];
+                        match place.kind {
+                            HirKind::Group => {}
+                            HirKind::Projection { .. }
+                            | HirKind::TupleProjection { .. }
+                            | HirKind::Index => {
+                                projected = true;
+                            }
+                            _ => break,
+                        }
+                        owner = place.children[0];
+                    }
+                    if projected {
+                        self.report(
+                            4103,
+                            self.module.nodes()[target.0].span,
+                            "cannot take part of a value; move the whole owner instead",
+                            Some(self.module.nodes()[owner.0].span),
+                        );
+                    } else {
+                        self.report(
+                            1102,
+                            node.span,
+                            "take requires an owned String or Array local or parameter",
+                            None,
+                        );
+                    }
                     self.set(id, Type::Error);
                 }
             }
