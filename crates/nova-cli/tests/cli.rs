@@ -787,6 +787,45 @@ fn take_call_rejects_a_move_through_an_active_argument_loan() {
 }
 
 #[test]
+fn array_mutation_receiver_is_exclusive_during_argument_evaluation() {
+    let root = directory();
+    let path = root.join("receiver-loan.nova");
+    let check = |body| {
+        std::fs::write(
+            &path,
+            format!("func count(effect:void)->int{{return 2}} func f(){{{body}}}"),
+        )
+        .unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("check")
+            .arg(&path)
+            .args(["--diagnostic-format", "json"])
+            .output()
+            .unwrap()
+    };
+    for body in [
+        "var a=[1];a.push(a[0])",
+        "var a=[1];a.reserve(a.capacity())",
+        "var a=[1];a.push(count(a.push(3)))",
+    ] {
+        let result = check(body);
+        assert_eq!(result.status.code(), Some(1), "{body}: {result:?}");
+        let stderr = String::from_utf8(result.stderr).unwrap();
+        assert!(
+            stderr.contains(r#""code":"N4201""#) && stderr.contains(r#""secondary":[{"#),
+            "{stderr}"
+        );
+    }
+    for body in [
+        "var a=[1];let n=a[0];a.push(n);let next=a[1]",
+        "var a=[1];var b=[2];a.push(b[0]);a.push(count(b.push(3)))",
+    ] {
+        let result = check(body);
+        assert!(result.status.success(), "{body}: {result:?}");
+    }
+}
+
+#[test]
 fn mir_drops_loop_arrays_in_reverse_order_on_each_scope_exit() {
     let root = directory();
     let path = root.join("drop.nova");

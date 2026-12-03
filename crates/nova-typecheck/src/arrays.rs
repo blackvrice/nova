@@ -106,7 +106,7 @@ impl Checker<'_> {
                     self.ty(self.result.type_table[arg.0]) != Type::Error
                 })
         };
-        let ty = if !valid {
+        let ty = if !valid || self.array_receiver_conflict(receiver, args) {
             Type::Error
         } else if method == ArrayMethod::Pop {
             self.intern_sum(
@@ -121,6 +121,33 @@ impl Checker<'_> {
             Type::Unit
         };
         self.set(id, ty);
+    }
+
+    fn array_receiver_conflict(&mut self, receiver: HirId, arguments: &[HirId]) -> bool {
+        let Some(nova_resolve::Resolution::Definition(owner)) =
+            self.resolved.references[receiver.0]
+        else {
+            return false;
+        };
+        let origin = self.module.nodes()[receiver.0].span;
+        let mut pending: Vec<_> = arguments.iter().rev().copied().collect();
+        while let Some(expression) = pending.pop() {
+            let node = &self.module.nodes()[expression.0];
+            if matches!(node.kind, HirKind::Name(_))
+                && self.resolved.references[expression.0]
+                    == Some(nova_resolve::Resolution::Definition(owner))
+            {
+                self.report(
+                    4201,
+                    node.span,
+                    "cannot access an array while its mutation receiver is borrowed",
+                    Some(origin),
+                );
+                return true;
+            }
+            pending.extend(node.children.iter().rev().copied());
+        }
+        false
     }
 
     pub(super) fn array_type_syntax(&mut self, id: HirId) -> Option<Type> {
