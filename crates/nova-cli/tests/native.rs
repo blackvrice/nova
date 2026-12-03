@@ -77,6 +77,32 @@ fn array_take_native_preserves_prior_arguments_and_reinitialized_values() {
 
 #[test]
 #[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn string_moves_preserve_previous_arguments_and_reinitialized_values() {
+    for profile in ["debug", "release"] {
+        let result = program_profile(
+            r#"func pair(left:string,right:string){print("{left}/{right}")}
+func main(){
+    var message="first"
+    pair(message,take message)
+    message="second"
+    let moved=(message)
+    message="third"
+    pair(moved,message)
+}"#,
+            profile,
+        );
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert_eq!(result.stdout, b"first/first\nsecond/third\n");
+        assert!(result.stderr.is_empty());
+    }
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
 fn array_pop_native_preserves_aliases_and_handles_empty_arrays() {
     for profile in ["debug", "release"] {
         let result = program_profile(include_str!("../../../examples/array_pop.nova"), profile);

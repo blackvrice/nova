@@ -114,7 +114,7 @@ pub fn validate(module: &Module) -> Vec<ValidationError> {
         .chain(module.loop_bodies.keys())
         .chain(module.exists_bodies.keys())
         .chain(module.method_bodies.keys())
-        .chain(module.array_bodies.keys())
+        .chain(module.ownership_bodies.keys())
         .any(|id| !body_ids.contains(id))
     {
         validator.report(Violation::InvalidBody);
@@ -231,7 +231,7 @@ pub fn validate(module: &Module) -> Vec<ValidationError> {
         {
             validator.report(Violation::InvalidBody);
         }
-        if let Some(original) = module.array_bodies.get(&body.callee.0) {
+        if let Some(original) = module.ownership_bodies.get(&body.callee.0) {
             if original != body {
                 validator.report(Violation::InvalidBody);
             }
@@ -636,9 +636,9 @@ impl Validator<'_> {
                 }
                 Some(Type::Enum(*option))
             }
-            Rvalue::TakeArray(source) => {
+            Rvalue::Take(source) => {
                 let ty = self.place_type(body, *source);
-                if !matches!(ty, Some(Type::Array(_))) {
+                if !matches!(ty, Some(Type::Array(_) | Type::String)) {
                     self.report(Violation::InvalidType);
                 }
                 ty
@@ -1327,9 +1327,7 @@ impl Validator<'_> {
         for (index, block) in body.blocks.iter().enumerate() {
             if reachable[index] {
                 for statement in &block.statements {
-                    if let StatementKind::Assign(_, Rvalue::TakeArray(Place(local))) =
-                        statement.kind
-                    {
+                    if let StatementKind::Assign(_, Rvalue::Take(Place(local))) = statement.kind {
                         self.move_origins
                             .entry(local)
                             .and_modify(|origin| *origin = None)
@@ -1368,7 +1366,7 @@ impl Validator<'_> {
             incoming[index] = state.clone();
             for statement in &body.blocks[index].statements {
                 let StatementKind::Assign(place, ref value) = statement.kind;
-                if let Rvalue::TakeArray(Place(local)) = value {
+                if let Rvalue::Take(Place(local)) = value {
                     clear(&mut state, *local);
                 }
                 set(&mut state, place.0);
@@ -1429,7 +1427,7 @@ impl Validator<'_> {
                         self.read(&state, value);
                     }
                     Rvalue::ArrayPop(array, _) => self.read(&state, &Operand::Place(*array)),
-                    Rvalue::TakeArray(source) => {
+                    Rvalue::Take(source) => {
                         self.read(&state, &Operand::Place(*source));
                         clear(&mut state, source.0);
                     }

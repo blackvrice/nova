@@ -1,6 +1,6 @@
 use crate::*;
 use nova_hir::{HirKind, Module as HirModule};
-use nova_resolve::{DefinitionKind, Resolution, Resolved};
+use nova_resolve::{DefId, DefinitionKind, Resolution, Resolved};
 use nova_typecheck::{ArrayMethod, Checked, ConstEvaluation};
 use std::collections::BTreeMap;
 use std::fmt;
@@ -17,6 +17,38 @@ impl fmt::Display for LoweringError {
     }
 }
 impl std::error::Error for LoweringError {}
+
+fn string_binding_source(
+    hir: &HirModule,
+    resolved: &Resolved,
+    checked: &Checked,
+    binding: HirId,
+) -> Option<(HirId, DefId)> {
+    let node = &hir.nodes()[binding.0];
+    if !matches!(
+        node.kind,
+        HirKind::Binding {
+            constant: false,
+            ..
+        }
+    ) {
+        return None;
+    }
+    let mut source = *node.children.last()?;
+    while matches!(hir.nodes()[source.0].kind, HirKind::Group) {
+        source = hir.nodes()[source.0].children[0];
+    }
+    let Some(Resolution::Definition(def)) = resolved.references[source.0] else {
+        return None;
+    };
+    let definition = &resolved.definitions[def.0];
+    (matches!(
+        definition.kind,
+        DefinitionKind::Local(_) | DefinitionKind::Parameter(_)
+    ) && !definition.constant
+        && checked.types.get(checked.type_table[source.0]) == Some(Type::String))
+    .then_some((source, def))
+}
 
 /// `upstream_has_errors` MUST include Lexer and Parser diagnostics. Recovery HIR
 /// alone cannot prove that the source had no inserted punctuation.
@@ -56,14 +88,15 @@ pub fn lower(
     let taken_definitions: std::collections::BTreeSet<_> = hir
         .nodes()
         .iter()
-        .filter_map(|node| {
+        .enumerate()
+        .filter_map(|(index, node)| {
             if matches!(node.kind, HirKind::Take { .. }) {
                 match resolved.references[node.children[0].0] {
                     Some(Resolution::Definition(def)) => Some(def.0),
                     _ => None,
                 }
             } else {
-                None
+                string_binding_source(hir, resolved, checked, HirId(index)).map(|(_, def)| def.0)
             }
         })
         .collect();
@@ -85,7 +118,7 @@ pub fn lower(
         array_source,
         unsupported_array_source,
         array_elements,
-        array_bodies: BTreeMap::new(),
+        ownership_bodies: BTreeMap::new(),
         structs: checked.structs.clone(),
         enums: checked.enums.clone(),
         enums_original: checked.enums.clone(),
@@ -412,8 +445,15 @@ pub fn lower(
             .locals
             .iter()
             .any(|local| matches!(local.ty, Type::Array(_)))
+            || builder.body.blocks.iter().any(|block| {
+                block.statements.iter().any(|statement| {
+                    matches!(statement.kind, StatementKind::Assign(_, Rvalue::Take(_)))
+                })
+            })
         {
-            result.array_bodies.insert(callee.0, builder.body.clone());
+            result
+                .ownership_bodies
+                .insert(callee.0, builder.body.clone());
         }
         if builder.has_nested_match {
             result.nested_bodies.insert(callee.0, builder.body.clone());
@@ -856,7 +896,10 @@ impl Builder<'_> {
                         }
                         HirKind::Binding { constant, .. } => {
                             work.push(Work::Binding(id));
-                            if !constant {
+                            if !constant
+                                && string_binding_source(self.hir, self.resolved, self.checked, id)
+                                    .is_none()
+                            {
                                 work.push(Work::Expression(
                                     *node.children.last().ok_or(LoweringError::InvalidAnalysis)?,
                                 ));
@@ -1229,7 +1272,7 @@ impl Builder<'_> {
                                     .ok_or(LoweringError::InvalidAnalysis)?,
                             );
                             let destination = Place(self.local(id, None)?);
-                            self.assign(destination, Rvalue::TakeArray(source), id)?;
+                            self.assign(destination, Rvalue::Take(source), id)?;
                             self.values[id.0] = Some(Operand::Place(destination));
                         }
                         HirKind::Binary(Symbol::AndAnd | Symbol::OrOr) => {
@@ -1748,14 +1791,24 @@ impl Builder<'_> {
                         .children
                         .last()
                         .ok_or(LoweringError::InvalidAnalysis)?;
-                    let value = if let ConstEvaluation::Value { value, .. } =
-                        &self.checked.const_values[definition.0]
+                    if let Some((source, def)) =
+                        string_binding_source(self.hir, self.resolved, self.checked, id)
                     {
-                        Operand::Constant(Constant::from_const(value))
+                        let origin = *self
+                            .declarations
+                            .get(&def.0)
+                            .ok_or(LoweringError::InvalidAnalysis)?;
+                        self.assign(Place(local), Rvalue::Take(Place(origin)), source)?;
                     } else {
-                        self.value(initializer)?
-                    };
-                    self.assign(Place(local), Rvalue::Use(value), id)?;
+                        let value = if let ConstEvaluation::Value { value, .. } =
+                            &self.checked.const_values[definition.0]
+                        {
+                            Operand::Constant(Constant::from_const(value))
+                        } else {
+                            self.value(initializer)?
+                        };
+                        self.assign(Place(local), Rvalue::Use(value), id)?;
+                    }
                     self.declarations.insert(definition.0, local);
                 }
                 Work::Return(id) => {

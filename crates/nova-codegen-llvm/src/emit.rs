@@ -916,14 +916,17 @@ impl Emitter<'_> {
                         self.array_reserve(body, *receiver, additional, statement.source);
                         None
                     }
-                    Rvalue::TakeArray(source) => {
-                        let (_, array) = self.operand(body, &Operand::Place(*source));
+                    Rvalue::Take(source) => {
+                        let (source_ty, value) = self.operand(body, &Operand::Place(*source));
+                        let llvm_ty = ty(source_ty);
                         self.line(format!(
-                            "store %Array zeroinitializer, ptr %p{}",
+                            "store {llvm_ty} zeroinitializer, ptr %p{}",
                             source.0 .0
                         ));
-                        self.release_array_local(destination.0);
-                        self.line(format!("store %Array {array}, ptr %p{}", destination.0));
+                        if matches!(source_ty, Type::Array(_)) {
+                            self.release_array_local(destination.0);
+                        }
+                        self.line(format!("store {llvm_ty} {value}, ptr %p{}", destination.0));
                         None
                     }
                     Rvalue::ArrayPop(receiver, option) => {

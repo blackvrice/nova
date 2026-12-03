@@ -631,7 +631,7 @@ fn hir_shows_import_graph_and_stops_before_type_checking() {
 }
 
 #[test]
-fn array_take_rejects_reads_after_moves_and_allows_reinitialization() {
+fn owned_moves_reject_reads_after_moves_and_allow_reinitialization() {
     let root = directory();
     let path = root.join("take.nova");
     let check = |source| {
@@ -646,6 +646,8 @@ fn array_take_rejects_reads_after_moves_and_allows_reinitialization() {
     let good = check(include_str!("../../../examples/array_take.nova"));
     assert!(good.status.success(), "{good:?}");
     for source in [
+        include_str!("../../../docs/development-v0.1/fixtures/use-after-move.nova"),
+        r#"func read(s:string){print(s)} func f(){let s="x";read(take s);read(s)}"#,
         "func f(){let a=[1];let b=take a;let c=a[0]}",
         "func f(flag:bool){var a=[1];if flag{let b=take a};let c=a.length()}",
         "func f(flag:bool){var a=[1];while flag{let b=take a}}",
@@ -655,7 +657,7 @@ fn array_take_rejects_reads_after_moves_and_allows_reinitialization() {
         assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
         let stderr = String::from_utf8(result.stderr).unwrap();
         assert!(stderr.contains(r#""code":"N4101""#), "{stderr}");
-        assert!(stderr.contains("Array moved here"), "{stderr}");
+        assert!(stderr.contains("value moved here"), "{stderr}");
     }
 }
 

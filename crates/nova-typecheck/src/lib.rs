@@ -1609,13 +1609,13 @@ impl Checker<'_> {
                         && !self.resolved.definitions[def.0].constant);
                 if ty == Type::Error {
                     self.set(id, Type::Error);
-                } else if local && matches!(ty, Type::Array(_)) {
+                } else if local && matches!(ty, Type::Array(_) | Type::String) {
                     self.set(id, ty);
                 } else {
                     self.report(
                         1102,
                         node.span,
-                        "take requires an owned Array local or parameter",
+                        "take requires an owned String or Array local or parameter",
                         None,
                     );
                     self.set(id, Type::Error);

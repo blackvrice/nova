@@ -152,7 +152,7 @@ pub enum Rvalue {
     ArrayReserve(Place, Operand),
     /// Shorten an array and return its last Copy element as an Option.
     ArrayPop(Place, nova_types::EnumId),
-    TakeArray(Place),
+    Take(Place),
     Project(Operand, FieldId),
     /// Whole-root reconstruction through a checked mutable field path.
     Update(Operand, Vec<FieldId>, Operand),
@@ -284,7 +284,7 @@ pub struct Module {
     array_source: Option<SourceInfo>,
     unsupported_array_source: Option<SourceInfo>,
     array_elements: std::collections::BTreeMap<nova_types::TypeId, Type>,
-    array_bodies: std::collections::BTreeMap<usize, Body>,
+    ownership_bodies: std::collections::BTreeMap<usize, Body>,
     pub structs: StructRegistry,
     pub enums: nova_types::EnumRegistry,
     enums_original: nova_types::EnumRegistry,
