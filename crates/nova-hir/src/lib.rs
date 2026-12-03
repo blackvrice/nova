@@ -47,6 +47,7 @@ pub enum HirKind {
     Parameter {
         name: SymbolId,
         name_span: Span,
+        take: Option<Span>,
     },
     DefaultValue {
         equals: Span,
@@ -534,7 +535,7 @@ pub fn lower(
         if let NodeKind::Function { name, .. }
         | NodeKind::Method { name, .. }
         | NodeKind::Receiver { name }
-        | NodeKind::Parameter { name }
+        | NodeKind::Parameter { name, .. }
         | NodeKind::Binding { name, .. } = node.kind
         {
             sources.slice(name)?;
@@ -1123,6 +1124,20 @@ pub fn lower(
                 return Err(LoweringError::MalformedAst);
             }
         }
+        if let NodeKind::Parameter {
+            name,
+            take: Some(keyword),
+        } = node.kind
+        {
+            if !inside(node.span, keyword)
+                || keyword.start() != node.span.start()
+                || keyword.end() > name.start()
+                || sources.slice(keyword)? != "take"
+                || !token_boundary(sources.file(keyword.file())?.text(), keyword)
+            {
+                return Err(LoweringError::MalformedAst);
+            }
+        }
         if let NodeKind::Take { keyword } = node.kind {
             if !inside(node.span, keyword)
                 || keyword.start() != node.span.start()
@@ -1259,7 +1274,7 @@ pub fn lower(
             NodeKind::Function { name, .. }
             | NodeKind::Method { name, .. }
             | NodeKind::Receiver { name }
-            | NodeKind::Parameter { name }
+            | NodeKind::Parameter { name, .. }
             | NodeKind::Binding { name, .. }
                 if name.start() == name.end() =>
             {
@@ -1402,9 +1417,10 @@ pub fn lower(
                     visibility,
                 }
             }
-            NodeKind::Parameter { name } => HirKind::Parameter {
+            NodeKind::Parameter { name, take } => HirKind::Parameter {
                 name: intern(name, &mut module, &mut interned)?,
                 name_span: name,
+                take,
             },
             NodeKind::NamedType if sources.slice(node.span)? == "void" => HirKind::UnitType,
             NodeKind::NamedType => {

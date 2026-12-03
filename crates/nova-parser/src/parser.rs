@@ -1193,12 +1193,9 @@ impl<'a> Parser<'a> {
         ) && !self.at_end()
         {
             let before = self.cursor;
+            let take = (self.kind() == TokenKind::Keyword(Keyword::Take)).then(|| self.bump().span);
             if self.kind() != TokenKind::Identifier {
-                self.report(
-                    1102,
-                    self.current().span,
-                    "only typed ordinary parameters are supported in Stage A",
-                );
+                self.report(1102, self.current().span, "expected a typed parameter");
                 self.skip_list_element();
             } else {
                 let parameter_name = self.bump().span;
@@ -1217,8 +1214,9 @@ impl<'a> Parser<'a> {
                 children.push(self.node(
                     NodeKind::Parameter {
                         name: parameter_name,
+                        take,
                     },
-                    parameter_name.start(),
+                    take.unwrap_or(parameter_name).start(),
                     parameter_children,
                 ));
             }
@@ -1226,7 +1224,10 @@ impl<'a> Parser<'a> {
                 if self.kind() == TokenKind::RightParen {
                     break;
                 }
-            } else if self.kind() == TokenKind::Identifier {
+            } else if matches!(
+                self.kind(),
+                TokenKind::Identifier | TokenKind::Keyword(Keyword::Take)
+            ) {
                 self.expect(TokenKind::Comma);
             } else {
                 break;

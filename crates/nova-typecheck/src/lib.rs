@@ -764,6 +764,28 @@ impl Checker<'_> {
                     let ty = self.result.type_table[ty_id.0];
                     self.result.definition_types[index] = ty;
                     self.result.type_table[id.0] = ty;
+                    if let HirKind::Parameter {
+                        take: Some(keyword),
+                        ..
+                    } = self.module.nodes()[id.0].kind
+                    {
+                        if !matches!(self.ty(ty), Type::String | Type::Array(_) | Type::Error) {
+                            self.report(
+                                2101,
+                                keyword,
+                                "take parameter requires String or Array",
+                                None,
+                            );
+                        }
+                        if let Some(default) = self.module.nodes()[id.0].children.get(1) {
+                            self.report(
+                                2201,
+                                self.module.nodes()[default.0].span,
+                                "take parameter cannot have a default argument",
+                                Some(keyword),
+                            );
+                        }
+                    }
                 }
                 DefinitionKind::Local(_) | DefinitionKind::GlobalConst(_) => {}
             }
@@ -1937,9 +1959,13 @@ impl Checker<'_> {
                         .zip(&signature.parameters)
                         .enumerate()
                     {
-                        wrong |=
+                        let mismatch =
                             self.mismatch(argument, expected, signature.parameter_spans[index]);
-                        wrong |= self.ty(self.result.type_table[argument.0]) == Type::Error;
+                        wrong |=
+                            mismatch || self.ty(self.result.type_table[argument.0]) == Type::Error;
+                        if !mismatch {
+                            wrong |= self.check_take_argument(def, index, argument);
+                        }
                     }
                     if wrong {
                         self.set(id, Type::Error);

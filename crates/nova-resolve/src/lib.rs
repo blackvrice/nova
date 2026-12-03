@@ -552,7 +552,9 @@ pub fn resolve(module: &Module) -> Resolved {
         if let HirKind::Function { parameters, .. } = node.kind {
             let function_scope = new_scope(&mut result, root_scope);
             for &parameter in &node.children[..parameters] {
-                if let HirKind::Parameter { name, name_span }
+                if let HirKind::Parameter {
+                    name, name_span, ..
+                }
                 | HirKind::Receiver {
                     name, name_span, ..
                 } = module.nodes()[parameter.0].kind

@@ -126,10 +126,11 @@ func early(values:Array<int>)->Result<int,int>{
     let n=try failure()
     return Result::Success(values[0]+local[0]+n)
 }
-func transfer(values:Array<int>)->Array<int>{return values}
+func transfer(take values:Array<int>)->Array<int>{return values}
 func main(){
     let original=samples()
-    let result=transfer(original)
+    let input=original
+    let result=transfer(take input)
     match early(result){
         Result::Success(n)=>{print("unexpected {n}")}
         Result::Error(n)=>{print("{original[0]}/{result[0]}/{n}")}

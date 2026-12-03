@@ -66,6 +66,7 @@ pub enum NodeKind {
     /// One type child.
     Parameter {
         name: Span,
+        take: Option<Span>,
     },
     /// Optional second parameter child, containing exactly one initializer expression.
     DefaultValue {

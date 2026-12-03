@@ -697,6 +697,49 @@ fn owned_moves_reject_reads_after_moves_and_allow_reinitialization() {
 }
 
 #[test]
+fn take_parameters_require_explicit_moves_for_positional_and_named_arguments() {
+    let root = directory();
+    let path = root.join("take-parameter.nova");
+    let check = |source| {
+        std::fs::write(&path, source).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("check")
+            .arg(&path)
+            .args(["--diagnostic-format", "json"])
+            .output()
+            .unwrap()
+    };
+    let good = check(
+        r#"func receive(take value:string,n:int=1){print(value)} func f(){let first="a";receive(take first,2);let second="b";receive(value:(take second))}"#,
+    );
+    assert!(good.status.success(), "{good:?}");
+    for (source, message) in [
+        (
+            r#"func receive(take value:string){} func f(){let s="a";receive(s)}"#,
+            "requires explicit take",
+        ),
+        (
+            r#"func receive(take value:string,n:int=1){} func f(){let s="a";receive(n:2,value:s)}"#,
+            "requires explicit take",
+        ),
+        (
+            r#"func receive(take value:string="a"){}"#,
+            "cannot have a default argument",
+        ),
+        ("func receive(take value:int){}", "requires String or Array"),
+        (
+            r#"func receive(take value:string){} func f(){let s="a";receive(take s);print(s)}"#,
+            "N4101",
+        ),
+    ] {
+        let result = check(source);
+        assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
+        let stderr = String::from_utf8(result.stderr).unwrap();
+        assert!(stderr.contains(message), "{stderr}");
+    }
+}
+
+#[test]
 fn mir_drops_loop_arrays_in_reverse_order_on_each_scope_exit() {
     let root = directory();
     let path = root.join("drop.nova");

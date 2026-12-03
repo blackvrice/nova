@@ -125,7 +125,7 @@ fn assert_spans(sources: &SourceDatabase, parsed: &Parsed) {
         }
         match node.kind {
             NodeKind::Function { name, .. }
-            | NodeKind::Parameter { name }
+            | NodeKind::Parameter { name, .. }
             | NodeKind::Binding { name, .. } => {
                 sources.slice(name).unwrap();
             }
@@ -266,7 +266,9 @@ fn shape(parsed: &Parsed, sources: &SourceDatabase) -> String {
                 "Function {} {parameters} {has_return_type}",
                 sources.slice(name).unwrap()
             ),
-            NodeKind::Parameter { name } => format!("Parameter {}", sources.slice(name).unwrap()),
+            NodeKind::Parameter { name, .. } => {
+                format!("Parameter {}", sources.slice(name).unwrap())
+            }
             NodeKind::Binding { name, has_type, .. } => {
                 format!("Binding {} {has_type}", sources.slice(name).unwrap())
             }
@@ -450,7 +452,7 @@ fn unsupported_stage_features_are_not_silently_accepted() {
         "let x=1",
         "func f<T>() {}",
         // P18 accepts constant-expression defaults; dedicated tests cover them below.
-        "func f(take x: int) {}",
+        "func f(change x: int) {}",
     ] {
         let (_, _, parsed) = run(source);
         assert!(

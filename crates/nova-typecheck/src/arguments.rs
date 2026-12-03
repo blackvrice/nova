@@ -327,6 +327,42 @@ impl Checker<'_> {
         }
     }
 
+    pub(super) fn check_take_argument(
+        &mut self,
+        def: DefId,
+        index: usize,
+        mut argument: HirId,
+    ) -> bool {
+        let DefinitionKind::Function(function) = self.resolved.definitions[def.0].kind else {
+            return false;
+        };
+        let parameter = self.module.nodes()[function.0].children[index];
+        let HirKind::Parameter {
+            take: Some(keyword),
+            ..
+        } = self.module.nodes()[parameter.0].kind
+        else {
+            return false;
+        };
+        if self.ty(self.result.type_table[argument.0]) == Type::Error {
+            return false;
+        }
+        let span = self.module.nodes()[argument.0].span;
+        while matches!(self.module.nodes()[argument.0].kind, HirKind::Group) {
+            argument = self.module.nodes()[argument.0].children[0];
+        }
+        if matches!(self.module.nodes()[argument.0].kind, HirKind::Take { .. }) {
+            return false;
+        }
+        self.report(
+            2201,
+            span,
+            "argument for a take parameter requires explicit take",
+            Some(keyword),
+        );
+        true
+    }
+
     pub(super) fn finish_named_call(&mut self, id: HirId) {
         let node = &self.module.nodes()[id.0];
         let Some(def) = self.callee_definition(node.children[0]) else {
@@ -347,11 +383,16 @@ impl Checker<'_> {
         let mut wrong = !mapping.valid;
         for (&argument, parameter) in node.children[1..].iter().zip(&parameters) {
             if let Some(at) = parameter {
-                wrong |= self.mismatch(
-                    self.argument_value(argument),
+                let value = self.argument_value(argument);
+                let mismatch = self.mismatch(
+                    value,
                     signature.parameters[*at],
                     self.argument_expected_span(def, *at, constructor),
                 );
+                wrong |= mismatch;
+                if !mismatch {
+                    wrong |= self.check_take_argument(def, *at, value);
+                }
             }
             wrong |= self.ty(self.result.type_table[argument.0]) == Type::Error;
         }
