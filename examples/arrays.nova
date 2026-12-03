@@ -16,5 +16,9 @@ func main(){
     let point = points[1]
     let units = [(),()]
     let unit = units[1]
+    let snapshot = values
+    values[1] = 42
+    values[0] = 20
     print("{read(original,1)}/{read(values,0)}/{point.y}")
+    print("{snapshot[0]}/{snapshot[1]}/{values[1]}")
 }

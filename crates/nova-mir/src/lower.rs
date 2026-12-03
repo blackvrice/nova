@@ -863,6 +863,10 @@ impl Builder<'_> {
                         HirKind::Assignment => {
                             work.push(Work::Assignment(id));
                             work.push(Work::Expression(node.children[1]));
+                            let target = &self.hir.nodes()[node.children[0].0];
+                            if target.kind == HirKind::Index {
+                                work.push(Work::Expression(target.children[1]));
+                            }
                         }
                         HirKind::While => {
                             let condition = self.block();
@@ -1687,6 +1691,13 @@ impl Builder<'_> {
                 Work::Assignment(id) => {
                     let children = &self.hir.nodes()[id.0].children;
                     let mut root = children[0];
+                    let target = &self.hir.nodes()[root.0];
+                    let index = if target.kind == HirKind::Index {
+                        root = target.children[0];
+                        Some(self.value(target.children[1])?)
+                    } else {
+                        None
+                    };
                     let mut path = vec![];
                     while matches!(
                         self.hir.nodes()[root.0].kind,
@@ -1709,12 +1720,18 @@ impl Builder<'_> {
                     let rhs = self.value(children[1])?;
                     self.assign(
                         Place(local),
-                        if path.is_empty() {
+                        if let Some(index) = index {
+                            Rvalue::ArrayUpdate(Place(local), index, rhs)
+                        } else if path.is_empty() {
                             Rvalue::Use(rhs)
                         } else {
                             Rvalue::Update(Operand::Place(Place(local)), path, rhs)
                         },
-                        id,
+                        if target.kind == HirKind::Index {
+                            children[0]
+                        } else {
+                            id
+                        },
                     )?;
                 }
                 Work::RangeStart(id) => {

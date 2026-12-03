@@ -3233,6 +3233,44 @@ fn p26_discard_has_no_local_and_unit_call_is_preserved() {
 }
 
 #[test]
+fn array_update_targets_the_mutable_root_and_cannot_be_retargeted() {
+    let mut module = pass("func main(){var a=[1];let old=a;a[0]=old[0]+1;print(\"{a[0]}\")}");
+    let body = body_named(&module, "main");
+    assert!(body.blocks.iter().flat_map(|b| &b.statements).any(|s| matches!(
+        s.kind,
+        StatementKind::Assign(destination, Rvalue::ArrayUpdate(root, _, _)) if destination == root
+    )));
+    let body = module
+        .bodies
+        .iter_mut()
+        .find(|b| module.callees[b.callee.0].name == "main")
+        .unwrap();
+    let immutable = body
+        .locals
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.definition.is_some() && matches!(l.ty, Type::Array(_)))
+        .nth(1)
+        .unwrap()
+        .0;
+    for statement in body
+        .blocks
+        .iter_mut()
+        .flat_map(|block| &mut block.statements)
+    {
+        if let StatementKind::Assign(destination, Rvalue::ArrayUpdate(root, _, _)) =
+            &mut statement.kind
+        {
+            *destination = Place(LocalId(immutable));
+            *root = *destination;
+        }
+    }
+    assert!(validate(&module)
+        .iter()
+        .any(|error| error.violation == Violation::InvalidLocal));
+}
+
+#[test]
 fn array_mir_preserves_operand_order_and_validates_checked_reads() {
     let module = pass(
         "func first()->int{return 3}func second()->int{return 8}func offset()->int{return 1}func main(){let values=[first(),second()];print(\"{values[offset()]}\")}",

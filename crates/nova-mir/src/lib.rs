@@ -143,6 +143,8 @@ pub enum Rvalue {
     Array(nova_types::TypeId, Vec<Operand>),
     /// Read a Copy element, trapping for a negative or out-of-bounds index.
     CheckedIndex(Operand, Operand),
+    /// Replace a Copy element in the array owned by the assignment destination.
+    ArrayUpdate(Place, Operand, Operand),
     Project(Operand, FieldId),
     /// Whole-root reconstruction through a checked mutable field path.
     Update(Operand, Vec<FieldId>, Operand),

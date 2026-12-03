@@ -7,11 +7,11 @@ P41 float literal 패턴, Copy struct 필드 패턴 축약, 페이로드 없는 
 
 `[]`, `[a, b,]`, `items[index]`는 AST와 HIR에 나타난다. 인덱스는 호출과 필드 접근과 같은 후위 우선순위를 갖는다. `nova check`는 `Array<T>` 문맥으로 리터럴의 원소를 검사하고, 문맥이 없는 비어 있지 않은 리터럴은 동일하거나 손실 없이 승격할 수 있는 원소 타입을 추론한다. 빈 배열은 기대 타입이 필요하다. 인덱스는 정수여야 하며 현재 읽기 타입 검사는 Copy 원소에 적용된다.
 
-`nova mir`에서 원소를 소스 순서로 평가하는 배열 생성과 검사된 인덱스 읽기를 확인할 수 있다. Copy 원소의 배열 리터럴과 읽기는 실행 가능하다. 함수 인자와 반환에서 배열을 사용할 수 있으며, 음수 또는 길이 이상의 인덱스는 읽기 전에 해당 소스 위치에서 중단한다. 현재 저장소는 읽기 전용이고 컴파일러가 내부 참조 수를 관리한다. 네이티브 실행에서 Move 원소 배열에는 `N1102`를 반환한다.
+`nova mir`에서 배열 생성과 검사된 인덱스 읽기·갱신을 확인할 수 있다. Copy 원소 배열은 함수 인자나 반환값으로 사용할 수 있다. `var` 지역 배열의 `values[index] = value`는 인덱스, 우변, 경계 검사, 저장 순으로 진행한다. 여러 값이 같은 저장소를 참조하는 경우 갱신 전에 복사한다. 잘못된 인덱스는 인덱스 식을 가리켜 실행을 중단한다. 네이티브 실행에서 Move 원소 배열에는 `N1102`를 반환한다.
 
 ```powershell
 cargo test --workspace --offline array_
-cargo test -p nova-cli --offline --test native array_native_values_and_bounds -- --ignored
+cargo test -p nova-cli --offline --test native array_ -- --ignored
 cargo run -p nova-cli --offline -- run examples/arrays.nova
 ```
 

@@ -114,6 +114,42 @@ pub unsafe extern "C" fn nova_array_release(handle: *mut u8) {
         }
     }
 }
+
+/// Safety: the non-null handle owns one reference to an initialized Copy buffer.
+/// The caller transfers this reference and receives the sole reference to the result.
+#[no_mangle]
+pub unsafe extern "C" fn nova_array_make_unique(
+    handle: *mut u8,
+    file: u32,
+    start: u32,
+    end: u32,
+) -> *mut u8 {
+    let allocation = unsafe { &*handle.cast::<ArrayAllocation>() };
+    let references = allocation.references.get();
+    if references == 1 {
+        return handle;
+    }
+    let layout = allocation.layout;
+    let data_offset = allocation.data_offset;
+    let copy = unsafe { std::alloc::alloc(layout) };
+    if copy.is_null() {
+        fatal("Array allocation failed", file, start, end);
+    }
+    unsafe {
+        copy.cast::<ArrayAllocation>().write(ArrayAllocation {
+            references: std::cell::Cell::new(1),
+            layout,
+            data_offset,
+        });
+        std::ptr::copy_nonoverlapping(
+            handle.add(data_offset),
+            copy.add(data_offset),
+            layout.size() - data_offset,
+        );
+    }
+    allocation.references.set(references - 1);
+    copy
+}
 /// Safety: only generated code passes valid, live immutable UTF-8 buffers.
 unsafe fn bytes<'a>(value: NovaString, file: u32, start: u32, end: u32) -> &'a [u8] {
     if value.len > isize::MAX as u64 {

@@ -39,7 +39,7 @@ fn array_native_values_and_bounds_in_both_profiles() {
             "{}",
             String::from_utf8_lossy(&result.stderr)
         );
-        assert_eq!(result.stdout, b"4/10/8\n");
+        assert_eq!(result.stdout, b"4/20/8\n10/11/42\n");
         for expression in ["a[-1]", "a[1]", "a[max]", "empty[0]"] {
             let source = format!(
                 "func main(){{let a=[3];let empty:Array<int>=[];let max:uint64=18446744073709551615;let x={expression};print(\"after\")}}"
@@ -57,6 +57,29 @@ fn array_native_values_and_bounds_in_both_profiles() {
                 "{stderr}"
             );
         }
+    }
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn array_update_native_checks_the_target_and_evaluates_index_before_value() {
+    let source = r#"func position()->int{print("index");return -1}
+func replacement()->int{print("value");return 9}
+func main(){var a=[3];a[position()]=replacement();print("after")}"#;
+    let target = "a[position()]";
+    let start = source.find(target).unwrap();
+    let end = start + target.len();
+    for profile in ["debug", "release"] {
+        let result = program_profile(source, profile);
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, b"index\nvalue\n");
+        let stderr = String::from_utf8(result.stderr).unwrap();
+        assert!(
+            stderr.contains(&format!(
+                "Nova panic: Array index out of bounds at file#0:{start}..{end}"
+            )),
+            "{stderr}"
+        );
     }
 }
 

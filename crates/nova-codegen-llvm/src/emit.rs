@@ -35,6 +35,7 @@ pub fn emit_ir(
             "declare ptr @nova_array_data(ptr)\n",
             "declare void @nova_array_retain(ptr)\n",
             "declare void @nova_array_release(ptr)\n",
+            "declare ptr @nova_array_make_unique(ptr, i32, i32, i32)\n",
         ));
     }
     for (eid, shape) in &mir.enums {
@@ -246,13 +247,13 @@ impl Emitter<'_> {
         self.instruction(format!("insertvalue %Array {array}, i64 {count}, 2"))
     }
 
-    fn checked_index(
+    fn array_index(
         &mut self,
         body: &Body,
         array: &Operand,
         index: &Operand,
         source: SourceInfo,
-    ) -> (Type, String) {
+    ) -> (Type, String, String) {
         let (Type::Array(element), array) = self.operand(body, array) else {
             unreachable!("verified Array operand")
         };
@@ -268,14 +269,29 @@ impl Emitter<'_> {
         // Sign extension makes every negative index larger than any valid length.
         let invalid = self.instruction(format!("icmp uge i64 {index}, {length}"));
         self.guard(&invalid, 5, source);
-        let handle = self.instruction(format!("extractvalue %Array {array}, 0"));
-        let data = self.instruction(format!("call ptr @nova_array_data(ptr {handle})"));
         let ty_ = self
             .mir
             .array_element(element)
             .expect("verified array element");
+        (ty_, array, index)
+    }
+
+    fn array_slot(&mut self, handle: &str, index: &str, llvm: &str) -> String {
+        let data = self.instruction(format!("call ptr @nova_array_data(ptr {handle})"));
+        self.instruction(format!("getelementptr {llvm}, ptr {data}, i64 {index}"))
+    }
+
+    fn checked_index(
+        &mut self,
+        body: &Body,
+        array: &Operand,
+        index: &Operand,
+        source: SourceInfo,
+    ) -> (Type, String) {
+        let (ty_, array, index) = self.array_index(body, array, index, source);
+        let handle = self.instruction(format!("extractvalue %Array {array}, 0"));
         let llvm = ty(ty_);
-        let slot = self.instruction(format!("getelementptr {llvm}, ptr {data}, i64 {index}"));
+        let slot = self.array_slot(&handle, &index, &llvm);
         let value = self.instruction(format!("load {llvm}, ptr {slot}"));
         (ty_, value)
     }
@@ -770,6 +786,27 @@ impl Emitter<'_> {
                     )),
                     Rvalue::CheckedIndex(array, index) => {
                         Some(self.checked_index(body, array, index, statement.source))
+                    }
+                    Rvalue::ArrayUpdate(receiver, index, value) => {
+                        let (element, array, index) = self.array_index(
+                            body,
+                            &Operand::Place(*receiver),
+                            index,
+                            statement.source,
+                        );
+                        let (_, value) = self.operand(body, value);
+                        let handle = self.instruction(format!("extractvalue %Array {array}, 0"));
+                        let handle = self.instruction(format!(
+                            "call ptr @nova_array_make_unique(ptr {handle}, {})",
+                            Self::location(statement.source)
+                        ));
+                        let llvm = ty(element);
+                        let slot = self.array_slot(&handle, &index, &llvm);
+                        self.line(format!("store {llvm} {value}, ptr {slot}"));
+                        let result = self
+                            .instruction(format!("insertvalue %Array {array}, ptr {handle}, 0"));
+                        self.line(format!("store %Array {result}, ptr %p{}", destination.0));
+                        None
                     }
                     Rvalue::Use(value) => Some(self.operand(body, value)),
                     Rvalue::Unary(op, value) => {

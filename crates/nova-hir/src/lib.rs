@@ -2182,6 +2182,12 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
                 return false;
             }
             let mut target = node.children[0];
+            if let Some(index) = arena.get(target).filter(|n| n.kind == NodeKind::Index) {
+                return index.children.len() == 2
+                    && arena
+                        .get(index.children[0])
+                        .is_some_and(|base| base.kind == NodeKind::Name);
+            }
             while let Some(n) = arena.get(target) {
                 if matches!(
                     n.kind,

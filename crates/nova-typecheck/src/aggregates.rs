@@ -533,6 +533,9 @@ impl Checker<'_> {
     }
     pub(super) fn assignment_target(&mut self, mut id: HirId) -> bool {
         let mut path = vec![];
+        if self.module.nodes()[id.0].kind == HirKind::Index {
+            id = self.module.nodes()[id.0].children[0];
+        }
         while matches!(
             self.module.nodes()[id.0].kind,
             HirKind::Projection { .. } | HirKind::TupleProjection { .. }

@@ -874,6 +874,32 @@ impl<'a> Parser<'a> {
             return false;
         }
         at += 1;
+        if self
+            .tokens
+            .get(at)
+            .is_some_and(|t| t.kind == TokenKind::LeftBracket)
+        {
+            let mut depth = 0usize;
+            for (offset, token) in self.tokens[at..].iter().enumerate() {
+                match token.kind {
+                    TokenKind::LeftBracket => depth += 1,
+                    TokenKind::RightBracket => {
+                        depth -= 1;
+                        if depth == 0 {
+                            return self
+                                .tokens
+                                .get(at + offset + 1)
+                                .is_some_and(|t| t.kind == TokenKind::Symbol(Symbol::Equal));
+                        }
+                    }
+                    TokenKind::Eof | TokenKind::RightBrace | TokenKind::Keyword(Keyword::Func) => {
+                        break
+                    }
+                    _ => {}
+                }
+            }
+            return false;
+        }
         while self
             .tokens
             .get(at)
@@ -1518,6 +1544,9 @@ impl<'a> Parser<'a> {
             TokenKind::Identifier if self.assignment_ahead() => {
                 self.bump();
                 let mut target = self.node(NodeKind::Name, start, vec![]);
+                if self.kind() == TokenKind::LeftBracket {
+                    target = self.index_expression(target);
+                }
                 while self.kind() == TokenKind::Dot {
                     target = self.projection(target);
                 }
@@ -1703,25 +1732,7 @@ impl<'a> Parser<'a> {
                 continue;
             }
             if self.kind() == TokenKind::LeftBracket && minimum <= 15 {
-                let start = self
-                    .arena
-                    .get(left)
-                    .expect("indexed expression")
-                    .span
-                    .start();
-                self.open(TokenKind::LeftBracket);
-                let index = self.expression(0);
-                let closed = self.kind() == TokenKind::RightBracket;
-                self.close(TokenKind::RightBracket);
-                left = self.node(
-                    if closed {
-                        NodeKind::Index
-                    } else {
-                        NodeKind::Error
-                    },
-                    start,
-                    vec![left, index],
-                );
+                left = self.index_expression(left);
                 continue;
             }
             if self.kind() == TokenKind::Keyword(Keyword::As) && minimum <= 15 {
@@ -1937,6 +1948,27 @@ impl<'a> Parser<'a> {
             },
             start,
             elements,
+        )
+    }
+    fn index_expression(&mut self, receiver: AstNodeId) -> AstNodeId {
+        let start = self
+            .arena
+            .get(receiver)
+            .expect("indexed expression")
+            .span
+            .start();
+        self.open(TokenKind::LeftBracket);
+        let index = self.expression(0);
+        let closed = self.kind() == TokenKind::RightBracket;
+        self.close(TokenKind::RightBracket);
+        self.node(
+            if closed {
+                NodeKind::Index
+            } else {
+                NodeKind::Error
+            },
+            start,
+            vec![receiver, index],
         )
     }
     fn call(&mut self, callee: AstNodeId) -> AstNodeId {

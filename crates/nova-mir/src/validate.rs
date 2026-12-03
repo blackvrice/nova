@@ -246,7 +246,9 @@ pub fn validate(module: &Module) -> Vec<ValidationError> {
                 validator.check_source(body, statement.source);
                 let StatementKind::Assign(place, value) = &statement.kind;
                 let expected = validator.place_type(body, *place);
-                if let Rvalue::Update(Operand::Place(root), _, _) = value {
+                if let Rvalue::Update(Operand::Place(root), _, _)
+                | Rvalue::ArrayUpdate(root, _, _) = value
+                {
                     if *root != *place
                         || !body
                             .locals
@@ -547,6 +549,30 @@ impl Validator<'_> {
             }
         }
     }
+    fn indexed_type(
+        &mut self,
+        body: &Body,
+        receiver: Option<Type>,
+        index: &Operand,
+    ) -> Option<Type> {
+        if self
+            .operand_type(body, index)
+            .and_then(Type::integer)
+            .is_none()
+        {
+            self.report(Violation::InvalidType);
+        }
+        let element = match receiver {
+            Some(Type::Array(element)) => self.module.array_element(element),
+            _ => None,
+        }
+        .filter(|ty| ty.is_copy_value());
+        if element.is_none() {
+            self.report(Violation::InvalidType);
+        }
+        element
+    }
+
     fn rvalue_type(&mut self, body: &Body, value: &Rvalue) -> Option<Type> {
         match value {
             Rvalue::Array(element, elements) => {
@@ -562,19 +588,14 @@ impl Validator<'_> {
             }
             Rvalue::CheckedIndex(array, index) => {
                 let receiver = self.operand_type(body, array);
-                let index = self.operand_type(body, index);
-                if index.and_then(Type::integer).is_none() {
-                    self.report(Violation::InvalidType);
-                }
-                let element = match receiver {
-                    Some(Type::Array(element)) => self.module.array_element(element),
-                    _ => None,
-                };
-                let element = element.filter(|ty| ty.is_copy_value());
-                if element.is_none() {
-                    self.report(Violation::InvalidType);
-                }
-                element
+                self.indexed_type(body, receiver, index)
+            }
+            Rvalue::ArrayUpdate(array, index, value) => {
+                let receiver = self.place_type(body, *array);
+                let element = self.indexed_type(body, receiver, index);
+                let actual = self.operand_type(body, value);
+                self.same_type(element, actual);
+                receiver
             }
             Rvalue::Enum(v, fields) => {
                 let expected = self
@@ -1311,6 +1332,11 @@ impl Validator<'_> {
                     }
                     Rvalue::Update(receiver, _, value) => {
                         self.read(&state, receiver);
+                        self.read(&state, value);
+                    }
+                    Rvalue::ArrayUpdate(array, index, value) => {
+                        self.read(&state, &Operand::Place(*array));
+                        self.read(&state, index);
                         self.read(&state, value);
                     }
                     Rvalue::Enum(_, parts)

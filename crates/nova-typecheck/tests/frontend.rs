@@ -724,6 +724,21 @@ fn integer_range_patterns_nested_coverage_matches_finite_oracle() {
 }
 
 #[test]
+fn array_update_requires_mutable_target_and_compatible_operands() {
+    pass("func f(){var a:Array<uint8>=[1,2];a[[0][0]]=9}");
+    for (source, expected) in [
+        ("func f(){let a=[1];a[0]=2}", "N3004"),
+        ("func f(a:Array<int>){a[0]=2}", "N3004"),
+        ("func f(){var a=[1];a[false]=2}", "N2101"),
+        ("func f(){var a=[1];a[0]=false}", "N2101"),
+        ("func f(){var a:Array<uint8>=[1];a[0]=256}", "N2102"),
+        ("func f(){var a=[\"a\"];a[0]=\"b\"}", "N1102"),
+    ] {
+        assert_eq!(codes(&frontend(source)), [expected], "{source}");
+    }
+}
+
+#[test]
 fn array_types_contextualize_elements_and_check_read_indices() {
     let (_, resolved, checked) = pass(
         r#"
