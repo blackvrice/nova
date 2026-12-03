@@ -395,21 +395,14 @@ impl Checker<'_> {
                     while let Some(expression) = pending.pop() {
                         let node = &self.module.nodes()[expression.0];
                         pending.extend(node.children.iter().rev().copied());
-                        let (place, message) = match node.kind {
-                            HirKind::Take { .. } => (
-                                self.module.ungroup(node.children[0]),
-                                "cannot move a value borrowed by an earlier argument",
-                            ),
-                            HirKind::Call
-                                if self.result.array_methods[node.children[0].0]
-                                    .is_some_and(ArrayMethod::mutates) =>
-                            {
-                                (
-                                    self.module.nodes()[node.children[0].0].children[0],
-                                    "cannot change an array borrowed by an earlier argument",
-                                )
+                        let Some(place) = self.ownership_write_place(expression) else {
+                            continue;
+                        };
+                        let message = match node.kind {
+                            HirKind::Take { .. } => {
+                                "cannot move a value borrowed by an earlier argument"
                             }
-                            _ => continue,
+                            _ => "cannot change an array borrowed by an earlier argument",
                         };
                         if let Some(Resolution::Definition(local)) =
                             self.resolved.references[place.0]

@@ -1824,7 +1824,10 @@ impl Checker<'_> {
                 }
                 self.set(id, Type::Unit);
             }
-            HirKind::Assignment => self.set(id, Type::Unit),
+            HirKind::Assignment => {
+                self.check_array_update_loan(node.children[0], node.children[1]);
+                self.set(id, Type::Unit);
+            }
             HirKind::Array => self.finish_array(id, context.expected, context.expected_span),
             HirKind::Index => self.finish_index(id),
             HirKind::Tuple => {

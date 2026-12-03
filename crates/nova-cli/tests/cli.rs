@@ -821,13 +821,13 @@ fn take_call_rejects_a_move_through_an_active_argument_loan() {
 }
 
 #[test]
-fn array_mutation_receiver_is_exclusive_during_argument_evaluation() {
+fn array_mutations_check_receiver_and_indexed_assignment_loans() {
     let root = directory();
     let path = root.join("receiver-loan.nova");
     let check = |body| {
         std::fs::write(
             &path,
-            format!("func count(effect:void)->int{{return 2}} func f(){{{body}}}"),
+            format!("func count(effect:void)->int{{return 2}} func consume(take a:Array<int>)->int{{return a[0]}} func f(){{{body}}}"),
         )
         .unwrap();
         Command::new(env!("CARGO_BIN_EXE_nova"))
@@ -841,6 +841,9 @@ fn array_mutation_receiver_is_exclusive_during_argument_evaluation() {
         "var a=[1];a.push(a[0])",
         "var a=[1];a.reserve(a.capacity())",
         "var a=[1];a.push(count(a.push(3)))",
+        "var a=[1];a[count(a.push(2))]=3",
+        "var a=[1];a[0]=consume(take (a))",
+        "var a=[1];a[0]=count(a.reserve(1))",
     ] {
         let result = check(body);
         assert_eq!(result.status.code(), Some(1), "{body}: {result:?}");
@@ -853,6 +856,7 @@ fn array_mutation_receiver_is_exclusive_during_argument_evaluation() {
     for body in [
         "var a=[1];let n=a[0];a.push(n);let next=a[1]",
         "var a=[1];var b=[2];a.push(b[0]);a.push(count(b.push(3)))",
+        "var a=[1,2];a[0]=a[1];let b=[4];a[1]=consume(take b)",
     ] {
         let result = check(body);
         assert!(result.status.success(), "{body}: {result:?}");

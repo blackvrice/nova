@@ -150,6 +150,58 @@ impl Checker<'_> {
         false
     }
 
+    pub(super) fn check_array_update_loan(&mut self, target: HirId, value: HirId) {
+        let index = &self.module.nodes()[target.0];
+        if index.kind != HirKind::Index
+            || self.ty(self.result.type_table[target.0]) == Type::Error
+            || self.ty(self.result.type_table[value.0]) == Type::Error
+        {
+            return;
+        }
+        let receiver = index.children[0];
+        let Some(nova_resolve::Resolution::Definition(owner)) =
+            self.resolved.references[receiver.0]
+        else {
+            return;
+        };
+        if !self.resolved.definitions[owner.0].mutable {
+            return;
+        }
+        let origin = index.span;
+        let mut pending = vec![value, index.children[1]];
+        while let Some(expression) = pending.pop() {
+            let node = &self.module.nodes()[expression.0];
+            if let Some(place) = self.ownership_write_place(expression) {
+                if self.resolved.references[place.0]
+                    == Some(nova_resolve::Resolution::Definition(owner))
+                {
+                    self.report(
+                        4201,
+                        node.span,
+                        "cannot move or change the array during indexed assignment",
+                        Some(origin),
+                    );
+                    return;
+                }
+            }
+            pending.extend(node.children.iter().rev().copied());
+        }
+    }
+
+    pub(super) fn ownership_write_place(&self, expression: HirId) -> Option<HirId> {
+        let node = &self.module.nodes()[expression.0];
+        match node.kind {
+            HirKind::Take { .. } => Some(self.module.ungroup(node.children[0])),
+            HirKind::Call
+                if self.result.array_methods[node.children[0].0]
+                    .is_some_and(ArrayMethod::mutates) =>
+            {
+                Some(self.module.nodes()[node.children[0].0].children[0])
+            }
+            _ => None,
+        }
+    }
+
     pub(super) fn array_type_syntax(&mut self, id: HirId) -> Option<Type> {
         let node = &self.module.nodes()[id.0];
         let HirKind::GenericType { name, .. } = node.kind else {
