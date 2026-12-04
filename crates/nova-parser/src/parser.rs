@@ -1178,6 +1178,8 @@ impl<'a> Parser<'a> {
         {
             let before = self.cursor;
             let take = (self.kind() == TokenKind::Keyword(Keyword::Take)).then(|| self.bump().span);
+            let change = (take.is_none() && self.kind() == TokenKind::Keyword(Keyword::Change))
+                .then(|| self.bump().span);
             if self.kind() != TokenKind::Identifier {
                 self.report(1102, self.current().span, "expected a typed parameter");
                 self.skip_list_element();
@@ -1199,8 +1201,9 @@ impl<'a> Parser<'a> {
                     NodeKind::Parameter {
                         name: parameter_name,
                         take,
+                        change,
                     },
-                    take.unwrap_or(parameter_name).start(),
+                    take.or(change).unwrap_or(parameter_name).start(),
                     parameter_children,
                 ));
             }
@@ -1210,7 +1213,7 @@ impl<'a> Parser<'a> {
                 }
             } else if matches!(
                 self.kind(),
-                TokenKind::Identifier | TokenKind::Keyword(Keyword::Take)
+                TokenKind::Identifier | TokenKind::Keyword(Keyword::Take | Keyword::Change)
             ) {
                 self.expect(TokenKind::Comma);
             } else {
@@ -1823,16 +1826,19 @@ impl<'a> Parser<'a> {
                     vec![operand],
                 );
             }
-            TokenKind::Keyword(Keyword::Take) => {
+            TokenKind::Keyword(mode @ (Keyword::Take | Keyword::Change)) => {
                 self.bump();
                 let operand = self.expression(13);
-                return self.node(
+                let kind = if mode == Keyword::Take {
                     NodeKind::Take {
                         keyword: token.span,
-                    },
-                    start,
-                    vec![operand],
-                );
+                    }
+                } else {
+                    NodeKind::Change {
+                        keyword: token.span,
+                    }
+                };
+                return self.node(kind, start, vec![operand]);
             }
             TokenKind::Symbol(operator @ (Symbol::Plus | Symbol::Minus | Symbol::Bang)) => {
                 self.bump();

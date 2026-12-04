@@ -122,8 +122,15 @@ pub fn lower(
         .iter()
         .enumerate()
         .filter_map(|(index, node)| {
-            if matches!(node.kind, HirKind::Take { .. }) {
-                match resolved.references[hir.ungroup(node.children[0]).0] {
+            if matches!(node.kind, HirKind::Take { .. } | HirKind::Change { .. }) {
+                let mut root = hir.ungroup(node.children[0]);
+                while matches!(
+                    hir.nodes()[root.0].kind,
+                    HirKind::Index | HirKind::Projection { .. } | HirKind::TupleProjection { .. }
+                ) {
+                    root = hir.ungroup(hir.nodes()[root.0].children[0]);
+                }
+                match resolved.references[root.0] {
                     Some(Resolution::Definition(def)) => Some(def.0),
                     _ => None,
                 }
@@ -262,21 +269,22 @@ pub fn lower(
             .as_ref()
             .ok_or(LoweringError::InvalidAnalysis)?;
         callees.insert(index, CalleeId(result.callees.len()));
-        let take_parameters = if let DefinitionKind::Function(function) = definition.kind {
-            hir.nodes()[function.0].children[..signature.parameters.len()]
+        let mut take_parameters = vec![];
+        let mut change_parameters = vec![];
+        if let DefinitionKind::Function(function) = definition.kind {
+            for (index, node) in hir.nodes()[function.0].children[..signature.parameters.len()]
                 .iter()
                 .enumerate()
-                .filter_map(|(index, node)| {
-                    matches!(
-                        hir.nodes()[node.0].kind,
-                        HirKind::Parameter { take: Some(_), .. }
-                    )
-                    .then_some(index)
-                })
-                .collect()
-        } else {
-            vec![]
-        };
+            {
+                match hir.nodes()[node.0].kind {
+                    HirKind::Parameter { take: Some(_), .. } => take_parameters.push(index),
+                    HirKind::Parameter {
+                        change: Some(_), ..
+                    } => change_parameters.push(index),
+                    _ => {}
+                }
+            }
+        }
         result.callees.push(Callee {
             definition: DefId(index),
             name: definition.name.clone(),
@@ -287,6 +295,7 @@ pub fn lower(
                 .map(ty)
                 .collect::<Result<_, _>>()?,
             take_parameters,
+            change_parameters,
             return_type: ty(signature.return_type)?,
             builtin_print: definition.kind == DefinitionKind::BuiltinPrint,
         });
@@ -481,6 +490,16 @@ pub fn lower(
             let definition =
                 resolved.declaration_ids[parameter.0].ok_or(LoweringError::InvalidAnalysis)?;
             let local = builder.local(parameter, Some(definition))?;
+            if matches!(
+                hir.nodes()[parameter.0].kind,
+                HirKind::Parameter {
+                    change: Some(_),
+                    ..
+                }
+            ) && needs_drop(builder.body.locals[local.0].ty, checked)
+            {
+                builder.scoped_owners.pop();
+            }
             builder.declarations.insert(definition.0, local);
             builder.body.parameters.push(local);
         }
@@ -523,14 +542,18 @@ pub fn lower(
         if builder.has_range_loop {
             result.loop_bodies.insert(callee.0, builder.body.clone());
         }
-        if builder
-            .body
-            .locals
-            .iter()
-            .any(|local| needs_drop(local.ty, checked) || local.ty.span_element().is_some())
+        if !result.callees[callee.0].change_parameters.is_empty()
+            || builder
+                .body
+                .locals
+                .iter()
+                .any(|local| needs_drop(local.ty, checked) || local.ty.span_element().is_some())
             || builder.body.blocks.iter().any(|block| {
                 block.statements.iter().any(|statement| {
-                    matches!(statement.kind, StatementKind::Assign(_, Rvalue::Take(_)))
+                    matches!(
+                        statement.kind,
+                        StatementKind::Assign(_, Rvalue::Take(_) | Rvalue::BorrowChange(..))
+                    )
                 })
             })
         {
@@ -620,6 +643,10 @@ enum Work {
     SnapshotArgument {
         call: HirId,
         argument: HirId,
+    },
+    BorrowChange {
+        argument: HirId,
+        target: HirId,
     },
     Try(HirId),
     Exists(HirId),
@@ -989,6 +1016,56 @@ impl Builder<'_> {
             .clone()
             .ok_or(LoweringError::InvalidAnalysis)
     }
+    fn place_path(&self, mut root: HirId) -> Result<(Place, Vec<PlaceProjection>), LoweringError> {
+        let mut path = vec![];
+        loop {
+            root = self.hir.ungroup(root);
+            let node = &self.hir.nodes()[root.0];
+            let source = self.sources[root.0];
+            path.push(match node.kind {
+                HirKind::Index => PlaceProjection::Index(self.value(node.children[1])?, source),
+                HirKind::Projection { .. } | HirKind::TupleProjection { .. } => {
+                    let field =
+                        self.checked.projections[root.0].ok_or(LoweringError::InvalidAnalysis)?;
+                    PlaceProjection::Field(field, source)
+                }
+                _ => break,
+            });
+            root = node.children[0];
+        }
+        path.reverse();
+        let Some(Resolution::Definition(def)) = self.resolved.references[root.0] else {
+            return Err(LoweringError::InvalidAnalysis);
+        };
+        let local = *self
+            .declarations
+            .get(&def.0)
+            .ok_or(LoweringError::InvalidAnalysis)?;
+        Ok((Place(local), path))
+    }
+
+    fn schedule_place_indices(&self, mut target: HirId, work: &mut Vec<Work>) {
+        loop {
+            target = self.hir.ungroup(target);
+            let node = &self.hir.nodes()[target.0];
+            match node.kind {
+                HirKind::Index => work.push(Work::Expression(node.children[1])),
+                HirKind::Projection { .. } | HirKind::TupleProjection { .. } => {}
+                _ => break,
+            }
+            target = node.children[0];
+        }
+    }
+
+    fn argument_expression(&self, argument: HirId) -> HirId {
+        let node = &self.hir.nodes()[argument.0];
+        self.hir
+            .ungroup(if matches!(node.kind, HirKind::NamedArgument { .. }) {
+                node.children[0]
+            } else {
+                argument
+            })
+    }
     fn owner_expression(&self, element: HirId) -> Work {
         match owned_operand_move(self.hir, self.resolved, self.checked, element) {
             Some((source, definition)) => Work::MoveOwner {
@@ -1073,18 +1150,7 @@ impl Builder<'_> {
                             work.push(Work::Assignment(id));
                             if implicit_move(self.hir, self.resolved, self.checked, id).is_none() {
                                 work.push(self.owner_expression(node.children[1]));
-                                let mut target = &self.hir.nodes()[node.children[0].0];
-                                loop {
-                                    match target.kind {
-                                        HirKind::Index => {
-                                            work.push(Work::Expression(target.children[1]))
-                                        }
-                                        HirKind::Projection { .. }
-                                        | HirKind::TupleProjection { .. } => {}
-                                        _ => break,
-                                    }
-                                    target = &self.hir.nodes()[target.children[0].0];
-                                }
+                                self.schedule_place_indices(node.children[0], &mut work);
                             }
                         }
                         HirKind::While => {
@@ -1563,30 +1629,33 @@ impl Builder<'_> {
                                 continue;
                             }
                             let constructor = is_constructor(self.checked, self.resolved, id);
-                            let evaluate = |argument| {
-                                if constructor {
-                                    self.owner_expression(argument)
-                                } else {
-                                    Work::Expression(argument)
-                                }
-                            };
-                            if self.checked.named_calls[id.0].is_some()
-                                || self.checked.named_constructors[id.0].is_some()
-                            {
-                                for &argument in node.children[1..].iter().rev() {
+                            let named = self.checked.named_calls[id.0].is_some()
+                                || self.checked.named_constructors[id.0].is_some();
+                            for &argument in node.children[1..].iter().rev() {
+                                if named {
                                     work.push(Work::SnapshotArgument { call: id, argument });
-                                    work.push(evaluate(argument));
                                 }
-                                if self.checked.method_callees[node.children[0].0].is_some() {
-                                    let receiver = self.hir.nodes()[node.children[0].0].children[0];
-                                    work.push(Work::SnapshotArgument {
-                                        call: id,
-                                        argument: receiver,
+                                let expression =
+                                    &self.hir.nodes()[self.argument_expression(argument).0];
+                                if matches!(expression.kind, HirKind::Change { .. }) {
+                                    let target = expression.children[0];
+                                    work.push(Work::BorrowChange { argument, target });
+                                    self.schedule_place_indices(target, &mut work);
+                                } else {
+                                    work.push(if constructor {
+                                        self.owner_expression(argument)
+                                    } else {
+                                        Work::Expression(argument)
                                     });
-                                    work.push(Work::Expression(receiver));
                                 }
-                            } else {
-                                work.extend(node.children[1..].iter().rev().copied().map(evaluate));
+                            }
+                            if self.checked.method_callees[node.children[0].0].is_some() {
+                                let receiver = self.hir.nodes()[node.children[0].0].children[0];
+                                work.push(Work::SnapshotArgument {
+                                    call: id,
+                                    argument: receiver,
+                                });
+                                work.push(Work::Expression(receiver));
                             }
                         }
                         HirKind::Try { .. } => {
@@ -1639,6 +1708,15 @@ impl Builder<'_> {
                     self.assign(destination, Rvalue::Take(Place(origin)), source)?;
                     self.values[element.0] = Some(Operand::Place(destination));
                 }
+                Work::BorrowChange { argument, target } => {
+                    let (root, path) = self.place_path(target)?;
+                    let destination = Place(self.local(argument, None)?);
+                    if needs_drop(self.body.locals[destination.0 .0].ty, self.checked) {
+                        self.scoped_owners.pop();
+                    }
+                    self.assign(destination, Rvalue::BorrowChange(root, path), argument)?;
+                    self.values[argument.0] = Some(Operand::Place(destination));
+                }
                 Work::SnapshotArgument { call, argument } => {
                     let ty = self
                         .checked
@@ -1648,28 +1726,25 @@ impl Builder<'_> {
                                 .unwrap_or(self.checked.type_table[argument.0]),
                         )
                         .ok_or(LoweringError::InvalidAnalysis)?;
-                    let snapshot = self.temporary(ty, argument);
                     let operand = self.value(argument)?;
-                    let mut expression = argument;
-                    while matches!(
-                        self.hir.nodes()[expression.0].kind,
-                        HirKind::Group | HirKind::NamedArgument { .. }
-                    ) {
-                        expression = self.hir.nodes()[expression.0].children[0];
-                    }
-                    let value = match operand {
-                        Operand::Place(place)
-                            if needs_drop(ty, self.checked)
-                                && matches!(
-                                    self.hir.nodes()[expression.0].kind,
-                                    HirKind::Take { .. }
-                                ) =>
-                        {
-                            Rvalue::Take(place)
+                    let expression = self.argument_expression(argument);
+                    let snapshot = match (&self.hir.nodes()[expression.0].kind, operand) {
+                        (HirKind::Change { .. }, Operand::Place(place)) => place,
+                        (kind, operand) => {
+                            let snapshot = self.temporary(ty, argument);
+                            let value = match operand {
+                                Operand::Place(place)
+                                    if needs_drop(ty, self.checked)
+                                        && matches!(kind, HirKind::Take { .. }) =>
+                                {
+                                    Rvalue::Take(place)
+                                }
+                                _ => Rvalue::Use(operand),
+                            };
+                            self.assign(snapshot, value, argument)?;
+                            snapshot
                         }
-                        _ => Rvalue::Use(operand),
                     };
-                    self.assign(snapshot, value, argument)?;
                     let block = self.current.ok_or(LoweringError::InvalidAnalysis)?;
                     let statement = self.body.blocks[block.0]
                         .statements
@@ -2190,34 +2265,11 @@ impl Builder<'_> {
                 }
                 Work::Assignment(id) => {
                     let children = &self.hir.nodes()[id.0].children;
-                    let mut root = children[0];
-                    let mut path = vec![];
-                    let mut index_count = 0;
-                    loop {
-                        let node = &self.hir.nodes()[root.0];
-                        let source = self.sources[root.0];
-                        path.push(match node.kind {
-                            HirKind::Index => {
-                                index_count += 1;
-                                PlaceProjection::Index(self.value(node.children[1])?, source)
-                            }
-                            HirKind::Projection { .. } | HirKind::TupleProjection { .. } => {
-                                let field = self.checked.projections[root.0]
-                                    .ok_or(LoweringError::InvalidAnalysis)?;
-                                PlaceProjection::Field(field, source)
-                            }
-                            _ => break,
-                        });
-                        root = node.children[0];
-                    }
-                    path.reverse();
-                    let Some(Resolution::Definition(def)) = self.resolved.references[root.0] else {
-                        return Err(LoweringError::InvalidAnalysis);
-                    };
-                    let local = *self
-                        .declarations
-                        .get(&def.0)
-                        .ok_or(LoweringError::InvalidAnalysis)?;
+                    let (root, mut path) = self.place_path(children[0])?;
+                    let index_count = path
+                        .iter()
+                        .filter(|step| matches!(step, PlaceProjection::Index(..)))
+                        .count();
                     if let Some((source, def)) =
                         implicit_move(self.hir, self.resolved, self.checked, id)
                     {
@@ -2225,11 +2277,10 @@ impl Builder<'_> {
                             .declarations
                             .get(&def.0)
                             .ok_or(LoweringError::InvalidAnalysis)?;
-                        self.assign(Place(local), Rvalue::Take(Place(origin)), source)?;
+                        self.assign(root, Rvalue::Take(Place(origin)), source)?;
                         continue;
                     }
                     let rhs = self.value(children[1])?;
-                    let root = Place(local);
                     let value = if path.is_empty() {
                         Rvalue::Use(rhs)
                     } else if index_count == 0 {
@@ -2247,7 +2298,7 @@ impl Builder<'_> {
                         let Some(PlaceProjection::Index(index, _)) = path.pop() else {
                             return Err(LoweringError::InvalidAnalysis);
                         };
-                        if matches!(self.body.locals[local.0].ty, Type::Span(_)) {
+                        if matches!(self.body.locals[root.0 .0].ty, Type::Span(_)) {
                             Rvalue::WriteSpan(root, index, rhs)
                         } else {
                             Rvalue::ArrayUpdate(root, index, rhs)

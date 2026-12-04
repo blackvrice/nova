@@ -67,6 +67,7 @@ pub enum NodeKind {
     Parameter {
         name: Span,
         take: Option<Span>,
+        change: Option<Span>,
     },
     /// Optional second parameter child, containing exactly one initializer expression.
     DefaultValue {
@@ -210,6 +211,9 @@ pub enum NodeKind {
         keyword: Span,
     },
     Take {
+        keyword: Span,
+    },
+    Change {
         keyword: Span,
     },
     /// One operand; exact postfix keyword subspan.

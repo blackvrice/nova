@@ -1090,6 +1090,62 @@ func f(){
 }
 
 #[test]
+fn change_arguments_require_exclusive_mutable_places() {
+    let root = directory();
+    let path = root.join("change-arguments.nova");
+    let invoke = |source: &str, command| {
+        std::fs::write(&path, source).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg(command)
+            .arg(&path)
+            .args(["--diagnostic-format", "json"])
+            .output()
+            .unwrap()
+    };
+    let source = r#"
+struct Pair { var left:int; var right:int }
+func bump(change n:int, by:int=1) { n=n+by }
+func both(change a:int, change b:int) { bump(change a); bump(change b,2) }
+func main() {
+    var pair=Pair(0,0)
+    both(b:change pair.right,a:change pair.left)
+    var rows=[Pair(0,0)]
+    bump(change rows[0].left)
+    bump(change (rows[0]).right)
+}
+"#;
+    let result = invoke(source, "mir");
+    assert!(result.status.success(), "{result:?}");
+    assert!(String::from_utf8(result.stdout)
+        .unwrap()
+        .contains("BorrowChange("));
+    for (source, code) in [
+        ("func f(change n:int){}func g(){var x=1;f(x)}", "N2201"),
+        ("func f(change n:int){}func g(){let x=1;f(change x)}", "N3004"),
+        ("func f(change n:int){}func g(){f(change 1)}", "N3004"),
+        ("func f(change n:int64){}func g(){var x:int8=1;f(change x)}", "N3002"),
+        ("func f(n:int){}func g(){var x=1;f(change x)}", "N2201"),
+        ("func g(){var x=1;let v=change x}", "N2201"),
+        ("func f(change n:int=1){}", "N2201"),
+        ("struct Row{let n:int}func f(change n:int){}func g(){var row=Row(1);f(change row.n)}", "N3004"),
+        ("func f(change a:int,change b:int){}func g(){var x=1;f(b:change x,a:change x)}", "N4201"),
+        ("func f(change a:int,b:int){}func g(){var x=1;f(change x,x+1)}", "N4201"),
+        ("func f(a:int,change b:int){}func g(){var x=1;f(x,change x)}", "N4201"),
+        ("func f(change a:int,change b:int){}func g(){var x=[1,2];f(change x[0],change x[1])}", "N4201"),
+        ("func f(change n:int)->int{n=2;return n}func g(){var x=[1];x[0]=f(change x[0])}", "N4201"),
+        ("struct Row{var n:int}func f(a:Row,change b:int){}func g(){var x=Row(1);f(x,change x.n)}", "N4201"),
+        ("func f(change a:Array<int>){}func g(){var a=[1];let s=a.asReadOnlySpan();f(change a);let n=s[0]}", "N4201"),
+        ("func f(change a:string)->string{return a}", "N4202"),
+        ("func f(change a:Array<int>){let b=take a}", "N4201"),
+    ] {
+        let result = invoke(source, "check");
+        assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
+        let stderr = String::from_utf8(result.stderr).unwrap();
+        assert!(stderr.contains(code), "{source}: {stderr}");
+    }
+}
+
+#[test]
 fn user_enum_owned_payloads_require_consuming_the_enum() {
     let root = directory();
     let path = root.join("enum-owned-payloads.nova");

@@ -230,6 +230,7 @@ struct Checker<'a> {
     parameter_indices:
         std::collections::HashMap<usize, std::collections::HashMap<nova_hir::SymbolId, usize>>,
     argument_mappings: Vec<Option<arguments::ArgumentMapping>>,
+    change_arguments: std::collections::BTreeSet<usize>,
     default_functions: std::collections::HashSet<usize>,
     sum_shapes: std::collections::HashMap<nova_types::SumKey, nova_types::EnumId>,
     sum_sources: std::collections::HashMap<nova_types::SumKey, HirId>,
@@ -365,8 +366,14 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
         if module.symbol(*name) != Some(definition.name.as_str())
             || resolved.declaration_ids[id.0] != Some(DefId(index))
             || definition.mutable
-                != (matches!(node.kind, HirKind::Binding { mutable: true, .. })
-                    || mutable_pattern_binders[id.0])
+                != (matches!(
+                    node.kind,
+                    HirKind::Binding { mutable: true, .. }
+                        | HirKind::Parameter {
+                            change: Some(_),
+                            ..
+                        }
+                ) || mutable_pattern_binders[id.0])
             || definition.constant
                 != (matches!(node.kind, HirKind::Binding { constant: true, .. })
                     || constant_pattern_binders[id.0])
@@ -477,6 +484,7 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
             .collect(),
         parameter_indices: Default::default(),
         argument_mappings: (0..size).map(|_| None).collect(),
+        change_arguments: Default::default(),
         default_functions: Default::default(),
         sum_shapes: Default::default(),
         sum_sources: Default::default(),
@@ -787,6 +795,28 @@ impl Checker<'_> {
                     self.result.definition_types[index] = ty;
                     self.result.type_table[id.0] = ty;
                     if let HirKind::Parameter {
+                        change: Some(keyword),
+                        ..
+                    } = self.module.nodes()[id.0].kind
+                    {
+                        if self.ty(ty).span_element().is_some() {
+                            self.report(
+                                2101,
+                                keyword,
+                                "a change parameter cannot replace a span loan",
+                                None,
+                            );
+                        }
+                        if let Some(default) = self.module.nodes()[id.0].children.get(1) {
+                            self.report(
+                                2201,
+                                self.module.nodes()[default.0].span,
+                                "change parameter cannot have a default argument",
+                                Some(keyword),
+                            );
+                        }
+                    }
+                    if let HirKind::Parameter {
                         take: Some(keyword),
                         ..
                     } = self.module.nodes()[id.0].kind
@@ -1012,6 +1042,7 @@ impl Checker<'_> {
                         let at = self.argument_mappings[id.0]
                             .as_ref()
                             .map_or(Some(ordinal), |m| m.parameters[ordinal]);
+                        self.allow_change_argument(child, def, at);
                         let signature = def.and_then(|d| self.result.signatures[d.0].as_ref());
                         let expected = signature
                             .and_then(|s| at.and_then(|a| s.parameters.get(a)))
@@ -1301,6 +1332,7 @@ impl Checker<'_> {
                                 .as_ref()
                                 .map_or(Some(index - 1), |m| m.parameters[index - 1])
                         };
+                        self.allow_change_argument(child, def, parameter);
                         let expected = if index == 0 {
                             None
                         } else {
@@ -1420,7 +1452,13 @@ impl Checker<'_> {
                     };
                     pending.push(Work::Enter(child, cx));
                 }
-                HirKind::Try { .. } | HirKind::Exists { .. } | HirKind::Take { .. } => {
+                HirKind::Try { .. }
+                | HirKind::Exists { .. }
+                | HirKind::Take { .. }
+                | HirKind::Change { .. } => {
+                    if matches!(node.kind, HirKind::Change { .. }) {
+                        self.mark_nested_read(node.children[0]);
+                    }
                     pending.push(Work::Enter(
                         node.children[0],
                         Context {
@@ -1667,6 +1705,50 @@ impl Checker<'_> {
                         source_key.map_or(Type::Error, |k| k.arguments[0])
                     },
                 );
+            }
+            HirKind::Change { keyword } => {
+                let target = self.module.ungroup(node.children[0]);
+                let ty = self.ty(self.result.type_table[target.0]);
+                let valid = if !self.change_arguments.contains(&id.0) {
+                    self.report(
+                        2201,
+                        *keyword,
+                        "change is only valid as an argument to a change parameter",
+                        None,
+                    );
+                    false
+                } else if ty == Type::Error {
+                    false
+                } else if self.loan_place(target).is_none() {
+                    self.report(
+                        3004,
+                        self.module.nodes()[target.0].span,
+                        "change requires a mutable local place",
+                        None,
+                    );
+                    false
+                } else if self.place_uses_span(target) {
+                    self.report(
+                        4202,
+                        self.module.nodes()[target.0].span,
+                        "change arguments cannot borrow through a span",
+                        None,
+                    );
+                    false
+                } else if context.expected.is_some_and(|expected| {
+                    self.ty(expected) != ty && self.ty(expected) != Type::Error
+                }) {
+                    self.report(
+                        3002,
+                        self.module.nodes()[target.0].span,
+                        "change argument type must exactly match its parameter",
+                        context.expected_span,
+                    );
+                    false
+                } else {
+                    self.assignment_target(target)
+                };
+                self.set(id, if valid { ty } else { Type::Error });
             }
             HirKind::Take { .. } => {
                 let target = node.children[0];
@@ -2050,7 +2132,7 @@ impl Checker<'_> {
                         wrong |=
                             mismatch || self.ty(self.result.type_table[argument.0]) == Type::Error;
                         if !mismatch {
-                            wrong |= self.check_take_argument(def, index, argument);
+                            wrong |= self.check_argument_mode(def, index, argument);
                             if matches!(
                                 self.resolved.definitions[def.0].kind,
                                 DefinitionKind::Struct(_)

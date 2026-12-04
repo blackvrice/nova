@@ -60,6 +60,15 @@ cargo test -p nova-cli --offline --test cli indexed_field
 cargo test -p nova-cli --offline --test native indexed_field -- --ignored
 ```
 
+## `change` 매개변수
+
+함수가 `change` 매개변수로 호출자의 가변 지역 변수, 구조체·튜플 필드, 배열 원소를 갱신한다. 위치·이름 인자로 전달하거나 다른 함수에 다시 빌려줄 수 있다. 빌리는 위치의 타입은 매개변수와 일치해야 한다. 겹치는 인자 빌림, 살아 있는 Span과의 충돌, 소유값 탈취를 검사한다. Windows Debug와 Release에서 배열 경계 검사 순서와 복제본 보존, 문자열과 배열의 교체를 실행한다.
+
+```powershell
+cargo test -p nova-cli --offline --test cli change_arguments
+cargo test -p nova-cli --offline --test native change_arguments -- --ignored
+```
+
 ## Move 원소를 담은 배열
 
 배열이 소유권을 갖는 구조체·튜플·`Option`·`Result`를 담을 수 있다. 리터럴, 인덱스 대입, `push(take value)`로 원소를 옮기고 `pop()`으로 전체 원소를 꺼낸다. 전체 원소를 인덱스로 꺼내려 하면 `N1102`를 보고한다. 복제와 용량 증가를 거친 배열은 활성 페이로드의 소유권을 보존하며, 해제 시 초기화된 원소를 역순으로 정리한다.

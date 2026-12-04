@@ -238,14 +238,17 @@ pub fn validate(module: &Module) -> Vec<ValidationError> {
         {
             validator.report(Violation::InvalidBody);
         }
+        let change_references = body.change_references();
         if let Some(original) = module.ownership_bodies.get(&body.callee.0) {
             if original != body {
                 validator.report(Violation::InvalidBody);
             }
-        } else if body
-            .locals
-            .iter()
-            .any(|local| module.needs_drop(local.ty) || local.ty.span_element().is_some())
+        } else if !callee.change_parameters.is_empty()
+            || !change_references.is_empty()
+            || body
+                .locals
+                .iter()
+                .any(|local| module.needs_drop(local.ty) || local.ty.span_element().is_some())
         {
             validator.report(Violation::InvalidBody);
         }
@@ -421,33 +424,13 @@ pub fn validate(module: &Module) -> Vec<ValidationError> {
                     arguments,
                     destination,
                     ..
-                } => {
-                    let destination_type = validator.place_type(body, *destination);
-                    let argument_types = arguments
-                        .iter()
-                        .map(|arg| validator.operand_type(body, arg))
-                        .collect::<Vec<_>>();
-                    if let Some(signature) = module.callees.get(callee.0) {
-                        validator.same_type(Some(signature.return_type), destination_type);
-                        if arguments.len() != signature.parameters.len() {
-                            validator.report(Violation::InvalidArguments);
-                        }
-                        for (&expected, actual) in signature.parameters.iter().zip(argument_types) {
-                            validator.same_type(Some(expected), actual);
-                        }
-                        let mut transferred = BTreeSet::new();
-                        for index in module.owned_argument_transfers(signature) {
-                            if !matches!(arguments.get(index), Some(Operand::Place(place))
-                                if transferred.insert(place.0) && body.locals.get(place.0.0)
-                                    .is_some_and(|local| local.definition.is_none()))
-                            {
-                                validator.report(Violation::InvalidArguments);
-                            }
-                        }
-                    } else {
-                        validator.report(Violation::InvalidCallee);
-                    }
-                }
+                } => validator.check_call_types(
+                    body,
+                    *callee,
+                    arguments,
+                    *destination,
+                    &change_references,
+                ),
                 TerminatorKind::Goto(_) | TerminatorKind::Unreachable => {}
             }
         }
@@ -504,6 +487,43 @@ struct Validator<'a> {
     source: Option<SourceInfo>,
 }
 impl Validator<'_> {
+    fn check_call_types(
+        &mut self,
+        body: &Body,
+        callee: CalleeId,
+        arguments: &[Operand],
+        destination: Place,
+        change_references: &BTreeSet<LocalId>,
+    ) {
+        let destination_type = self.place_type(body, destination);
+        let Some(signature) = self.module.callees.get(callee.0) else {
+            self.report(Violation::InvalidCallee);
+            return;
+        };
+        self.same_type(Some(signature.return_type), destination_type);
+        if arguments.len() != signature.parameters.len() {
+            self.report(Violation::InvalidArguments);
+        }
+        for (index, argument) in arguments.iter().enumerate() {
+            let actual = self.operand_type(body, argument);
+            self.same_type(signature.parameters.get(index).copied(), actual);
+            let borrows =
+                matches!(argument, Operand::Place(place) if change_references.contains(&place.0));
+            if borrows != signature.change_parameters.contains(&index) {
+                self.report(Violation::InvalidArguments);
+            }
+        }
+        let mut transferred = BTreeSet::new();
+        for index in self.module.owned_argument_transfers(signature) {
+            if !matches!(arguments.get(index), Some(Operand::Place(place))
+                if transferred.insert(place.0) && body.locals.get(place.0.0)
+                    .is_some_and(|local| local.definition.is_none()))
+            {
+                self.report(Violation::InvalidArguments);
+            }
+        }
+    }
+
     fn report(&mut self, violation: Violation) {
         self.errors.push(ValidationError {
             body: self.body,
@@ -652,6 +672,36 @@ impl Validator<'_> {
         }
     }
 
+    fn projected_place_type(
+        &mut self,
+        body: &Body,
+        mut ty: Option<Type>,
+        path: &[PlaceProjection],
+    ) -> (Option<Type>, usize) {
+        let mut indices = 0;
+        if path.len() > self.module.sources.len() {
+            self.report(Violation::InvalidArguments);
+            return (None, indices);
+        }
+        for step in path {
+            ty = match step {
+                PlaceProjection::Field(field, source) => {
+                    self.check_source(body, *source);
+                    if self.module.projection_provenance.get(&source.hir.0) != Some(field) {
+                        self.report(Violation::InvalidSource);
+                    }
+                    self.mutable_field_type(ty, *field)
+                }
+                PlaceProjection::Index(index, source) => {
+                    self.check_source(body, *source);
+                    indices += 1;
+                    self.indexed_type(body, ty, index)
+                }
+            };
+        }
+        (ty, indices)
+    }
+
     fn rvalue_type(&mut self, body: &Body, value: &Rvalue) -> Option<Type> {
         match value {
             Rvalue::Array(element, elements) => {
@@ -697,30 +747,27 @@ impl Validator<'_> {
             }
             Rvalue::UpdateIndexedPlace(place, path, value) => {
                 let root = self.place_type(body, *place);
-                let mut leaf = root;
-                let mut indices = 0;
-                for step in path {
-                    match step {
-                        PlaceProjection::Field(field, source) => {
-                            self.check_source(body, *source);
-                            if self.module.projection_provenance.get(&source.hir.0) != Some(field) {
-                                self.report(Violation::InvalidSource);
-                            }
-                            leaf = self.mutable_field_type(leaf, *field);
-                        }
-                        PlaceProjection::Index(index, source) => {
-                            self.check_source(body, *source);
-                            leaf = self.indexed_type(body, leaf, index);
-                            indices += 1;
-                        }
-                    }
-                }
-                if indices == 0 || indices == path.len() || path.len() > self.module.sources.len() {
+                let (leaf, indices) = self.projected_place_type(body, root, path);
+                if indices == 0 || indices == path.len() {
                     self.report(Violation::InvalidArguments);
                 }
                 let actual = self.operand_type(body, value);
                 self.same_type(leaf, actual);
                 root
+            }
+            Rvalue::BorrowChange(place, path) => {
+                let root = self.place_type(body, *place);
+                if !body
+                    .locals
+                    .get(place.0 .0)
+                    .and_then(|local| local.definition)
+                    .is_some_and(|definition| {
+                        self.module.mutable_definitions.contains(&definition.0)
+                    })
+                {
+                    self.report(Violation::InvalidLocal);
+                }
+                self.projected_place_type(body, root, path).0
             }
             Rvalue::SpanAt(receiver, index, mutable) => {
                 let span = self.operand_type(body, receiver);
@@ -1143,7 +1190,10 @@ impl Validator<'_> {
                 c.snapshots.iter().zip(&c.mapping.arguments).enumerate()
             {
                 let parameter = c.mapping.parameters[source];
-                let StatementKind::Assign(place, Rvalue::Use(_) | Rvalue::Take(_)) = &snapshot.kind
+                let StatementKind::Assign(
+                    place,
+                    Rvalue::Use(_) | Rvalue::Take(_) | Rvalue::BorrowChange(..),
+                ) = &snapshot.kind
                 else {
                     self.report(Violation::InvalidArguments);
                     continue;
@@ -1833,6 +1883,7 @@ impl Validator<'_> {
                 let changed = match value {
                     Rvalue::Take(source)
                     | Rvalue::ArrayPop(source, _)
+                    | Rvalue::BorrowChange(source, _)
                     | Rvalue::BorrowArrayMut(source) => Some(source.0),
                     _ => None,
                 };
@@ -2037,14 +2088,17 @@ impl Validator<'_> {
                         }
                         read(self, &state, value, before);
                     }
-                    Rvalue::UpdateIndexedPlace(root, path, value) => {
+                    Rvalue::UpdateIndexedPlace(root, path, _)
+                    | Rvalue::BorrowChange(root, path) => {
                         read(self, &state, &Operand::Place(*root), before);
                         for step in path {
                             if let PlaceProjection::Index(index, _) = step {
                                 read(self, &state, index, before);
                             }
                         }
-                        read(self, &state, value, before);
+                        if let Rvalue::UpdateIndexedPlace(_, _, replacement) = value {
+                            read(self, &state, replacement, before);
+                        }
                     }
                     Rvalue::ArrayPush(array, value) | Rvalue::ArrayReserve(array, value) => {
                         read(self, &state, &Operand::Place(*array), before);

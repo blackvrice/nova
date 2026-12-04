@@ -23,6 +23,28 @@ pub(super) struct ArgumentMapping {
     pub valid: bool,
 }
 
+pub(super) struct LoanPlace {
+    pub root: DefId,
+    // An array index is represented by None and conservatively overlaps another index.
+    fields: Vec<Option<nova_types::FieldId>>,
+}
+
+impl LoanPlace {
+    pub(super) fn overlaps(&self, other: &Self) -> bool {
+        if self.root != other.root {
+            return false;
+        }
+        for (left, right) in self.fields.iter().zip(&other.fields) {
+            match (left, right) {
+                (Some(left), Some(right)) if left != right => return false,
+                (None, None) => return true,
+                _ => {}
+            }
+        }
+        true
+    }
+}
+
 impl Checker<'_> {
     pub(super) fn collect_parameter_indices(&mut self) {
         for (index, definition) in self.resolved.definitions.iter().enumerate() {
@@ -327,21 +349,95 @@ impl Checker<'_> {
         }
     }
 
-    pub(super) fn check_take_argument(
+    fn parameter(&self, def: DefId, at: usize) -> Option<HirId> {
+        let DefinitionKind::Function(function) = self.resolved.definitions[def.0].kind else {
+            return None;
+        };
+        let node = &self.module.nodes()[function.0];
+        let HirKind::Function { parameters, .. } = node.kind else {
+            return None;
+        };
+        node.children[..parameters].get(at).copied()
+    }
+
+    pub(super) fn allow_change_argument(
+        &mut self,
+        argument: HirId,
+        callee: Option<DefId>,
+        at: Option<usize>,
+    ) {
+        let Some(parameter) = callee.zip(at).and_then(|(def, at)| self.parameter(def, at)) else {
+            return;
+        };
+        if matches!(
+            self.module.nodes()[parameter.0].kind,
+            HirKind::Parameter {
+                change: Some(_),
+                ..
+            }
+        ) {
+            let argument = self.module.ungroup(self.argument_value(argument));
+            if matches!(self.module.nodes()[argument.0].kind, HirKind::Change { .. }) {
+                self.change_arguments.insert(argument.0);
+            }
+        }
+    }
+
+    pub(super) fn loan_place(&self, mut place: HirId) -> Option<LoanPlace> {
+        let mut fields = vec![];
+        loop {
+            place = self.module.ungroup(place);
+            let node = &self.module.nodes()[place.0];
+            match node.kind {
+                HirKind::Name(_) => break,
+                HirKind::Index => fields.push(None),
+                HirKind::Projection { .. } | HirKind::TupleProjection { .. } => {
+                    fields.push(Some(self.result.projections[place.0]?));
+                }
+                _ => return None,
+            }
+            place = node.children[0];
+        }
+        let Resolution::Definition(root) = self.resolved.references[place.0]? else {
+            return None;
+        };
+        if !matches!(
+            self.resolved.definitions[root.0].kind,
+            DefinitionKind::Local(_) | DefinitionKind::Parameter(_)
+        ) {
+            return None;
+        }
+        fields.reverse();
+        Some(LoanPlace { root, fields })
+    }
+
+    pub(super) fn place_uses_span(&self, mut place: HirId) -> bool {
+        loop {
+            place = self.module.ungroup(place);
+            if self
+                .ty(self.result.type_table[place.0])
+                .span_element()
+                .is_some()
+            {
+                return true;
+            }
+            let node = &self.module.nodes()[place.0];
+            match node.kind {
+                HirKind::Index | HirKind::Projection { .. } | HirKind::TupleProjection { .. } => {
+                    place = node.children[0]
+                }
+                _ => return false,
+            }
+        }
+    }
+
+    pub(super) fn check_argument_mode(
         &mut self,
         def: DefId,
         index: usize,
         argument: HirId,
     ) -> bool {
-        let DefinitionKind::Function(function) = self.resolved.definitions[def.0].kind else {
-            return false;
-        };
-        let parameter = self.module.nodes()[function.0].children[index];
-        let HirKind::Parameter {
-            take: Some(keyword),
-            ..
-        } = self.module.nodes()[parameter.0].kind
-        else {
+        let Some(parameter) = self.parameter(def, index) else {
             return false;
         };
         if self.ty(self.result.type_table[argument.0]) == Type::Error {
@@ -349,15 +445,25 @@ impl Checker<'_> {
         }
         let span = self.module.nodes()[argument.0].span;
         let argument = self.module.ungroup(argument);
-        if matches!(self.module.nodes()[argument.0].kind, HirKind::Take { .. }) {
-            return false;
-        }
-        self.report(
-            2201,
-            span,
-            "argument for a take parameter requires explicit take",
-            Some(keyword),
-        );
+        let kind = &self.module.nodes()[argument.0].kind;
+        let (keyword, message) = match self.module.nodes()[parameter.0].kind {
+            HirKind::Parameter {
+                take: Some(keyword),
+                ..
+            } if !matches!(kind, HirKind::Take { .. }) => (
+                keyword,
+                "argument for a take parameter requires explicit take",
+            ),
+            HirKind::Parameter {
+                change: Some(keyword),
+                ..
+            } if !matches!(kind, HirKind::Change { .. }) => (
+                keyword,
+                "argument for a change parameter requires explicit change",
+            ),
+            _ => return false,
+        };
+        self.report(2201, span, message, Some(keyword));
         true
     }
 
@@ -376,7 +482,8 @@ impl Checker<'_> {
         let parameters = &declaration.children[..parameters];
         // A direct Read argument holds its loan through the call. Computed
         // arguments have already produced independent values at this point.
-        let mut reads = std::collections::BTreeMap::new();
+        let mut changes = Vec::<(LoanPlace, Span)>::new();
+        let mut read_places = Vec::<(LoanPlace, Span)>::new();
         let mut conflict = false;
         for (argument, at) in arguments {
             let argument = self.argument_value(argument);
@@ -386,38 +493,71 @@ impl Checker<'_> {
                 self.module.nodes()[parameters[at].0].kind,
                 HirKind::Parameter { take: Some(_), .. }
             );
-            if !reads.is_empty() {
-                // Preserve direct take expressions passed to legacy Read
-                // parameters. A nested move still conflicts with the outer loan.
-                let node = &self.module.nodes()[value.0];
-                if takes || !matches!(node.kind, HirKind::Take { .. }) {
-                    let mut pending = vec![value];
-                    while let Some(expression) = pending.pop() {
-                        let node = &self.module.nodes()[expression.0];
-                        pending.extend(node.children.iter().rev().copied());
-                        let Some(place) = self.ownership_write_place(expression) else {
-                            continue;
-                        };
-                        let message = match node.kind {
-                            HirKind::Take { .. } => {
-                                "cannot move a value borrowed by an earlier argument"
-                            }
-                            _ => "cannot change an array borrowed by an earlier argument",
-                        };
-                        if let Some(Resolution::Definition(local)) =
-                            self.resolved.references[place.0]
-                        {
-                            if let Some(&read) = reads.get(&local.0) {
-                                self.report(4201, node.span, message, Some(read));
-                                conflict = true;
-                            }
+            let change = matches!(self.module.nodes()[value.0].kind, HirKind::Change { .. });
+            if !changes.is_empty() || !read_places.is_empty() {
+                let mut pending = vec![value];
+                while let Some(expression) = pending.pop() {
+                    let expression = self.module.ungroup(expression);
+                    let node = &self.module.nodes()[expression.0];
+                    let write = self.ownership_write_place(expression);
+                    let read = self.loan_place(expression);
+                    let reads_place = read.is_some();
+                    if let Some(place) = write.and_then(|p| self.loan_place(p)).or(read) {
+                        let conflicting_change =
+                            changes.iter().find(|(earlier, _)| earlier.overlaps(&place));
+                        // Preserve direct take expressions passed to legacy Read parameters.
+                        let conflicting_read = write
+                            .filter(|_| {
+                                !matches!(node.kind, HirKind::Take { .. })
+                                    || takes
+                                    || expression != value
+                            })
+                            .and_then(|_| {
+                                read_places
+                                    .iter()
+                                    .find(|(earlier, _)| earlier.overlaps(&place))
+                            });
+                        if let Some((_, origin)) = conflicting_change.or(conflicting_read) {
+                            self.report(
+                                4201,
+                                node.span,
+                                "argument access overlaps a loan held by an earlier argument",
+                                Some(*origin),
+                            );
+                            conflict = true;
                         }
+                    }
+                    if reads_place
+                        || matches!(node.kind, HirKind::Change { .. } | HirKind::Take { .. })
+                    {
+                        let mut place =
+                            if matches!(node.kind, HirKind::Change { .. } | HirKind::Take { .. }) {
+                                node.children[0]
+                            } else {
+                                expression
+                            };
+                        loop {
+                            place = self.module.ungroup(place);
+                            let step = &self.module.nodes()[place.0];
+                            match step.kind {
+                                HirKind::Index => pending.push(step.children[1]),
+                                HirKind::Projection { .. } | HirKind::TupleProjection { .. } => {}
+                                _ => break,
+                            }
+                            place = step.children[0];
+                        }
+                    } else {
+                        pending.extend(node.children.iter().rev().copied());
                     }
                 }
             }
-            if !takes && matches!(self.module.nodes()[value.0].kind, HirKind::Name(_)) {
-                if let Some(Resolution::Definition(local)) = self.resolved.references[value.0] {
-                    reads.entry(local.0).or_insert(span);
+            if change {
+                if let Some(place) = self.loan_place(self.module.nodes()[value.0].children[0]) {
+                    changes.push((place, span));
+                }
+            } else if !takes {
+                if let Some(place) = self.loan_place(value) {
+                    read_places.push((place, span));
                 }
             }
         }
@@ -452,7 +592,7 @@ impl Checker<'_> {
                 );
                 wrong |= mismatch;
                 if !mismatch {
-                    wrong |= self.check_take_argument(def, *at, value);
+                    wrong |= self.check_argument_mode(def, *at, value);
                     if constructor {
                         wrong |= self.check_read_owned_move(value, false);
                     }
@@ -463,10 +603,16 @@ impl Checker<'_> {
         if !wrong {
             wrong = self.check_call_loans(
                 def,
-                node.children[1..]
-                    .iter()
-                    .copied()
-                    .zip(parameters.iter().flatten().copied()),
+                self.result.method_callees[node.children[0].0]
+                    .is_some()
+                    .then(|| (self.module.nodes()[node.children[0].0].children[0], 0))
+                    .into_iter()
+                    .chain(
+                        node.children[1..]
+                            .iter()
+                            .copied()
+                            .zip(parameters.iter().flatten().copied()),
+                    ),
             );
         }
         self.result.calls[id.0] = Some(def);

@@ -527,6 +527,20 @@ impl Emitter<'_> {
     ) {
         let operand = value;
         let (_, value) = self.operand(body, operand);
+        let (current_type, pointer) = self.mutable_place_address(body, receiver, path);
+        if self.mir.needs_drop(current_type) {
+            self.clear_owner(current_type, operand);
+            self.adjust_owner_at(current_type, &pointer, "release");
+        }
+        self.line(format!("store {} {value}, ptr {pointer}", ty(current_type)));
+    }
+
+    fn mutable_place_address(
+        &mut self,
+        body: &Body,
+        receiver: Place,
+        path: &[PlaceProjection],
+    ) -> (Type, String) {
         let mut current_type = body.locals[receiver.0 .0].ty;
         let mut pointer = format!("%p{}", receiver.0 .0);
         for step in path {
@@ -561,11 +575,7 @@ impl Emitter<'_> {
             pointer = self.array_slot(&handle, &index, &llvm);
             current_type = element_type;
         }
-        if self.mir.needs_drop(current_type) {
-            self.clear_owner(current_type, operand);
-            self.adjust_owner_at(current_type, &pointer, "release");
-        }
-        self.line(format!("store {} {value}, ptr {pointer}", ty(current_type)));
+        (current_type, pointer)
     }
 
     fn array_slot(&mut self, handle: &str, index: &str, llvm: &str) -> String {
@@ -954,7 +964,9 @@ impl Emitter<'_> {
             .iter()
             .enumerate()
             .map(|(id, &type_)| {
-                if type_.aggregate().is_some() {
+                if signature.change_parameters.contains(&id) {
+                    format!("ptr %arg{id}")
+                } else if type_.aggregate().is_some() {
                     format!("ptr readonly %arg{id}")
                 } else {
                     format!("{} %arg{id}", ty(type_))
@@ -1018,8 +1030,22 @@ impl Emitter<'_> {
                 self.line(format!("%enum.tmp.{} = alloca %nova_enum_{}", id.0, id.0));
             }
         }
+        let change_references = body.change_references();
+        let change_parameters = signature
+            .change_parameters
+            .iter()
+            .map(|&index| (body.parameters[index], index))
+            .collect::<std::collections::BTreeMap<_, _>>();
         // All allocas are hoisted so a future cyclic CFG does not grow the stack.
         for (id, local) in body.locals.iter().enumerate() {
+            if let Some(index) = change_parameters.get(&LocalId(id)) {
+                self.line(format!("%p{id} = getelementptr i8, ptr %arg{index}, i64 0"));
+                continue;
+            }
+            if change_references.contains(&LocalId(id)) {
+                self.line(format!("%p{id} = alloca ptr"));
+                continue;
+            }
             self.line(format!("%p{id} = alloca {}", ty(local.ty)));
             if self.mir.needs_drop(local.ty) {
                 self.line(format!(
@@ -1038,8 +1064,9 @@ impl Emitter<'_> {
             }) = &block.terminator
             {
                 for (index, _) in arguments.iter().enumerate() {
-                    let t = self.mir.callees[callee.0].parameters[index];
-                    if t.aggregate().is_some() {
+                    let signature = &self.mir.callees[callee.0];
+                    let t = signature.parameters[index];
+                    if t.aggregate().is_some() && !signature.change_parameters.contains(&index) {
                         self.line(format!("%call.{bb}.{index} = alloca {}", ty(t)));
                     }
                 }
@@ -1063,6 +1090,9 @@ impl Emitter<'_> {
             .owned_argument_transfers(signature)
             .collect::<std::collections::BTreeSet<_>>();
         for (id, parameter) in body.parameters.iter().enumerate() {
+            if signature.change_parameters.contains(&id) {
+                continue;
+            }
             if signature.parameters[id].aggregate().is_some() {
                 let t = ty(signature.parameters[id]);
                 let v = self.instruction(format!("load {t}, ptr %arg{id}"));
@@ -1229,6 +1259,11 @@ impl Emitter<'_> {
                     }
                     Rvalue::UpdateIndexedPlace(receiver, path, value) => {
                         self.update_indexed_place(body, *receiver, path, value);
+                        None
+                    }
+                    Rvalue::BorrowChange(receiver, path) => {
+                        let (_, pointer) = self.mutable_place_address(body, *receiver, path);
+                        self.line(format!("store ptr {pointer}, ptr %p{}", destination.0));
                         None
                     }
                     Rvalue::BorrowArray(owner) | Rvalue::BorrowArrayMut(owner) => {
@@ -1691,7 +1726,19 @@ impl Emitter<'_> {
                     let callee_ = &self.mir.callees[callee.0];
                     let args = arguments
                         .iter()
-                        .map(|arg| self.operand(body, arg))
+                        .enumerate()
+                        .map(|(index, arg)| {
+                            if callee_.change_parameters.contains(&index) {
+                                let Operand::Place(place) = arg else {
+                                    unreachable!("validated change argument")
+                                };
+                                let pointer =
+                                    self.instruction(format!("load ptr, ptr %p{}", place.0 .0));
+                                (callee_.parameters[index], pointer)
+                            } else {
+                                self.operand(body, arg)
+                            }
+                        })
                         .collect::<Vec<_>>();
                     for index in self.mir.owned_argument_transfers(callee_) {
                         let Operand::Place(place) = arguments[index] else {
@@ -1724,7 +1771,9 @@ impl Emitter<'_> {
                             arguments.push(format!("ptr %p{}", destination.0));
                         }
                         for (index, (type_, value)) in args.iter().enumerate() {
-                            if type_.aggregate().is_some() {
+                            if callee_.change_parameters.contains(&index) {
+                                arguments.push(format!("ptr {value}"));
+                            } else if type_.aggregate().is_some() {
                                 self.line(format!(
                                     "store {} {value}, ptr %call.{bb}.{index}",
                                     ty(*type_)

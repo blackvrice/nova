@@ -786,6 +786,7 @@ fn p18_default_source_metadata_and_external_ast_are_checked() {
                 NodeKind::Parameter {
                     name: span((0, 1)),
                     take: None,
+                    change: None,
                 },
                 span((0, text.len())),
                 vec![ty, default],

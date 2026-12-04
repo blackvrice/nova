@@ -1015,6 +1015,62 @@ func main(){
 
 #[test]
 #[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn change_arguments_update_caller_storage_in_source_order() {
+    let source = r#"
+struct Row{var values:Array<int>;var label:string}
+struct Table{var rows:Array<Row>;var count:int}
+func position()->int{print("index");return 0}
+func amount()->int{print("amount");return 5}
+func next_position(change index:int)->int{index=1;return 1}
+func adjust(change n:int)->int{n=n+1;return 9}
+func bump(change n:int,by:int=1){n=n+by}
+func reset(change xs:Array<int>){xs=[7,8]}
+func update(change left:int,change right:int){bump(change left,2);bump(change right)}
+func rename(change s:string,n:int){s="value{n}"}
+func main(){
+    var table=Table([Row([2,3],"value{0}")],0)
+    let snapshot=table.rows.clone()
+    bump(n:change table.rows[position()].values[0],by:amount())
+    update(change table.rows[0].values[1],change table.count)
+    var row=0
+    bump(change table.rows[row].values[next_position(change row)],3)
+    table.rows[0].values[0]=adjust(change table.count)
+    rename(change table.rows[0].label,table.count)
+    var data=[4]
+    reset(change data)
+    print("{table.rows[0].values[0]}/{table.rows[0].values[1]}/{table.count}/{table.rows[0].label}/{snapshot[0].values[0]}/{snapshot[0].label}/{data[1]}")
+}
+"#;
+    let invalid = r#"
+func position()->int{print("index");return -1}
+func amount()->int{print("amount");return 5}
+func bump(change n:int,by:int){n=n+by}
+func main(){var a=[2];bump(change a[position()],amount())}
+"#;
+    for profile in ["debug", "release"] {
+        let result = program_profile(source, profile);
+        assert!(result.status.success(), "{result:?}");
+        assert_eq!(result.stdout, b"index\namount\n9/8/2/value2/2/value0/8\n");
+        assert!(result.stderr.is_empty());
+
+        let result = program_profile(invalid, profile);
+        assert_eq!(result.status.code(), Some(1), "{result:?}");
+        assert_eq!(result.stdout, b"index\n");
+        let target = "a[position()]";
+        let start = invalid.find(target).unwrap();
+        let end = start + target.len();
+        let stderr = String::from_utf8(result.stderr).unwrap();
+        assert!(
+            stderr.contains(&format!(
+                "Nova panic: Array index out of bounds at file#0:{start}..{end}"
+            )),
+            "{stderr}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
 fn integer_range_patterns_run_at_inclusive_bounds() {
     for profile in ["debug", "release"] {
         let result = program_profile(

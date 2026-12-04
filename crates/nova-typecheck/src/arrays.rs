@@ -330,10 +330,6 @@ impl Checker<'_> {
             self.report_partial_move(place);
             return true;
         }
-        // A Read string parameter has its own retained reference for the call.
-        if ty == Type::String {
-            return false;
-        }
         let place = self.module.ungroup(value);
         let Some(nova_resolve::Resolution::Definition(owner)) = self.resolved.references[place.0]
         else {
@@ -348,6 +344,15 @@ impl Checker<'_> {
             self.module.nodes()[parameter.0].kind,
             HirKind::Parameter { take: None, .. }
         ) {
+            return false;
+        }
+        // A Read string parameter has its own retained reference for the call.
+        if ty == Type::String
+            && matches!(
+                self.module.nodes()[parameter.0].kind,
+                HirKind::Parameter { change: None, .. }
+            )
+        {
             return false;
         }
         let (code, message) = if returning {
@@ -387,20 +392,19 @@ impl Checker<'_> {
         if pending.len() == 1 {
             return;
         }
-        let Some(nova_resolve::Resolution::Definition(owner)) =
-            self.resolved.references[receiver.0]
-        else {
+        let Some(destination) = self.loan_place(target) else {
             return;
         };
-        if !self.resolved.definitions[owner.0].mutable {
+        if !self.resolved.definitions[destination.root.0].mutable {
             return;
         }
         let origin = self.module.nodes()[target.0].span;
         while let Some(expression) = pending.pop() {
             let node = &self.module.nodes()[expression.0];
             if let Some(place) = self.ownership_write_place(expression) {
-                if self.resolved.references[place.0]
-                    == Some(nova_resolve::Resolution::Definition(owner))
+                if self
+                    .loan_place(place)
+                    .is_some_and(|place| destination.overlaps(&place))
                 {
                     self.report(
                         4201,
@@ -418,7 +422,9 @@ impl Checker<'_> {
     pub(super) fn ownership_write_place(&self, expression: HirId) -> Option<HirId> {
         let node = &self.module.nodes()[expression.0];
         match node.kind {
-            HirKind::Take { .. } => Some(self.module.ungroup(node.children[0])),
+            HirKind::Take { .. } | HirKind::Change { .. } => {
+                Some(self.module.ungroup(node.children[0]))
+            }
             HirKind::Call
                 if self.result.array_methods[node.children[0].0].is_some_and(|method| {
                     method.mutates()

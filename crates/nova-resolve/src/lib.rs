@@ -567,6 +567,16 @@ pub fn resolve(module: &Module) -> Resolved {
                         name_span,
                         parameter,
                     );
+                    if matches!(
+                        module.nodes()[parameter.0].kind,
+                        HirKind::Parameter {
+                            change: Some(_),
+                            ..
+                        }
+                    ) {
+                        let id = result.declaration_ids[parameter.0].expect("declared parameter");
+                        result.definitions[id.0].mutable = true;
+                    }
                     result.node_scopes[parameter.0] = Some(function_scope);
                 }
             }

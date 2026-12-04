@@ -451,8 +451,7 @@ fn unsupported_stage_features_are_not_silently_accepted() {
         "use std",
         "let x=1",
         "func f<T>() {}",
-        // P18 accepts constant-expression defaults; dedicated tests cover them below.
-        "func f(change x: int) {}",
+        "func f(change take x: int) {}",
     ] {
         let (_, _, parsed) = run(source);
         assert!(

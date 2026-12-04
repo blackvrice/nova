@@ -567,6 +567,7 @@ impl Checker<'_> {
         let target = id;
         let mut path = vec![];
         loop {
+            id = self.module.ungroup(id);
             let node = &self.module.nodes()[id.0];
             match node.kind {
                 HirKind::Index => {

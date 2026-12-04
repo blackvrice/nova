@@ -34,6 +34,7 @@ pub struct Callee {
     pub name: String,
     pub parameters: Vec<Type>,
     pub take_parameters: Vec<usize>,
+    pub change_parameters: Vec<usize>,
     pub return_type: Type,
     pub builtin_print: bool,
 }
@@ -161,6 +162,8 @@ pub enum Rvalue {
     ArrayUpdatePath(Place, Vec<(Operand, SourceInfo)>, Operand),
     /// Replace a leaf below at least one field and one array index.
     UpdateIndexedPlace(Place, Vec<PlaceProjection>, Operand),
+    /// Materialize a mutable place address for an upcoming call.
+    BorrowChange(Place, Vec<PlaceProjection>),
     BorrowArray(Place),
     BorrowArrayMut(Place),
     WriteSpan(Place, Operand, Operand),
@@ -267,6 +270,18 @@ pub struct Body {
     pub locals: Vec<Local>,
     pub blocks: Vec<BasicBlockData>,
     pub entry: BlockId,
+}
+impl Body {
+    pub fn change_references(&self) -> std::collections::BTreeSet<LocalId> {
+        self.blocks
+            .iter()
+            .flat_map(|block| &block.statements)
+            .filter_map(|statement| {
+                let StatementKind::Assign(place, value) = &statement.kind;
+                matches!(value, Rvalue::BorrowChange(..)).then_some(place.0)
+            })
+            .collect()
+    }
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct TryCertificate {
