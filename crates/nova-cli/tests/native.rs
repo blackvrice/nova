@@ -293,6 +293,14 @@ func main(){
     print("{previous[2][0]}/{rows[0][0]}")
     let detached=last(take rows)
     print("{value(detached)}")
+    var guarded=[[70],[71]]
+    match guarded.pop() {
+        Option::Some(rejected) if rejected[0]<0=>{print("unexpected guard")}
+        Option::Some(row) if row.length()==1=>{print("{row[0]}")}
+        Option::Some(_)=>{print("unexpected fallback")}
+        none=>{print("unexpected empty")}
+    }
+    print("{guarded[0][0]}")
 }"#;
     for profile in ["debug", "release"] {
         let result = program_profile(source, profile);
@@ -301,7 +309,10 @@ func main(){
             "{}",
             String::from_utf8_lossy(&result.stderr)
         );
-        assert_eq!(result.stdout, b"33/2\n22/1\n11/0\n-1/0\n33/44\n44\n");
+        assert_eq!(
+            result.stdout,
+            b"33/2\n22/1\n11/0\n-1/0\n33/44\n44\n71\n70\n"
+        );
         assert!(result.stderr.is_empty());
     }
 }

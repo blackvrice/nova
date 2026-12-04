@@ -922,6 +922,50 @@ fn array_option_construction_moves_the_payload_and_lowers_cleanup() {
 }
 
 #[test]
+fn mir_drops_owned_match_binders_on_guard_failure_and_scope_exit() {
+    let root = directory();
+    let path = root.join("match-drop.nova");
+    std::fs::write(&path,
+        "func f(){var a=[[1]];match a.pop(){Option::Some(row) if row[0]<0=>{};Option::Some(row)=>{};none=>{}} a.reserve(1)}",
+    ).unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_nova"))
+        .arg("mir")
+        .arg(path)
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    let mir = String::from_utf8(result.stdout).unwrap();
+    let blocks: Vec<_> = mir.split("\n  bb").collect();
+    let condition = blocks
+        .iter()
+        .find(|block| block.contains("Binary(Less"))
+        .unwrap();
+    let failed = condition
+        .split_once("else_block: BlockId(")
+        .unwrap()
+        .1
+        .split_once(')')
+        .unwrap()
+        .0;
+    let cleanup = blocks
+        .iter()
+        .find(|block| block.starts_with(&format!("{failed}:")))
+        .unwrap();
+    assert!(
+        cleanup.contains("DropArray(") && cleanup.contains("kind: Goto"),
+        "{mir}"
+    );
+    let join = blocks
+        .iter()
+        .find(|block| block.contains("ArrayReserve("))
+        .unwrap();
+    assert!(
+        join.find("DropOption(").unwrap() < join.find("ArrayReserve(").unwrap(),
+        "{mir}"
+    );
+}
+
+#[test]
 fn array_clone_keeps_the_source_initialized_and_checks_arity() {
     let root = directory();
     let path = root.join("clone.nova");

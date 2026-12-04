@@ -639,11 +639,15 @@ enum Work {
         condition: BlockId,
         exit: BlockId,
     },
-    Match(HirId),
+    Match {
+        id: HirId,
+        owner_base: usize,
+    },
     GuardBranch {
         arm: HirId,
         join: BlockId,
         failure: BlockId,
+        owner_base: usize,
     },
     ArmEntry {
         failure: Option<BlockId>,
@@ -656,10 +660,12 @@ enum Work {
     ArmDone {
         arm: HirId,
         join: BlockId,
+        owner_base: usize,
     },
     MatchDone {
         id: HirId,
         join: BlockId,
+        owner_base: usize,
     },
     If(HirId),
     AfterThen {
@@ -1040,7 +1046,10 @@ impl Builder<'_> {
                             }
                         }
                         HirKind::Match { .. } => {
-                            work.push(Work::Match(id));
+                            work.push(Work::Match {
+                                id,
+                                owner_base: self.scoped_owners.len(),
+                            });
                             work.push(Work::Expression(node.children[0]));
                         }
                         HirKind::If => {
@@ -1116,11 +1125,21 @@ impl Builder<'_> {
                     }
                     self.scoped_owners.truncate(owner_base);
                 }
-                Work::Match(id) => {
+                Work::Match { id, owner_base } => {
                     let node = &self.hir.nodes()[id.0];
                     let expression = node.children[0];
                     let snapshot = Place(self.local(expression, None)?);
-                    self.assign(snapshot, Rvalue::Use(self.value(expression)?), expression)?;
+                    let operand = self.value(expression)?;
+                    let value = match operand {
+                        Operand::Place(source)
+                            if owns_array(self.body.locals[source.0 .0].ty, &self.checked.sums)
+                                && self.body.locals[source.0 .0].definition.is_none() =>
+                        {
+                            Rvalue::Take(source)
+                        }
+                        _ => Rvalue::Use(operand),
+                    };
+                    self.assign(snapshot, value, expression)?;
                     let join = self.block();
                     if self.checked.nested_matches.contains(&id.0) {
                         self.has_nested_match = true;
@@ -1144,7 +1163,11 @@ impl Builder<'_> {
                         self.nested_sinks
                             .push(self.current.ok_or(LoweringError::InvalidAnalysis)?);
                         self.end(TerminatorKind::Unreachable, id)?;
-                        work.push(Work::MatchDone { id, join });
+                        work.push(Work::MatchDone {
+                            id,
+                            join,
+                            owner_base,
+                        });
                         work.extend(entries.into_iter().rev());
                         continue;
                     }
@@ -1174,7 +1197,11 @@ impl Builder<'_> {
                         },
                         id,
                     )?;
-                    work.push(Work::MatchDone { id, join });
+                    work.push(Work::MatchDone {
+                        id,
+                        join,
+                        owner_base,
+                    });
                     work.extend(entries.into_iter().rev());
                 }
                 Work::ArmEntry {
@@ -1186,6 +1213,7 @@ impl Builder<'_> {
                     components,
                 } => {
                     self.current = Some(block);
+                    let owner_base = self.scoped_owners.len();
                     let pattern = self.hir.nodes()[arm.0].children[0];
                     if let Some(components) = components {
                         for (pattern, value) in components {
@@ -1221,10 +1249,15 @@ impl Builder<'_> {
                             arm,
                             join,
                             failure: failure.ok_or(LoweringError::InvalidAnalysis)?,
+                            owner_base,
                         });
                         work.push(Work::Expression(guard.condition));
                     } else {
-                        work.push(Work::ArmDone { arm, join });
+                        work.push(Work::ArmDone {
+                            arm,
+                            join,
+                            owner_base,
+                        });
                         work.push(Work::Statement(
                             *self.hir.nodes()[arm.0]
                                 .children
@@ -1233,32 +1266,64 @@ impl Builder<'_> {
                         ));
                     }
                 }
-                Work::GuardBranch { arm, join, failure } => {
+                Work::GuardBranch {
+                    arm,
+                    join,
+                    failure,
+                    owner_base,
+                } => {
                     let guard = self.checked.guards[arm.0].ok_or(LoweringError::InvalidAnalysis)?;
                     let body = self.block();
+                    let failed = if self.scoped_owners.len() == owner_base {
+                        failure
+                    } else {
+                        self.block()
+                    };
                     self.end(
                         TerminatorKind::Branch {
                             condition: self.value(guard.condition)?,
                             then_block: body,
-                            else_block: failure,
+                            else_block: failed,
                         },
                         guard.node,
                     )?;
+                    if failed != failure {
+                        self.current = Some(failed);
+                        self.drop_owners_since(owner_base, guard.node)?;
+                        self.end(TerminatorKind::Goto(failure), guard.node)?;
+                    }
                     self.current = Some(body);
-                    work.push(Work::ArmDone { arm, join });
+                    work.push(Work::ArmDone {
+                        arm,
+                        join,
+                        owner_base,
+                    });
                     work.push(Work::Statement(guard.body));
                 }
-                Work::ArmDone { arm, join } => {
+                Work::ArmDone {
+                    arm,
+                    join,
+                    owner_base,
+                } => {
                     if self.current.is_some() {
+                        self.drop_owners_since(owner_base, arm)?;
                         self.match_falls.insert(join.0);
                         self.end(TerminatorKind::Goto(join), arm)?;
                     }
+                    self.scoped_owners.truncate(owner_base);
                 }
-                Work::MatchDone { id, join } => {
+                Work::MatchDone {
+                    id,
+                    join,
+                    owner_base,
+                } => {
                     self.current = Some(join);
-                    if !self.match_falls.remove(&join.0) {
+                    if self.match_falls.remove(&join.0) {
+                        self.drop_owners_since(owner_base, id)?;
+                    } else {
                         self.end(TerminatorKind::Unreachable, id)?;
                     }
+                    self.scoped_owners.truncate(owner_base);
                 }
                 Work::Destructuring(id) => {
                     let plan = self.checked.destructuring_bindings[id.0]
