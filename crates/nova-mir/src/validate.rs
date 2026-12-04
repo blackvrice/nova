@@ -603,7 +603,9 @@ impl Validator<'_> {
             Some(Type::Array(element)) => self.module.array_element(element),
             _ => None,
         }
-        .filter(|ty| ty.is_copy_value() || matches!(ty, Type::Array(_)));
+        .filter(|ty| {
+            nova_types::is_copy_value(*ty, &self.module.structs) || matches!(ty, Type::Array(_))
+        });
         if element.is_none() {
             self.report(Violation::InvalidType);
         }
@@ -660,7 +662,7 @@ impl Validator<'_> {
                     _ => None,
                 };
                 if !element.is_some_and(|element| {
-                    element.is_copy_value()
+                    nova_types::is_copy_value(element, &self.module.structs)
                         && self.module.sums.get(option).is_some_and(|key| {
                             key.family == nova_types::SumFamily::Option
                                 && key.arguments == [element]
@@ -690,7 +692,10 @@ impl Validator<'_> {
                     Some(Type::Array(element)) => self.module.array_element(element),
                     _ => None,
                 }
-                .filter(|ty| ty.is_copy_value() || matches!(ty, Type::Array(_)));
+                .filter(|ty| {
+                    nova_types::is_copy_value(*ty, &self.module.structs)
+                        || matches!(ty, Type::Array(_))
+                });
                 if element.is_none() {
                     self.report(Violation::InvalidType);
                 }

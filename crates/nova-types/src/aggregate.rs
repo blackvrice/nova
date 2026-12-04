@@ -29,9 +29,43 @@ pub struct StructShape {
     pub layout: Option<StructLayout>,
 }
 pub type StructRegistry = BTreeMap<StructId, StructShape>;
+
+/// Copy depends on the fields of aggregate values, including every variant of
+/// an enum. The registry stores the flattened fields of enum variants.
+pub fn is_copy_value(ty: Type, types: &StructRegistry) -> bool {
+    let Some(root) = ty.aggregate() else {
+        return ty.is_copy_value();
+    };
+    let mut pending = vec![root];
+    let mut visited = std::collections::BTreeSet::new();
+    while let Some(id) = pending.pop() {
+        if !visited.insert(id) {
+            continue;
+        }
+        let Some(shape) = types.get(&id) else {
+            return false;
+        };
+        for field in &shape.fields {
+            if let Some(id) = field.ty.aggregate() {
+                pending.push(id);
+            } else if !field.ty.is_copy_value() {
+                return false;
+            }
+        }
+    }
+    true
+}
 /// Acyclic dependency order is established by the checker. Returns the field
 /// causing an invalid dependency or a resource limit; never unchecked arithmetic.
 pub fn layout(fields: &[StructField], types: &StructRegistry) -> Result<StructLayout, usize> {
+    layout_fields(fields, types, false)
+}
+
+pub(crate) fn layout_fields(
+    fields: &[StructField],
+    types: &StructRegistry,
+    allow_array: bool,
+) -> Result<StructLayout, usize> {
     if fields.len() > 1024 {
         return Err(1024);
     }
@@ -64,6 +98,8 @@ pub fn layout(fields: &[StructField], types: &StructRegistry) -> Result<StructLa
             Type::Bool => (1, 1, 0, 0),
             Type::Char | Type::Float32 => (4, 4, 0, 0),
             Type::Float64 => (8, 8, 0, 0),
+            // The private x64 Array ABI stores a handle, length and capacity.
+            Type::Array(_) if allow_array => (24, 8, 0, 0),
             t if t.integer().is_some() => {
                 let n = t.integer().ok_or(index)?.bits() as usize / 8;
                 (n, n, 0, 0)

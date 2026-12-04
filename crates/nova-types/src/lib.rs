@@ -1,8 +1,8 @@
 //! P02 Stage A semantic types. No LLVM or target host type dependency.
 mod aggregate;
 pub use aggregate::{
-    layout as struct_layout, FieldId, StructField, StructId, StructLayout, StructRegistry,
-    StructShape,
+    is_copy_value, layout as struct_layout, FieldId, StructField, StructId, StructLayout,
+    StructRegistry, StructShape,
 };
 mod enumeration;
 pub use enumeration::{
@@ -56,10 +56,8 @@ impl Type {
     pub const fn numeric(self) -> bool {
         self.integer().is_some() || self.float().is_some()
     }
-    pub const fn is_copy_value(self) -> bool {
-        self.numeric()
-            || matches!(self, Self::Unit | Self::Bool | Self::Char)
-            || self.aggregate().is_some()
+    const fn is_copy_value(self) -> bool {
+        self.numeric() || matches!(self, Self::Unit | Self::Bool | Self::Char)
     }
     pub fn widens_to(self, dest: Self) -> bool {
         if let (Some(source), Some(dest)) = (self.integer(), dest.integer()) {

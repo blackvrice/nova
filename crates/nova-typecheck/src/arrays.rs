@@ -92,7 +92,7 @@ impl Checker<'_> {
                 None,
             );
             false
-        } else if !self.ty(element).is_copy_value()
+        } else if !nova_types::is_copy_value(self.ty(element), &self.result.structs)
             && !(nested && matches!(method, ArrayMethod::Push | ArrayMethod::Reserve))
         {
             self.report(
@@ -388,7 +388,7 @@ impl Checker<'_> {
         let element = match base_type {
             Type::Array(element) => {
                 let ty = self.ty(element);
-                if ty.is_copy_value()
+                if nova_types::is_copy_value(ty, &self.result.structs)
                     || (matches!(ty, Type::Array(_)) && self.nested_read_indices.contains(&id.0))
                 {
                     ty
