@@ -387,6 +387,31 @@ impl Emitter<'_> {
         }
     }
 
+    fn take_payload(
+        &mut self,
+        root: Place,
+        path: &[(nova_types::VariantId, usize)],
+        destination: LocalId,
+        value_type: Type,
+    ) {
+        let mut pointer = format!("%p{}", root.0 .0);
+        for (variant, index) in path {
+            let enumeration = ty(Type::Enum(variant.enumeration));
+            let storage = self.instruction(format!(
+                "getelementptr {enumeration}, ptr {pointer}, i32 0, i32 1"
+            ));
+            pointer = self.instruction(format!(
+                "getelementptr %nova_variant_{}_{}, ptr {storage}, i32 0, i32 {index}",
+                variant.enumeration.0, variant.index
+            ));
+        }
+        let llvm = ty(value_type);
+        let value = self.instruction(format!("load {llvm}, ptr {pointer}"));
+        self.line(format!("store {llvm} zeroinitializer, ptr {pointer}"));
+        self.release_owner_local(value_type, destination.0);
+        self.line(format!("store {llvm} {value}, ptr %p{}", destination.0));
+    }
+
     fn release_array_local(&mut self, local: usize) {
         let value = self.instruction(format!("load %Array, ptr %p{local}"));
         let handle = self.instruction(format!("extractvalue %Array {value}, 0"));
@@ -1206,6 +1231,10 @@ impl Emitter<'_> {
                         let ft = self.mir.enums[&v.enumeration].variants[v.index].fields[*at].ty;
                         let value = self.instruction(format!("load {}, ptr {field}", ty(ft)));
                         Some((ft, value))
+                    }
+                    Rvalue::TakePayload(root, path) => {
+                        self.take_payload(*root, path, *destination, body.locals[destination.0].ty);
+                        None
                     }
                     Rvalue::Aggregate(id, fields) => {
                         let mut v = String::from("zeroinitializer");

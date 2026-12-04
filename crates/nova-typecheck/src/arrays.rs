@@ -357,6 +357,15 @@ impl Checker<'_> {
         else {
             return false;
         };
+        if self.guard_read_only.contains(&owner.0) {
+            self.report(
+                4201,
+                self.module.nodes()[value.0].span,
+                "cannot move this binding before the match guard succeeds",
+                self.resolved.definitions[owner.0].span,
+            );
+            return true;
+        }
         let nova_resolve::DefinitionKind::Parameter(parameter) =
             self.resolved.definitions[owner.0].kind
         else {
@@ -438,6 +447,14 @@ impl Checker<'_> {
         let node = &self.module.nodes()[expression.0];
         match node.kind {
             HirKind::Take { .. } | HirKind::Change { .. } => {
+                Some(self.module.ungroup(node.children[0]))
+            }
+            HirKind::Try { .. }
+                if nova_types::has_user_drop(
+                    self.ty(self.result.type_table[node.children[0].0]),
+                    &self.result.structs,
+                ) =>
+            {
                 Some(self.module.ungroup(node.children[0]))
             }
             HirKind::Call => {

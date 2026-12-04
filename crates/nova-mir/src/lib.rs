@@ -151,6 +151,8 @@ pub enum PlaceProjection {
 pub enum Rvalue {
     Enum(nova_types::VariantId, Vec<Operand>),
     EnumPayload(Operand, nova_types::VariantId, usize),
+    /// Move a payload along proven active variants and clear its original slot.
+    TakePayload(Place, Vec<(nova_types::VariantId, usize)>),
     Use(Operand),
     Aggregate(StructId, Vec<Operand>),
     /// Construct an owning array, consuming Array operands in source order.

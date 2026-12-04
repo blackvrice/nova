@@ -87,6 +87,15 @@ cargo test -p nova-cli --offline --test cli user_drop
 cargo test -p nova-cli --offline --test native user_drop -- --ignored
 ```
 
+## `drop` 페이로드 이동
+
+`try`로 `Result`의 성공값을 꺼내거나 오류값을 반환할 때 페이로드 소유권을 옮긴다. 소비한 열거형의 패턴 바인딩과 구조 분해도 활성 페이로드를 옮긴다. 가드가 실패하면 다음 가드와 분기가 원래 값을 읽을 수 있으며, 가드가 성공하면 분기에 소유권이 넘어간다. Windows Debug와 Release에서 이동한 페이로드와 꺼내지 않은 페이로드가 각각 한 번씩 정리되는지 확인한다.
+
+```powershell
+cargo test -p nova-cli --offline --test cli drop_payload
+cargo test -p nova-cli --offline --test native drop_payload -- --ignored
+```
+
 ## Move 원소를 담은 배열
 
 배열이 소유권을 갖는 구조체·튜플·`Option`·`Result`를 담을 수 있다. 리터럴, 인덱스 대입, `push(take value)`로 원소를 옮기고 `pop()`으로 전체 원소를 꺼낸다. 전체 원소를 인덱스로 꺼내려 하면 `N1102`를 보고한다. 복제와 용량 증가를 거친 배열은 활성 페이로드의 소유권을 보존하며, 해제 시 초기화된 원소를 역순으로 정리한다.

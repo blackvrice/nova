@@ -130,6 +130,15 @@ impl Checker<'_> {
             self.module.nodes()[self.module.ungroup(scrutinee).0].kind,
             HirKind::Take { .. } | HirKind::Call
         );
+        let owns_value = consumes
+            || matches!(
+                self.module.nodes()[self.module.ungroup(scrutinee).0].kind,
+                HirKind::Try { .. } | HirKind::VariantPath { .. } | HirKind::None | HirKind::Tuple
+            );
+        let mut whole = root;
+        while self.module.nodes()[whole.0].kind == HirKind::PatternGroup {
+            whole = self.module.nodes()[whole.0].children[0];
+        }
         let restrict_fields = matches!(ty, Type::Struct(_) | Type::Tuple(_))
             || self.owned_projection(scrutinee).is_some();
         let mut work = vec![(root, ty, annotation, restrict_fields, false)];
@@ -150,8 +159,13 @@ impl Checker<'_> {
             let kind = match p.kind {
                 HirKind::Binder { name, .. } => {
                     if nova_types::has_user_drop(expected, &self.result.structs) {
-                        self.report(4103, p.span, "cannot extract a value with a user-defined drop block through a pattern", annotation);
-                        valid = false;
+                        if restrict_fields && pattern != whole {
+                            self.report(4103, p.span, "cannot bind an owned field in a product pattern; move the whole owner instead", annotation);
+                            valid = false;
+                        } else if !owns_value {
+                            self.report(4103, p.span, "use take on the whole owner before binding a value with a drop block", Some(self.module.nodes()[scrutinee.0].span));
+                            valid = false;
+                        }
                     } else if self.needs_drop(expected) {
                         if restrict_fields {
                             self.report(4103, p.span, "cannot bind an owned field in a product pattern; move the whole owner instead", annotation);

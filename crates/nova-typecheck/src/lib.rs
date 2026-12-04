@@ -225,6 +225,7 @@ impl fmt::Display for CheckError {
 impl std::error::Error for CheckError {}
 
 struct Checker<'a> {
+    guard_read_only: std::collections::BTreeSet<usize>,
     invalid_nested_matches: std::collections::BTreeSet<usize>,
     method_heads: std::collections::BTreeSet<usize>,
     parameter_indices:
@@ -269,6 +270,8 @@ enum Work {
     AssignmentValue(HirId, Context),
     MatchArms(HirId, Context),
     GuardCoverage(HirId, usize),
+    Guard(HirId, HirId, Context),
+    EndGuard,
     MethodArguments(HirId, Context),
     Peer {
         literal: HirId,
@@ -470,6 +473,7 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
                 flags
             });
     let mut checker = Checker {
+        guard_read_only: Default::default(),
         invalid_nested_matches: Default::default(),
         method_heads: module
             .nodes()
@@ -947,6 +951,25 @@ impl Checker<'_> {
                     }
                     continue;
                 }
+                Work::Guard(guard, pattern, context) => {
+                    let mut patterns = vec![pattern];
+                    while let Some(component) = patterns.pop() {
+                        if let Some(def) = self.resolved.declaration_ids[component.0] {
+                            let ty = self.ty(self.result.definition_types[def.0]);
+                            if nova_types::has_user_drop(ty, &self.result.structs) {
+                                self.guard_read_only.insert(def.0);
+                            }
+                        }
+                        patterns.extend(self.module.nodes()[component.0].children.iter().copied());
+                    }
+                    pending.push(Work::EndGuard);
+                    pending.push(Work::Enter(guard, context));
+                    continue;
+                }
+                Work::EndGuard => {
+                    self.guard_read_only.clear();
+                    continue;
+                }
                 Work::MatchArms(id, cx) => {
                     self.prepare_match(id);
                     let clean = Context {
@@ -984,7 +1007,7 @@ impl Checker<'_> {
                                     body: node.children[2],
                                     keyword,
                                 });
-                                pending.push(Work::Enter(guard, clean));
+                                pending.push(Work::Guard(guard, node.children[0], clean));
                             }
                         }
                     }
@@ -1633,16 +1656,6 @@ impl Checker<'_> {
                     self.set(id, Type::Error);
                     return;
                 }
-                if nova_types::has_user_drop(source, &self.result.structs) {
-                    self.report(
-                        1102,
-                        *keyword,
-                        "try cannot extract payloads with a user-defined drop block",
-                        None,
-                    );
-                    self.set(id, Type::Error);
-                    return;
-                }
                 let source_key = match source {
                     Type::Enum(e) => self
                         .result
@@ -1655,6 +1668,12 @@ impl Checker<'_> {
                 if source_key.is_some() {
                     if let Some(place) = self.owned_projection(operand) {
                         self.report_partial_move(place);
+                        self.set(id, Type::Error);
+                        return;
+                    }
+                    if nova_types::has_user_drop(source, &self.result.structs)
+                        && self.check_read_owned_move(operand, false)
+                    {
                         self.set(id, Type::Error);
                         return;
                     }

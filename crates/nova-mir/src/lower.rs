@@ -141,6 +141,14 @@ pub fn lower(
         .filter_map(|(index, node)| {
             let place = match node.kind {
                 HirKind::Take { .. } | HirKind::Change { .. } => Some(node.children[0]),
+                HirKind::Try { .. }
+                    if checked
+                        .types
+                        .get(checked.type_table[node.children[0].0])
+                        .is_some_and(|ty| nova_types::has_user_drop(ty, &checked.structs)) =>
+                {
+                    Some(node.children[0])
+                }
                 HirKind::Call => method_receiver(hir, resolved, checked, node.children[0])
                     .and_then(|(receiver, mode)| (mode != PassingMode::Read).then_some(receiver)),
                 _ => None,
@@ -631,6 +639,17 @@ pub fn lower(
     }
 }
 
+struct PatternComponents {
+    values: BTreeMap<usize, Place>,
+    payloads: BTreeMap<LocalId, (Place, nova_types::VariantId, usize)>,
+}
+
+struct PatternMove {
+    binder: HirId,
+    destination: Place,
+    value: Rvalue,
+}
+
 enum Work {
     RangeStart(HirId),
     RangeEnd {
@@ -698,6 +717,7 @@ enum Work {
         join: BlockId,
         failure: BlockId,
         owner_base: usize,
+        moves: Vec<PatternMove>,
     },
     ArmEntry {
         failure: Option<BlockId>,
@@ -705,7 +725,7 @@ enum Work {
         block: BlockId,
         snapshot: Place,
         join: BlockId,
-        components: Option<BTreeMap<usize, Place>>,
+        components: Option<PatternComponents>,
     },
     ArmDone {
         arm: HirId,
@@ -777,24 +797,32 @@ impl Builder<'_> {
         snapshot: Place,
         failure: BlockId,
         discard_wildcards: bool,
-    ) -> Result<BTreeMap<usize, Place>, LoweringError> {
+    ) -> Result<PatternComponents, LoweringError> {
         enum Step {
             Test(HirId, Place),
             Project(HirId, Rvalue),
         }
         use nova_typecheck::RecursivePatternKind as Kind;
         let mut work = vec![Step::Test(root, snapshot)];
-        let mut components = BTreeMap::new();
+        let mut components = PatternComponents {
+            values: BTreeMap::new(),
+            payloads: BTreeMap::new(),
+        };
         while let Some(step) = work.pop() {
             let (id, value) = match step {
                 Step::Project(id, rvalue) => {
                     let value = Place(self.local(id, None)?);
+                    if let Rvalue::EnumPayload(Operand::Place(parent), variant, index) = &rvalue {
+                        components
+                            .payloads
+                            .insert(value.0, (*parent, *variant, *index));
+                    }
                     self.assign(value, rvalue, id)?;
                     (id, value)
                 }
                 Step::Test(id, value) => (id, value),
             };
-            components.insert(id.0, value);
+            components.values.insert(id.0, value);
             let p = self.checked.recursive_patterns[id.0]
                 .as_ref()
                 .ok_or(LoweringError::InvalidAnalysis)?;
@@ -950,6 +978,55 @@ impl Builder<'_> {
             }
         }
         Ok(components)
+    }
+
+    fn bind_pattern_components(
+        &mut self,
+        components: PatternComponents,
+        snapshot: Place,
+        guarded: bool,
+    ) -> Result<Vec<PatternMove>, LoweringError> {
+        let mut moves = vec![];
+        for (pattern, component) in components.values {
+            let Some(def) = self.resolved.declaration_ids[pattern] else {
+                continue;
+            };
+            let binder = HirId(pattern);
+            let local = self.local(binder, Some(def))?;
+            let destination = Place(local);
+            self.declarations.insert(def.0, local);
+            if nova_types::has_user_drop(self.body.locals[local.0].ty, &self.checked.structs) {
+                let mut path = vec![];
+                let mut place = component;
+                while place != snapshot {
+                    let &(parent, variant, index) = components
+                        .payloads
+                        .get(&place.0)
+                        .ok_or(LoweringError::InvalidAnalysis)?;
+                    path.push((variant, index));
+                    place = parent;
+                }
+                path.reverse();
+                let value = if path.is_empty() {
+                    Rvalue::Take(snapshot)
+                } else {
+                    Rvalue::TakePayload(snapshot, path)
+                };
+                if guarded {
+                    self.assign(destination, Rvalue::Use(Operand::Place(component)), binder)?;
+                    moves.push(PatternMove {
+                        binder,
+                        destination,
+                        value,
+                    });
+                } else {
+                    self.assign(destination, value, binder)?;
+                }
+            } else {
+                self.assign(destination, Rvalue::Use(Operand::Place(component)), binder)?;
+            }
+        }
+        Ok(moves)
     }
     fn block(&mut self) -> BlockId {
         let id = BlockId(self.body.blocks.len());
@@ -1333,19 +1410,11 @@ impl Builder<'_> {
                     self.current = Some(block);
                     let owner_base = self.scoped_owners.len();
                     let pattern = self.hir.nodes()[arm.0].children[0];
+                    let guard = self.checked.guards[arm.0];
+                    let mut moves = vec![];
                     if let Some(components) = components {
-                        for (pattern, value) in components {
-                            if let Some(def) = self.resolved.declaration_ids[pattern] {
-                                let binder = HirId(pattern);
-                                let local = self.local(binder, Some(def))?;
-                                self.declarations.insert(def.0, local);
-                                self.assign(
-                                    Place(local),
-                                    Rvalue::Use(Operand::Place(value)),
-                                    binder,
-                                )?;
-                            }
-                        }
+                        moves =
+                            self.bind_pattern_components(components, snapshot, guard.is_some())?;
                     } else if let Some(nova_typecheck::MatchPattern::Variant(v)) =
                         self.checked.patterns[pattern.0]
                     {
@@ -1362,12 +1431,13 @@ impl Builder<'_> {
                             }
                         }
                     }
-                    if let Some(guard) = self.checked.guards[arm.0] {
+                    if let Some(guard) = guard {
                         work.push(Work::GuardBranch {
                             arm,
                             join,
                             failure: failure.ok_or(LoweringError::InvalidAnalysis)?,
                             owner_base,
+                            moves,
                         });
                         work.push(Work::Expression(guard.condition));
                     } else {
@@ -1389,6 +1459,7 @@ impl Builder<'_> {
                     join,
                     failure,
                     owner_base,
+                    moves,
                 } => {
                     let guard = self.checked.guards[arm.0].ok_or(LoweringError::InvalidAnalysis)?;
                     let body = self.block();
@@ -1411,6 +1482,9 @@ impl Builder<'_> {
                         self.end(TerminatorKind::Goto(failure), guard.node)?;
                     }
                     self.current = Some(body);
+                    for movement in moves {
+                        self.assign(movement.destination, movement.value, movement.binder)?;
+                    }
                     work.push(Work::ArmDone {
                         arm,
                         join,
@@ -1489,11 +1563,16 @@ impl Builder<'_> {
                         )
                         .ok_or(LoweringError::InvalidAnalysis)?;
                     let snapshot = self.temporary(ty, plan.initializer);
-                    self.assign(
-                        snapshot,
-                        Rvalue::Use(self.value(plan.initializer)?),
-                        plan.initializer,
-                    )?;
+                    let initializer = self.value(plan.initializer)?;
+                    let value = match initializer {
+                        Operand::Place(place)
+                            if self.body.locals[place.0 .0].definition.is_none() =>
+                        {
+                            self.storage_value(Operand::Place(place))
+                        }
+                        _ => Rvalue::Use(initializer),
+                    };
+                    self.assign(snapshot, value, plan.initializer)?;
                     let failure = self.block();
                     let components = self.pattern_test(plan.pattern, snapshot, failure, true)?;
                     let success = self.current;
@@ -1501,18 +1580,7 @@ impl Builder<'_> {
                     self.end(TerminatorKind::Unreachable, id)?;
                     self.nested_sinks.push(failure);
                     self.current = success;
-                    for (pattern, component) in components {
-                        if let Some(def) = self.resolved.declaration_ids[pattern] {
-                            let binder = HirId(pattern);
-                            let local = self.local(binder, Some(def))?;
-                            self.declarations.insert(def.0, local);
-                            self.assign(
-                                Place(local),
-                                Rvalue::Use(Operand::Place(component)),
-                                binder,
-                            )?;
-                        }
-                    }
+                    self.bind_pattern_components(components, snapshot, false)?;
                 }
                 Work::BorrowElementOwner {
                     receiver,
@@ -1735,7 +1803,17 @@ impl Builder<'_> {
                         }
                         HirKind::Try { .. } => {
                             work.push(Work::Try(id));
-                            work.push(Work::Expression(node.children[0]));
+                            let operand = node.children[0];
+                            let ty = self
+                                .checked
+                                .types
+                                .get(self.checked.type_table[operand.0])
+                                .ok_or(LoweringError::InvalidAnalysis)?;
+                            work.push(if nova_types::has_user_drop(ty, &self.checked.structs) {
+                                self.owner_expression(operand)
+                            } else {
+                                Work::Expression(operand)
+                            });
                         }
                         HirKind::Exists { .. } => {
                             self.has_exists = true;
@@ -1912,7 +1990,11 @@ impl Builder<'_> {
                     let success_type = source_key.arguments[0];
                     let error_type = source_key.arguments[1];
                     let snapshot = self.temporary(from, id);
-                    self.assign(snapshot, Rvalue::Use(self.value(node.children[0])?), id)?;
+                    self.assign(
+                        snapshot,
+                        self.storage_value(self.value(node.children[0])?),
+                        id,
+                    )?;
                     let dispatch = self.current.ok_or(LoweringError::InvalidAnalysis)?;
                     let snapshot_statement = self.body.blocks[dispatch.0]
                         .statements
@@ -1935,11 +2017,18 @@ impl Builder<'_> {
                     };
                     self.current = Some(error);
                     let error_value = self.temporary(error_type, id);
-                    self.assign(
-                        error_value,
-                        Rvalue::EnumPayload(Operand::Place(snapshot), variant(1), 0),
-                        id,
-                    )?;
+                    let payload = |index, ty| {
+                        if nova_types::has_user_drop(from, &self.checked.structs)
+                            && needs_drop(ty, self.checked)
+                        {
+                            Rvalue::TakePayload(snapshot, vec![(variant(index), 0)])
+                        } else {
+                            Rvalue::EnumPayload(Operand::Place(snapshot), variant(index), 0)
+                        }
+                    };
+                    let error_payload = payload(1, error_type);
+                    let success_payload = payload(0, success_type);
+                    self.assign(error_value, error_payload, id)?;
                     let result = self.temporary(to, id);
                     self.assign(
                         result,
@@ -1956,11 +2045,7 @@ impl Builder<'_> {
                     let error_body = self.body.blocks[error.0].clone();
                     self.current = Some(success);
                     let value = self.temporary(success_type, id);
-                    self.assign(
-                        value,
-                        Rvalue::EnumPayload(Operand::Place(snapshot), variant(0), 0),
-                        id,
-                    )?;
+                    self.assign(value, success_payload, id)?;
                     let success_read = self.body.blocks[success.0].statements[0].clone();
                     self.values[id.0] = Some(Operand::Place(value));
                     self.tries.push(TryCertificate {

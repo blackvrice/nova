@@ -1185,6 +1185,60 @@ func main(){
 
 #[test]
 #[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn drop_payloads_transfer_on_try_and_after_successful_guards() {
+    let source = r#"
+struct Item{let id:int;drop{print("drop{self.id}")}}
+enum Holder{Envelope(Option<Item>);Pair(Item,Item);Empty}
+enum Single{Held(Item)}
+func acquire(ok:bool)->Result<Item,Item>{
+    if ok{return Result::Success(Item(1))}
+    return Result::Error(Item(2))
+}
+func forward(ok:bool)->Result<int,Item>{
+    let before=Item(0)
+    let outcome=acquire(ok)
+    let item=try outcome
+    print("ok{item.id}")
+    return Result::Success(item.id)
+}
+func reject(item:Item)->bool{print("guard{item.id}");return false}
+func accept(item:Item)->bool{print("guard{item.id}");return true}
+func main(){
+    let success=forward(true)
+    print("success")
+    let failure=forward(false)
+    match take failure{
+        Result::Success(n)=>{print("unexpected{n}")},
+        Result::Error(item)=>{print("error{item.id}")}
+    }
+    let envelope=Holder::Envelope(Option::Some(Item(3)))
+    match take envelope{
+        Holder::Envelope(Option::Some(item)) if reject(item)=>{print("unexpected")},
+        Holder::Envelope(Option::Some(item)) if accept(item)=>{print("arm{item.id}")},
+        _=>{}
+    }
+    match Holder::Pair(Item(4),Item(5)){
+        Holder::Pair(item,_)=>{print("kept{item.id}")},
+        _=>{}
+    }
+    if true{
+        let Single::Held(item)=Single::Held(Item(6))
+        print("bind{item.id}")
+    }
+    match Item(7){item=>{print("whole{item.id}")}}
+    print("done")
+}
+"#;
+    for profile in ["debug", "release"] {
+        let result = program_profile(source, profile);
+        assert!(result.status.success(), "{result:?}");
+        assert_eq!(result.stdout, b"ok1\ndrop1\ndrop0\nsuccess\ndrop0\nerror2\ndrop2\nguard3\nguard3\narm3\ndrop3\nkept4\ndrop4\ndrop5\nbind6\ndrop6\nwhole7\ndrop7\ndone\n");
+        assert!(result.stderr.is_empty());
+    }
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
 fn integer_range_patterns_run_at_inclusive_bounds() {
     for profile in ["debug", "release"] {
         let result = program_profile(

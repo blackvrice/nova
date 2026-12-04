@@ -1175,12 +1175,45 @@ fn user_drop_checks_ownership_and_drop_body_restrictions() {
         ("struct D{drop{}}func f(value:D)->D{return value}", "N4202"),
         ("struct D{drop{}}func f(){let values=[D()]}", "N1102"),
         ("struct D{drop{}}const value=D()", "N3201"),
-        ("struct D{drop{}}enum E{Full(D)}func f(){let value=E::Full(D());match take value{E::Full(x)=>{}}}", "N4103"),
+        ("struct D{drop{}}enum E{Full(D)}func f(){let value=E::Full(D());match value{E::Full(x)=>{}}}", "N4103"),
     ] {
         let result = invoke(source, "check");
         assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
         let stderr = String::from_utf8(result.stderr).unwrap();
         assert!(stderr.contains(code), "{source}: {stderr}");
+    }
+}
+
+#[test]
+fn drop_payload_extraction_requires_an_owner_and_preserves_guard_borrows() {
+    let root = directory();
+    let path = root.join("drop-payload.nova");
+    let prefix = "struct D{var n:int;drop{}} enum E{Full(D);Empty} struct P{let inner:D}";
+    let invoke = |body: &str, command| {
+        std::fs::write(&path, format!("{prefix} {body}")).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg(command)
+            .arg(&path)
+            .args(["--diagnostic-format", "json"])
+            .output()
+            .unwrap()
+    };
+    let valid = "func f(take outcome:Result<D,int>)->Result<int,int>{let x=try outcome;match E::Full(x){E::Full(value) if false=>{},E::Full(value)=>{let n=value.n},E::Empty=>{}};return Result::Success(0)}";
+    let result = invoke(valid, "mir");
+    assert!(result.status.success(), "{result:?}");
+    assert!(String::from_utf8_lossy(&result.stdout).contains("TakePayload("));
+    for (body, code) in [
+        ("func f(outcome:Result<D,int>)->Result<int,int>{let x=try outcome;return Result::Success(0)}", "N4201"),
+        ("func f(take outcome:Result<D,int>)->Result<int,int>{let x=try outcome;let again=try outcome;return Result::Success(0)}", "N4101"),
+        ("func f(){let item=E::Full(D(1));match item{E::Full(value)=>{},E::Empty=>{}}}", "N4103"),
+        ("func predicate(take item:D)->bool{return true}func f(){match E::Full(D(1)){E::Full(value) if predicate(take value)=>{},_=>{}}}", "N4201"),
+        ("func predicate(item:P)->bool{return true}func f(){match E::Full(D(1)){E::Full(value) if predicate(P(value))=>{},_=>{}}}", "N4201"),
+        ("func f(){let item=P(D(1));let P(inner)=take item}", "N4103"),
+    ] {
+        let result = invoke(body, "check");
+        assert_eq!(result.status.code(), Some(1), "{body}: {result:?}");
+        let stderr = String::from_utf8(result.stderr).unwrap();
+        assert!(stderr.contains(code), "{body}: {stderr}");
     }
 }
 

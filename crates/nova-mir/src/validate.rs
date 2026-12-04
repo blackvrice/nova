@@ -335,6 +335,12 @@ pub fn validate(module: &Module) -> Vec<ValidationError> {
                     {
                         validator.report(Violation::InvalidSource);
                     }
+                    Rvalue::TakePayload(..)
+                        if module.nested_bodies.get(&body.callee.0) != Some(body)
+                            && !try_statement(module, body, statement) =>
+                    {
+                        validator.report(Violation::InvalidSource);
+                    }
                     Rvalue::Aggregate(id, _)
                         if module.constructor_provenance.get(&key) != Some(id) =>
                     {
@@ -551,6 +557,40 @@ impl Validator<'_> {
                 self.report(Violation::InvalidArguments);
             }
         }
+    }
+
+    fn take_payload_type(
+        &mut self,
+        body: &Body,
+        root: Place,
+        path: &[(nova_types::VariantId, usize)],
+    ) -> Option<Type> {
+        let mut ty = self.place_type(body, root);
+        if !body
+            .locals
+            .get(root.0 .0)
+            .is_some_and(|local| local.definition.is_none())
+            || path.is_empty()
+            || path.len() > 128
+            || !ty.is_some_and(|ty| self.module.has_user_drop(ty))
+        {
+            self.report(Violation::InvalidArguments);
+            return None;
+        }
+        for (variant, index) in path {
+            self.same_type(Some(Type::Enum(variant.enumeration)), ty);
+            ty = self
+                .module
+                .enums
+                .get(&variant.enumeration)
+                .and_then(|schema| schema.variants.get(variant.index))
+                .and_then(|variant| variant.fields.get(*index))
+                .map(|field| field.ty);
+        }
+        if !ty.is_some_and(|ty| self.module.needs_drop(ty)) {
+            self.report(Violation::InvalidType);
+        }
+        ty
     }
 
     fn report(&mut self, violation: Violation) {
@@ -1008,6 +1048,7 @@ impl Validator<'_> {
                 }
                 field.map(|f| f.ty)
             }
+            Rvalue::TakePayload(root, path) => self.take_payload_type(body, *root, path),
             Rvalue::Use(operand) => self.operand_type(body, operand),
             Rvalue::Aggregate(id, fields) => {
                 if matches!(self.module.aggregate_type(*id), Type::Enum(_)) {
@@ -1442,7 +1483,9 @@ impl Validator<'_> {
         {
             self.source = Some(c.source);
             self.block = Some(c.dispatch);
-            let StatementKind::Assign(snapshot, Rvalue::Use(_)) = &c.snapshot.kind else {
+            let StatementKind::Assign(snapshot, Rvalue::Use(_) | Rvalue::Take(_)) =
+                &c.snapshot.kind
+            else {
                 self.report(Violation::InvalidSource);
                 continue;
             };
@@ -1597,6 +1640,14 @@ impl Validator<'_> {
                         _ => false,
                     };
                     if !proven {
+                        self.report(Violation::InactivePayload);
+                    }
+                }
+                if let Rvalue::TakePayload(root, path) = value {
+                    if !path
+                        .first()
+                        .is_some_and(|(variant, _)| facts.get(&root.0 .0) == Some(variant))
+                    {
                         self.report(Violation::InactivePayload);
                     }
                 }
@@ -2099,6 +2150,9 @@ impl Validator<'_> {
                     | Rvalue::Widen(op, _)
                     | Rvalue::CheckedCast(op, _)
                     | Rvalue::NumericConvert(op, _) => read(self, &state, op, before),
+                    Rvalue::TakePayload(root, _) => {
+                        read(self, &state, &Operand::Place(*root), before)
+                    }
                     Rvalue::Binary(_, left, right) | Rvalue::CheckedIndex(left, right) => {
                         read(self, &state, left, before);
                         read(self, &state, right, before);

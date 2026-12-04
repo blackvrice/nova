@@ -1854,6 +1854,30 @@ fn p16_try_snapshot_active_payload_and_error_return_certificates_reject_forgery(
     }
 }
 #[test]
+fn drop_payload_move_is_tied_to_the_checked_pattern_path() {
+    let mut module = pass("struct D{let n:int;drop{}}enum E{Pair(D,D)}func main(){match E::Pair(D(1),D(2)){E::Pair(first,_)=>{let n=first.n}}}");
+    let path = module
+        .bodies
+        .iter_mut()
+        .flat_map(|body| &mut body.blocks)
+        .flat_map(|block| &mut block.statements)
+        .find_map(|statement| {
+            let StatementKind::Assign(_, value) = &mut statement.kind;
+            match value {
+                Rvalue::TakePayload(_, path) => Some(path),
+                _ => None,
+            }
+        })
+        .expect("owned payload move");
+    assert_eq!(path.len(), 1);
+    assert_eq!(path[0].1, 0);
+    path[0].1 = 1;
+    assert!(validate(&module)
+        .iter()
+        .any(|error| error.violation == Violation::InvalidSource));
+}
+
+#[test]
 fn p16_flat_try_cfg_is_iterative_and_nested_success_is_typed() {
     pass("func f(r:Result<Result<int8,()>,()>)->Result<int8,()>{let n=try try r;return Result::Success(n)}");
     pass("func f(r:Result<(),()>)->Result<(),()>{try r;return Result::Success(())}");
