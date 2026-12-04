@@ -1068,6 +1068,50 @@ fn mutable_spans_exclude_owner_access_until_their_last_use() {
 }
 
 #[test]
+fn span_split_keeps_the_parent_suspended_until_both_halves_end() {
+    let root = directory();
+    let path = root.join("split-span.nova");
+    let check = |body| {
+        std::fs::write(
+            &path,
+            format!("func f(){{var a=[1,2,3];let s=a.asSpan();{body}}}"),
+        )
+        .unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("check")
+            .arg(&path)
+            .args(["--diagnostic-format", "json"])
+            .output()
+            .unwrap()
+    };
+    for body in [
+        "let (left,right)=s.splitAt(1);left[0]=4;right[0]=5;s[0]=6;a[0]=7",
+        "let (left,right)=s.splitAt(2);let (first,second)=left.splitAt(1);right[0]=4;first[0]=5;second[0]=6;left[0]=7",
+        "let (left,right)=s.splitAt(0);let n=left.length();right[0]=4;let total=s.length()",
+    ] {
+        let checked = check(body);
+        assert!(checked.status.success(), "{body}: {checked:?}");
+    }
+    for (body, code) in [
+        (
+            "let (left,right)=s.splitAt(1);left[0]=4;s[0]=5;right[0]=6",
+            "N4201",
+        ),
+        (
+            "let (left,right)=s.splitAt(1);a[0]=4;left[0]=5;right[0]=6",
+            "N4201",
+        ),
+        ("let pair=s.splitAt(1);let n=pair.0.length()", "N4202"),
+        ("let (left,right)=s.splitAt(true)", "N2101"),
+    ] {
+        let checked = check(body);
+        assert_eq!(checked.status.code(), Some(1), "{body}: {checked:?}");
+        let stderr = String::from_utf8(checked.stderr).unwrap();
+        assert!(stderr.contains(code), "{body}: {stderr}");
+    }
+}
+
+#[test]
 fn array_clone_keeps_the_source_initialized_and_checks_arity() {
     let root = directory();
     let path = root.join("clone.nova");

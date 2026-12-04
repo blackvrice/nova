@@ -309,6 +309,21 @@ impl Checker<'_> {
         if !valid {
             return Type::Error;
         }
+        self.intern_tuple_shape(id, elements, ready, false)
+    }
+
+    pub(super) fn intern_span_pair(&mut self, id: HirId, span: Type) -> Type {
+        self.intern_tuple_shape(id, vec![span; 2], true, true)
+    }
+
+    fn intern_tuple_shape(
+        &mut self,
+        id: HirId,
+        elements: Vec<Type>,
+        ready: bool,
+        span_pair: bool,
+    ) -> Type {
+        let node = &self.module.nodes()[id.0];
         let key = |at: HirId| {
             let span = self.module.nodes()[at.0].span;
             (span.file().as_u32(), span.start(), at.0)
@@ -342,7 +357,16 @@ impl Checker<'_> {
         let sid = StructId(
             self.resolved.definitions.len() + self.result.tuple_ids.len() + self.result.sums.len(),
         );
-        let layout = if ready {
+        let layout = if span_pair {
+            // The private x64 Span ABI is a data pointer and a 64-bit length.
+            Some(nova_types::StructLayout {
+                size: 32,
+                align: 8,
+                offsets: vec![0, 16],
+                depth: 1,
+                occurrences: 2,
+            })
+        } else if ready {
             match struct_layout(&fields, &self.result.structs) {
                 Ok(layout) => Some(layout),
                 Err(field) => {

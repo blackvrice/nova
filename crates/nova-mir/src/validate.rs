@@ -660,6 +660,18 @@ impl Validator<'_> {
                 self.same_type(element, actual);
                 receiver
             }
+            Rvalue::SpanSplit(receiver, index, pair) => {
+                let ty = Type::Tuple(*pair);
+                let receiver_ty = self.operand_type(body, receiver);
+                let index_ty = self.operand_type(body, index);
+                if receiver_ty.is_none()
+                    || nova_types::span_pair_element(ty, &self.module.structs) != receiver_ty
+                    || index_ty.and_then(Type::integer).is_none()
+                {
+                    self.report(Violation::InvalidType);
+                }
+                Some(ty)
+            }
             Rvalue::SpanSlice(receiver, start, end) => {
                 let ty = self.operand_type(body, receiver);
                 if !ty.is_some_and(|ty| ty.span_element().is_some()) {
@@ -1430,9 +1442,10 @@ impl Validator<'_> {
     ) {
         use std::collections::BTreeMap;
         let is_span = |local: LocalId| {
-            body.locals
-                .get(local.0)
-                .is_some_and(|local| local.ty.span_element().is_some())
+            body.locals.get(local.0).is_some_and(|local| {
+                local.ty.span_element().is_some()
+                    || nova_types::span_pair_element(local.ty, &self.module.structs).is_some()
+            })
         };
         if !body
             .locals
@@ -1486,7 +1499,11 @@ impl Validator<'_> {
                         remaining -= 1;
                         cursor = alias.0;
                     }
-                    Rvalue::SpanSlice(Operand::Place(alias), _, _) if remaining > 0 => {
+                    Rvalue::SpanSlice(Operand::Place(alias), _, _)
+                    | Rvalue::SpanSplit(Operand::Place(alias), _, _)
+                    | Rvalue::Project(Operand::Place(alias), _)
+                        if remaining > 0 =>
+                    {
                         first_slice.get_or_insert((cursor, origin));
                         parents.insert(cursor, alias.0);
                         remaining -= 1;
@@ -1519,6 +1536,8 @@ impl Validator<'_> {
             Rvalue::Use(Operand::Place(place))
             | Rvalue::CheckedIndex(Operand::Place(place), _)
             | Rvalue::SpanSlice(Operand::Place(place), _, _)
+            | Rvalue::SpanSplit(Operand::Place(place), _, _)
+            | Rvalue::Project(Operand::Place(place), _)
             | Rvalue::ArrayLength(Operand::Place(place))
             | Rvalue::WriteSpan(place, _, _)
                 if is_span(place.0) =>
@@ -1597,7 +1616,13 @@ impl Validator<'_> {
                     | Rvalue::BorrowArray(place) => Some(place.0),
                     _ => None,
                 };
-                let accessed_span = reads_view(value);
+                // Destructuring reads each half from the internal pair while the
+                // other half may already be live. Their ranges are disjoint.
+                let accessed_span = if matches!(value, Rvalue::Project(..)) {
+                    None
+                } else {
+                    reads_view(value)
+                };
                 if let Some(origin) = live.iter().find_map(|local| {
                     let &(owner, origin, exclusive) = origins.get(local)?;
                     (*local != destination.0
@@ -1786,6 +1811,10 @@ impl Validator<'_> {
                     Rvalue::ArrayPush(array, value) | Rvalue::ArrayReserve(array, value) => {
                         read(self, &state, &Operand::Place(*array), before);
                         read(self, &state, value, before);
+                    }
+                    Rvalue::SpanSplit(span, index, _) => {
+                        read(self, &state, span, before);
+                        read(self, &state, index, before);
                     }
                     Rvalue::SpanSlice(span, start, end) => {
                         read(self, &state, span, before);

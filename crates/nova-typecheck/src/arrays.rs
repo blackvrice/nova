@@ -11,6 +11,7 @@ pub enum ArrayMethod {
     AsReadOnlySpan,
     AsSpan,
     Slice,
+    SplitAt,
     Push,
     Reserve,
     Pop,
@@ -21,7 +22,7 @@ impl ArrayMethod {
     }
     pub fn argument_count(self) -> usize {
         match self {
-            Self::Push | Self::Reserve => 1,
+            Self::Push | Self::Reserve | Self::SplitAt => 1,
             Self::Slice => 2,
             _ => 0,
         }
@@ -45,6 +46,7 @@ impl Checker<'_> {
             Some("clone") if !is_span => ArrayMethod::Clone,
             Some("asReadOnlySpan") if !is_span => ArrayMethod::AsReadOnlySpan,
             Some("slice") if is_span => ArrayMethod::Slice,
+            Some("splitAt") if is_span => ArrayMethod::SplitAt,
             Some("asSpan") if !is_span => ArrayMethod::AsSpan,
             Some("push") if !is_span => ArrayMethod::Push,
             Some("reserve") if !is_span => ArrayMethod::Reserve,
@@ -79,7 +81,7 @@ impl Checker<'_> {
             return;
         }
         let receiver = self.module.nodes()[node.children[0].0].children[0];
-        if method == ArrayMethod::Slice {
+        if matches!(method, ArrayMethod::Slice | ArrayMethod::SplitAt) {
             let mut valid = true;
             for &argument in args {
                 let ty = self.ty(self.result.type_table[argument.0]);
@@ -91,15 +93,22 @@ impl Checker<'_> {
                     self.report(
                         2101,
                         self.module.nodes()[argument.0].span,
-                        "slice bounds must be positional integers",
+                        "span indices must be positional integers",
                         None,
                     );
                     valid = false;
                 }
                 valid &= ty != Type::Error;
             }
-            let ty = self.ty(self.result.type_table[receiver.0]);
-            self.set(id, if valid { ty } else { Type::Error });
+            let receiver = self.ty(self.result.type_table[receiver.0]);
+            let ty = if !valid {
+                Type::Error
+            } else if method == ArrayMethod::SplitAt {
+                self.intern_span_pair(id, receiver)
+            } else {
+                receiver
+            };
+            self.set(id, ty);
             return;
         }
         if matches!(method, ArrayMethod::AsReadOnlySpan | ArrayMethod::AsSpan) {
@@ -435,20 +444,40 @@ impl Checker<'_> {
     pub(super) fn check_span_uses(&mut self) {
         for (parent, node) in self.module.nodes().iter().enumerate() {
             for (index, &child) in node.children.iter().enumerate() {
-                if self
-                    .ty(self.result.type_table[child.0])
-                    .span_element()
-                    .is_none()
-                {
+                let ty = self.ty(self.result.type_table[child.0]);
+                if nova_types::span_pair_element(ty, &self.result.structs).is_some() {
+                    let destructures = matches!(
+                        node.kind,
+                        HirKind::DestructuringBinding {
+                            mutable: false,
+                            constant: false,
+                            ..
+                        }
+                    ) && self.result.recursive_patterns[node.children[0].0]
+                        .as_ref()
+                        .is_some_and(|pattern| {
+                            matches!(pattern.kind, crate::RecursivePatternKind::Tuple(_))
+                        });
+                    if !destructures && !matches!(node.kind, HirKind::Group) {
+                        self.report(
+                            4202,
+                            self.module.nodes()[child.0].span,
+                            "splitAt must be destructured in an immutable local binding",
+                            None,
+                        );
+                    }
+                    continue;
+                }
+                if ty.span_element().is_none() {
                     continue;
                 }
                 let allowed = match node.kind {
-                    HirKind::Group => true,
+                    HirKind::Group | HirKind::PatternTuple | HirKind::PatternGroup => true,
                     HirKind::Index => index == 0,
                     HirKind::Projection { .. } => {
                         matches!(
                             self.result.array_methods[parent],
-                            Some(ArrayMethod::Length | ArrayMethod::Slice)
+                            Some(ArrayMethod::Length | ArrayMethod::Slice | ArrayMethod::SplitAt)
                         )
                     }
                     HirKind::Binding {

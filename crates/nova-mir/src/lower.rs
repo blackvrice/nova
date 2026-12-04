@@ -1893,6 +1893,21 @@ impl Builder<'_> {
                                         Rvalue::BorrowArray(Place(owner))
                                     }
                                 }
+                                ArrayMethod::SplitAt => {
+                                    let Type::Tuple(pair) = self
+                                        .checked
+                                        .types
+                                        .get(self.checked.type_table[id.0])
+                                        .ok_or(LoweringError::InvalidAnalysis)?
+                                    else {
+                                        return Err(LoweringError::InvalidAnalysis);
+                                    };
+                                    Rvalue::SpanSplit(
+                                        self.value(receiver)?,
+                                        self.value(node.children[1])?,
+                                        pair,
+                                    )
+                                }
                                 ArrayMethod::Slice => Rvalue::SpanSlice(
                                     self.value(receiver)?,
                                     self.value(node.children[1])?,

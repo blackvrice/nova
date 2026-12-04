@@ -30,6 +30,14 @@ pub struct StructShape {
 }
 pub type StructRegistry = BTreeMap<StructId, StructShape>;
 
+pub fn span_pair_element(ty: Type, types: &StructRegistry) -> Option<Type> {
+    let Type::Tuple(id) = ty else { return None };
+    let [left, right] = types.get(&id)?.fields.as_slice() else {
+        return None;
+    };
+    (left.ty == right.ty && left.ty.span_element().is_some()).then_some(left.ty)
+}
+
 /// Copy depends on the fields of aggregate values, including every variant of
 /// an enum. The registry stores the flattened fields of enum variants.
 pub fn is_copy_value(ty: Type, types: &StructRegistry) -> bool {

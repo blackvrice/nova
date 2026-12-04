@@ -359,6 +359,40 @@ impl Emitter<'_> {
         (receiver_type, self.span_value(&base, &length))
     }
 
+    fn span_split(
+        &mut self,
+        body: &Body,
+        receiver: &Operand,
+        index: &Operand,
+        pair: nova_types::StructId,
+        source: SourceInfo,
+    ) -> (Type, String) {
+        let (receiver_type, span) = self.operand(body, receiver);
+        let element = receiver_type
+            .span_element()
+            .expect("verified split receiver");
+        let index = self.index_as_i64(body, index);
+        let length = self.instruction(format!("extractvalue %Span {span}, 1"));
+        let beyond = self.instruction(format!("icmp ugt i64 {index}, {length}"));
+        self.guard(&beyond, 8, source);
+        let data = self.instruction(format!("extractvalue %Span {span}, 0"));
+        let llvm = ty(self
+            .mir
+            .array_element(element)
+            .expect("verified span element"));
+        let right = self.instruction(format!("getelementptr {llvm}, ptr {data}, i64 {index}"));
+        let right_length = self.instruction(format!("sub i64 {length}, {index}"));
+        let left = self.span_value(&data, &index);
+        let right = self.span_value(&right, &right_length);
+        let type_ = Type::Tuple(pair);
+        let pair_ty = ty(type_);
+        let pair = self.instruction(format!(
+            "insertvalue {pair_ty} zeroinitializer, %Span {left}, 0"
+        ));
+        let pair = self.instruction(format!("insertvalue {pair_ty} {pair}, %Span {right}, 1"));
+        (type_, pair)
+    }
+
     fn span_value(&mut self, base: &str, length: &str) -> String {
         let span = self.instruction(format!("insertvalue %Span zeroinitializer, ptr {base}, 0"));
         self.instruction(format!("insertvalue %Span {span}, i64 {length}, 1"))
@@ -1095,6 +1129,9 @@ impl Emitter<'_> {
                             .instruction(format!("getelementptr {llvm}, ptr {data}, i64 {index}"));
                         self.line(format!("store {llvm} {value}, ptr {slot}"));
                         None
+                    }
+                    Rvalue::SpanSplit(span, index, pair) => {
+                        Some(self.span_split(body, span, index, *pair, statement.source))
                     }
                     Rvalue::SpanSlice(span, start, end) => {
                         Some(self.span_slice(body, span, start, end, statement.source))

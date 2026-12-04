@@ -310,6 +310,45 @@ fn array_mutable_span_detaches_clones_and_writes_through_to_its_owner() {
 
 #[test]
 #[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn array_span_split_supports_disjoint_writes_and_endpoints() {
+    let source = r#"func main(){
+        var a=[1,2,3,4]
+        let parent=a.asSpan()
+        let (left,right)=parent.splitAt(2)
+        let (first,second)=left.splitAt(1)
+        first[0]=10
+        right[0]=30
+        second[0]=20
+        right[1]=40
+        parent[3]=41
+        print("{a[0]}/{a[1]}/{a[2]}/{a[3]}")
+        let read=a.asReadOnlySpan()
+        let (empty,all)=read.splitAt(0)
+        let (whole,tail)=read.splitAt(read.length())
+        print("{empty.length()}/{all[0]}/{whole[3]}/{tail.length()}")
+    }"#;
+    for profile in ["debug", "release"] {
+        let result = program_profile(source, profile);
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert_eq!(result.stdout, b"10/20/30/41\n0/10/41/0\n");
+        for index in ["-1", "3"] {
+            let source =
+                format!("func main(){{var a=[1,2];let s=a.asSpan();let (l,r)=s.splitAt({index})}}");
+            let result = program_profile(&source, profile);
+            assert!(!result.status.success(), "{result:?}");
+            assert!(String::from_utf8(result.stderr)
+                .unwrap()
+                .contains("Span split out of bounds"));
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
 fn array_span_slice_checks_ranges_and_uses_the_selected_offset() {
     let source = r#"func main(){
         var a=[10,20,30,40]

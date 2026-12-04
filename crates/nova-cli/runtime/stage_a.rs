@@ -28,6 +28,7 @@ pub extern "C" fn nova_panic(reason: i32, file: u32, start: u32, end: u32) -> ! 
             5 => "Array index out of bounds",
             6 => "Array capacity overflow",
             7 => "Span slice out of bounds",
+            8 => "Span split out of bounds",
             _ => "runtime invariant failure",
         },
         file,
