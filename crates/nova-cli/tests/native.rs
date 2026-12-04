@@ -268,6 +268,47 @@ func main(){
 
 #[test]
 #[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn array_span_slice_checks_ranges_and_uses_the_selected_offset() {
+    let source = r#"func main(){
+        var a=[10,20,30,40]
+        let full=a.asReadOnlySpan()
+        let tail=full.slice(1,full.length())
+        let selection=tail.slice(1,3)
+        let empty=full.slice(4,4)
+        print("{selection.length()}/{selection[0]}/{selection[1]}/{empty.length()}")
+        a[2]=90
+        print("{a[2]}")
+        let emptyArray:Array<int>=[]
+        print("{emptyArray.asReadOnlySpan().slice(0,0).length()}")
+    }"#;
+    for profile in ["debug", "release"] {
+        let result = program_profile(source, profile);
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert_eq!(result.stdout, b"2/30/40/0\n90\n0\n");
+        for bounds in ["-1,0", "2,1", "0,4"] {
+            let expression = format!("a.asReadOnlySpan().slice({bounds})");
+            let program = format!("func main(){{let a=[1,2,3];let s={expression}}}");
+            let result = program_profile(&program, profile);
+            assert!(!result.status.success(), "{result:?}");
+            let start = program.find(&expression).unwrap();
+            let end = start + expression.len();
+            let stderr = String::from_utf8(result.stderr).unwrap();
+            assert!(
+                stderr.contains(&format!(
+                    "Span slice out of bounds at file#0:{start}..{end}"
+                )),
+                "{stderr}"
+            );
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
 fn array_read_only_span_checks_bounds_and_ends_after_last_use() {
     for profile in ["debug", "release"] {
         let source = r#"func main(){

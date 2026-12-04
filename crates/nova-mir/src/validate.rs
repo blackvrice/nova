@@ -656,6 +656,22 @@ impl Validator<'_> {
                 self.same_type(element, actual);
                 receiver
             }
+            Rvalue::SpanSlice(receiver, start, end) => {
+                let ty = self.operand_type(body, receiver);
+                if !matches!(ty, Some(Type::ReadOnlySpan(_))) {
+                    self.report(Violation::InvalidType);
+                }
+                for bound in [start, end] {
+                    if self
+                        .operand_type(body, bound)
+                        .and_then(Type::integer)
+                        .is_none()
+                    {
+                        self.report(Violation::InvalidType);
+                    }
+                }
+                ty
+            }
             Rvalue::BorrowArray(owner) => {
                 if let Some(Type::Array(element)) = self.place_type(body, *owner) {
                     Some(Type::ReadOnlySpan(element))
@@ -1432,7 +1448,10 @@ impl Validator<'_> {
                         origins.insert(local, (owner.0, origin));
                         break;
                     }
-                    Rvalue::Use(Operand::Place(alias)) if remaining > 0 => {
+                    Rvalue::Use(Operand::Place(alias))
+                    | Rvalue::SpanSlice(Operand::Place(alias), _, _)
+                        if remaining > 0 =>
+                    {
                         remaining -= 1;
                         cursor = alias.0;
                     }
@@ -1449,6 +1468,7 @@ impl Validator<'_> {
         let reads_view = |value: &Rvalue| match value {
             Rvalue::Use(Operand::Place(place))
             | Rvalue::CheckedIndex(Operand::Place(place), _)
+            | Rvalue::SpanSlice(Operand::Place(place), _, _)
             | Rvalue::ArrayLength(Operand::Place(place))
                 if is_span(place.0) =>
             {
@@ -1680,6 +1700,11 @@ impl Validator<'_> {
                     Rvalue::ArrayPush(array, value) | Rvalue::ArrayReserve(array, value) => {
                         read(self, &state, &Operand::Place(*array), before);
                         read(self, &state, value, before);
+                    }
+                    Rvalue::SpanSlice(span, start, end) => {
+                        read(self, &state, span, before);
+                        read(self, &state, start, before);
+                        read(self, &state, end, before);
                     }
                     Rvalue::ArrayPop(array, _) | Rvalue::BorrowArray(array) => {
                         read(self, &state, &Operand::Place(*array), before)

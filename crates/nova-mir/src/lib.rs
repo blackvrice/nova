@@ -148,6 +148,7 @@ pub enum Rvalue {
     ArrayUpdate(Place, Operand, Operand),
     ArrayUpdatePath(Place, Vec<(Operand, SourceInfo)>, Operand),
     BorrowArray(Place),
+    SpanSlice(Operand, Operand, Operand),
     ArrayLength(Operand),
     ArrayCapacity(Operand),
     /// Append an evaluated element, consuming an Array operand.

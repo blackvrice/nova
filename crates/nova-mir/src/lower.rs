@@ -1510,10 +1510,14 @@ impl Builder<'_> {
                             // Callee identity is statically resolved; it is not a function value.
                             work.push(Work::FinishExpression(id));
                             if let Some(method) = self.checked.array_methods[node.children[0].0] {
-                                if method.takes_argument() {
-                                    work.push(Work::Expression(node.children[1]));
-                                } else if !method.mutates() && method != ArrayMethod::AsReadOnlySpan
-                                {
+                                work.extend(
+                                    node.children[1..]
+                                        .iter()
+                                        .rev()
+                                        .copied()
+                                        .map(Work::Expression),
+                                );
+                                if !method.mutates() && method != ArrayMethod::AsReadOnlySpan {
                                     work.push(Work::Expression(
                                         self.hir.nodes()[node.children[0].0].children[0],
                                     ));
@@ -1880,6 +1884,11 @@ impl Builder<'_> {
                                         .ok_or(LoweringError::InvalidAnalysis)?;
                                     Rvalue::BorrowArray(Place(owner))
                                 }
+                                ArrayMethod::Slice => Rvalue::SpanSlice(
+                                    self.value(receiver)?,
+                                    self.value(node.children[1])?,
+                                    self.value(node.children[2])?,
+                                ),
                                 ArrayMethod::Clone => Rvalue::Use(self.value(receiver)?),
                                 ArrayMethod::Length => Rvalue::ArrayLength(self.value(receiver)?),
                                 ArrayMethod::Capacity => {

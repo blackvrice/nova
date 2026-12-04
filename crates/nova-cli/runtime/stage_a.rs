@@ -27,6 +27,7 @@ pub extern "C" fn nova_panic(reason: i32, file: u32, start: u32, end: u32) -> ! 
             4 => "numeric cast out of range",
             5 => "Array index out of bounds",
             6 => "Array capacity overflow",
+            7 => "Span slice out of bounds",
             _ => "runtime invariant failure",
         },
         file,
@@ -108,9 +109,12 @@ fn allocate_array(
     pointer
 }
 
-/// Safety: the handle was returned by nova_array_new and has a live owner.
+/// Safety: a non-null handle has a live array owner.
 #[no_mangle]
 pub unsafe extern "C" fn nova_array_data(handle: *mut u8) -> *mut u8 {
+    if handle.is_null() {
+        return handle;
+    }
     let allocation = unsafe { &*handle.cast::<ArrayAllocation>() };
     unsafe { handle.add(allocation.data_offset) }
 }

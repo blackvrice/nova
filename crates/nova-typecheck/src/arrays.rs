@@ -9,6 +9,7 @@ pub enum ArrayMethod {
     Capacity,
     Clone,
     AsReadOnlySpan,
+    Slice,
     Push,
     Reserve,
     Pop,
@@ -17,8 +18,12 @@ impl ArrayMethod {
     pub fn mutates(self) -> bool {
         matches!(self, Self::Push | Self::Reserve | Self::Pop)
     }
-    pub fn takes_argument(self) -> bool {
-        matches!(self, Self::Push | Self::Reserve)
+    pub fn argument_count(self) -> usize {
+        match self {
+            Self::Push | Self::Reserve => 1,
+            Self::Slice => 2,
+            _ => 0,
+        }
     }
 }
 
@@ -40,6 +45,7 @@ impl Checker<'_> {
             Some("capacity") if !read_only => ArrayMethod::Capacity,
             Some("clone") if !read_only => ArrayMethod::Clone,
             Some("asReadOnlySpan") if !read_only => ArrayMethod::AsReadOnlySpan,
+            Some("slice") if read_only => ArrayMethod::Slice,
             Some("push") if !read_only => ArrayMethod::Push,
             Some("reserve") if !read_only => ArrayMethod::Reserve,
             Some("pop") if !read_only => ArrayMethod::Pop,
@@ -62,7 +68,7 @@ impl Checker<'_> {
         let node = &self.module.nodes()[id.0];
         let method = self.result.array_methods[node.children[0].0].expect("checked Array method");
         let args = &node.children[1..];
-        if args.len() != usize::from(method.takes_argument()) {
+        if args.len() != method.argument_count() {
             self.report(
                 2201,
                 node.span,
@@ -73,6 +79,29 @@ impl Checker<'_> {
             return;
         }
         let receiver = self.module.nodes()[node.children[0].0].children[0];
+        if method == ArrayMethod::Slice {
+            let mut valid = true;
+            for &argument in args {
+                let ty = self.ty(self.result.type_table[argument.0]);
+                if matches!(
+                    self.module.nodes()[argument.0].kind,
+                    HirKind::NamedArgument { .. }
+                ) || (ty != Type::Error && ty.integer().is_none())
+                {
+                    self.report(
+                        2101,
+                        self.module.nodes()[argument.0].span,
+                        "slice bounds must be positional integers",
+                        None,
+                    );
+                    valid = false;
+                }
+                valid &= ty != Type::Error;
+            }
+            let ty = self.ty(self.result.type_table[receiver.0]);
+            self.set(id, if valid { ty } else { Type::Error });
+            return;
+        }
         if method == ArrayMethod::AsReadOnlySpan {
             let place = self.module.ungroup(receiver);
             let local = matches!(self.resolved.references[place.0],
@@ -406,7 +435,10 @@ impl Checker<'_> {
                     HirKind::Group => true,
                     HirKind::Index => index == 0,
                     HirKind::Projection { .. } => {
-                        self.result.array_methods[parent] == Some(ArrayMethod::Length)
+                        matches!(
+                            self.result.array_methods[parent],
+                            Some(ArrayMethod::Length | ArrayMethod::Slice)
+                        )
                     }
                     HirKind::Binding {
                         mutable: false,
@@ -416,8 +448,10 @@ impl Checker<'_> {
                         let source = self.module.ungroup(child);
                         let source = &self.module.nodes()[source.0];
                         source.kind == HirKind::Call
-                            && self.result.array_methods[source.children[0].0]
-                                == Some(ArrayMethod::AsReadOnlySpan)
+                            && matches!(
+                                self.result.array_methods[source.children[0].0],
+                                Some(ArrayMethod::AsReadOnlySpan | ArrayMethod::Slice)
+                            )
                     }
                     _ => false,
                 };

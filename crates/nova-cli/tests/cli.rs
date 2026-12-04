@@ -980,6 +980,7 @@ fn read_only_spans_track_last_use_across_control_flow() {
     };
     for source in [
         "func f(){var a=[1];let s=a.asReadOnlySpan();let n=s[0];a.push(2)}",
+        "func f(){var a=[1,2];let full=a.asReadOnlySpan();let end=full.length();let s=full.slice(1,end);let n=s[0];a[1]=3}",
         "func f(flag:bool){var a=[1];let s=a.asReadOnlySpan();if flag{let n=s.length()}else{a[0]=2}}",
         "func f(){var a=[1];let s1=a.asReadOnlySpan();let s2=a.asReadOnlySpan();let n=s1[0]+s2[0];a=[2]}",
         "func f(){let a=[1];let b=a.clone();let s=a.asReadOnlySpan();let moved=take b;let n=s[0]}",
@@ -995,6 +996,8 @@ fn read_only_spans_track_last_use_across_control_flow() {
         ("func f(){var a=[1];let s=a.asReadOnlySpan();let popped=a.pop();let n=s[0]}", "N4201"),
         ("func f(){let a=[1];let s=a.asReadOnlySpan();let escaped=[s]}", "N4202"),
         ("func f(){let s=[1].asReadOnlySpan()}", "N4202"),
+        ("func f(){var a=[1,2];let full=a.asReadOnlySpan();let s=full.slice(0,2).slice(1,2);a.push(3);let n=s[0]}", "N4201"),
+        ("func f(){let a=[1];let s=a.asReadOnlySpan().slice(true,1)}", "N2101"),
     ] {
         let checked = check(source);
         assert_eq!(checked.status.code(), Some(1), "{source}: {checked:?}");

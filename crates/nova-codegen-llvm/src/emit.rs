@@ -302,14 +302,7 @@ impl Emitter<'_> {
         index: &Operand,
         source: SourceInfo,
     ) -> (Type, String) {
-        let (index_type, index) = self.operand(body, index);
-        let kind = index_type.integer().expect("verified index");
-        let index = if kind.bits() == 64 {
-            index
-        } else {
-            let extend = if kind.signed() { "sext" } else { "zext" };
-            self.instruction(format!("{extend} {} {index} to i64", ty(index_type)))
-        };
+        let index = self.index_as_i64(body, index);
         let length = self.instruction(format!("extractvalue {} {array}, 1", ty(receiver)));
         // Sign extension makes every negative index larger than any valid length.
         let invalid = self.instruction(format!("icmp uge i64 {index}, {length}"));
@@ -323,6 +316,52 @@ impl Emitter<'_> {
                 .expect("verified array element"),
             index,
         )
+    }
+
+    fn index_as_i64(&mut self, body: &Body, index: &Operand) -> String {
+        let (index_type, index) = self.operand(body, index);
+        let kind = index_type.integer().expect("verified index");
+        if kind.bits() == 64 {
+            index
+        } else {
+            let extend = if kind.signed() { "sext" } else { "zext" };
+            self.instruction(format!("{extend} {} {index} to i64", ty(index_type)))
+        }
+    }
+
+    fn span_slice(
+        &mut self,
+        body: &Body,
+        receiver: &Operand,
+        start: &Operand,
+        end: &Operand,
+        source: SourceInfo,
+    ) -> (Type, String) {
+        let (Type::ReadOnlySpan(element), span) = self.operand(body, receiver) else {
+            unreachable!("verified slice receiver")
+        };
+        let start = self.index_as_i64(body, start);
+        let end = self.index_as_i64(body, end);
+        let length = self.instruction(format!("extractvalue %ReadOnlySpan {span}, 1"));
+        let reversed = self.instruction(format!("icmp ugt i64 {start}, {end}"));
+        let beyond = self.instruction(format!("icmp ugt i64 {end}, {length}"));
+        let invalid = self.instruction(format!("or i1 {reversed}, {beyond}"));
+        self.guard(&invalid, 7, source);
+        let data = self.instruction(format!("extractvalue %ReadOnlySpan {span}, 0"));
+        let llvm = ty(self
+            .mir
+            .array_element(element)
+            .expect("verified span element"));
+        let base = self.instruction(format!("getelementptr {llvm}, ptr {data}, i64 {start}"));
+        let length = self.instruction(format!("sub i64 {end}, {start}"));
+        (Type::ReadOnlySpan(element), self.span_value(&base, &length))
+    }
+
+    fn span_value(&mut self, base: &str, length: &str) -> String {
+        let span = self.instruction(format!(
+            "insertvalue %ReadOnlySpan zeroinitializer, ptr {base}, 0"
+        ));
+        self.instruction(format!("insertvalue %ReadOnlySpan {span}, i64 {length}, 1"))
     }
 
     fn array_update_path(
@@ -474,7 +513,11 @@ impl Emitter<'_> {
         let (ty_, index) = self.array_index_value(body, receiver, &array, index, source);
         let handle = self.instruction(format!("extractvalue {} {array}, 0", ty(receiver)));
         let llvm = ty(ty_);
-        let slot = self.array_slot(&handle, &index, &llvm);
+        let slot = if matches!(receiver, Type::ReadOnlySpan(_)) {
+            self.instruction(format!("getelementptr {llvm}, ptr {handle}, i64 {index}"))
+        } else {
+            self.array_slot(&handle, &index, &llvm)
+        };
         let value = self.instruction(format!("load {llvm}, ptr {slot}"));
         (ty_, value)
     }
@@ -1013,13 +1056,12 @@ impl Emitter<'_> {
                         };
                         let handle = self.instruction(format!("extractvalue %Array {array}, 0"));
                         let length = self.instruction(format!("extractvalue %Array {array}, 1"));
-                        let span = self.instruction(format!(
-                            "insertvalue %ReadOnlySpan zeroinitializer, ptr {handle}, 0"
-                        ));
-                        let span = self.instruction(format!(
-                            "insertvalue %ReadOnlySpan {span}, i64 {length}, 1"
-                        ));
-                        Some((Type::ReadOnlySpan(element), span))
+                        let data =
+                            self.instruction(format!("call ptr @nova_array_data(ptr {handle})"));
+                        Some((Type::ReadOnlySpan(element), self.span_value(&data, &length)))
+                    }
+                    Rvalue::SpanSlice(span, start, end) => {
+                        Some(self.span_slice(body, span, start, end, statement.source))
                     }
                     Rvalue::ArrayLength(array) | Rvalue::ArrayCapacity(array) => {
                         let (receiver, array) = self.operand(body, array);
