@@ -681,7 +681,11 @@ impl Validator<'_> {
                     Some(Type::Array(element)) => self.module.array_element(element),
                     _ => None,
                 }
-                .filter(|ty| ty.is_copy_value());
+                .filter(|ty| {
+                    ty.is_copy_value()
+                        || (matches!(value, Rvalue::ArrayReserve(..))
+                            && matches!(ty, Type::Array(_)))
+                });
                 if element.is_none() {
                     self.report(Violation::InvalidType);
                 }

@@ -91,7 +91,9 @@ impl Checker<'_> {
                 None,
             );
             false
-        } else if !self.ty(element).is_copy_value() {
+        } else if !self.ty(element).is_copy_value()
+            && !(method == ArrayMethod::Reserve && matches!(self.ty(element), Type::Array(_)))
+        {
             self.report(
                 1102,
                 node.span,

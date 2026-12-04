@@ -37,7 +37,7 @@ pub fn emit_ir(
             "declare void @nova_array_retain(ptr)\n",
             "declare void @nova_array_release(ptr)\n",
             "declare ptr @nova_array_prepare_write(ptr, i64, i64, i64, i64, i32, i32, i32)\n",
-            "declare ptr @nova_array_reserve(ptr, i64, i64, i64, i64, i32, i32, i32)\n",
+            "declare ptr @nova_array_reserve(ptr, i64, i64, i64, i64, i32, i32, i32, i32)\n",
         ));
     }
     for (eid, shape) in &mir.enums {
@@ -408,13 +408,15 @@ impl Emitter<'_> {
         let new_capacity =
             self.instruction(format!("select i1 {grow}, i64 {needed}, i64 {capacity}"));
         let handle = self.instruction(format!("extractvalue %Array {array}, 0"));
-        let llvm = ty(self
+        let element = self
             .mir
             .array_element(element)
-            .expect("verified element type"));
+            .expect("verified element type");
+        let nested = u32::from(matches!(element, Type::Array(_)));
+        let llvm = ty(element);
         let stride = format!("ptrtoint (ptr getelementptr ({llvm}, ptr null, i64 1) to i64)");
         let handle = self.instruction(format!(
-            "call ptr @nova_array_reserve(ptr {handle}, i64 {length}, i64 {capacity}, i64 {new_capacity}, i64 {stride}, {})",
+            "call ptr @nova_array_reserve(ptr {handle}, i64 {length}, i64 {capacity}, i64 {new_capacity}, i64 {stride}, i32 {nested}, {})",
             Self::location(source)
         ));
         let array = self.instruction(format!("insertvalue %Array {array}, ptr {handle}, 0"));

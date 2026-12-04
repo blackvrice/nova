@@ -129,6 +129,7 @@ func main(){
     print("{retained[0]}/{retained[1]}")
     var changed=[[5],[6]]
     let previous=changed.clone()
+    changed.reserve(5)
     let replacement=[9]
     changed[0]=(replacement)
     changed[1]=[10]
@@ -137,6 +138,9 @@ func main(){
     let deeper_snapshot=deeper.clone()
     deeper[0][1][0]=12
     print("{changed[0][0]}/{changed[1][0]}/{previous[0][0]}/{previous[1][0]}/{deeper[0][1][0]}/{deeper_snapshot[0][1][0]}")
+    var empty:Array<Array<int>>=[]
+    empty.reserve(4)
+    print("{changed.capacity()}/{previous.capacity()}/{empty.length()}/{empty.capacity()}")
 }"#;
     for profile in ["debug", "release"] {
         let result = program_profile(source, profile);
@@ -145,7 +149,10 @@ func main(){
             "{}",
             String::from_utf8_lossy(&result.stderr)
         );
-        assert_eq!(result.stdout, b"2\n3/2/2/1\n7/8\n11/10/5/6/12/10\n");
+        assert_eq!(
+            result.stdout,
+            b"2\n3/2/2/1\n7/8\n11/10/5/6/12/10\n7/2/0/4\n"
+        );
         assert!(result.stderr.is_empty());
         for (expression, failed_index) in [("a[1][0]", "a[1]"), ("a[0][1]", "a[0][1]")] {
             let source = format!("func main(){{let a=[[4]];let n={expression};print(\"after\")}}");
