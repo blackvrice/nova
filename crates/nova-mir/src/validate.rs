@@ -17,6 +17,7 @@ pub enum Violation {
     InvalidArguments,
     UninitializedRead,
     MovedRead,
+    BorrowConflict,
     ReachableUnreachable,
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -468,6 +469,8 @@ fn value_type(mut ty: Type, module: &Module) -> bool {
     }
     ty.numeric()
         || matches!(ty, Type::Unit | Type::Bool | Type::Char | Type::String)
+        || matches!(ty, Type::ReadOnlySpan(element) if module.array_element(element)
+            .is_some_and(|ty| nova_types::is_copy_value(ty, &module.structs)))
         || ty.aggregate().is_some_and(|id| {
             module.aggregate_type(id) == ty
                 && module.structs.get(&id).is_some_and(|s| s.layout.is_some())
@@ -626,7 +629,10 @@ impl Validator<'_> {
                 Some(Type::Array(*element))
             }
             Rvalue::CheckedIndex(array, index) => {
-                let receiver = self.operand_type(body, array);
+                let receiver = match self.operand_type(body, array) {
+                    Some(Type::ReadOnlySpan(element)) => Some(Type::Array(element)),
+                    other => other,
+                };
                 self.indexed_type(body, receiver, index)
             }
             Rvalue::ArrayUpdate(array, index, value) => {
@@ -650,8 +656,20 @@ impl Validator<'_> {
                 self.same_type(element, actual);
                 receiver
             }
+            Rvalue::BorrowArray(owner) => {
+                if let Some(Type::Array(element)) = self.place_type(body, *owner) {
+                    Some(Type::ReadOnlySpan(element))
+                } else {
+                    self.report(Violation::InvalidType);
+                    None
+                }
+            }
             Rvalue::ArrayLength(array) | Rvalue::ArrayCapacity(array) => {
-                if !matches!(self.operand_type(body, array), Some(Type::Array(_))) {
+                let receiver = self.operand_type(body, array);
+                if !matches!(receiver, Some(Type::Array(_)))
+                    && !(matches!(receiver, Some(Type::ReadOnlySpan(_)))
+                        && matches!(value, Rvalue::ArrayLength(_)))
+                {
                     self.report(Violation::InvalidType);
                 }
                 Some(Type::UInt64)
@@ -1363,6 +1381,144 @@ impl Validator<'_> {
         }
     }
 
+    fn check_array_loans(
+        &mut self,
+        body: &Body,
+        reachable: &[bool],
+        predecessors: &[Vec<BlockId>],
+    ) {
+        use std::collections::BTreeMap;
+        let is_span = |local: LocalId| {
+            body.locals
+                .get(local.0)
+                .is_some_and(|local| matches!(local.ty, Type::ReadOnlySpan(_)))
+        };
+        if !body
+            .locals
+            .iter()
+            .enumerate()
+            .any(|(index, _)| is_span(LocalId(index)))
+        {
+            return;
+        }
+
+        // A span local has one static definition, even inside a loop.
+        // A Use may forward the compiler temporary into the source binding.
+        let mut definitions = BTreeMap::new();
+        for (at, block) in body.blocks.iter().enumerate() {
+            if !reachable[at] {
+                continue;
+            }
+            for statement in &block.statements {
+                let StatementKind::Assign(place, value) = &statement.kind;
+                if is_span(place.0)
+                    && definitions
+                        .insert(place.0, (value, statement.source))
+                        .is_some()
+                {
+                    self.source = Some(statement.source);
+                    self.report(Violation::InvalidLocal);
+                    return;
+                }
+            }
+        }
+        let mut origins = BTreeMap::new();
+        for (&local, &(_, source)) in &definitions {
+            let mut cursor = local;
+            let mut remaining = definitions.len();
+            while let Some(&(value, origin)) = definitions.get(&cursor) {
+                match value {
+                    Rvalue::BorrowArray(owner) => {
+                        origins.insert(local, (owner.0, origin));
+                        break;
+                    }
+                    Rvalue::Use(Operand::Place(alias)) if remaining > 0 => {
+                        remaining -= 1;
+                        cursor = alias.0;
+                    }
+                    _ => break,
+                }
+            }
+            if !origins.contains_key(&local) {
+                self.source = Some(source);
+                self.report(Violation::InvalidLocal);
+                return;
+            }
+        }
+
+        let reads_view = |value: &Rvalue| match value {
+            Rvalue::Use(Operand::Place(place))
+            | Rvalue::CheckedIndex(Operand::Place(place), _)
+            | Rvalue::ArrayLength(Operand::Place(place))
+                if is_span(place.0) =>
+            {
+                Some(place.0)
+            }
+            _ => None,
+        };
+        let count = body.blocks.len();
+        let mut live_in = vec![BTreeSet::new(); count];
+        let mut live_out = vec![BTreeSet::new(); count];
+        let mut queue = (0..count)
+            .filter(|&at| reachable[at])
+            .collect::<VecDeque<_>>();
+        let mut queued = reachable.to_vec();
+        while let Some(at) = queue.pop_front() {
+            queued[at] = false;
+            let block = &body.blocks[at];
+            let mut live = BTreeSet::new();
+            if let Some(term) = &block.terminator {
+                for next in term.kind.successors() {
+                    if let Some(incoming) = live_in.get(next.0) {
+                        live.extend(incoming);
+                    }
+                }
+            }
+            live_out[at] = live.clone();
+            for statement in block.statements.iter().rev() {
+                let StatementKind::Assign(place, value) = &statement.kind;
+                live.remove(&place.0);
+                live.extend(reads_view(value));
+            }
+            if live_in[at] != live {
+                live_in[at] = live;
+                for pred in &predecessors[at] {
+                    if !queued[pred.0] {
+                        queue.push_back(pred.0);
+                        queued[pred.0] = true;
+                    }
+                }
+            }
+        }
+        for (at, block) in body.blocks.iter().enumerate() {
+            if !reachable[at] {
+                continue;
+            }
+            self.block = Some(BlockId(at));
+            let mut live = live_out[at].clone();
+            for statement in block.statements.iter().rev() {
+                let StatementKind::Assign(destination, value) = &statement.kind;
+                let changed = match value {
+                    Rvalue::Take(source) | Rvalue::ArrayPop(source, _) => Some(source.0),
+                    _ => None,
+                };
+                if let Some(origin) = live.iter().find_map(|local| {
+                    let &(owner, origin) = origins.get(local)?;
+                    (destination.0 == owner || changed == Some(owner)).then_some(origin)
+                }) {
+                    self.source = Some(statement.source);
+                    self.report(Violation::BorrowConflict);
+                    self.errors
+                        .last_mut()
+                        .expect("reported loan conflict")
+                        .move_origin = Some(origin);
+                }
+                live.remove(&destination.0);
+                live.extend(reads_view(value));
+            }
+        }
+    }
+
     fn check_initialization(&mut self, body: &Body) {
         let count = body.blocks.len();
         if body.entry.0 >= count {
@@ -1385,6 +1541,7 @@ impl Validator<'_> {
                 }
             }
         }
+        self.check_array_loans(body, &reachable, &predecessors);
         // Must-initialized analysis: intersect incoming edge facts. Parameters
         // are the entry boundary; a Call destination is defined only on its edge.
         // Bitsets avoid a BTreeSet per (block, local) for large flat inputs.
@@ -1524,7 +1681,7 @@ impl Validator<'_> {
                         read(self, &state, &Operand::Place(*array), before);
                         read(self, &state, value, before);
                     }
-                    Rvalue::ArrayPop(array, _) => {
+                    Rvalue::ArrayPop(array, _) | Rvalue::BorrowArray(array) => {
                         read(self, &state, &Operand::Place(*array), before)
                     }
                     Rvalue::DropArray(_) | Rvalue::DropOption(_) => {}

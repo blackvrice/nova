@@ -268,6 +268,37 @@ func main(){
 
 #[test]
 #[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn array_read_only_span_checks_bounds_and_ends_after_last_use() {
+    for profile in ["debug", "release"] {
+        let source = r#"func main(){
+            var a=[10,20]
+            let snapshot=a.clone()
+            let span=a.asReadOnlySpan()
+            print("{span.length()}/{span[1]}")
+            a[1]=30
+            print("{a.asReadOnlySpan()[1]}/{snapshot[1]}")
+            let empty:Array<int>=[]
+            print("{empty.asReadOnlySpan().length()}")
+        }"#;
+        let result = program_profile(source, profile);
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert_eq!(result.stdout, b"2/20\n30/20\n0\n");
+        let out_of_bounds =
+            r#"func main(){let a:Array<int>=[];let s=a.asReadOnlySpan();let n=s[0]}"#;
+        let result = program_profile(out_of_bounds, profile);
+        assert!(!result.status.success(), "{result:?}");
+        assert!(String::from_utf8(result.stderr)
+            .unwrap()
+            .contains("Array index out of bounds"));
+    }
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
 fn array_nested_pop_transfers_payload_and_preserves_outer_aliases() {
     let source = r#"
 func last(take rows:Array<Array<int>>)->Array<int>?{

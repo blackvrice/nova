@@ -1512,7 +1512,8 @@ impl Builder<'_> {
                             if let Some(method) = self.checked.array_methods[node.children[0].0] {
                                 if method.takes_argument() {
                                     work.push(Work::Expression(node.children[1]));
-                                } else if !method.mutates() {
+                                } else if !method.mutates() && method != ArrayMethod::AsReadOnlySpan
+                                {
                                     work.push(Work::Expression(
                                         self.hir.nodes()[node.children[0].0].children[0],
                                     ));
@@ -1870,6 +1871,15 @@ impl Builder<'_> {
                         {
                             let receiver = self.hir.nodes()[node.children[0].0].children[0];
                             match self.checked.array_methods[node.children[0].0].unwrap() {
+                                ArrayMethod::AsReadOnlySpan => {
+                                    let (_, def) = local_source(self.hir, self.resolved, receiver)
+                                        .ok_or(LoweringError::InvalidAnalysis)?;
+                                    let owner = *self
+                                        .declarations
+                                        .get(&def.0)
+                                        .ok_or(LoweringError::InvalidAnalysis)?;
+                                    Rvalue::BorrowArray(Place(owner))
+                                }
                                 ArrayMethod::Clone => Rvalue::Use(self.value(receiver)?),
                                 ArrayMethod::Length => Rvalue::ArrayLength(self.value(receiver)?),
                                 ArrayMethod::Capacity => {

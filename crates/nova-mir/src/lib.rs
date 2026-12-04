@@ -147,6 +147,7 @@ pub enum Rvalue {
     /// Replace an element in the destination array, consuming an Array operand.
     ArrayUpdate(Place, Operand, Operand),
     ArrayUpdatePath(Place, Vec<(Operand, SourceInfo)>, Operand),
+    BorrowArray(Place),
     ArrayLength(Operand),
     ArrayCapacity(Operand),
     /// Append an evaluated element, consuming an Array operand.

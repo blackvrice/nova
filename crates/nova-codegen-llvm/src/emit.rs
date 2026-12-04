@@ -31,6 +31,7 @@ pub fn emit_ir(
     if mir.array_source().is_some() {
         emitter.output.push_str(concat!(
             "%Array = type { ptr, i64, i64 }\n",
+            "%ReadOnlySpan = type { ptr, i64 }\n",
             "declare ptr @nova_array_new(i64, i64, i32, i32, i32)\n",
             "declare ptr @nova_array_new_nested(i64, i64, i32, i32, i32)\n",
             "declare ptr @nova_array_data(ptr)\n",
@@ -188,6 +189,7 @@ fn ty(ty: Type) -> String {
         Type::Bool => "i1".into(),
         Type::String => "%String".into(),
         Type::Array(_) => "%Array".into(),
+        Type::ReadOnlySpan(_) => "%ReadOnlySpan".into(),
         Type::Unit => "{}".into(),
         _ => unreachable!("verified value type"),
     }
@@ -292,27 +294,14 @@ impl Emitter<'_> {
         self.instruction(format!("insertvalue %Array {array}, i64 {count}, 2"))
     }
 
-    fn array_index(
-        &mut self,
-        body: &Body,
-        array: &Operand,
-        index: &Operand,
-        source: SourceInfo,
-    ) -> (Type, String, String) {
-        let (Type::Array(element), array) = self.operand(body, array) else {
-            unreachable!("verified Array operand")
-        };
-        self.array_index_value(body, element, array, index, source)
-    }
-
     fn array_index_value(
         &mut self,
         body: &Body,
-        element: nova_types::TypeId,
-        array: String,
+        receiver: Type,
+        array: &str,
         index: &Operand,
         source: SourceInfo,
-    ) -> (Type, String, String) {
+    ) -> (Type, String) {
         let (index_type, index) = self.operand(body, index);
         let kind = index_type.integer().expect("verified index");
         let index = if kind.bits() == 64 {
@@ -321,15 +310,19 @@ impl Emitter<'_> {
             let extend = if kind.signed() { "sext" } else { "zext" };
             self.instruction(format!("{extend} {} {index} to i64", ty(index_type)))
         };
-        let length = self.instruction(format!("extractvalue %Array {array}, 1"));
+        let length = self.instruction(format!("extractvalue {} {array}, 1", ty(receiver)));
         // Sign extension makes every negative index larger than any valid length.
         let invalid = self.instruction(format!("icmp uge i64 {index}, {length}"));
         self.guard(&invalid, 5, source);
-        let ty_ = self
-            .mir
-            .array_element(element)
-            .expect("verified array element");
-        (ty_, array, index)
+        let (Type::Array(element) | Type::ReadOnlySpan(element)) = receiver else {
+            unreachable!("verified indexed receiver")
+        };
+        (
+            self.mir
+                .array_element(element)
+                .expect("verified array element"),
+            index,
+        )
     }
 
     fn array_update_path(
@@ -344,12 +337,9 @@ impl Emitter<'_> {
         let mut array_type = body.locals[receiver.0 .0].ty;
         let mut pointer = format!("%p{}", receiver.0 .0);
         for (index, source) in indices {
-            let Type::Array(element) = array_type else {
-                unreachable!("verified indexed assignment path");
-            };
             let array = self.instruction(format!("load %Array, ptr {pointer}"));
-            let (element_type, array, index) =
-                self.array_index_value(body, element, array, index, *source);
+            let (element_type, index) =
+                self.array_index_value(body, array_type, &array, index, *source);
             let llvm = ty(element_type);
             let length = self.instruction(format!("extractvalue %Array {array}, 1"));
             let capacity = self.instruction(format!("extractvalue %Array {array}, 2"));
@@ -480,8 +470,9 @@ impl Emitter<'_> {
         index: &Operand,
         source: SourceInfo,
     ) -> (Type, String) {
-        let (ty_, array, index) = self.array_index(body, array, index, source);
-        let handle = self.instruction(format!("extractvalue %Array {array}, 0"));
+        let (receiver, array) = self.operand(body, array);
+        let (ty_, index) = self.array_index_value(body, receiver, &array, index, source);
+        let handle = self.instruction(format!("extractvalue {} {array}, 0", ty(receiver)));
         let llvm = ty(ty_);
         let slot = self.array_slot(&handle, &index, &llvm);
         let value = self.instruction(format!("load {llvm}, ptr {slot}"));
@@ -1014,8 +1005,24 @@ impl Emitter<'_> {
                         self.array_update_path(body, *receiver, indices, value);
                         None
                     }
+                    Rvalue::BorrowArray(owner) => {
+                        let (Type::Array(element), array) =
+                            self.operand(body, &Operand::Place(*owner))
+                        else {
+                            unreachable!("verified borrow owner")
+                        };
+                        let handle = self.instruction(format!("extractvalue %Array {array}, 0"));
+                        let length = self.instruction(format!("extractvalue %Array {array}, 1"));
+                        let span = self.instruction(format!(
+                            "insertvalue %ReadOnlySpan zeroinitializer, ptr {handle}, 0"
+                        ));
+                        let span = self.instruction(format!(
+                            "insertvalue %ReadOnlySpan {span}, i64 {length}, 1"
+                        ));
+                        Some((Type::ReadOnlySpan(element), span))
+                    }
                     Rvalue::ArrayLength(array) | Rvalue::ArrayCapacity(array) => {
-                        let (_, array) = self.operand(body, array);
+                        let (receiver, array) = self.operand(body, array);
                         let field = if matches!(rvalue, Rvalue::ArrayLength(_)) {
                             1
                         } else {
@@ -1023,7 +1030,10 @@ impl Emitter<'_> {
                         };
                         Some((
                             Type::UInt64,
-                            self.instruction(format!("extractvalue %Array {array}, {field}")),
+                            self.instruction(format!(
+                                "extractvalue {} {array}, {field}",
+                                ty(receiver)
+                            )),
                         ))
                     }
                     Rvalue::ArrayPush(receiver, value) => {
