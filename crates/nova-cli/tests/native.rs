@@ -310,6 +310,34 @@ fn array_mutable_span_detaches_clones_and_writes_through_to_its_owner() {
 
 #[test]
 #[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn array_span_returns_reborrow_the_source_parameter() {
+    let source = r#"
+func tail(s:Span<int>,index:int)->Span<int>{return s.slice(index,s.length())}
+func first(s:Span<int>)->ReadOnlySpan<int>{return s.readAt(0)}
+func relay(s:ReadOnlySpan<int>)->ReadOnlySpan<int>{return s}
+func main(){
+    var a=[11,22,33]
+    let whole=a.asSpan()
+    let end=tail(index:1,s:whole)
+    end[0]=24
+    let head=first(whole)
+    print("{relay(head)[0]}/{head.length()}")
+    whole[0]=12
+    print("{a[0]}/{a[1]}/{a[2]}")
+}"#;
+    for profile in ["debug", "release"] {
+        let result = program_profile(source, profile);
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert_eq!(result.stdout, b"11/1\n12/24/33\n");
+    }
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
 fn array_span_calls_reborrow_disjoint_halves_in_named_order() {
     let source = r#"
 func put(left:Span<int>,right:Span<int>){left[0]=11;right[0]=22}

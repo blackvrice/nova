@@ -559,6 +559,7 @@ impl Checker<'_> {
                     | HirKind::NamedArgument { .. } => true,
                     HirKind::Parameter { .. } => index == 0,
                     HirKind::Function { parameters, .. } => index <= parameters,
+                    HirKind::Return => true,
                     HirKind::Call => index > 0 && self.result.calls[parent].is_some(),
                     HirKind::Index => index == 0,
                     HirKind::Projection { .. } => {
@@ -583,18 +584,19 @@ impl Checker<'_> {
                             continue;
                         }
                         let source = self.module.ungroup(child);
-                        let source = &self.module.nodes()[source.0];
-                        source.kind == HirKind::Call
-                            && matches!(
-                                self.result.array_methods[source.children[0].0],
-                                Some(
-                                    ArrayMethod::AsReadOnlySpan
-                                        | ArrayMethod::AsSpan
-                                        | ArrayMethod::Slice
-                                        | ArrayMethod::ReadAt
-                                        | ArrayMethod::ChangeAt
-                                )
-                            )
+                        let source_node = &self.module.nodes()[source.0];
+                        source_node.kind == HirKind::Call
+                            && (self.result.calls[source.0].is_some()
+                                || matches!(
+                                    self.result.array_methods[source_node.children[0].0],
+                                    Some(
+                                        ArrayMethod::AsReadOnlySpan
+                                            | ArrayMethod::AsSpan
+                                            | ArrayMethod::Slice
+                                            | ArrayMethod::ReadAt
+                                            | ArrayMethod::ChangeAt
+                                    )
+                                ))
                     }
                     _ => false,
                 };

@@ -47,6 +47,17 @@ impl Type {
             _ => None,
         }
     }
+    /// A returned span borrows from the unique compatible span parameter.
+    pub fn span_return_origin(self, parameters: impl IntoIterator<Item = Type>) -> Option<usize> {
+        let element = self.span_element()?;
+        let mut compatible = parameters.into_iter().enumerate().filter(|(_, parameter)| {
+            parameter.span_element() == Some(element)
+                && (!matches!(self, Self::Span(_)) || matches!(parameter, Self::Span(_)))
+        });
+        let (index, _) = compatible.next()?;
+        compatible.next().is_none().then_some(index)
+    }
+
     pub const fn aggregate(self) -> Option<StructId> {
         match self {
             Self::Struct(id) | Self::Tuple(id) => Some(id),

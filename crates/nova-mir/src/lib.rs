@@ -37,6 +37,13 @@ pub struct Callee {
     pub return_type: Type,
     pub builtin_print: bool,
 }
+impl Callee {
+    pub fn span_return_origin(&self) -> Option<usize> {
+        self.return_type
+            .span_return_origin(self.parameters.iter().copied())
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Local {
     pub ty: Type,

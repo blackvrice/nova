@@ -445,7 +445,9 @@ fn frontend(
                 && errors.iter().all(|e| {
                     matches!(
                         e.violation,
-                        nova_mir::Violation::MovedRead | nova_mir::Violation::BorrowConflict
+                        nova_mir::Violation::MovedRead
+                            | nova_mir::Violation::BorrowConflict
+                            | nova_mir::Violation::EscapingSpan
                     ) && e.source.is_some()
                 }) =>
         {
@@ -453,6 +455,12 @@ fn frontend(
                 .into_iter()
                 .map(|error| {
                     let (code, message, primary, secondary) = match error.violation {
+                        nova_mir::Violation::EscapingSpan => (
+                            4202,
+                            "returned span does not borrow from the declared source parameter",
+                            "span escapes here",
+                            "borrow starts here",
+                        ),
                         nova_mir::Violation::BorrowConflict => (
                             4201,
                             "access conflicts with a live span",

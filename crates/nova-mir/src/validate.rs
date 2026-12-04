@@ -18,6 +18,7 @@ pub enum Violation {
     UninitializedRead,
     MovedRead,
     BorrowConflict,
+    EscapingSpan,
     ReachableUnreachable,
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -142,7 +143,8 @@ pub fn validate(module: &Module) -> Vec<ValidationError> {
             validator.report(Violation::DuplicateDefinition);
         }
         if !value_type(callee.return_type, module)
-            || callee.return_type.span_element().is_some()
+            || (callee.return_type.span_element().is_some()
+                && callee.span_return_origin().is_none())
             || nova_types::span_pair_element(callee.return_type, &module.structs).is_some()
             || callee.parameters.iter().any(|&ty| {
                 !value_type(ty, module)
@@ -1482,6 +1484,7 @@ impl Validator<'_> {
         // A span local has one static definition, even inside a loop.
         // A Use may forward the compiler temporary into the source binding.
         let mut definitions = BTreeMap::new();
+        let mut call_definitions = BTreeMap::new();
         for (at, block) in body.blocks.iter().enumerate() {
             if !reachable[at] {
                 continue;
@@ -1499,6 +1502,46 @@ impl Validator<'_> {
                     return;
                 }
             }
+            if let Some(Terminator {
+                kind:
+                    TerminatorKind::Call {
+                        callee,
+                        arguments,
+                        destination,
+                        ..
+                    },
+                source,
+            }) = &block.terminator
+            {
+                if is_span(destination.0) {
+                    let argument = self
+                        .module
+                        .callees
+                        .get(callee.0)
+                        .and_then(Callee::span_return_origin)
+                        .and_then(|index| arguments.get(index));
+                    let Some(Operand::Place(parent)) = argument else {
+                        self.source = Some(*source);
+                        self.report(Violation::InvalidArguments);
+                        return;
+                    };
+                    if call_definitions
+                        .insert(destination.0, (parent.0, *source))
+                        .is_some()
+                    {
+                        self.source = Some(*source);
+                        self.report(Violation::InvalidLocal);
+                        return;
+                    }
+                }
+            }
+        }
+        if call_definitions
+            .keys()
+            .any(|local| definitions.contains_key(local))
+        {
+            self.report(Violation::InvalidLocal);
+            return;
         }
         let mut origins = BTreeMap::new();
         let mut loans = BTreeMap::new();
@@ -1514,11 +1557,29 @@ impl Validator<'_> {
             loans.insert(local, local);
             origins.insert(local, (None, info.source, matches!(info.ty, Type::Span(_))));
         }
-        for (&local, &(_, source)) in &definitions {
+        let definitions_with_sources = definitions
+            .iter()
+            .map(|(&local, &(_, source))| (local, source))
+            .chain(
+                call_definitions
+                    .iter()
+                    .map(|(&local, &(_, source))| (local, source)),
+            );
+        for (local, source) in definitions_with_sources {
             let mut cursor = local;
             let mut first_slice = None;
-            let mut remaining = definitions.len();
-            while let Some(&(value, origin)) = definitions.get(&cursor) {
+            let mut remaining = definitions.len() + call_definitions.len();
+            while remaining > 0 {
+                remaining -= 1;
+                if let Some(&(parent, origin)) = call_definitions.get(&cursor) {
+                    first_slice.get_or_insert((cursor, origin));
+                    parents.insert(cursor, parent);
+                    cursor = parent;
+                    continue;
+                }
+                let Some(&(value, origin)) = definitions.get(&cursor) else {
+                    break;
+                };
                 match value {
                     Rvalue::BorrowArray(owner) | Rvalue::BorrowArrayMut(owner) => {
                         let (loan, origin) = first_slice.unwrap_or((cursor, origin));
@@ -1533,19 +1594,13 @@ impl Validator<'_> {
                         );
                         break;
                     }
-                    Rvalue::Use(Operand::Place(alias)) if remaining > 0 => {
-                        remaining -= 1;
-                        cursor = alias.0;
-                    }
+                    Rvalue::Use(Operand::Place(alias)) => cursor = alias.0,
                     Rvalue::SpanSlice(Operand::Place(alias), _, _)
                     | Rvalue::SpanSplit(Operand::Place(alias), _, _)
                     | Rvalue::SpanAt(Operand::Place(alias), _, _)
-                    | Rvalue::Project(Operand::Place(alias), _)
-                        if remaining > 0 =>
-                    {
+                    | Rvalue::Project(Operand::Place(alias), _) => {
                         first_slice.get_or_insert((cursor, origin));
                         parents.insert(cursor, alias.0);
-                        remaining -= 1;
                         cursor = alias.0;
                     }
                     _ => break,
@@ -1577,6 +1632,17 @@ impl Validator<'_> {
             }
             false
         };
+        let return_origin = self
+            .module
+            .callees
+            .get(body.callee.0)
+            .and_then(Callee::span_return_origin)
+            .and_then(|index| body.parameters.get(index).copied());
+        let valid_return = |local| {
+            return_origin.is_some_and(|parameter| {
+                loans.get(&local) == Some(&parameter) || suspends(local, parameter)
+            })
+        };
         let reads_view = |value: &Rvalue| match value {
             Rvalue::Use(Operand::Place(place))
             | Rvalue::CheckedIndex(Operand::Place(place), _)
@@ -1602,6 +1668,11 @@ impl Validator<'_> {
                     None
                 })
                 .collect::<Vec<_>>(),
+            TerminatorKind::Return(Operand::Place(Place(local)))
+                if is_span(*local) && valid_return(*local) =>
+            {
+                vec![*local]
+            }
             _ => vec![],
         };
         let count = body.blocks.len();
@@ -1624,6 +1695,9 @@ impl Validator<'_> {
             }
             live_out[at] = live.clone();
             if let Some(term) = &block.terminator {
+                if let TerminatorKind::Call { destination, .. } = &term.kind {
+                    live.remove(&destination.0);
+                }
                 live.extend(span_arguments(term));
             }
             for statement in block.statements.iter().rev() {
@@ -1653,6 +1727,17 @@ impl Validator<'_> {
                     TerminatorKind::Return(value) => std::slice::from_ref(value),
                     _ => &[],
                 };
+                if let TerminatorKind::Return(Operand::Place(Place(local))) = term.kind {
+                    if is_span(local) && !valid_return(local) {
+                        self.source = Some(term.source);
+                        self.report(Violation::EscapingSpan);
+                        self.errors.last_mut().expect("reported escape").move_origin =
+                            origins.get(&local).map(|&(_, source, _)| source);
+                    }
+                }
+                if let TerminatorKind::Call { destination, .. } = &term.kind {
+                    live.remove(&destination.0);
+                }
                 let spans = span_arguments(term);
                 live.extend(&spans);
                 if let Some(origin) = live.iter().find_map(|local| {

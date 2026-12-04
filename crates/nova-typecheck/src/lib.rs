@@ -733,11 +733,16 @@ impl Checker<'_> {
                     }
                     let return_id = node.children[parameters];
                     let return_type = self.type_syntax(return_id);
-                    if self.ty(return_type).span_element().is_some() {
+                    let return_ty = self.ty(return_type);
+                    if return_ty.span_element().is_some()
+                        && return_ty
+                            .span_return_origin(parameter_types.iter().map(|&ty| self.ty(ty)))
+                            .is_none()
+                    {
                         self.report(
                             4202,
                             self.module.nodes()[return_id.0].span,
-                            "returning a span requires a parameter lifetime contract",
+                            "returning a span requires exactly one compatible span parameter",
                             None,
                         );
                     }

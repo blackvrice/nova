@@ -1175,7 +1175,44 @@ fn span_parameters_reborrow_only_for_the_call_and_reject_overlaps() {
         ("func useTwo(a:Span<int>,b:ReadOnlySpan<int>){}func f(){var a=[1];let s=a.asSpan();useTwo(s,s.readAt(0))}", "N4201"),
         ("func useBoth(a:Array<int>,b:Span<int>){}func f(){var a=[1];useBoth(a,a.asSpan())}", "N4201"),
         ("func useSpan(a:ReadOnlySpan<int>){}func f(){var a=[1];let s=a.asReadOnlySpan();a[0]=2;useSpan(s)}", "N4201"),
-        ("func escape(a:ReadOnlySpan<int>)->ReadOnlySpan<int>{return a}", "N4202"),
+        ("func escape(a:ReadOnlySpan<int>)->ReadOnlySpan<int>{let b=[1];return b.asReadOnlySpan()}", "N4202"),
+    ] {
+        let result = check(source);
+        assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
+        let stderr = String::from_utf8(result.stderr).unwrap();
+        assert!(stderr.contains(code), "{source}: {stderr}");
+    }
+}
+
+#[test]
+fn span_returns_extend_the_source_loan_and_reject_local_escapes() {
+    let root = directory();
+    let path = root.join("span-return.nova");
+    let check = |source| {
+        std::fs::write(&path, source).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("check")
+            .arg(&path)
+            .args(["--diagnostic-format", "json"])
+            .output()
+            .unwrap()
+    };
+    for source in [
+        "func first(s:Span<int>)->Span<int>{return s.changeAt(0)}func f(){var a=[1];let p=a.asSpan();let v=first(s:p);v[0]=2;p[0]=3;a[0]=4}",
+        "func first(s:ReadOnlySpan<int>)->ReadOnlySpan<int>{return s.readAt(0)}func pass(r:ReadOnlySpan<int>)->ReadOnlySpan<int>{return first(r)}",
+        "func first(s:Span<int>)->ReadOnlySpan<int>{return s.readAt(0)}func f(){var a=[1];let p=a.asSpan();let n=first(p)[0];p[0]=n}",
+        "func tail(s:Span<int>,n:int)->Span<int>{return s.slice(n,s.length())}func f(){var a=[1,2];let s=a.asSpan();let y=tail(n:1,s:s);y[0]=3}",
+    ] {
+        let result = check(source);
+        assert!(result.status.success(), "{source}: {result:?}");
+    }
+    for (source, code) in [
+        ("func escape()->ReadOnlySpan<int>{let a=[1];return a.asReadOnlySpan()}", "N4202"),
+        ("func choose(a:ReadOnlySpan<int>,b:ReadOnlySpan<int>)->ReadOnlySpan<int>{return a}", "N4202"),
+        ("func wrong(s:ReadOnlySpan<int>)->ReadOnlySpan<int>{let a=[1];return a.asReadOnlySpan()}", "N4202"),
+        ("func tail(s:Span<int>)->Span<int>{return s}func f(){var a=[1];let p=a.asSpan();let v=tail(p);p[0]=2;v[0]=3}", "N4201"),
+        ("func tail(s:ReadOnlySpan<int>)->ReadOnlySpan<int>{return s}func f(){var a=[1];let v=tail(a.asReadOnlySpan());a[0]=2;let n=v[0]}", "N4201"),
+        ("func tail(s:Span<int>)->Span<int>{return s}func f(){var a=[1];let v=tail(a.asSpan());let moved=take a;v[0]=3}", "N4201"),
     ] {
         let result = check(source);
         assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
