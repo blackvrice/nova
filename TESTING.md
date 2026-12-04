@@ -7,6 +7,8 @@ P41 float literal 패턴, Copy struct 필드 패턴 축약, 페이로드 없는 
 
 `take values`는 지역 배열이나 배열 인자의 값을 옮긴다. 분기나 반복 경로 중 하나에서 이동한 값을 다시 쓰면 `N4101`을 보고한다. 가변 지역 변수는 새 배열로 초기화한 뒤 다시 사용할 수 있다.
 
+컴파일러가 정수 경계를 비교해 한 번 이상 실행됨을 확인한 `for`에서 모든 종료 경로가 값을 다시 초기화하면, 반복문 뒤에서 그 값을 사용할 수 있다.
+
 ```powershell
 cargo test -p nova-cli --offline --test cli array_take
 cargo test -p nova-cli --offline --test native array_take -- --ignored

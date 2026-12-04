@@ -2333,16 +2333,23 @@ impl Builder<'_> {
                         .get(info.ty)
                         .ok_or(LoweringError::InvalidAnalysis)?;
                     let end = self.temporary(ty, node.children[2]);
-                    self.assign(
-                        end,
-                        Rvalue::Use(self.value(node.children[2])?),
-                        node.children[2],
-                    )?;
+                    let bound = self.value(node.children[2])?;
+                    let integer = |operand: &Operand| match operand {
+                        Operand::Constant(Constant::Int32(value)) => Some(i128::from(*value)),
+                        Operand::Constant(Constant::Integer(value)) => Some(value.value()),
+                        _ => None,
+                    };
+                    let enters = integer(&self.value(node.children[1])?)
+                        .zip(integer(&bound))
+                        .is_some_and(|(start, end)| start < end || (inclusive && start == end));
+                    self.assign(end, Rvalue::Use(bound), node.children[2])?;
                     let header = self.block();
                     let body = self.block();
                     let advance = self.block();
                     let exit = self.block();
-                    self.end(TerminatorKind::Goto(header), id)?;
+                    // With a provably nonempty range the initial edge reaches
+                    // the body. Only the backedge needs the runtime guard.
+                    self.end(TerminatorKind::Goto(if enters { body } else { header }), id)?;
                     self.current = Some(header);
                     let guard = self.temporary(Type::Bool, id);
                     self.assign(

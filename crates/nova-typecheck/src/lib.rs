@@ -797,7 +797,7 @@ impl Checker<'_> {
                             self.report(
                                 2101,
                                 keyword,
-                                "take parameter requires String or Array, including Option<Array<T>>",
+                                "take parameter requires String, Array, or an Option or Result with an array payload",
                                 None,
                             );
                         }
@@ -1697,7 +1697,7 @@ impl Checker<'_> {
                         self.report(
                             1102,
                             node.span,
-                            "take requires an owned String, Array, or Option<Array<T>> local or parameter",
+                            "take requires an owned local or parameter of a supported type",
                             None,
                         );
                     }

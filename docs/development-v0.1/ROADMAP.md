@@ -1,6 +1,6 @@
 # 문서 동결과 Nova 구현 로드맵
 
-Stage C의 첫 구현은 `take`를 통한 배열 지역 변수와 인자의 명시적 이동이다. CFG에서 이동 이후 읽기를 검사하며, 가변 지역 변수에 다시 대입하면 초기화 상태가 복구된다. 일반 Move 원소, 빌림, View, 사용자 Drop은 후속 작업이다. [직접 테스트](../../TESTING.md#배열-이동)
+Stage C는 배열의 명시적 이동과 재초기화, `Option`·`Result`의 배열 소유권, 스코프를 빠져나올 때의 배열 정리를 지원한다. `ReadOnlySpan`과 `Span`은 마지막 사용까지 빌림을 유지하며, 함수는 호환되는 뷰 매개변수 하나에서 파생된 뷰를 반환할 수 있다. 일반 Move 필드·원소와 사용자 Drop은 Stage C에 남아 있다. [배열 이동](../../TESTING.md#배열-이동)·[배열을 담은 Result](../../TESTING.md#배열을-담은-result)
 
 Copy 원소를 담는 배열의 생성·읽기·갱신, 함수 인자·반환, 런타임 경계 검사, `length()`·`capacity()`·`push(value)`·`reserve(additional)`·`pop()`을 Stage B에 구현했다. Move 원소와 사용자 소유권·뷰 규칙은 후속 작업이다. [직접 테스트](../../TESTING.md#배열-구문과-타입-검사)
 

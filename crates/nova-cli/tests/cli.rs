@@ -634,7 +634,7 @@ fn hir_shows_import_graph_and_stops_before_type_checking() {
 fn owned_moves_reject_reads_after_moves_and_allow_reinitialization() {
     let root = directory();
     let path = root.join("take.nova");
-    let check = |source| {
+    let check = |source: &str| {
         std::fs::write(&path, source).unwrap();
         Command::new(env!("CARGO_BIN_EXE_nova"))
             .arg("check")
@@ -651,6 +651,12 @@ fn owned_moves_reject_reads_after_moves_and_allow_reinitialization() {
         r#"func f(flag:bool)->string{var a="a";var b="b";if flag{b=a;a="new"};a=a;return (a)}"#,
     );
     assert!(good.status.success(), "{good:?}");
+    for range in ["0 until 1", "1 through 1"] {
+        let source =
+            format!(r#"func f(){{var a="a";let saved=a;for i in {range}{{a="new"}};print(a)}}"#);
+        let result = check(&source);
+        assert!(result.status.success(), "{source}: {result:?}");
+    }
     for source in [
         include_str!("../../../docs/development-v0.1/fixtures/use-after-move.nova"),
         r#"func f(){let a="a";var b="b";b=(a);print(a)}"#,
@@ -667,6 +673,9 @@ fn owned_moves_reject_reads_after_moves_and_allow_reinitialization() {
         "func f(flag:bool){var a=[1];if flag{let b=take a};let c=a.length()}",
         "func f(flag:bool){var a=[1];while flag{let b=take a}}",
         "func f(){var a=[1];let b=take a;a.push(2)}",
+        r#"func f(end:int){var a="a";let saved=a;for i in 0 until end{a="new"};print(a)}"#,
+        r#"func f(){var a="a";let saved=a;for i in 0 until 0{a="new"};print(a)}"#,
+        r#"func f(flag:bool){var a="a";let saved=a;for i in 0 through 1{if flag{break};a="new"};print(a)}"#,
     ] {
         let result = check(source);
         assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
@@ -769,7 +778,10 @@ fn take_parameters_require_explicit_moves_for_positional_and_named_arguments() {
             r#"func receive(take value:string="a"){}"#,
             "cannot have a default argument",
         ),
-        ("func receive(take value:int){}", "requires String or Array"),
+        (
+            "func receive(take value:int){}",
+            "Option or Result with an array payload",
+        ),
         (
             r#"func receive(take value:string){} func f(){let s="a";receive(take s);print(s)}"#,
             "N4101",
