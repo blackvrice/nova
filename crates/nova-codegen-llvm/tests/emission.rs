@@ -40,6 +40,15 @@ fn array_native_ir_checks_bounds_before_loading_and_tracks_local_references() {
 }
 
 #[test]
+fn nested_array_literal_transfers_the_element_without_retaining_it() {
+    let program = unit("func wrap(take row:Array<int>)->Array<Array<int>>{return [row]}");
+    for target in [TargetSpec::WindowsX64Msvc, TargetSpec::LinuxX64Gnu] {
+        let ir = emit_ir(&program, target, false).unwrap().text;
+        assert!(ir.contains("call ptr @nova_array_new_nested"));
+        assert!(!ir.contains("call void @nova_array_retain("));
+    }
+}
+#[test]
 fn integer_range_patterns_emit_signed_and_unsigned_inclusive_comparisons() {
     let signed = unit(include_str!(
         "../../../examples/integer_range_patterns.nova"

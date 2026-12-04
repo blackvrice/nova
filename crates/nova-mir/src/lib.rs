@@ -148,16 +148,16 @@ pub enum Rvalue {
     EnumPayload(Operand, nova_types::VariantId, usize),
     Use(Operand),
     Aggregate(StructId, Vec<Operand>),
-    /// Construct an owning array from evaluated elements in source order.
+    /// Construct an owning array, consuming Array operands in source order.
     Array(nova_types::TypeId, Vec<Operand>),
     /// Read a Copy element, trapping for a negative or out-of-bounds index.
     CheckedIndex(Operand, Operand),
-    /// Replace a Copy element in the array owned by the assignment destination.
+    /// Replace an element in the destination array, consuming an Array operand.
     ArrayUpdate(Place, Operand, Operand),
     ArrayUpdatePath(Place, Vec<(Operand, SourceInfo)>, Operand),
     ArrayLength(Operand),
     ArrayCapacity(Operand),
-    /// Append an evaluated Copy element to the destination array.
+    /// Append an evaluated element, consuming an Array operand.
     ArrayPush(Place, Operand),
     ArrayReserve(Place, Operand),
     /// Shorten an array and return its last Copy element as an Option.

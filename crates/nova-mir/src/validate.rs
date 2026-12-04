@@ -248,6 +248,15 @@ pub fn validate(module: &Module) -> Vec<ValidationError> {
                 validator.check_source(body, statement.source);
                 let StatementKind::Assign(place, value) = &statement.kind;
                 let expected = validator.place_type(body, *place);
+                let mut transferred = BTreeSet::new();
+                for operand in stored_arrays(body, value) {
+                    if operand == *place
+                        || body.locals[operand.0 .0].definition.is_some()
+                        || !transferred.insert(operand.0)
+                    {
+                        validator.report(Violation::InvalidArguments);
+                    }
+                }
                 if matches!(value, Rvalue::DropArray(source) if source != place) {
                     validator.report(Violation::InvalidLocal);
                 }
@@ -1393,6 +1402,9 @@ impl Validator<'_> {
                 if let Rvalue::Take(Place(local)) = value {
                     clear(&mut state, *local);
                 }
+                for operand in stored_arrays(body, value) {
+                    clear(&mut state, operand.0);
+                }
                 if matches!(value, Rvalue::DropArray(_)) {
                     clear(&mut state, place.0);
                 } else {
@@ -1513,6 +1525,9 @@ impl Validator<'_> {
                         }
                     }
                 }
+                for operand in stored_arrays(body, value) {
+                    clear(&mut state, operand.0);
+                }
                 if matches!(value, Rvalue::DropArray(_)) {
                     clear(&mut state, place.0);
                 } else {
@@ -1551,6 +1566,25 @@ impl Validator<'_> {
         }
     }
 }
+fn stored_arrays<'a>(body: &'a Body, value: &'a Rvalue) -> impl Iterator<Item = Place> + 'a {
+    let operands = match value {
+        Rvalue::Array(_, elements) => elements.as_slice(),
+        Rvalue::ArrayPush(_, value)
+        | Rvalue::ArrayUpdate(_, _, value)
+        | Rvalue::ArrayUpdatePath(_, _, value) => std::slice::from_ref(value),
+        _ => &[],
+    };
+    operands.iter().filter_map(|operand| {
+        let Operand::Place(place) = operand else {
+            return None;
+        };
+        body.locals
+            .get(place.0 .0)
+            .filter(|local| matches!(local.ty, Type::Array(_)))
+            .map(|_| *place)
+    })
+}
+
 // Search backward only for failed reads. Each path stops at the first write
 // or move of the local. A call result is a write on its outgoing edge.
 fn reaching_move(

@@ -211,6 +211,13 @@ impl Emitter<'_> {
         self.line(format!("call void @nova_array_retain(ptr {handle})"));
     }
 
+    fn clear_array_operand(&mut self, operand: &Operand) {
+        let Operand::Place(Place(local)) = operand else {
+            unreachable!("verified array transfer");
+        };
+        self.line(format!("store %Array zeroinitializer, ptr %p{}", local.0));
+    }
+
     fn release_array_local(&mut self, local: usize) {
         let value = self.instruction(format!("load %Array, ptr %p{local}"));
         let handle = self.instruction(format!("extractvalue %Array {value}, 0"));
@@ -248,7 +255,7 @@ impl Emitter<'_> {
         for (index, element) in elements.iter().enumerate() {
             let (_, value) = self.operand(body, element);
             if nested {
-                self.retain_array(&value);
+                self.clear_array_operand(element);
             }
             let slot = self.instruction(format!("getelementptr {llvm}, ptr {data}, i64 {index}"));
             self.line(format!("store {llvm} {value}, ptr {slot}"));
@@ -307,7 +314,8 @@ impl Emitter<'_> {
         indices: &[(Operand, SourceInfo)],
         value: &Operand,
     ) {
-        let (_, value) = self.operand(body, value);
+        let operand = value;
+        let (_, value) = self.operand(body, operand);
         let mut array_type = body.locals[receiver.0 .0].ty;
         let mut pointer = format!("%p{}", receiver.0 .0);
         for (index, source) in indices {
@@ -328,7 +336,7 @@ impl Emitter<'_> {
             array_type = element_type;
         }
         if matches!(array_type, Type::Array(_)) {
-            self.retain_array(&value);
+            self.clear_array_operand(operand);
             let old = self.instruction(format!("load %Array, ptr {pointer}"));
             let old_handle = self.instruction(format!("extractvalue %Array {old}, 0"));
             self.line(format!("call void @nova_array_release(ptr {old_handle})"));
@@ -360,7 +368,8 @@ impl Emitter<'_> {
 
     fn array_push(&mut self, body: &Body, receiver: Place, value: &Operand, source: SourceInfo) {
         let (_, array) = self.operand(body, &Operand::Place(receiver));
-        let (element, value) = self.operand(body, value);
+        let operand = value;
+        let (element, value) = self.operand(body, operand);
         let nested = matches!(element, Type::Array(_));
         let element = ty(element);
         let length = self.instruction(format!("extractvalue %Array {array}, 1"));
@@ -383,7 +392,7 @@ impl Emitter<'_> {
             self.array_write_handle(&array, &length, &capacity, &new_capacity, &element, source);
         let slot = self.array_slot(&handle, &length, &element);
         if nested {
-            self.retain_array(&value);
+            self.clear_array_operand(operand);
         }
         self.line(format!("store {element} {value}, ptr {slot}"));
         if nested {
