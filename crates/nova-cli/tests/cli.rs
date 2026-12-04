@@ -1112,6 +1112,44 @@ fn span_split_keeps_the_parent_suspended_until_both_halves_end() {
 }
 
 #[test]
+fn element_views_preserve_read_and_change_loan_rules() {
+    let root = directory();
+    let path = root.join("element-view.nova");
+    let check = |body| {
+        std::fs::write(&path, format!("func f(){{var a=[1,2];{body}}}")).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("check")
+            .arg(&path)
+            .args(["--diagnostic-format", "json"])
+            .output()
+            .unwrap()
+    };
+    for body in [
+        "let p=a.readAt(1);let n=p[0];a[0]=n",
+        "let p=a.changeAt(1);p[0]=9;let r=a.readAt(1);let n=r[0]",
+        "let s=a.asSpan();let c=s.readAt(1);let n=c[0];s[0]=n",
+        "let s=a.asSpan();let (left,right)=s.splitAt(1);let p=left.changeAt(0);right[0]=3;p[0]=4",
+    ] {
+        let checked = check(body);
+        assert!(checked.status.success(), "{body}: {checked:?}");
+    }
+    for (body, code) in [
+        ("let p=a.readAt(0);a.reserve(8);let n=p[0]", "N4201"),
+        ("let p=a.changeAt(1);let n=a[0];p[0]=n", "N4201"),
+        (
+            "let s=a.asSpan();let p=s.readAt(0);s[1]=3;let n=p[0]",
+            "N4201",
+        ),
+        ("let p=a.readAt(true)", "N2101"),
+    ] {
+        let checked = check(body);
+        assert_eq!(checked.status.code(), Some(1), "{body}: {checked:?}");
+        let stderr = String::from_utf8(checked.stderr).unwrap();
+        assert!(stderr.contains(code), "{body}: {stderr}");
+    }
+}
+
+#[test]
 fn array_clone_keeps_the_source_initialized_and_checks_arity() {
     let root = directory();
     let path = root.join("clone.nova");

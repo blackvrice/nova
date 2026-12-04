@@ -660,6 +660,23 @@ impl Validator<'_> {
                 self.same_type(element, actual);
                 receiver
             }
+            Rvalue::SpanAt(receiver, index, mutable) => {
+                let span = self.operand_type(body, receiver);
+                let index = self.operand_type(body, index);
+                if index.and_then(Type::integer).is_none()
+                    || (*mutable && !matches!(span, Some(Type::Span(_))))
+                {
+                    self.report(Violation::InvalidType);
+                }
+                match span.and_then(Type::span_element) {
+                    Some(element) if *mutable => Some(Type::Span(element)),
+                    Some(element) => Some(Type::ReadOnlySpan(element)),
+                    None => {
+                        self.report(Violation::InvalidType);
+                        None
+                    }
+                }
+            }
             Rvalue::SpanSplit(receiver, index, pair) => {
                 let ty = Type::Tuple(*pair);
                 let receiver_ty = self.operand_type(body, receiver);
@@ -1501,6 +1518,7 @@ impl Validator<'_> {
                     }
                     Rvalue::SpanSlice(Operand::Place(alias), _, _)
                     | Rvalue::SpanSplit(Operand::Place(alias), _, _)
+                    | Rvalue::SpanAt(Operand::Place(alias), _, _)
                     | Rvalue::Project(Operand::Place(alias), _)
                         if remaining > 0 =>
                     {
@@ -1537,6 +1555,7 @@ impl Validator<'_> {
             | Rvalue::CheckedIndex(Operand::Place(place), _)
             | Rvalue::SpanSlice(Operand::Place(place), _, _)
             | Rvalue::SpanSplit(Operand::Place(place), _, _)
+            | Rvalue::SpanAt(Operand::Place(place), _, _)
             | Rvalue::Project(Operand::Place(place), _)
             | Rvalue::ArrayLength(Operand::Place(place))
             | Rvalue::WriteSpan(place, _, _)
@@ -1812,7 +1831,7 @@ impl Validator<'_> {
                         read(self, &state, &Operand::Place(*array), before);
                         read(self, &state, value, before);
                     }
-                    Rvalue::SpanSplit(span, index, _) => {
+                    Rvalue::SpanSplit(span, index, _) | Rvalue::SpanAt(span, index, _) => {
                         read(self, &state, span, before);
                         read(self, &state, index, before);
                     }

@@ -310,6 +310,41 @@ fn array_mutable_span_detaches_clones_and_writes_through_to_its_owner() {
 
 #[test]
 #[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn array_element_views_access_one_slot_and_trap_outside_it() {
+    let source = r#"func main(){
+        var a=[10,20,30]
+        let old=a.clone()
+        let second=a.changeAt(1)
+        second[0]=25
+        let one= a.readAt(1)
+        print("{one.length()}/{one[0]}/{old[1]}")
+        let s=a.asSpan()
+        let last=s.changeAt(2)
+        last[0]=35
+        let first=s.readAt(0)
+        print("{first[0]}/{a[2]}")
+    }"#;
+    for profile in ["debug", "release"] {
+        let result = program_profile(source, profile);
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert_eq!(result.stdout, b"1/25/20\n10/35\n");
+        for body in ["let n=a.readAt(-1)[0]", "let cell=a.changeAt(0);cell[1]=2"] {
+            let source = format!("func main(){{var a=[1,2];{body}}}");
+            let result = program_profile(&source, profile);
+            assert!(!result.status.success(), "{result:?}");
+            assert!(String::from_utf8(result.stderr)
+                .unwrap()
+                .contains("Array index out of bounds"));
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
 fn array_span_split_supports_disjoint_writes_and_endpoints() {
     let source = r#"func main(){
         var a=[1,2,3,4]

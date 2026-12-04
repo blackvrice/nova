@@ -613,6 +613,11 @@ enum Work {
     Expression(HirId),
     Convert(HirId),
     FinishExpression(HirId),
+    BorrowElementOwner {
+        receiver: HirId,
+        call: HirId,
+        mutable: bool,
+    },
     MoveArrayElement {
         element: HirId,
         source: HirId,
@@ -1396,6 +1401,28 @@ impl Builder<'_> {
                         }
                     }
                 }
+                Work::BorrowElementOwner {
+                    receiver,
+                    call,
+                    mutable,
+                } => {
+                    let (_, def) = local_source(self.hir, self.resolved, receiver)
+                        .ok_or(LoweringError::InvalidAnalysis)?;
+                    let owner = Place(
+                        *self
+                            .declarations
+                            .get(&def.0)
+                            .ok_or(LoweringError::InvalidAnalysis)?,
+                    );
+                    let place = Place(self.local(call, None)?);
+                    let value = if mutable {
+                        Rvalue::BorrowArrayMut(owner)
+                    } else {
+                        Rvalue::BorrowArray(owner)
+                    };
+                    self.assign(place, value, call)?;
+                    self.values[receiver.0] = Some(Operand::Place(place));
+                }
                 Work::Convert(id) => {
                     if let Some(dest) = self.checked.coercions[id.0] {
                         let ty = self
@@ -1517,15 +1544,25 @@ impl Builder<'_> {
                                         .copied()
                                         .map(Work::Expression),
                                 );
-                                if !method.mutates()
+                                let receiver = self.hir.nodes()[node.children[0].0].children[0];
+                                if matches!(method, ArrayMethod::ReadAt | ArrayMethod::ChangeAt)
+                                    && matches!(
+                                        self.checked.types.get(self.checked.type_table[receiver.0]),
+                                        Some(Type::Array(_))
+                                    )
+                                {
+                                    work.push(Work::BorrowElementOwner {
+                                        receiver,
+                                        call: id,
+                                        mutable: method == ArrayMethod::ChangeAt,
+                                    });
+                                } else if !method.mutates()
                                     && !matches!(
                                         method,
                                         ArrayMethod::AsReadOnlySpan | ArrayMethod::AsSpan
                                     )
                                 {
-                                    work.push(Work::Expression(
-                                        self.hir.nodes()[node.children[0].0].children[0],
-                                    ));
+                                    work.push(Work::Expression(receiver));
                                 }
                                 continue;
                             }
@@ -1892,6 +1929,13 @@ impl Builder<'_> {
                                     } else {
                                         Rvalue::BorrowArray(Place(owner))
                                     }
+                                }
+                                method @ (ArrayMethod::ReadAt | ArrayMethod::ChangeAt) => {
+                                    Rvalue::SpanAt(
+                                        self.value(receiver)?,
+                                        self.value(node.children[1])?,
+                                        method == ArrayMethod::ChangeAt,
+                                    )
                                 }
                                 ArrayMethod::SplitAt => {
                                     let Type::Tuple(pair) = self

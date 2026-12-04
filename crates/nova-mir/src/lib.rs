@@ -152,6 +152,7 @@ pub enum Rvalue {
     WriteSpan(Place, Operand, Operand),
     SpanSlice(Operand, Operand, Operand),
     SpanSplit(Operand, Operand, StructId),
+    SpanAt(Operand, Operand, bool),
     ArrayLength(Operand),
     ArrayCapacity(Operand),
     /// Append an evaluated element, consuming an Array operand.

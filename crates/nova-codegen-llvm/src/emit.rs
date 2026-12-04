@@ -1130,6 +1130,23 @@ impl Emitter<'_> {
                         self.line(format!("store {llvm} {value}, ptr {slot}"));
                         None
                     }
+                    Rvalue::SpanAt(span, index, mutable) => {
+                        let (receiver, span) = self.operand(body, span);
+                        let (element, index) =
+                            self.array_index_value(body, receiver, &span, index, statement.source);
+                        let data = self.instruction(format!("extractvalue %Span {span}, 0"));
+                        let base = self.instruction(format!(
+                            "getelementptr {}, ptr {data}, i64 {index}",
+                            ty(element)
+                        ));
+                        let element_id = receiver.span_element().expect("verified span");
+                        let type_ = if *mutable {
+                            Type::Span(element_id)
+                        } else {
+                            Type::ReadOnlySpan(element_id)
+                        };
+                        Some((type_, self.span_value(&base, "1")))
+                    }
                     Rvalue::SpanSplit(span, index, pair) => {
                         Some(self.span_split(body, span, index, *pair, statement.source))
                     }

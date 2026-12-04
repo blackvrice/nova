@@ -12,6 +12,8 @@ pub enum ArrayMethod {
     AsSpan,
     Slice,
     SplitAt,
+    ReadAt,
+    ChangeAt,
     Push,
     Reserve,
     Pop,
@@ -22,7 +24,7 @@ impl ArrayMethod {
     }
     pub fn argument_count(self) -> usize {
         match self {
-            Self::Push | Self::Reserve | Self::SplitAt => 1,
+            Self::Push | Self::Reserve | Self::SplitAt | Self::ReadAt | Self::ChangeAt => 1,
             Self::Slice => 2,
             _ => 0,
         }
@@ -47,6 +49,10 @@ impl Checker<'_> {
             Some("asReadOnlySpan") if !is_span => ArrayMethod::AsReadOnlySpan,
             Some("slice") if is_span => ArrayMethod::Slice,
             Some("splitAt") if is_span => ArrayMethod::SplitAt,
+            Some("readAt") => ArrayMethod::ReadAt,
+            Some("changeAt") if !matches!(receiver_type, Type::ReadOnlySpan(_)) => {
+                ArrayMethod::ChangeAt
+            }
             Some("asSpan") if !is_span => ArrayMethod::AsSpan,
             Some("push") if !is_span => ArrayMethod::Push,
             Some("reserve") if !is_span => ArrayMethod::Reserve,
@@ -81,7 +87,10 @@ impl Checker<'_> {
             return;
         }
         let receiver = self.module.nodes()[node.children[0].0].children[0];
-        if matches!(method, ArrayMethod::Slice | ArrayMethod::SplitAt) {
+        if matches!(
+            method,
+            ArrayMethod::Slice | ArrayMethod::SplitAt | ArrayMethod::ReadAt | ArrayMethod::ChangeAt
+        ) {
             let mut valid = true;
             for &argument in args {
                 let ty = self.ty(self.result.type_table[argument.0]);
@@ -100,50 +109,32 @@ impl Checker<'_> {
                 }
                 valid &= ty != Type::Error;
             }
-            let receiver = self.ty(self.result.type_table[receiver.0]);
+            let receiver_ty = self.ty(self.result.type_table[receiver.0]);
             let ty = if !valid {
                 Type::Error
-            } else if method == ArrayMethod::SplitAt {
-                self.intern_span_pair(id, receiver)
             } else {
-                receiver
+                match method {
+                    ArrayMethod::SplitAt => self.intern_span_pair(id, receiver_ty),
+                    ArrayMethod::ReadAt | ArrayMethod::ChangeAt => {
+                        let mutable = method == ArrayMethod::ChangeAt;
+                        if let Some(element) = receiver_ty.span_element() {
+                            if mutable {
+                                Type::Span(element)
+                            } else {
+                                Type::ReadOnlySpan(element)
+                            }
+                        } else {
+                            self.array_span_type(receiver, mutable, node.span)
+                        }
+                    }
+                    _ => receiver_ty,
+                }
             };
             self.set(id, ty);
             return;
         }
         if matches!(method, ArrayMethod::AsReadOnlySpan | ArrayMethod::AsSpan) {
-            let mutable = method == ArrayMethod::AsSpan;
-            let place = self.module.ungroup(receiver);
-            let local = matches!(self.resolved.references[place.0],
-                Some(nova_resolve::Resolution::Definition(def))
-                if matches!(self.resolved.definitions[def.0].kind,
-                    nova_resolve::DefinitionKind::Local(_) | nova_resolve::DefinitionKind::Parameter(_))
-                    && (!mutable || self.resolved.definitions[def.0].mutable));
-            let ty = match self.ty(self.result.type_table[receiver.0]) {
-                Type::Array(element)
-                    if local
-                        && nova_types::is_copy_value(self.ty(element), &self.result.structs) =>
-                {
-                    if mutable {
-                        Type::Span(element)
-                    } else {
-                        Type::ReadOnlySpan(element)
-                    }
-                }
-                _ => {
-                    self.report(
-                        4202,
-                        node.span,
-                        if mutable {
-                            "asSpan requires a mutable local Array of Copy elements"
-                        } else {
-                            "asReadOnlySpan requires a local Array of Copy elements"
-                        },
-                        None,
-                    );
-                    Type::Error
-                }
-            };
+            let ty = self.array_span_type(receiver, method == ArrayMethod::AsSpan, node.span);
             self.set(id, ty);
             return;
         }
@@ -156,6 +147,50 @@ impl Checker<'_> {
             self.set(id, ty);
             return;
         }
+        self.finish_array_mutation(id, receiver, method, args);
+    }
+
+    fn array_span_type(&mut self, receiver: HirId, mutable: bool, source: Span) -> Type {
+        let place = self.module.ungroup(receiver);
+        let local = matches!(self.resolved.references[place.0],
+                Some(nova_resolve::Resolution::Definition(def))
+                if matches!(self.resolved.definitions[def.0].kind,
+                    nova_resolve::DefinitionKind::Local(_) | nova_resolve::DefinitionKind::Parameter(_))
+                    && (!mutable || self.resolved.definitions[def.0].mutable));
+        match self.ty(self.result.type_table[receiver.0]) {
+            Type::Array(element)
+                if local && nova_types::is_copy_value(self.ty(element), &self.result.structs) =>
+            {
+                if mutable {
+                    Type::Span(element)
+                } else {
+                    Type::ReadOnlySpan(element)
+                }
+            }
+            _ => {
+                self.report(
+                    4202,
+                    source,
+                    if mutable {
+                        "mutable array views require a mutable local Array of Copy elements"
+                    } else {
+                        "read-only array views require a local Array of Copy elements"
+                    },
+                    None,
+                );
+                Type::Error
+            }
+        }
+    }
+
+    fn finish_array_mutation(
+        &mut self,
+        id: HirId,
+        receiver: HirId,
+        method: ArrayMethod,
+        args: &[HirId],
+    ) {
+        let node = &self.module.nodes()[id.0];
         let element = self
             .array_element(Some(self.result.type_table[receiver.0]))
             .expect("Array receiver");
@@ -340,8 +375,10 @@ impl Checker<'_> {
         match node.kind {
             HirKind::Take { .. } => Some(self.module.ungroup(node.children[0])),
             HirKind::Call
-                if self.result.array_methods[node.children[0].0]
-                    .is_some_and(|method| method.mutates() || method == ArrayMethod::AsSpan) =>
+                if self.result.array_methods[node.children[0].0].is_some_and(|method| {
+                    method.mutates()
+                        || matches!(method, ArrayMethod::AsSpan | ArrayMethod::ChangeAt)
+                }) =>
             {
                 Some(self.module.nodes()[node.children[0].0].children[0])
             }
@@ -477,7 +514,13 @@ impl Checker<'_> {
                     HirKind::Projection { .. } => {
                         matches!(
                             self.result.array_methods[parent],
-                            Some(ArrayMethod::Length | ArrayMethod::Slice | ArrayMethod::SplitAt)
+                            Some(
+                                ArrayMethod::Length
+                                    | ArrayMethod::Slice
+                                    | ArrayMethod::SplitAt
+                                    | ArrayMethod::ReadAt
+                                    | ArrayMethod::ChangeAt
+                            )
                         )
                     }
                     HirKind::Binding {
@@ -494,6 +537,8 @@ impl Checker<'_> {
                                     ArrayMethod::AsReadOnlySpan
                                         | ArrayMethod::AsSpan
                                         | ArrayMethod::Slice
+                                        | ArrayMethod::ReadAt
+                                        | ArrayMethod::ChangeAt
                                 )
                             )
                     }
