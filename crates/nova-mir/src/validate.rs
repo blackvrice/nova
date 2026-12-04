@@ -142,7 +142,12 @@ pub fn validate(module: &Module) -> Vec<ValidationError> {
             validator.report(Violation::DuplicateDefinition);
         }
         if !value_type(callee.return_type, module)
-            || callee.parameters.iter().any(|&ty| !value_type(ty, module))
+            || callee.return_type.span_element().is_some()
+            || nova_types::span_pair_element(callee.return_type, &module.structs).is_some()
+            || callee.parameters.iter().any(|&ty| {
+                !value_type(ty, module)
+                    || nova_types::span_pair_element(ty, &module.structs).is_some()
+            })
         {
             validator.report(Violation::InvalidType);
         }
@@ -237,6 +242,7 @@ pub fn validate(module: &Module) -> Vec<ValidationError> {
             }
         } else if body.locals.iter().any(|local| {
             matches!(local.ty, Type::Array(_))
+                || local.ty.span_element().is_some()
                 || nova_types::is_array_option(local.ty, &module.sums)
         }) {
             validator.report(Violation::InvalidBody);
@@ -1497,6 +1503,17 @@ impl Validator<'_> {
         let mut origins = BTreeMap::new();
         let mut loans = BTreeMap::new();
         let mut parents = BTreeMap::new();
+        let parameters: BTreeSet<_> = body
+            .parameters
+            .iter()
+            .copied()
+            .filter(|&local| is_span(local))
+            .collect();
+        for &local in &parameters {
+            let info = &body.locals[local.0];
+            loans.insert(local, local);
+            origins.insert(local, (None, info.source, matches!(info.ty, Type::Span(_))));
+        }
         for (&local, &(_, source)) in &definitions {
             let mut cursor = local;
             let mut first_slice = None;
@@ -1508,7 +1525,11 @@ impl Validator<'_> {
                         loans.insert(local, loan);
                         origins.insert(
                             local,
-                            (owner.0, origin, matches!(value, Rvalue::BorrowArrayMut(_))),
+                            (
+                                Some(owner.0),
+                                origin,
+                                matches!(value, Rvalue::BorrowArrayMut(_)),
+                            ),
                         );
                         break;
                     }
@@ -1529,6 +1550,12 @@ impl Validator<'_> {
                     }
                     _ => break,
                 }
+            }
+            if parameters.contains(&cursor) {
+                let (_, origin, exclusive) = origins[&cursor];
+                let (loan, origin) = first_slice.unwrap_or((cursor, origin));
+                loans.insert(local, loan);
+                origins.insert(local, (None, origin, exclusive));
             }
             if !origins.contains_key(&local) {
                 self.source = Some(source);
@@ -1565,6 +1592,18 @@ impl Validator<'_> {
             }
             _ => None,
         };
+        let span_arguments = |term: &Terminator| match &term.kind {
+            TerminatorKind::Call { arguments, .. } => arguments
+                .iter()
+                .filter_map(|argument| {
+                    if let Operand::Place(Place(local)) = argument {
+                        return is_span(*local).then_some(*local);
+                    }
+                    None
+                })
+                .collect::<Vec<_>>(),
+            _ => vec![],
+        };
         let count = body.blocks.len();
         let mut live_in = vec![BTreeSet::new(); count];
         let mut live_out = vec![BTreeSet::new(); count];
@@ -1584,6 +1623,9 @@ impl Validator<'_> {
                 }
             }
             live_out[at] = live.clone();
+            if let Some(term) = &block.terminator {
+                live.extend(span_arguments(term));
+            }
             for statement in block.statements.iter().rev() {
                 let StatementKind::Assign(place, value) = &statement.kind;
                 live.remove(&place.0);
@@ -1611,12 +1653,29 @@ impl Validator<'_> {
                     TerminatorKind::Return(value) => std::slice::from_ref(value),
                     _ => &[],
                 };
+                let spans = span_arguments(term);
+                live.extend(&spans);
                 if let Some(origin) = live.iter().find_map(|local| {
                     let &(owner, origin, exclusive) = origins.get(local)?;
-                    (exclusive && operands.contains(&Operand::Place(Place(owner))))
-                        .then_some(origin)
+                    let reads_owner =
+                        owner.is_some_and(|owner| operands.contains(&Operand::Place(Place(owner))));
+                    let reads_suspended_parent = spans.iter().any(|&span| suspends(*local, span));
+                    (exclusive && (reads_owner || reads_suspended_parent)).then_some(origin)
                 }) {
                     self.report_loan_conflict(term.source, origin);
+                }
+                let mut passed = BTreeMap::new();
+                for local in spans {
+                    let Some(&loan) = loans.get(&local) else {
+                        continue;
+                    };
+                    let mutable = matches!(body.locals[local.0].ty, Type::Span(_));
+                    if let Some(previous_mutable) = passed.insert(loan, mutable) {
+                        if mutable || previous_mutable {
+                            self.report_loan_conflict(term.source, origins[&local].1);
+                            break;
+                        }
+                    }
                 }
             }
             for statement in block.statements.iter().rev() {
@@ -1645,11 +1704,12 @@ impl Validator<'_> {
                 if let Some(origin) = live.iter().find_map(|local| {
                     let &(owner, origin, exclusive) = origins.get(local)?;
                     (*local != destination.0
-                        && (destination.0 == owner
-                            || changed == Some(owner)
-                            || (exclusive && read == Some(owner))
-                            || (exclusive
-                                && accessed_span.is_some_and(|parent| suspends(*local, parent)))))
+                        && (owner.is_some_and(|owner| {
+                            destination.0 == owner
+                                || changed == Some(owner)
+                                || (exclusive && read == Some(owner))
+                        }) || (exclusive
+                            && accessed_span.is_some_and(|parent| suspends(*local, parent)))))
                     .then_some(origin)
                 }) {
                     self.report_loan_conflict(statement.source, origin);

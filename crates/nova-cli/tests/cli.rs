@@ -1150,6 +1150,41 @@ fn element_views_preserve_read_and_change_loan_rules() {
 }
 
 #[test]
+fn span_parameters_reborrow_only_for_the_call_and_reject_overlaps() {
+    let root = directory();
+    let path = root.join("span-call.nova");
+    let check = |source| {
+        std::fs::write(&path, source).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("check")
+            .arg(&path)
+            .args(["--diagnostic-format", "json"])
+            .output()
+            .unwrap()
+    };
+    for source in [
+        "func update(s:Span<int>){let part=s.changeAt(0);part[0]=3}func f(){var a=[1];let s:Span<int>=a.asSpan();update(s);a[0]=4}",
+        "func useTwo(a:Span<int>,b:Span<int>){a[0]=2;b[0]=3}func f(){var a=[1,2];let s=a.asSpan();let (l,r)=s.splitAt(1);useTwo(b:r,a:l);s[0]=4}",
+        "func read(a:ReadOnlySpan<int>,b:ReadOnlySpan<int>)->int{return a[0]+b[0]}func f(){let a=[1];let s=a.asReadOnlySpan();let n=read(s,s)}",
+    ] {
+        let result = check(source);
+        assert!(result.status.success(), "{source}: {result:?}");
+    }
+    for (source, code) in [
+        ("func useTwo(a:Span<int>,b:Span<int>){}func f(){var a=[1];let s=a.asSpan();useTwo(a:s,b:s)}", "N4201"),
+        ("func useTwo(a:Span<int>,b:ReadOnlySpan<int>){}func f(){var a=[1];let s=a.asSpan();useTwo(s,s.readAt(0))}", "N4201"),
+        ("func useBoth(a:Array<int>,b:Span<int>){}func f(){var a=[1];useBoth(a,a.asSpan())}", "N4201"),
+        ("func useSpan(a:ReadOnlySpan<int>){}func f(){var a=[1];let s=a.asReadOnlySpan();a[0]=2;useSpan(s)}", "N4201"),
+        ("func escape(a:ReadOnlySpan<int>)->ReadOnlySpan<int>{return a}", "N4202"),
+    ] {
+        let result = check(source);
+        assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
+        let stderr = String::from_utf8(result.stderr).unwrap();
+        assert!(stderr.contains(code), "{source}: {stderr}");
+    }
+}
+
+#[test]
 fn array_clone_keeps_the_source_initialized_and_checks_arity() {
     let root = directory();
     let path = root.join("clone.nova");

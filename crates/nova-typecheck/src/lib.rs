@@ -632,6 +632,7 @@ impl Checker<'_> {
             ) {
                 let ty = self
                     .array_type_syntax(at)
+                    .or_else(|| self.span_type_syntax(at))
                     .unwrap_or_else(|| self.sum_type_syntax(at));
                 self.set(at, ty);
             } else {
@@ -732,6 +733,14 @@ impl Checker<'_> {
                     }
                     let return_id = node.children[parameters];
                     let return_type = self.type_syntax(return_id);
+                    if self.ty(return_type).span_element().is_some() {
+                        self.report(
+                            4202,
+                            self.module.nodes()[return_id.0].span,
+                            "returning a span requires a parameter lifetime contract",
+                            None,
+                        );
+                    }
                     self.result.definition_types[index] = self.result.types.intern(Type::Function);
                     self.result.signatures[index] = Some(Signature {
                         parameters: parameter_types,

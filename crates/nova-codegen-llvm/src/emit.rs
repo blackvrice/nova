@@ -28,10 +28,18 @@ pub fn emit_ir(
         None
     };
     let mut emitter=Emitter {mir,output:format!("; Nova Stage A / P03 / LLVM 21.1.8\nsource_filename = \"nova-stage-a\"\ntarget triple = \"{}\"\n%String = type {{ ptr, i64 }}\n",target.triple()),strings:BTreeMap::new(),sequence:0};
+    if mir.array_source().is_some()
+        || mir.bodies.iter().any(|body| {
+            body.locals
+                .iter()
+                .any(|local| local.ty.span_element().is_some())
+        })
+    {
+        emitter.output.push_str("%Span = type { ptr, i64 }\n");
+    }
     if mir.array_source().is_some() {
         emitter.output.push_str(concat!(
             "%Array = type { ptr, i64, i64 }\n",
-            "%Span = type { ptr, i64 }\n",
             "declare ptr @nova_array_new(i64, i64, i32, i32, i32)\n",
             "declare ptr @nova_array_new_nested(i64, i64, i32, i32, i32)\n",
             "declare ptr @nova_array_data(ptr)\n",

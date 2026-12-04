@@ -174,9 +174,22 @@ pub fn lower(
     let mut unsupported_array_source = None;
     let mut array_elements = BTreeMap::new();
     for (index, &id) in checked.type_table.iter().enumerate() {
-        if let Type::Array(element) = ty(id)? {
+        let ty = ty(id)?;
+        if let Some(element) = ty.span_element() {
+            array_elements.insert(
+                element,
+                checked
+                    .types
+                    .get(element)
+                    .ok_or(LoweringError::InvalidAnalysis)?,
+            );
+        }
+        if let Type::Array(element) = ty {
             array_source.get_or_insert(sources[index]);
-            let element_type = ty(element)?;
+            let element_type = checked
+                .types
+                .get(element)
+                .ok_or(LoweringError::InvalidAnalysis)?;
             if !nova_types::is_copy_value(element_type, &checked.structs)
                 && !matches!(element_type, Type::Array(_))
             {
@@ -533,7 +546,7 @@ pub fn lower(
             .body
             .locals
             .iter()
-            .any(|local| owns_array(local.ty, &checked.sums))
+            .any(|local| owns_array(local.ty, &checked.sums) || local.ty.span_element().is_some())
             || builder.body.blocks.iter().any(|block| {
                 block.statements.iter().any(|statement| {
                     matches!(statement.kind, StatementKind::Assign(_, Rvalue::Take(_)))

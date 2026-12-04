@@ -478,6 +478,50 @@ impl Checker<'_> {
         );
     }
 
+    pub(super) fn span_type_syntax(&mut self, id: HirId) -> Option<Type> {
+        let node = &self.module.nodes()[id.0];
+        let HirKind::GenericType { name, .. } = node.kind else {
+            return None;
+        };
+        let mutable = match self.module.symbol(name)? {
+            "Span" => true,
+            "ReadOnlySpan" => false,
+            _ => return None,
+        };
+        let owner = self.module.owner(id)?;
+        let scope = self.resolved.node_scopes[self.module.units()[owner].root.0]?;
+        if self.type_definition(id, name).is_some()
+            || self.resolved.scopes[scope.0]
+                .failed_types
+                .contains(self.module.symbol(name)?)
+        {
+            return None;
+        }
+        let [element] = node.children.as_slice() else {
+            self.report(2101, node.span, "a span requires one element type", None);
+            return Some(Type::Error);
+        };
+        let element_type = self.result.type_table[element.0];
+        let ty = self.ty(element_type);
+        if ty == Type::Error {
+            return Some(Type::Error);
+        }
+        if !nova_types::is_copy_value(ty, &self.result.structs) {
+            self.report(
+                1102,
+                self.module.nodes()[element.0].span,
+                "span element type must be Copy",
+                None,
+            );
+            return Some(Type::Error);
+        }
+        Some(if mutable {
+            Type::Span(element_type)
+        } else {
+            Type::ReadOnlySpan(element_type)
+        })
+    }
+
     pub(super) fn check_span_uses(&mut self) {
         for (parent, node) in self.module.nodes().iter().enumerate() {
             for (index, &child) in node.children.iter().enumerate() {
@@ -509,7 +553,13 @@ impl Checker<'_> {
                     continue;
                 }
                 let allowed = match node.kind {
-                    HirKind::Group | HirKind::PatternTuple | HirKind::PatternGroup => true,
+                    HirKind::Group
+                    | HirKind::PatternTuple
+                    | HirKind::PatternGroup
+                    | HirKind::NamedArgument { .. } => true,
+                    HirKind::Parameter { .. } => index == 0,
+                    HirKind::Function { parameters, .. } => index <= parameters,
+                    HirKind::Call => index > 0 && self.result.calls[parent].is_some(),
                     HirKind::Index => index == 0,
                     HirKind::Projection { .. } => {
                         matches!(
@@ -526,8 +576,12 @@ impl Checker<'_> {
                     HirKind::Binding {
                         mutable: false,
                         constant: false,
+                        has_type,
                         ..
                     } => {
+                        if has_type && index == 0 {
+                            continue;
+                        }
                         let source = self.module.ungroup(child);
                         let source = &self.module.nodes()[source.0];
                         source.kind == HirKind::Call
