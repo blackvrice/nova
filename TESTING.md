@@ -42,6 +42,15 @@ cargo test -p nova-cli --offline --test cli array_result
 cargo test -p nova-cli --offline --test native array_result -- --ignored
 ```
 
+## 배열을 소유하는 구조체와 튜플
+
+배열을 구조체와 튜플에 넣고, 이름 인자와 `take`, 반환으로 소유권을 전달한다. 필드 전체를 교체하는 경로와 `try` 오류로 생성 도중 반환하는 경로에서 배열이 정리된다. 소유 필드를 부분 이동하려 하면 `N4103`을 보고한다.
+
+```powershell
+cargo test -p nova-cli --offline --test cli array_fields
+cargo test -p nova-cli --offline --test native array_products -- --ignored
+```
+
 ## 정수 범위 패턴
 
 `low through high`의 양 끝은 부호가 선택적인 정수 리터럴이다. 끝값은 대상 정수 타입에 들어가야 하며 시작값은 끝값 이하여야 한다.

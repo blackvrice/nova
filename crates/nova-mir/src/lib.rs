@@ -171,6 +171,7 @@ pub enum Rvalue {
     DropArray(Place),
     DropOption(Place),
     DropResult(Place),
+    DropProduct(Place),
     Project(Operand, FieldId),
     /// Whole-root reconstruction through a checked mutable field path.
     Update(Operand, Vec<FieldId>, Operand),
@@ -355,10 +356,15 @@ impl Module {
         callee: &'a Callee,
     ) -> impl Iterator<Item = usize> + 'a {
         callee.take_parameters.iter().copied().filter(|&index| {
-            callee.parameters.get(index).is_some_and(|&ty| {
-                matches!(ty, Type::Array(_)) || nova_types::is_array_sum(ty, &self.sums)
-            })
+            callee
+                .parameters
+                .get(index)
+                .is_some_and(|&ty| self.owns_array(ty))
         })
+    }
+
+    pub fn owns_array(&self, ty: Type) -> bool {
+        nova_types::owns_array(ty, &self.structs, &self.sums)
     }
 
     pub fn array_element(&self, id: nova_types::TypeId) -> Option<Type> {

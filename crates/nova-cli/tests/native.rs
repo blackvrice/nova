@@ -325,6 +325,67 @@ func main(){
 
 #[test]
 #[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn array_products_transfer_release_and_read_through_nested_fields() {
+    let source = r#"
+struct Bucket{let id:int;var values:Array<int>;let saved:Option<Array<int>>}
+struct Frame{let bucket:Bucket;let extra:(Array<int>,int)}
+func relay(take value:Frame)->Frame{return value}
+func inspect(input:Frame)->int{
+    return input.bucket.values[1]+input.bucket.id+input.extra.0[0]+input.extra.1
+}
+func through_loop()->Bucket{
+    var bucket=Bucket(1,[10,20],none)
+    for i in 0 through 2 {
+        let next=Bucket(i,[i,i+1],Option::Some([i+50]))
+        if i==0 {continue}
+        bucket=next
+        if i==1 {break}
+    }
+    return bucket
+}
+func select(ok:bool)->Result<int,int>{
+    if ok {return Result::Success(8)}
+    return Result::Error(63)
+}
+func construct(ok:bool)->Result<int,int>{
+    let values=[1,2]
+    let bucket=Bucket(values:values,id:try select(ok),saved:none)
+    return Result::Success(bucket.values[1]+bucket.id)
+}
+func main(){
+    let numbers=[11,22]
+    var bucket=Bucket(saved:none,values:numbers,id:9)
+    let alias=bucket.values.clone()
+    let replacement=[33,44]
+    bucket.values=replacement
+    var frame=Frame(bucket,([31],7))
+    let forwarded=relay(value:take frame)
+    print("{inspect(forwarded)}/{alias[1]}")
+    frame=Frame(through_loop(),([2],3))
+    print("{inspect(frame)}/{frame.bucket.saved exists}")
+    match construct(true){
+        Result::Success(n)=>{print("{n}")}
+        Result::Error(n)=>{print("unexpected {n}")}
+    }
+    match construct(false){
+        Result::Success(n)=>{print("unexpected {n}")}
+        Result::Error(n)=>{print("{n}")}
+    }
+}"#;
+    for profile in ["debug", "release"] {
+        let result = program_profile(source, profile);
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert_eq!(result.stdout, b"91/22\n8/true\n10\n63\n");
+        assert!(result.stderr.is_empty());
+    }
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
 fn array_mutable_span_detaches_clones_and_writes_through_to_its_owner() {
     let source = r#"func main(){
         var a=[10,20]

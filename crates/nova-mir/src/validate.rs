@@ -242,11 +242,11 @@ pub fn validate(module: &Module) -> Vec<ValidationError> {
             if original != body {
                 validator.report(Violation::InvalidBody);
             }
-        } else if body.locals.iter().any(|local| {
-            matches!(local.ty, Type::Array(_))
-                || local.ty.span_element().is_some()
-                || nova_types::is_array_sum(local.ty, &module.sums)
-        }) {
+        } else if body
+            .locals
+            .iter()
+            .any(|local| module.owns_array(local.ty) || local.ty.span_element().is_some())
+        {
             validator.report(Violation::InvalidBody);
         }
         for (block_index, block) in body.blocks.iter().enumerate() {
@@ -257,7 +257,7 @@ pub fn validate(module: &Module) -> Vec<ValidationError> {
                 let StatementKind::Assign(place, value) = &statement.kind;
                 let expected = validator.place_type(body, *place);
                 let mut transferred = BTreeSet::new();
-                for operand in stored_arrays(body, value) {
+                for operand in stored_owners(module, body, value) {
                     if operand == *place
                         || body.locals[operand.0 .0].definition.is_some()
                         || !transferred.insert(operand.0)
@@ -265,7 +265,8 @@ pub fn validate(module: &Module) -> Vec<ValidationError> {
                         validator.report(Violation::InvalidArguments);
                     }
                 }
-                if matches!(value, Rvalue::DropArray(source) | Rvalue::DropOption(source) | Rvalue::DropResult(source) | Rvalue::WriteSpan(source, _, _) if source != place)
+                if dropped_owner(value).is_some_and(|source| source != *place)
+                    || matches!(value, Rvalue::WriteSpan(source, _, _) if source != place)
                 {
                     validator.report(Violation::InvalidLocal);
                 }
@@ -790,12 +791,17 @@ impl Validator<'_> {
                 }
                 ty
             }
+            Rvalue::DropProduct(place) => {
+                let ty = self.place_type(body, *place);
+                if !matches!(ty, Some(t @ (Type::Struct(_) | Type::Tuple(_))) if self.module.owns_array(t))
+                {
+                    self.report(Violation::InvalidType);
+                }
+                ty
+            }
             Rvalue::Take(source) => {
                 let ty = self.place_type(body, *source);
-                if !ty.is_some_and(|ty| {
-                    matches!(ty, Type::Array(_) | Type::String)
-                        || nova_types::is_array_sum(ty, &self.module.sums)
-                }) {
+                if !ty.is_some_and(|ty| ty == Type::String || self.module.owns_array(ty)) {
                     self.report(Violation::InvalidType);
                 }
                 ty
@@ -1035,10 +1041,7 @@ impl Validator<'_> {
         for block in &body.blocks {
             for statement in &block.statements {
                 let StatementKind::Assign(place, ref value) = statement.kind;
-                if matches!(
-                    value,
-                    Rvalue::DropArray(_) | Rvalue::DropOption(_) | Rvalue::DropResult(_)
-                ) {
+                if dropped_owner(value).is_some() {
                     continue;
                 }
                 if let Some(n) = writes.get_mut(place.0 .0) {
@@ -1177,7 +1180,10 @@ impl Validator<'_> {
         let mut writes = vec![0usize; body.locals.len()];
         for block in &body.blocks {
             for statement in &block.statements {
-                let StatementKind::Assign(place, _) = statement.kind;
+                let StatementKind::Assign(place, ref value) = statement.kind;
+                if dropped_owner(value).is_some() {
+                    continue;
+                }
                 if let Some(n) = writes.get_mut(place.0 .0) {
                     *n += 1;
                 }
@@ -1286,10 +1292,7 @@ impl Validator<'_> {
         for block in &body.blocks {
             for statement in &block.statements {
                 let StatementKind::Assign(p, value) = &statement.kind;
-                if matches!(
-                    value,
-                    Rvalue::DropArray(_) | Rvalue::DropOption(_) | Rvalue::DropResult(_)
-                ) {
+                if dropped_owner(value).is_some() {
                     continue;
                 }
                 if let Some(n) = writes.get_mut(p.0 .0) {
@@ -1886,13 +1889,10 @@ impl Validator<'_> {
                 if let Rvalue::Take(Place(local)) = value {
                     clear(&mut state, *local);
                 }
-                for operand in stored_arrays(body, value) {
+                for operand in stored_owners(self.module, body, value) {
                     clear(&mut state, operand.0);
                 }
-                if matches!(
-                    value,
-                    Rvalue::DropArray(_) | Rvalue::DropOption(_) | Rvalue::DropResult(_)
-                ) {
+                if dropped_owner(value).is_some() {
                     clear(&mut state, place.0);
                 } else {
                     set(&mut state, place.0);
@@ -2014,7 +2014,10 @@ impl Validator<'_> {
                     | Rvalue::BorrowArrayMut(array) => {
                         read(self, &state, &Operand::Place(*array), before)
                     }
-                    Rvalue::DropArray(_) | Rvalue::DropOption(_) | Rvalue::DropResult(_) => {}
+                    Rvalue::DropArray(_)
+                    | Rvalue::DropOption(_)
+                    | Rvalue::DropResult(_)
+                    | Rvalue::DropProduct(_) => {}
                     Rvalue::Take(source) => {
                         read(self, &state, &Operand::Place(*source), before);
                         clear(&mut state, source.0);
@@ -2028,13 +2031,10 @@ impl Validator<'_> {
                         }
                     }
                 }
-                for operand in stored_arrays(body, value) {
+                for operand in stored_owners(self.module, body, value) {
                     clear(&mut state, operand.0);
                 }
-                if matches!(
-                    value,
-                    Rvalue::DropArray(_) | Rvalue::DropOption(_) | Rvalue::DropResult(_)
-                ) {
+                if dropped_owner(value).is_some() {
                     clear(&mut state, place.0);
                 } else {
                     set(&mut state, place.0);
@@ -2072,21 +2072,37 @@ impl Validator<'_> {
         }
     }
 }
-fn stored_arrays<'a>(body: &'a Body, value: &'a Rvalue) -> impl Iterator<Item = Place> + 'a {
+fn dropped_owner(value: &Rvalue) -> Option<Place> {
+    match value {
+        Rvalue::DropArray(place)
+        | Rvalue::DropOption(place)
+        | Rvalue::DropResult(place)
+        | Rvalue::DropProduct(place) => Some(*place),
+        _ => None,
+    }
+}
+
+fn stored_owners<'a>(
+    module: &'a Module,
+    body: &'a Body,
+    value: &'a Rvalue,
+) -> impl Iterator<Item = Place> + 'a {
     let operands = match value {
-        Rvalue::Array(_, elements) | Rvalue::Enum(_, elements) => elements.as_slice(),
+        Rvalue::Array(_, elements) | Rvalue::Enum(_, elements) | Rvalue::Aggregate(_, elements) => {
+            elements.as_slice()
+        }
         Rvalue::ArrayPush(_, value)
         | Rvalue::ArrayUpdate(_, _, value)
         | Rvalue::ArrayUpdatePath(_, _, value) => std::slice::from_ref(value),
         _ => &[],
     };
-    operands.iter().filter_map(|operand| {
+    operands.iter().filter_map(move |operand| {
         let Operand::Place(place) = operand else {
             return None;
         };
         body.locals
             .get(place.0 .0)
-            .filter(|local| matches!(local.ty, Type::Array(_)))
+            .filter(|local| module.owns_array(local.ty))
             .map(|_| *place)
     })
 }

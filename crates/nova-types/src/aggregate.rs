@@ -30,6 +30,27 @@ pub struct StructShape {
 }
 pub type StructRegistry = BTreeMap<StructId, StructShape>;
 
+pub fn owns_array(ty: Type, types: &StructRegistry, sums: &crate::SumRegistry) -> bool {
+    if !matches!(ty, Type::Struct(_) | Type::Tuple(_)) {
+        return matches!(ty, Type::Array(_)) || crate::is_array_sum(ty, sums);
+    }
+    let mut pending = vec![ty];
+    let mut visited = std::collections::BTreeSet::new();
+    while let Some(ty) = pending.pop() {
+        match ty {
+            Type::Array(_) => return true,
+            Type::Enum(_) if crate::is_array_sum(ty, sums) => return true,
+            Type::Struct(id) | Type::Tuple(id) if visited.insert(id) => {
+                if let Some(shape) = types.get(&id) {
+                    pending.extend(shape.fields.iter().map(|field| field.ty));
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
 pub fn span_pair_element(ty: Type, types: &StructRegistry) -> Option<Type> {
     let Type::Tuple(id) = ty else { return None };
     let [left, right] = types.get(&id)?.fields.as_slice() else {
@@ -66,14 +87,6 @@ pub fn is_copy_value(ty: Type, types: &StructRegistry) -> bool {
 /// Acyclic dependency order is established by the checker. Returns the field
 /// causing an invalid dependency or a resource limit; never unchecked arithmetic.
 pub fn layout(fields: &[StructField], types: &StructRegistry) -> Result<StructLayout, usize> {
-    layout_fields(fields, types, false)
-}
-
-pub(crate) fn layout_fields(
-    fields: &[StructField],
-    types: &StructRegistry,
-    allow_array: bool,
-) -> Result<StructLayout, usize> {
     if fields.len() > 1024 {
         return Err(1024);
     }
@@ -107,7 +120,7 @@ pub(crate) fn layout_fields(
             Type::Char | Type::Float32 => (4, 4, 0, 0),
             Type::Float64 => (8, 8, 0, 0),
             // The private x64 Array ABI stores a handle, length and capacity.
-            Type::Array(_) if allow_array => (24, 8, 0, 0),
+            Type::Array(_) => (24, 8, 0, 0),
             t if t.integer().is_some() => {
                 let n = t.integer().ok_or(index)?.bits() as usize / 8;
                 (n, n, 0, 0)

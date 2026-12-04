@@ -228,6 +228,16 @@ impl Emitter<'_> {
         self.line(format!("store %Array zeroinitializer, ptr %p{}", local.0));
     }
 
+    fn clear_owner(&mut self, type_: Type, operand: &Operand) {
+        if let Operand::Place(Place(local)) = operand {
+            self.line(format!(
+                "store {} zeroinitializer, ptr %p{}",
+                ty(type_),
+                local.0
+            ));
+        }
+    }
+
     fn array_sum_handle(&mut self, type_: Type, pointer: &str) -> String {
         let Type::Enum(id) = type_ else {
             unreachable!("array sum type");
@@ -255,14 +265,13 @@ impl Emitter<'_> {
         }
     }
 
-    fn retain_array_sum(&mut self, type_: Type, value: &str) {
+    fn array_sum_value_handle(&mut self, type_: Type, value: &str) -> String {
         let Type::Enum(id) = type_ else {
             unreachable!("array sum type")
         };
         let scratch = format!("%enum.tmp.{}", id.0);
         self.line(format!("store {} {value}, ptr {scratch}", ty(type_)));
-        let handle = self.array_sum_handle(type_, &scratch);
-        self.line(format!("call void @nova_array_retain(ptr {handle})"));
+        self.array_sum_handle(type_, &scratch)
     }
 
     fn release_array_sum(&mut self, type_: Type, local: usize) {
@@ -274,6 +283,38 @@ impl Emitter<'_> {
         let value = self.instruction(format!("load %Array, ptr %p{local}"));
         let handle = self.instruction(format!("extractvalue %Array {value}, 0"));
         self.line(format!("call void @nova_array_release(ptr {handle})"));
+    }
+
+    fn adjust_owner(&mut self, type_: Type, value: &str, retain: bool) {
+        let handle = match type_ {
+            Type::Array(_) => self.instruction(format!("extractvalue %Array {value}, 0")),
+            Type::Enum(_) => self.array_sum_value_handle(type_, value),
+            Type::Struct(id) | Type::Tuple(id) => {
+                for (index, field) in self.mir.structs[&id].fields.iter().enumerate().rev() {
+                    if self.mir.owns_array(field.ty) {
+                        let field_value = self
+                            .instruction(format!("extractvalue {} {value}, {index}", ty(type_)));
+                        self.adjust_owner(field.ty, &field_value, retain);
+                    }
+                }
+                return;
+            }
+            _ => unreachable!("verified array owner"),
+        };
+        let operation = if retain { "retain" } else { "release" };
+        self.line(format!("call void @nova_array_{operation}(ptr {handle})"));
+    }
+
+    fn release_owner_local(&mut self, type_: Type, local: usize) {
+        match type_ {
+            Type::Array(_) => self.release_array_local(local),
+            Type::Enum(_) => self.release_array_sum(type_, local),
+            Type::Struct(_) | Type::Tuple(_) => {
+                let value = self.instruction(format!("load {}, ptr %p{local}", ty(type_)));
+                self.adjust_owner(type_, &value, false);
+            }
+            _ => unreachable!("verified array owner"),
+        }
     }
 
     fn array_value(
@@ -903,9 +944,7 @@ impl Emitter<'_> {
         // All allocas are hoisted so a future cyclic CFG does not grow the stack.
         for (id, local) in body.locals.iter().enumerate() {
             self.line(format!("%p{id} = alloca {}", ty(local.ty)));
-            if matches!(local.ty, Type::Array(_))
-                || nova_types::is_array_sum(local.ty, &self.mir.sums)
-            {
+            if self.mir.owns_array(local.ty) {
                 self.line(format!(
                     "store {} zeroinitializer, ptr %p{id}",
                     ty(local.ty)
@@ -950,10 +989,8 @@ impl Emitter<'_> {
             if signature.parameters[id].aggregate().is_some() {
                 let t = ty(signature.parameters[id]);
                 let v = self.instruction(format!("load {t}, ptr %arg{id}"));
-                if nova_types::is_array_sum(signature.parameters[id], &self.mir.sums)
-                    && !transferred.contains(&id)
-                {
-                    self.retain_array_sum(signature.parameters[id], &v);
+                if self.mir.owns_array(signature.parameters[id]) && !transferred.contains(&id) {
+                    self.adjust_owner(signature.parameters[id], &v, true);
                 }
                 self.line(format!("store {t} {v}, ptr %p{}", parameter.0));
                 continue;
@@ -1012,6 +1049,9 @@ impl Emitter<'_> {
                         let mut v = String::from("zeroinitializer");
                         for (index, field) in fields.iter().enumerate() {
                             let (t, f) = self.operand(body, field);
+                            if self.mir.owns_array(t) {
+                                self.clear_owner(t, field);
+                            }
                             v = self.instruction(format!(
                                 "insertvalue {} {v}, {} {f}, {index}",
                                 ty(self.mir.aggregate_type(*id)),
@@ -1209,9 +1249,11 @@ impl Emitter<'_> {
                         self.line(format!("store %Array zeroinitializer, ptr %p{}", local.0));
                         None
                     }
-                    Rvalue::DropOption(Place(local)) | Rvalue::DropResult(Place(local)) => {
+                    Rvalue::DropOption(Place(local))
+                    | Rvalue::DropResult(Place(local))
+                    | Rvalue::DropProduct(Place(local)) => {
                         let type_ = body.locals[local.0].ty;
-                        self.release_array_sum(type_, local.0);
+                        self.release_owner_local(type_, local.0);
                         self.line(format!(
                             "store {} zeroinitializer, ptr %p{}",
                             ty(type_),
@@ -1226,10 +1268,8 @@ impl Emitter<'_> {
                             "store {llvm_ty} zeroinitializer, ptr %p{}",
                             source.0 .0
                         ));
-                        if matches!(source_ty, Type::Array(_)) {
-                            self.release_array_local(destination.0);
-                        } else if nova_types::is_array_sum(source_ty, &self.mir.sums) {
-                            self.release_array_sum(source_ty, destination.0);
+                        if self.mir.owns_array(source_ty) {
+                            self.release_owner_local(source_ty, destination.0);
                         }
                         self.line(format!("store {llvm_ty} {value}, ptr %p{}", destination.0));
                         None
@@ -1461,16 +1501,14 @@ impl Emitter<'_> {
                     }
                 };
                 if let Some((type_, value)) = result {
-                    if matches!(type_, Type::Array(_)) {
-                        if !matches!(rvalue, Rvalue::Array(..)) {
-                            self.retain_array(&value);
+                    if self.mir.owns_array(type_) {
+                        if !matches!(
+                            rvalue,
+                            Rvalue::Array(..) | Rvalue::Enum(..) | Rvalue::Aggregate(..)
+                        ) {
+                            self.adjust_owner(type_, &value, true);
                         }
-                        self.release_array_local(destination.0);
-                    } else if nova_types::is_array_sum(type_, &self.mir.sums) {
-                        if !matches!(rvalue, Rvalue::Enum(..)) {
-                            self.retain_array_sum(type_, &value);
-                        }
-                        self.release_array_sum(type_, destination.0);
+                        self.release_owner_local(type_, destination.0);
                     }
                     self.line(format!(
                         "store {} {value}, ptr %p{}",
@@ -1595,8 +1633,8 @@ impl Emitter<'_> {
                     } else {
                         let mut arguments = vec![];
                         if callee_.return_type.aggregate().is_some() {
-                            if nova_types::is_array_sum(callee_.return_type, &self.mir.sums) {
-                                self.release_array_sum(callee_.return_type, destination.0);
+                            if self.mir.owns_array(callee_.return_type) {
+                                self.release_owner_local(callee_.return_type, destination.0);
                             }
                             arguments.push(format!("ptr %p{}", destination.0));
                         }

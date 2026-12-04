@@ -120,14 +120,14 @@ impl Checker<'_> {
                             | Type::Struct(_)
                             | Type::Tuple(_)
                             | Type::Enum(_)
+                            | Type::Array(_)
                             | Type::Error
                     )
-                    || nova_types::is_array_sum(ty, &self.result.sums)
                 {
                     self.report(
                         1102,
                         self.module.nodes()[ty_id.0].span,
-                        "P12 fields must be Copy scalar or struct values",
+                        "struct fields must be Copy or own arrays",
                         None,
                     );
                     invalid.insert(sid);
@@ -189,6 +189,21 @@ impl Checker<'_> {
                         {
                             invalid.insert(sid);
                             continue;
+                        }
+                        if self.result.enums.contains_key(&nova_types::EnumId(sid.0)) {
+                            if let Some(index) = fields.iter().position(|field| {
+                                !matches!(field.ty, Type::Array(_)) && self.owns_array(field.ty)
+                            }) {
+                                invalid.insert(sid);
+                                self.report(
+                                    1102,
+                                    self.module.nodes()[self.aggregate_field_source(sid, index).0]
+                                        .span,
+                                    "enum payloads must be Copy or direct arrays in a builtin sum",
+                                    None,
+                                );
+                                continue;
+                            }
                         }
                         let computed = if let Some(enumeration) =
                             self.result.enums.get_mut(&nova_types::EnumId(sid.0))
@@ -294,13 +309,13 @@ impl Checker<'_> {
                         | Type::Struct(_)
                         | Type::Tuple(_)
                         | Type::Enum(_)
+                        | Type::Array(_)
                 )
-                || nova_types::is_array_sum(ty, &self.result.sums)
             {
                 self.report(
                     1102,
                     self.module.nodes()[node.children[index].0].span,
-                    "tuple elements must be Copy scalar or aggregate values",
+                    "tuple elements must be Copy or own arrays",
                     None,
                 );
                 valid = false;
@@ -569,8 +584,23 @@ impl Checker<'_> {
             }
         }
         let mut path = vec![];
+        let index_target = (self.module.nodes()[id.0].kind == HirKind::Index).then_some(id);
         while self.module.nodes()[id.0].kind == HirKind::Index {
             id = self.module.nodes()[id.0].children[0];
+        }
+        if let Some(target) = index_target {
+            if matches!(
+                self.module.nodes()[id.0].kind,
+                HirKind::Projection { .. } | HirKind::TupleProjection { .. }
+            ) {
+                self.report(
+                    1102,
+                    self.module.nodes()[target.0].span,
+                    "indexed assignment requires a local array or span",
+                    None,
+                );
+                return false;
+            }
         }
         while matches!(
             self.module.nodes()[id.0].kind,

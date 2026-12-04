@@ -289,10 +289,46 @@ impl Checker<'_> {
         false
     }
 
+    pub(super) fn owns_array(&self, ty: Type) -> bool {
+        nova_types::owns_array(ty, &self.result.structs, &self.result.sums)
+    }
+
+    pub(super) fn owned_projection(&self, value: HirId) -> Option<HirId> {
+        let place = self.module.ungroup(value);
+        (matches!(
+            self.module.nodes()[place.0].kind,
+            HirKind::Projection { .. } | HirKind::TupleProjection { .. }
+        ) && self.owns_array(self.ty(self.result.type_table[place.0])))
+        .then_some(place)
+    }
+
+    pub(super) fn report_partial_move(&mut self, place: HirId) {
+        let mut owner = place;
+        while matches!(
+            self.module.nodes()[owner.0].kind,
+            HirKind::Group
+                | HirKind::Projection { .. }
+                | HirKind::TupleProjection { .. }
+                | HirKind::Index
+        ) {
+            owner = self.module.nodes()[owner.0].children[0];
+        }
+        self.report(
+            4103,
+            self.module.nodes()[place.0].span,
+            "cannot take part of a value; move the whole owner instead",
+            Some(self.module.nodes()[owner.0].span),
+        );
+    }
+
     pub(super) fn check_read_owned_move(&mut self, value: HirId, returning: bool) -> bool {
         let ty = self.ty(self.result.type_table[value.0]);
-        if !matches!(ty, Type::Array(_)) && !nova_types::is_array_sum(ty, &self.result.sums) {
+        if !self.owns_array(ty) {
             return false;
+        }
+        if let Some(place) = self.owned_projection(value) {
+            self.report_partial_move(place);
+            return true;
         }
         let place = self.module.ungroup(value);
         let Some(nova_resolve::Resolution::Definition(owner)) = self.resolved.references[place.0]

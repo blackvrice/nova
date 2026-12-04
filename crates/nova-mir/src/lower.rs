@@ -44,9 +44,7 @@ fn implicit_move(
     match checked.types.get(checked.type_table[source.0]) {
         Some(Type::String) => Some((source, def)),
         // Array returns already transfer ownership in Builder::end.
-        Some(ty) if node.kind != HirKind::Return && owns_array(ty, &checked.sums) => {
-            Some((source, def))
-        }
+        Some(ty) if node.kind != HirKind::Return && owns_array(ty, checked) => Some((source, def)),
         _ => None,
     }
 }
@@ -64,8 +62,13 @@ fn local_source(hir: &HirModule, resolved: &Resolved, source: HirId) -> Option<(
         .then_some((source, def))
 }
 
-fn owns_array(ty: Type, sums: &nova_types::SumRegistry) -> bool {
-    matches!(ty, Type::Array(_)) || nova_types::is_array_sum(ty, sums)
+fn owns_array(ty: Type, checked: &Checked) -> bool {
+    nova_types::owns_array(ty, &checked.structs, &checked.sums)
+}
+
+fn is_struct_constructor(checked: &Checked, resolved: &Resolved, call: HirId) -> bool {
+    checked.calls[call.0]
+        .is_some_and(|def| matches!(resolved.definitions[def.0].kind, DefinitionKind::Struct(_)))
 }
 
 fn is_array_variant(checked: &Checked, call: HirId) -> bool {
@@ -77,18 +80,21 @@ fn is_array_variant(checked: &Checked, call: HirId) -> bool {
     })
 }
 
-fn array_element_move(
+fn owned_operand_move(
     hir: &HirModule,
     resolved: &Resolved,
     checked: &Checked,
     element: HirId,
 ) -> Option<(HirId, DefId)> {
-    let (source, def) = local_source(hir, resolved, element)?;
-    matches!(
-        checked.types.get(checked.type_table[source.0]),
-        Some(Type::Array(_))
-    )
-    .then_some((source, def))
+    let site = hir.ungroup(element);
+    let value = if matches!(hir.nodes()[site.0].kind, HirKind::NamedArgument { .. }) {
+        hir.nodes()[site.0].children[0]
+    } else {
+        site
+    };
+    let (source, def) = local_source(hir, resolved, value)?;
+    let ty = checked.types.get(checked.type_table[source.0])?;
+    owns_array(ty, checked).then_some((source, def))
 }
 
 /// `upstream_has_errors` MUST include Lexer and Parser diagnostics. Recovery HIR
@@ -141,32 +147,29 @@ pub fn lower(
             }
         })
         .collect();
-    for node in hir
-        .nodes()
-        .iter()
-        .filter(|node| node.kind == HirKind::Array)
-    {
-        taken_definitions.extend(node.children.iter().filter_map(|&child| {
-            array_element_move(hir, resolved, checked, child).map(|(_, def)| def.0)
-        }));
-    }
-    for node in hir
-        .nodes()
-        .iter()
-        .filter(|node| node.kind == HirKind::Assignment)
-    {
-        if hir.nodes()[node.children[0].0].kind == HirKind::Index {
-            taken_definitions.extend(
-                array_element_move(hir, resolved, checked, node.children[1]).map(|(_, def)| def.0),
-            );
-        }
-    }
     for (index, node) in hir.nodes().iter().enumerate() {
-        if node.kind == HirKind::Call && is_array_variant(checked, HirId(index)) {
-            taken_definitions.extend(
-                array_element_move(hir, resolved, checked, node.children[1]).map(|(_, def)| def.0),
-            );
-        }
+        let id = HirId(index);
+        let operands = match node.kind {
+            HirKind::Array | HirKind::Tuple => node.children.as_slice(),
+            HirKind::Assignment
+                if matches!(
+                    hir.nodes()[node.children[0].0].kind,
+                    HirKind::Index | HirKind::Projection { .. } | HirKind::TupleProjection { .. }
+                ) =>
+            {
+                &node.children[1..]
+            }
+            HirKind::Call
+                if is_array_variant(checked, id)
+                    || is_struct_constructor(checked, resolved, id) =>
+            {
+                &node.children[1..]
+            }
+            _ => &[],
+        };
+        taken_definitions.extend(operands.iter().filter_map(|&child| {
+            owned_operand_move(hir, resolved, checked, child).map(|(_, def)| def.0)
+        }));
     }
     let mut array_source = None;
     let mut unsupported_array_source = None;
@@ -544,7 +547,7 @@ pub fn lower(
             .body
             .locals
             .iter()
-            .any(|local| owns_array(local.ty, &checked.sums) || local.ty.span_element().is_some())
+            .any(|local| owns_array(local.ty, checked) || local.ty.span_element().is_some())
             || builder.body.blocks.iter().any(|block| {
                 block.statements.iter().any(|statement| {
                     matches!(statement.kind, StatementKind::Assign(_, Rvalue::Take(_)))
@@ -629,7 +632,7 @@ enum Work {
         call: HirId,
         mutable: bool,
     },
-    MoveArrayElement {
+    MoveOwner {
         element: HirId,
         source: HirId,
         definition: DefId,
@@ -949,7 +952,7 @@ impl Builder<'_> {
             source: self.sources[id.0],
         });
         let place = Place(local);
-        if owns_array(ty, &self.checked.sums) {
+        if owns_array(ty, self.checked) {
             self.scoped_owners.push(place);
         }
         place
@@ -963,6 +966,7 @@ impl Builder<'_> {
                     nova_types::SumFamily::Option => Rvalue::DropOption(place),
                     nova_types::SumFamily::Result => Rvalue::DropResult(place),
                 },
+                Type::Struct(_) | Type::Tuple(_) => Rvalue::DropProduct(place),
                 _ => return Err(LoweringError::InvalidAnalysis),
             };
             self.assign(place, drop, id)?;
@@ -973,7 +977,7 @@ impl Builder<'_> {
         if let TerminatorKind::Return(value) = &mut kind {
             if let Operand::Place(source) = *value {
                 let ty = self.body.locals[source.0 .0].ty;
-                if owns_array(ty, &self.checked.sums) {
+                if owns_array(ty, self.checked) {
                     // The return slot transfers its reference to the caller.
                     let returned = self.temporary(ty, id);
                     self.scoped_owners.pop();
@@ -1002,6 +1006,16 @@ impl Builder<'_> {
         self.values[id.0]
             .clone()
             .ok_or(LoweringError::InvalidAnalysis)
+    }
+    fn owner_expression(&self, element: HirId) -> Work {
+        match owned_operand_move(self.hir, self.resolved, self.checked, element) {
+            Some((source, definition)) => Work::MoveOwner {
+                element,
+                source,
+                definition,
+            },
+            None => Work::Expression(element),
+        }
     }
     fn walk(&mut self, root: HirId) -> Result<(), LoweringError> {
         let mut work = vec![Work::Statement(root)];
@@ -1080,20 +1094,7 @@ impl Builder<'_> {
                             let target = &self.hir.nodes()[node.children[0].0];
                             let element = node.children[1];
                             if target.kind == HirKind::Index {
-                                if let Some((source, definition)) = array_element_move(
-                                    self.hir,
-                                    self.resolved,
-                                    self.checked,
-                                    element,
-                                ) {
-                                    work.push(Work::MoveArrayElement {
-                                        element,
-                                        source,
-                                        definition,
-                                    });
-                                } else {
-                                    work.push(Work::Expression(element));
-                                }
+                                work.push(self.owner_expression(element));
                                 let mut target = target;
                                 while target.kind == HirKind::Index {
                                     work.push(Work::Expression(target.children[1]));
@@ -1102,7 +1103,7 @@ impl Builder<'_> {
                             } else if implicit_move(self.hir, self.resolved, self.checked, id)
                                 .is_none()
                             {
-                                work.push(Work::Expression(element));
+                                work.push(self.owner_expression(element));
                             }
                         }
                         HirKind::While => {
@@ -1151,7 +1152,7 @@ impl Builder<'_> {
                     let operand = self.value(expression)?;
                     let value = match operand {
                         Operand::Place(source)
-                            if owns_array(self.body.locals[source.0 .0].ty, &self.checked.sums)
+                            if owns_array(self.body.locals[source.0 .0].ty, self.checked)
                                 && self.body.locals[source.0 .0].definition.is_none() =>
                         {
                             Rvalue::Take(source)
@@ -1581,29 +1582,24 @@ impl Builder<'_> {
                                 continue;
                             }
                             if is_array_variant(self.checked, id) {
-                                let element = node.children[1];
-                                if let Some((source, definition)) = array_element_move(
-                                    self.hir,
-                                    self.resolved,
-                                    self.checked,
-                                    element,
-                                ) {
-                                    work.push(Work::MoveArrayElement {
-                                        element,
-                                        source,
-                                        definition,
-                                    });
-                                } else {
-                                    work.push(Work::Expression(element));
-                                }
+                                work.push(self.owner_expression(node.children[1]));
                                 continue;
                             }
+                            let constructor =
+                                is_struct_constructor(self.checked, self.resolved, id);
+                            let evaluate = |argument| {
+                                if constructor {
+                                    self.owner_expression(argument)
+                                } else {
+                                    Work::Expression(argument)
+                                }
+                            };
                             if self.checked.named_calls[id.0].is_some()
                                 || self.checked.named_constructors[id.0].is_some()
                             {
                                 for &argument in node.children[1..].iter().rev() {
                                     work.push(Work::SnapshotArgument { call: id, argument });
-                                    work.push(Work::Expression(argument));
+                                    work.push(evaluate(argument));
                                 }
                                 if self.checked.method_callees[node.children[0].0].is_some() {
                                     let receiver = self.hir.nodes()[node.children[0].0].children[0];
@@ -1614,13 +1610,7 @@ impl Builder<'_> {
                                     work.push(Work::Expression(receiver));
                                 }
                             } else {
-                                work.extend(
-                                    node.children[1..]
-                                        .iter()
-                                        .rev()
-                                        .copied()
-                                        .map(Work::Expression),
-                                );
+                                work.extend(node.children[1..].iter().rev().copied().map(evaluate));
                             }
                         }
                         HirKind::Try { .. } => {
@@ -1636,29 +1626,18 @@ impl Builder<'_> {
                             work.push(Work::FinishExpression(id));
                             work.push(Work::Expression(node.children[0]));
                         }
-                        HirKind::Array => {
+                        HirKind::Array | HirKind::Tuple => {
                             work.push(Work::FinishExpression(id));
-                            for &element in node.children.iter().rev() {
-                                if let Some((source, definition)) = array_element_move(
-                                    self.hir,
-                                    self.resolved,
-                                    self.checked,
-                                    element,
-                                ) {
-                                    work.push(Work::MoveArrayElement {
-                                        element,
-                                        source,
-                                        definition,
-                                    });
-                                } else {
-                                    work.push(Work::Expression(element));
-                                }
-                            }
+                            work.extend(
+                                node.children
+                                    .iter()
+                                    .rev()
+                                    .map(|&element| self.owner_expression(element)),
+                            );
                         }
                         HirKind::Group
                         | HirKind::NamedArgument { .. }
                         | HirKind::Interpolation
-                        | HirKind::Tuple
                         | HirKind::Index
                         | HirKind::TupleProjection { .. }
                         | HirKind::Projection { .. }
@@ -1671,7 +1650,7 @@ impl Builder<'_> {
                         _ => return Err(LoweringError::InvalidAnalysis),
                     }
                 }
-                Work::MoveArrayElement {
+                Work::MoveOwner {
                     element,
                     source,
                     definition,
@@ -1704,7 +1683,7 @@ impl Builder<'_> {
                     }
                     let value = match operand {
                         Operand::Place(place)
-                            if owns_array(ty, &self.checked.sums)
+                            if owns_array(ty, self.checked)
                                 && matches!(
                                     self.hir.nodes()[expression.0].kind,
                                     HirKind::Take { .. }

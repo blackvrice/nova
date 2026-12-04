@@ -922,7 +922,7 @@ fn array_option_construction_moves_the_payload_and_lowers_cleanup() {
             "func f(){let x:Option<Array<int>>=none;let y=x;let z=x}",
             "N4101",
         ),
-        ("struct A{let x:Option<Array<int>>}func f(){}", "N1102"),
+        ("func f(x:Option<Option<Array<int>>>){}", "N1102"),
     ] {
         let result = invoke(source, "check");
         assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
@@ -969,6 +969,75 @@ fn array_result_moves_variant_payloads_and_drops_them_on_try_return() {
         ("func f()->Result<Array<int>,Span<int>>{return Result::Success([1])}", "N1102"),
     ] {
         let result = invoke(source, "check");
+        assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
+        let stderr = String::from_utf8(result.stderr).unwrap();
+        assert!(stderr.contains(code), "{source}: {stderr}");
+    }
+}
+
+#[test]
+fn array_fields_move_with_their_owner_and_reject_partial_moves() {
+    let root = directory();
+    let path = root.join("array-product.nova");
+    let invoke = |source: &str, command| {
+        std::fs::write(&path, source).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg(command)
+            .arg(&path)
+            .args(["--diagnostic-format", "json"])
+            .output()
+            .unwrap()
+    };
+    let source = r#"
+struct Fields{let id:int;var values:Array<int>;let optional:Option<Array<int>>}
+func transfer(take input:Fields)->(Fields,Array<int>){return (input,[2])}
+func run(){let a=[1];var b=Fields(values:a,optional:none,id:3);b.values=[4];let result=transfer(take b);let n=result.0.values[0]+result.1[0]}
+"#;
+    let result = invoke(source, "mir");
+    assert!(result.status.success(), "{result:?}");
+    let dump = String::from_utf8(result.stdout).unwrap();
+    assert!(
+        dump.contains("DropProduct(") && dump.contains("Take("),
+        "{dump}"
+    );
+    let result = invoke(source, "emit-ir");
+    assert!(result.status.success(), "{result:?}");
+    assert!(String::from_utf8(result.stdout)
+        .unwrap()
+        .contains("call void @nova_array_release"));
+    for (body, code) in [
+        (
+            "func f(){let a=[1];let b=Fields(1,a,none);let n=a[0]}",
+            "N4101",
+        ),
+        (
+            "func f(){let a=[1];let b=Fields(values:a,optional:none,id:1);let n=a[0]}",
+            "N4101",
+        ),
+        ("func f(){let a=[1];let b=(a,2);let n=a[0]}", "N4101"),
+        (
+            "func f(){let a=Fields(1,[2],none);let b=take a;let n=a.id}",
+            "N4101",
+        ),
+        (
+            "func f(){let a=Fields(1,[2],none);let b=take a.values}",
+            "N4103",
+        ),
+        ("func f(){let a=Fields(1,[2],none);let b=a.values}", "N4103"),
+        ("func f(){let a=(1,[2]);let (_,b)=a}", "N4103"),
+        ("func f(a:Fields){match a.optional{Option::Some(xs)=>{let n=xs[0]},Option::None=>{}}}", "N4103"),
+        ("struct Fallible{let value:Result<Array<int>,int>}func f(a:Fallible)->Result<int,int>{let items=try a.value;return Result::Success(items[0])}", "N4103"),
+        ("func f(a:Fields)->Fields{return a}", "N4202"),
+        ("func f(a:Fields){let b=(a,2)}", "N4201"),
+        (
+            "func f(){var a=Fields(1,[2],none);let x=[4];a.values=x;let n=x[0]}",
+            "N4101",
+        ),
+        ("func f(){var a=Fields(1,[2],none);a.values[0]=3}", "N1102"),
+        ("func f(value:Option<Fields>){}", "N1102"),
+    ] {
+        let source = format!("struct Fields{{let id:int;var values:Array<int>;let optional:Option<Array<int>>}} {body}");
+        let result = invoke(&source, "check");
         assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
         let stderr = String::from_utf8(result.stderr).unwrap();
         assert!(stderr.contains(code), "{source}: {stderr}");

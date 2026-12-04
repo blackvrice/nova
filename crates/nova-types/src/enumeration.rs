@@ -1,5 +1,5 @@
 //! P14 finite nominal tagged values, independent of LLVM.
-use crate::{aggregate::layout_fields, StructField, StructLayout, StructRegistry};
+use crate::{struct_layout, StructField, StructLayout, StructRegistry};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
@@ -33,7 +33,7 @@ pub fn enum_layout(shape: &mut EnumShape, types: &StructRegistry) -> Result<Stru
     let mut occurrences = 0usize;
     let mut edge = 0;
     for variant in &mut shape.variants {
-        let layout = layout_fields(&variant.fields, types, true).map_err(|at| edge + at)?;
+        let layout = struct_layout(&variant.fields, types).map_err(|at| edge + at)?;
         occurrences = occurrences.checked_add(layout.occurrences).ok_or(edge)?;
         if occurrences > 65_536 {
             return Err(edge);

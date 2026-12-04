@@ -792,12 +792,12 @@ impl Checker<'_> {
                     } = self.module.nodes()[id.0].kind
                     {
                         if !matches!(self.ty(ty), Type::String | Type::Array(_) | Type::Error)
-                            && !nova_types::is_array_sum(self.ty(ty), &self.result.sums)
+                            && !self.owns_array(self.ty(ty))
                         {
                             self.report(
                                 2101,
                                 keyword,
-                                "take parameter requires String, Array, or an Option or Result with an array payload",
+                                "take parameter requires String, Array, Option or Result with an array payload, or a structure or tuple that owns arrays",
                                 None,
                             );
                         }
@@ -1608,6 +1608,13 @@ impl Checker<'_> {
                         .cloned(),
                     _ => None,
                 };
+                if source_key.is_some() {
+                    if let Some(place) = self.owned_projection(operand) {
+                        self.report_partial_move(place);
+                        self.set(id, Type::Error);
+                        return;
+                    }
+                }
                 let destination = self.ty(context.return_type);
                 let destination_key = match destination {
                     Type::Enum(e) => self
@@ -1665,10 +1672,7 @@ impl Checker<'_> {
                         && !self.resolved.definitions[def.0].constant);
                 if ty == Type::Error || self.check_read_owned_move(target, false) {
                     self.set(id, Type::Error);
-                } else if local
-                    && (matches!(ty, Type::Array(_) | Type::String)
-                        || nova_types::is_array_sum(ty, &self.result.sums))
-                {
+                } else if local && (ty == Type::String || self.owns_array(ty)) {
                     self.set(id, ty);
                 } else {
                     let mut owner = target;
@@ -1863,17 +1867,20 @@ impl Checker<'_> {
             }
             HirKind::Assignment => {
                 self.check_array_update_loan(node.children[0], node.children[1]);
-                if matches!(
-                    self.module.nodes()[node.children[0].0].kind,
-                    HirKind::Name(_) | HirKind::Index
-                ) {
-                    self.check_read_owned_move(node.children[1], false);
-                }
+                self.check_read_owned_move(node.children[1], false);
                 self.set(id, Type::Unit);
             }
             HirKind::Array => self.finish_array(id, context.expected, context.expected_span),
             HirKind::Index => self.finish_index(id),
             HirKind::Tuple => {
+                let mut invalid = false;
+                for &child in &node.children {
+                    invalid |= self.check_read_owned_move(child, false);
+                }
+                if invalid {
+                    self.set(id, Type::Error);
+                    return;
+                }
                 if let Some(expected) = context.expected {
                     if let Type::Tuple(sid) = self.ty(expected) {
                         let fields = self.result.structs[&sid].fields.clone();
@@ -2040,6 +2047,12 @@ impl Checker<'_> {
                             mismatch || self.ty(self.result.type_table[argument.0]) == Type::Error;
                         if !mismatch {
                             wrong |= self.check_take_argument(def, index, argument);
+                            if matches!(
+                                self.resolved.definitions[def.0].kind,
+                                DefinitionKind::Struct(_)
+                            ) {
+                                wrong |= self.check_read_owned_move(argument, false);
+                            }
                         }
                     }
                     if !wrong {

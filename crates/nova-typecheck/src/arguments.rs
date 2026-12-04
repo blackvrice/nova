@@ -453,6 +453,9 @@ impl Checker<'_> {
                 wrong |= mismatch;
                 if !mismatch {
                     wrong |= self.check_take_argument(def, *at, value);
+                    if constructor {
+                        wrong |= self.check_read_owned_move(value, false);
+                    }
                 }
             }
             wrong |= self.ty(self.result.type_table[argument.0]) == Type::Error;

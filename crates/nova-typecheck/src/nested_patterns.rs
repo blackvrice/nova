@@ -78,12 +78,14 @@ fn rest_components(
 impl Checker<'_> {
     pub(super) fn is_nested_match(&self, id: HirId) -> bool {
         let node = &self.module.nodes()[id.0];
-        if matches!(
-            self.ty(self.result.type_table[node.children[0].0]),
-            Type::Tuple(_) | Type::Unit | Type::Struct(_) | Type::Char
-        ) || self
-            .ty(self.result.type_table[node.children[0].0])
-            .numeric()
+        if self.owned_projection(node.children[0]).is_some()
+            || matches!(
+                self.ty(self.result.type_table[node.children[0].0]),
+                Type::Tuple(_) | Type::Unit | Type::Struct(_) | Type::Char
+            )
+            || self
+                .ty(self.result.type_table[node.children[0].0])
+                .numeric()
         {
             return true;
         }
@@ -115,6 +117,7 @@ impl Checker<'_> {
         annotation: Option<nova_source::Span>,
         count: &mut usize,
         limit_message: &str,
+        restrict_owned_bindings: bool,
     ) -> bool {
         let mut valid = true;
         let before = self.result.diagnostics.len();
@@ -134,6 +137,10 @@ impl Checker<'_> {
             let mut component_annotations: Option<Vec<Option<HirId>>> = None;
             let kind = match p.kind {
                 HirKind::Binder { name, .. } => {
+                    if restrict_owned_bindings && self.owns_array(expected) {
+                        self.report(4103, p.span, "cannot bind an owned field in a product pattern; move the whole owner instead", annotation);
+                        valid = false;
+                    }
                     if !names.insert(name.0) || self.resolved.declaration_ids[pattern.0].is_none() {
                         valid = false;
                     }
@@ -663,6 +670,8 @@ impl Checker<'_> {
             annotation.map(|a| self.module.nodes()[a.0].span),
             &mut count,
             "binding source pattern node limit: 10000",
+            matches!(ty, Type::Struct(_) | Type::Tuple(_))
+                || self.owned_projection(initializer).is_some(),
         ) {
             return false;
         }
@@ -775,6 +784,8 @@ impl Checker<'_> {
                 None,
                 &mut count,
                 "match source pattern node limit: 10000",
+                matches!(ty, Type::Struct(_) | Type::Tuple(_))
+                    || self.owned_projection(node.children[0]).is_some(),
             );
             self.set(arm, Type::Unit);
         }
