@@ -1007,6 +1007,62 @@ fn read_only_spans_track_last_use_across_control_flow() {
 }
 
 #[test]
+fn mutable_spans_exclude_owner_access_until_their_last_use() {
+    let root = directory();
+    let path = root.join("mutable-span.nova");
+    let check = |source| {
+        std::fs::write(&path, source).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("check")
+            .arg(&path)
+            .args(["--diagnostic-format", "json"])
+            .output()
+            .unwrap()
+    };
+    for source in [
+        "func f(){var a=[1];let s=a.asSpan();s[0]=s[0]+1;let n=a[0]}",
+        "func f(){var a=[1];let s=a.asSpan();s[0]=2;a.reserve(3);let t=a.asReadOnlySpan();let n=t[0]}",
+        "func f(){var a=[1];var b=[2];let s=a.asSpan();let t=b.asSpan();s[0]=3;t[0]=4}",
+        "func f(){var a=[1];let s=a.asReadOnlySpan();let n=s[0];let w=a.asSpan();w[0]=n}",
+    ] {
+        let checked = check(source);
+        assert!(checked.status.success(), "{source}: {checked:?}");
+    }
+    for (source, code) in [
+        (
+            "func f(){var a=[1];let s=a.asSpan();let n=a[0];s[0]=2}",
+            "N4201",
+        ),
+        (
+            "func f(){var a=[1];let s=a.asSpan();let t=a.asSpan();s[0]=2;t[0]=3}",
+            "N4201",
+        ),
+        (
+            "func f(){var a=[1];let s=a.asReadOnlySpan();let t=a.asSpan();t[0]=2;let n=s[0]}",
+            "N4201",
+        ),
+        (
+            "func f(){var a=[1];let s=a.asSpan();let t=a.asReadOnlySpan();s[0]=2;let n=t[0]}",
+            "N4201",
+        ),
+        (
+            "func read(a:Array<int>){}func f(){var a=[1];let s=a.asSpan();read(a);s[0]=2}",
+            "N4201",
+        ),
+        ("func f(){let a=[1];let s=a.asSpan()}", "N4202"),
+        (
+            "func f(){var a=[1];let s=a.asReadOnlySpan();s[0]=2}",
+            "N3004",
+        ),
+    ] {
+        let checked = check(source);
+        assert_eq!(checked.status.code(), Some(1), "{source}: {checked:?}");
+        let stderr = String::from_utf8(checked.stderr).unwrap();
+        assert!(stderr.contains(code), "{source}: {stderr}");
+    }
+}
+
+#[test]
 fn array_clone_keeps_the_source_initialized_and_checks_arity() {
     let root = directory();
     let path = root.join("clone.nova");

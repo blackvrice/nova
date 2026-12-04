@@ -438,58 +438,59 @@ fn frontend(
     if checked.has_errors() {
         return Err((1, render(sources, &checked.diagnostics, diagnostic_format)?));
     }
-    let mir =
-        match nova_mir::lower(hir, &resolved, &checked, false) {
-            Ok(mir) => mir,
-            Err(nova_mir::LoweringError::InvalidMir(errors))
-                if !errors.is_empty()
-                    && errors.iter().all(|e| {
-                        matches!(
-                            e.violation,
-                            nova_mir::Violation::MovedRead | nova_mir::Violation::BorrowConflict
-                        ) && e.source.is_some()
-                    }) =>
-            {
-                let diagnostics: Vec<_> =
-                    errors
-                        .into_iter()
-                        .map(|error| {
-                            let (code, message, primary, secondary) = match error.violation {
+    let mir = match nova_mir::lower(hir, &resolved, &checked, false) {
+        Ok(mir) => mir,
+        Err(nova_mir::LoweringError::InvalidMir(errors))
+            if !errors.is_empty()
+                && errors.iter().all(|e| {
+                    matches!(
+                        e.violation,
+                        nova_mir::Violation::MovedRead | nova_mir::Violation::BorrowConflict
+                    ) && e.source.is_some()
+                }) =>
+        {
+            let diagnostics: Vec<_> = errors
+                .into_iter()
+                .map(|error| {
+                    let (code, message, primary, secondary) = match error.violation {
                         nova_mir::Violation::BorrowConflict => (
-                            4201, "cannot move or modify an array while its read-only span is live",
-                            "conflicting access here", "borrow starts here",
+                            4201,
+                            "array access conflicts with a live span",
+                            "conflicting access here",
+                            "borrow starts here",
                         ),
                         _ => (
-                            4101, "use of an owned value after a move on at least one path",
-                            "moved value used here", "value moved here",
+                            4101,
+                            "use of an owned value after a move on at least one path",
+                            "moved value used here",
+                            "value moved here",
                         ),
                     };
-                            Diagnostic {
-                                code: DiagnosticCode::new(code)
-                                    .expect("registered ownership diagnostic"),
-                                severity: Severity::Error,
-                                message: message.into(),
-                                primary: Label {
-                                    span: error.source.expect("ownership use source").span,
-                                    message: primary.into(),
-                                },
-                                secondary: error
-                                    .move_origin
-                                    .into_iter()
-                                    .map(|source| Label {
-                                        span: source.span,
-                                        message: secondary.into(),
-                                    })
-                                    .collect(),
-                                notes: vec![],
-                                suggestions: vec![],
-                            }
-                        })
-                        .collect();
-                return Err((1, render(sources, &diagnostics, diagnostic_format)?));
-            }
-            Err(error) => return Err((101, error.to_string())),
-        };
+                    Diagnostic {
+                        code: DiagnosticCode::new(code).expect("registered ownership diagnostic"),
+                        severity: Severity::Error,
+                        message: message.into(),
+                        primary: Label {
+                            span: error.source.expect("ownership use source").span,
+                            message: primary.into(),
+                        },
+                        secondary: error
+                            .move_origin
+                            .into_iter()
+                            .map(|source| Label {
+                                span: source.span,
+                                message: secondary.into(),
+                            })
+                            .collect(),
+                        notes: vec![],
+                        suggestions: vec![],
+                    }
+                })
+                .collect();
+            return Err((1, render(sources, &diagnostics, diagnostic_format)?));
+        }
+        Err(error) => return Err((101, error.to_string())),
+    };
     let unit = CodegenUnit::new(mir).map_err(backend_error)?;
     if executable {
         if let Err(error) = unit.executable_entry() {

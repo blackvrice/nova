@@ -257,7 +257,7 @@ pub fn validate(module: &Module) -> Vec<ValidationError> {
                         validator.report(Violation::InvalidArguments);
                     }
                 }
-                if matches!(value, Rvalue::DropArray(source) | Rvalue::DropOption(source) if source != place)
+                if matches!(value, Rvalue::DropArray(source) | Rvalue::DropOption(source) | Rvalue::WriteSpan(source, _, _) if source != place)
                 {
                     validator.report(Violation::InvalidLocal);
                 }
@@ -469,8 +469,10 @@ fn value_type(mut ty: Type, module: &Module) -> bool {
     }
     ty.numeric()
         || matches!(ty, Type::Unit | Type::Bool | Type::Char | Type::String)
-        || matches!(ty, Type::ReadOnlySpan(element) if module.array_element(element)
-            .is_some_and(|ty| nova_types::is_copy_value(ty, &module.structs)))
+        || ty
+            .span_element()
+            .and_then(|element| module.array_element(element))
+            .is_some_and(|ty| nova_types::is_copy_value(ty, &module.structs))
         || ty.aggregate().is_some_and(|id| {
             module.aggregate_type(id) == ty
                 && module.structs.get(&id).is_some_and(|s| s.layout.is_some())
@@ -630,7 +632,9 @@ impl Validator<'_> {
             }
             Rvalue::CheckedIndex(array, index) => {
                 let receiver = match self.operand_type(body, array) {
-                    Some(Type::ReadOnlySpan(element)) => Some(Type::Array(element)),
+                    Some(Type::ReadOnlySpan(element) | Type::Span(element)) => {
+                        Some(Type::Array(element))
+                    }
                     other => other,
                 };
                 self.indexed_type(body, receiver, index)
@@ -672,9 +676,30 @@ impl Validator<'_> {
                 }
                 ty
             }
-            Rvalue::BorrowArray(owner) => {
+            Rvalue::WriteSpan(span, index, value) => {
+                let receiver = self.place_type(body, *span);
+                if let Some(Type::Span(element)) = receiver {
+                    let element = self.indexed_type(body, Some(Type::Array(element)), index);
+                    let actual = self.operand_type(body, value);
+                    self.same_type(element, actual);
+                } else {
+                    self.report(Violation::InvalidType);
+                }
+                receiver
+            }
+            Rvalue::BorrowArray(owner) | Rvalue::BorrowArrayMut(owner) => {
                 if let Some(Type::Array(element)) = self.place_type(body, *owner) {
-                    Some(Type::ReadOnlySpan(element))
+                    if matches!(value, Rvalue::BorrowArrayMut(_)) {
+                        if !body.locals[owner.0 .0]
+                            .definition
+                            .is_some_and(|def| self.module.mutable_definitions.contains(&def.0))
+                        {
+                            self.report(Violation::InvalidLocal);
+                        }
+                        Some(Type::Span(element))
+                    } else {
+                        Some(Type::ReadOnlySpan(element))
+                    }
                 } else {
                     self.report(Violation::InvalidType);
                     None
@@ -683,7 +708,7 @@ impl Validator<'_> {
             Rvalue::ArrayLength(array) | Rvalue::ArrayCapacity(array) => {
                 let receiver = self.operand_type(body, array);
                 if !matches!(receiver, Some(Type::Array(_)))
-                    && !(matches!(receiver, Some(Type::ReadOnlySpan(_)))
+                    && !(receiver.is_some_and(|ty| ty.span_element().is_some())
                         && matches!(value, Rvalue::ArrayLength(_)))
                 {
                     self.report(Violation::InvalidType);
@@ -1407,7 +1432,7 @@ impl Validator<'_> {
         let is_span = |local: LocalId| {
             body.locals
                 .get(local.0)
-                .is_some_and(|local| matches!(local.ty, Type::ReadOnlySpan(_)))
+                .is_some_and(|local| local.ty.span_element().is_some())
         };
         if !body
             .locals
@@ -1428,6 +1453,7 @@ impl Validator<'_> {
             for statement in &block.statements {
                 let StatementKind::Assign(place, value) = &statement.kind;
                 if is_span(place.0)
+                    && !matches!(value, Rvalue::WriteSpan(..))
                     && definitions
                         .insert(place.0, (value, statement.source))
                         .is_some()
@@ -1444,8 +1470,11 @@ impl Validator<'_> {
             let mut remaining = definitions.len();
             while let Some(&(value, origin)) = definitions.get(&cursor) {
                 match value {
-                    Rvalue::BorrowArray(owner) => {
-                        origins.insert(local, (owner.0, origin));
+                    Rvalue::BorrowArray(owner) | Rvalue::BorrowArrayMut(owner) => {
+                        origins.insert(
+                            local,
+                            (owner.0, origin, matches!(value, Rvalue::BorrowArrayMut(_))),
+                        );
                         break;
                     }
                     Rvalue::Use(Operand::Place(alias))
@@ -1470,6 +1499,7 @@ impl Validator<'_> {
             | Rvalue::CheckedIndex(Operand::Place(place), _)
             | Rvalue::SpanSlice(Operand::Place(place), _, _)
             | Rvalue::ArrayLength(Operand::Place(place))
+            | Rvalue::WriteSpan(place, _, _)
                 if is_span(place.0) =>
             {
                 Some(place.0)
@@ -1516,27 +1546,59 @@ impl Validator<'_> {
             }
             self.block = Some(BlockId(at));
             let mut live = live_out[at].clone();
+            if let Some(term) = &block.terminator {
+                let operands = match &term.kind {
+                    TerminatorKind::Call { arguments, .. } => arguments.as_slice(),
+                    TerminatorKind::Return(value) => std::slice::from_ref(value),
+                    _ => &[],
+                };
+                if let Some(origin) = live.iter().find_map(|local| {
+                    let &(owner, origin, exclusive) = origins.get(local)?;
+                    (exclusive && operands.contains(&Operand::Place(Place(owner))))
+                        .then_some(origin)
+                }) {
+                    self.report_loan_conflict(term.source, origin);
+                }
+            }
             for statement in block.statements.iter().rev() {
                 let StatementKind::Assign(destination, value) = &statement.kind;
                 let changed = match value {
-                    Rvalue::Take(source) | Rvalue::ArrayPop(source, _) => Some(source.0),
+                    Rvalue::Take(source)
+                    | Rvalue::ArrayPop(source, _)
+                    | Rvalue::BorrowArrayMut(source) => Some(source.0),
+                    _ => None,
+                };
+                let read = match value {
+                    Rvalue::Use(Operand::Place(place))
+                    | Rvalue::CheckedIndex(Operand::Place(place), _)
+                    | Rvalue::ArrayLength(Operand::Place(place))
+                    | Rvalue::ArrayCapacity(Operand::Place(place))
+                    | Rvalue::BorrowArray(place) => Some(place.0),
                     _ => None,
                 };
                 if let Some(origin) = live.iter().find_map(|local| {
-                    let &(owner, origin) = origins.get(local)?;
-                    (destination.0 == owner || changed == Some(owner)).then_some(origin)
+                    let &(owner, origin, exclusive) = origins.get(local)?;
+                    (*local != destination.0
+                        && (destination.0 == owner
+                            || changed == Some(owner)
+                            || (exclusive && read == Some(owner))))
+                    .then_some(origin)
                 }) {
-                    self.source = Some(statement.source);
-                    self.report(Violation::BorrowConflict);
-                    self.errors
-                        .last_mut()
-                        .expect("reported loan conflict")
-                        .move_origin = Some(origin);
+                    self.report_loan_conflict(statement.source, origin);
                 }
                 live.remove(&destination.0);
                 live.extend(reads_view(value));
             }
         }
+    }
+
+    fn report_loan_conflict(&mut self, source: SourceInfo, origin: SourceInfo) {
+        self.source = Some(source);
+        self.report(Violation::BorrowConflict);
+        self.errors
+            .last_mut()
+            .expect("reported loan conflict")
+            .move_origin = Some(origin);
     }
 
     fn check_initialization(&mut self, body: &Body) {
@@ -1706,7 +1768,14 @@ impl Validator<'_> {
                         read(self, &state, start, before);
                         read(self, &state, end, before);
                     }
-                    Rvalue::ArrayPop(array, _) | Rvalue::BorrowArray(array) => {
+                    Rvalue::WriteSpan(span, index, value) => {
+                        read(self, &state, &Operand::Place(*span), before);
+                        read(self, &state, index, before);
+                        read(self, &state, value, before);
+                    }
+                    Rvalue::ArrayPop(array, _)
+                    | Rvalue::BorrowArray(array)
+                    | Rvalue::BorrowArrayMut(array) => {
                         read(self, &state, &Operand::Place(*array), before)
                     }
                     Rvalue::DropArray(_) | Rvalue::DropOption(_) => {}

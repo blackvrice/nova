@@ -454,7 +454,7 @@ impl Checker<'_> {
         let direct = direct && self.method_heads.contains(&id.0);
         let recv = self.module.nodes()[id.0].children[0];
         let ty = self.ty(self.result.type_table[recv.0]);
-        if matches!(ty, Type::Array(_) | Type::ReadOnlySpan(_)) {
+        if matches!(ty, Type::Array(_)) || ty.span_element().is_some() {
             self.array_method_projection(id, name, span, direct);
             return;
         }
@@ -538,6 +538,12 @@ impl Checker<'_> {
         self.set(id, ty);
     }
     pub(super) fn assignment_target(&mut self, mut id: HirId) -> bool {
+        if self.module.nodes()[id.0].kind == HirKind::Index {
+            let base = self.module.nodes()[id.0].children[0];
+            if matches!(self.ty(self.result.type_table[base.0]), Type::Span(_)) {
+                return true;
+            }
+        }
         let mut path = vec![];
         while self.module.nodes()[id.0].kind == HirKind::Index {
             id = self.module.nodes()[id.0].children[0];

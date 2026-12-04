@@ -148,6 +148,8 @@ pub enum Rvalue {
     ArrayUpdate(Place, Operand, Operand),
     ArrayUpdatePath(Place, Vec<(Operand, SourceInfo)>, Operand),
     BorrowArray(Place),
+    BorrowArrayMut(Place),
+    WriteSpan(Place, Operand, Operand),
     SpanSlice(Operand, Operand, Operand),
     ArrayLength(Operand),
     ArrayCapacity(Operand),

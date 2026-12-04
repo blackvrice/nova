@@ -561,7 +561,7 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
             checker.set(HirId(index), Type::Unit);
         }
     }
-    checker.check_read_only_span_uses();
+    checker.check_span_uses();
     checker.check_tuple_limit();
     checker.check_sum_limit();
     Ok(checker.result)

@@ -1517,7 +1517,12 @@ impl Builder<'_> {
                                         .copied()
                                         .map(Work::Expression),
                                 );
-                                if !method.mutates() && method != ArrayMethod::AsReadOnlySpan {
+                                if !method.mutates()
+                                    && !matches!(
+                                        method,
+                                        ArrayMethod::AsReadOnlySpan | ArrayMethod::AsSpan
+                                    )
+                                {
                                     work.push(Work::Expression(
                                         self.hir.nodes()[node.children[0].0].children[0],
                                     ));
@@ -1875,14 +1880,18 @@ impl Builder<'_> {
                         {
                             let receiver = self.hir.nodes()[node.children[0].0].children[0];
                             match self.checked.array_methods[node.children[0].0].unwrap() {
-                                ArrayMethod::AsReadOnlySpan => {
+                                method @ (ArrayMethod::AsReadOnlySpan | ArrayMethod::AsSpan) => {
                                     let (_, def) = local_source(self.hir, self.resolved, receiver)
                                         .ok_or(LoweringError::InvalidAnalysis)?;
                                     let owner = *self
                                         .declarations
                                         .get(&def.0)
                                         .ok_or(LoweringError::InvalidAnalysis)?;
-                                    Rvalue::BorrowArray(Place(owner))
+                                    if method == ArrayMethod::AsSpan {
+                                        Rvalue::BorrowArrayMut(Place(owner))
+                                    } else {
+                                        Rvalue::BorrowArray(Place(owner))
+                                    }
                                 }
                                 ArrayMethod::Slice => Rvalue::SpanSlice(
                                     self.value(receiver)?,
@@ -2209,7 +2218,11 @@ impl Builder<'_> {
                         if indices.len() > 1 {
                             Rvalue::ArrayUpdatePath(Place(local), indices, rhs)
                         } else if let Some((index, _)) = indices.pop() {
-                            Rvalue::ArrayUpdate(Place(local), index, rhs)
+                            if matches!(self.body.locals[local.0].ty, Type::Span(_)) {
+                                Rvalue::WriteSpan(Place(local), index, rhs)
+                            } else {
+                                Rvalue::ArrayUpdate(Place(local), index, rhs)
+                            }
                         } else if path.is_empty() {
                             Rvalue::Use(rhs)
                         } else {

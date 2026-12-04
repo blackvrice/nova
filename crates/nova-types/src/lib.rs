@@ -38,8 +38,15 @@ pub enum Type {
     Enum(EnumId),
     Array(TypeId),
     ReadOnlySpan(TypeId),
+    Span(TypeId),
 }
 impl Type {
+    pub const fn span_element(self) -> Option<TypeId> {
+        match self {
+            Self::ReadOnlySpan(element) | Self::Span(element) => Some(element),
+            _ => None,
+        }
+    }
     pub const fn aggregate(self) -> Option<StructId> {
         match self {
             Self::Struct(id) | Self::Tuple(id) => Some(id),

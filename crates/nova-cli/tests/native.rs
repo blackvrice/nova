@@ -268,6 +268,41 @@ func main(){
 
 #[test]
 #[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn array_mutable_span_detaches_clones_and_writes_through_to_its_owner() {
+    let source = r#"func main(){
+        var a=[10,20]
+        let snapshot=a.clone()
+        let s=a.asSpan()
+        s[1]=s[0]+25
+        print("{s.length()}/{s[1]}")
+        print("{a[1]}/{snapshot[1]}")
+        a.push(40)
+        let second=a.asSpan()
+        second[2]=41
+        print("{a[2]}")
+        var empty:Array<int>=[]
+        let z=empty.asSpan()
+        print("{z.length()}")
+    }"#;
+    for profile in ["debug", "release"] {
+        let result = program_profile(source, profile);
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert_eq!(result.stdout, b"2/35\n35/20\n41\n0\n");
+        let invalid = r#"func main(){var a=[1];let s=a.asSpan();s[1]=2}"#;
+        let result = program_profile(invalid, profile);
+        assert!(!result.status.success(), "{result:?}");
+        assert!(String::from_utf8(result.stderr)
+            .unwrap()
+            .contains("Array index out of bounds"));
+    }
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
 fn array_span_slice_checks_ranges_and_uses_the_selected_offset() {
     let source = r#"func main(){
         var a=[10,20,30,40]

@@ -9,6 +9,7 @@ pub enum ArrayMethod {
     Capacity,
     Clone,
     AsReadOnlySpan,
+    AsSpan,
     Slice,
     Push,
     Reserve,
@@ -36,19 +37,18 @@ impl Checker<'_> {
         direct: bool,
     ) {
         let receiver = self.module.nodes()[id.0].children[0];
-        let read_only = matches!(
-            self.ty(self.result.type_table[receiver.0]),
-            Type::ReadOnlySpan(_)
-        );
+        let receiver_type = self.ty(self.result.type_table[receiver.0]);
+        let is_span = receiver_type.span_element().is_some();
         let method = match self.module.symbol(name) {
             Some("length") => ArrayMethod::Length,
-            Some("capacity") if !read_only => ArrayMethod::Capacity,
-            Some("clone") if !read_only => ArrayMethod::Clone,
-            Some("asReadOnlySpan") if !read_only => ArrayMethod::AsReadOnlySpan,
-            Some("slice") if read_only => ArrayMethod::Slice,
-            Some("push") if !read_only => ArrayMethod::Push,
-            Some("reserve") if !read_only => ArrayMethod::Reserve,
-            Some("pop") if !read_only => ArrayMethod::Pop,
+            Some("capacity") if !is_span => ArrayMethod::Capacity,
+            Some("clone") if !is_span => ArrayMethod::Clone,
+            Some("asReadOnlySpan") if !is_span => ArrayMethod::AsReadOnlySpan,
+            Some("slice") if matches!(receiver_type, Type::ReadOnlySpan(_)) => ArrayMethod::Slice,
+            Some("asSpan") if !is_span => ArrayMethod::AsSpan,
+            Some("push") if !is_span => ArrayMethod::Push,
+            Some("reserve") if !is_span => ArrayMethod::Reserve,
+            Some("pop") if !is_span => ArrayMethod::Pop,
             _ => {
                 self.report(2001, span, "unknown Array method", None);
                 self.set(id, Type::Error);
@@ -102,24 +102,34 @@ impl Checker<'_> {
             self.set(id, if valid { ty } else { Type::Error });
             return;
         }
-        if method == ArrayMethod::AsReadOnlySpan {
+        if matches!(method, ArrayMethod::AsReadOnlySpan | ArrayMethod::AsSpan) {
+            let mutable = method == ArrayMethod::AsSpan;
             let place = self.module.ungroup(receiver);
             let local = matches!(self.resolved.references[place.0],
                 Some(nova_resolve::Resolution::Definition(def))
                 if matches!(self.resolved.definitions[def.0].kind,
-                    nova_resolve::DefinitionKind::Local(_) | nova_resolve::DefinitionKind::Parameter(_)));
+                    nova_resolve::DefinitionKind::Local(_) | nova_resolve::DefinitionKind::Parameter(_))
+                    && (!mutable || self.resolved.definitions[def.0].mutable));
             let ty = match self.ty(self.result.type_table[receiver.0]) {
                 Type::Array(element)
                     if local
                         && nova_types::is_copy_value(self.ty(element), &self.result.structs) =>
                 {
-                    Type::ReadOnlySpan(element)
+                    if mutable {
+                        Type::Span(element)
+                    } else {
+                        Type::ReadOnlySpan(element)
+                    }
                 }
                 _ => {
                     self.report(
                         4202,
                         node.span,
-                        "asReadOnlySpan requires a local Array of Copy elements",
+                        if mutable {
+                            "asSpan requires a mutable local Array of Copy elements"
+                        } else {
+                            "asReadOnlySpan requires a local Array of Copy elements"
+                        },
                         None,
                     );
                     Type::Error
@@ -322,7 +332,7 @@ impl Checker<'_> {
             HirKind::Take { .. } => Some(self.module.ungroup(node.children[0])),
             HirKind::Call
                 if self.result.array_methods[node.children[0].0]
-                    .is_some_and(ArrayMethod::mutates) =>
+                    .is_some_and(|method| method.mutates() || method == ArrayMethod::AsSpan) =>
             {
                 Some(self.module.nodes()[node.children[0].0].children[0])
             }
@@ -422,13 +432,14 @@ impl Checker<'_> {
         );
     }
 
-    pub(super) fn check_read_only_span_uses(&mut self) {
+    pub(super) fn check_span_uses(&mut self) {
         for (parent, node) in self.module.nodes().iter().enumerate() {
             for (index, &child) in node.children.iter().enumerate() {
-                if !matches!(
-                    self.ty(self.result.type_table[child.0]),
-                    Type::ReadOnlySpan(_)
-                ) {
+                if self
+                    .ty(self.result.type_table[child.0])
+                    .span_element()
+                    .is_none()
+                {
                     continue;
                 }
                 let allowed = match node.kind {
@@ -450,7 +461,11 @@ impl Checker<'_> {
                         source.kind == HirKind::Call
                             && matches!(
                                 self.result.array_methods[source.children[0].0],
-                                Some(ArrayMethod::AsReadOnlySpan | ArrayMethod::Slice)
+                                Some(
+                                    ArrayMethod::AsReadOnlySpan
+                                        | ArrayMethod::AsSpan
+                                        | ArrayMethod::Slice
+                                )
                             )
                     }
                     _ => false,
@@ -459,7 +474,7 @@ impl Checker<'_> {
                     self.report(
                         4202,
                         self.module.nodes()[child.0].span,
-                        "a read-only span must stay local to its borrowing scope",
+                        "a span must stay local to its borrowing scope",
                         None,
                     );
                 }
@@ -489,7 +504,7 @@ impl Checker<'_> {
             );
         }
         let element = match base_type {
-            Type::Array(element) | Type::ReadOnlySpan(element) => {
+            Type::Array(element) | Type::ReadOnlySpan(element) | Type::Span(element) => {
                 let ty = self.ty(element);
                 if nova_types::is_copy_value(ty, &self.result.structs)
                     || (matches!(ty, Type::Array(_)) && self.nested_read_indices.contains(&id.0))

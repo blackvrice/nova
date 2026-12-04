@@ -31,7 +31,7 @@ pub fn emit_ir(
     if mir.array_source().is_some() {
         emitter.output.push_str(concat!(
             "%Array = type { ptr, i64, i64 }\n",
-            "%ReadOnlySpan = type { ptr, i64 }\n",
+            "%Span = type { ptr, i64 }\n",
             "declare ptr @nova_array_new(i64, i64, i32, i32, i32)\n",
             "declare ptr @nova_array_new_nested(i64, i64, i32, i32, i32)\n",
             "declare ptr @nova_array_data(ptr)\n",
@@ -189,7 +189,7 @@ fn ty(ty: Type) -> String {
         Type::Bool => "i1".into(),
         Type::String => "%String".into(),
         Type::Array(_) => "%Array".into(),
-        Type::ReadOnlySpan(_) => "%ReadOnlySpan".into(),
+        Type::ReadOnlySpan(_) | Type::Span(_) => "%Span".into(),
         Type::Unit => "{}".into(),
         _ => unreachable!("verified value type"),
     }
@@ -307,7 +307,8 @@ impl Emitter<'_> {
         // Sign extension makes every negative index larger than any valid length.
         let invalid = self.instruction(format!("icmp uge i64 {index}, {length}"));
         self.guard(&invalid, 5, source);
-        let (Type::Array(element) | Type::ReadOnlySpan(element)) = receiver else {
+        let (Type::Array(element) | Type::ReadOnlySpan(element) | Type::Span(element)) = receiver
+        else {
             unreachable!("verified indexed receiver")
         };
         (
@@ -342,12 +343,12 @@ impl Emitter<'_> {
         };
         let start = self.index_as_i64(body, start);
         let end = self.index_as_i64(body, end);
-        let length = self.instruction(format!("extractvalue %ReadOnlySpan {span}, 1"));
+        let length = self.instruction(format!("extractvalue %Span {span}, 1"));
         let reversed = self.instruction(format!("icmp ugt i64 {start}, {end}"));
         let beyond = self.instruction(format!("icmp ugt i64 {end}, {length}"));
         let invalid = self.instruction(format!("or i1 {reversed}, {beyond}"));
         self.guard(&invalid, 7, source);
-        let data = self.instruction(format!("extractvalue %ReadOnlySpan {span}, 0"));
+        let data = self.instruction(format!("extractvalue %Span {span}, 0"));
         let llvm = ty(self
             .mir
             .array_element(element)
@@ -358,10 +359,8 @@ impl Emitter<'_> {
     }
 
     fn span_value(&mut self, base: &str, length: &str) -> String {
-        let span = self.instruction(format!(
-            "insertvalue %ReadOnlySpan zeroinitializer, ptr {base}, 0"
-        ));
-        self.instruction(format!("insertvalue %ReadOnlySpan {span}, i64 {length}, 1"))
+        let span = self.instruction(format!("insertvalue %Span zeroinitializer, ptr {base}, 0"));
+        self.instruction(format!("insertvalue %Span {span}, i64 {length}, 1"))
     }
 
     fn array_update_path(
@@ -513,7 +512,7 @@ impl Emitter<'_> {
         let (ty_, index) = self.array_index_value(body, receiver, &array, index, source);
         let handle = self.instruction(format!("extractvalue {} {array}, 0", ty(receiver)));
         let llvm = ty(ty_);
-        let slot = if matches!(receiver, Type::ReadOnlySpan(_)) {
+        let slot = if receiver.span_element().is_some() {
             self.instruction(format!("getelementptr {llvm}, ptr {handle}, i64 {index}"))
         } else {
             self.array_slot(&handle, &index, &llvm)
@@ -1048,17 +1047,53 @@ impl Emitter<'_> {
                         self.array_update_path(body, *receiver, indices, value);
                         None
                     }
-                    Rvalue::BorrowArray(owner) => {
+                    Rvalue::BorrowArray(owner) | Rvalue::BorrowArrayMut(owner) => {
                         let (Type::Array(element), array) =
                             self.operand(body, &Operand::Place(*owner))
                         else {
                             unreachable!("verified borrow owner")
                         };
-                        let handle = self.instruction(format!("extractvalue %Array {array}, 0"));
                         let length = self.instruction(format!("extractvalue %Array {array}, 1"));
+                        let (type_, handle) = if matches!(rvalue, Rvalue::BorrowArrayMut(_)) {
+                            let element_type = self
+                                .mir
+                                .array_element(element)
+                                .expect("verified span element");
+                            let capacity =
+                                self.instruction(format!("extractvalue %Array {array}, 2"));
+                            let handle = self.array_write_handle(
+                                &array,
+                                &length,
+                                &capacity,
+                                &capacity,
+                                &ty(element_type),
+                                statement.source,
+                            );
+                            let updated = self.instruction(format!(
+                                "insertvalue %Array {array}, ptr {handle}, 0"
+                            ));
+                            self.line(format!("store %Array {updated}, ptr %p{}", owner.0 .0));
+                            (Type::Span(element), handle)
+                        } else {
+                            let handle =
+                                self.instruction(format!("extractvalue %Array {array}, 0"));
+                            (Type::ReadOnlySpan(element), handle)
+                        };
                         let data =
                             self.instruction(format!("call ptr @nova_array_data(ptr {handle})"));
-                        Some((Type::ReadOnlySpan(element), self.span_value(&data, &length)))
+                        Some((type_, self.span_value(&data, &length)))
+                    }
+                    Rvalue::WriteSpan(span, index, value) => {
+                        let (receiver, span) = self.operand(body, &Operand::Place(*span));
+                        let (element, index) =
+                            self.array_index_value(body, receiver, &span, index, statement.source);
+                        let (_, value) = self.operand(body, value);
+                        let data = self.instruction(format!("extractvalue %Span {span}, 0"));
+                        let llvm = ty(element);
+                        let slot = self
+                            .instruction(format!("getelementptr {llvm}, ptr {data}, i64 {index}"));
+                        self.line(format!("store {llvm} {value}, ptr {slot}"));
+                        None
                     }
                     Rvalue::SpanSlice(span, start, end) => {
                         Some(self.span_slice(body, span, start, end, statement.source))
