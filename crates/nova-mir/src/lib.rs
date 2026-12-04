@@ -172,6 +172,7 @@ pub enum Rvalue {
     DropOption(Place),
     DropResult(Place),
     DropProduct(Place),
+    DropEnum(Place),
     Project(Operand, FieldId),
     /// Whole-root reconstruction through a checked mutable field path.
     Update(Operand, Vec<FieldId>, Operand),
@@ -364,7 +365,7 @@ impl Module {
     }
 
     pub fn owns_array(&self, ty: Type) -> bool {
-        nova_types::owns_array(ty, &self.structs, &self.sums)
+        nova_types::owns_array(ty, &self.structs)
     }
 
     pub fn array_element(&self, id: nova_types::TypeId) -> Option<Type> {

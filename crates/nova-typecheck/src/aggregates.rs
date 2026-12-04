@@ -190,24 +190,6 @@ impl Checker<'_> {
                             invalid.insert(sid);
                             continue;
                         }
-                        let enum_id = nova_types::EnumId(sid.0);
-                        if self.result.enums.contains_key(&enum_id)
-                            && !self.result.sums.contains_key(&enum_id)
-                        {
-                            if let Some(index) =
-                                fields.iter().position(|field| self.owns_array(field.ty))
-                            {
-                                invalid.insert(sid);
-                                self.report(
-                                    1102,
-                                    self.module.nodes()[self.aggregate_field_source(sid, index).0]
-                                        .span,
-                                    "user enum payloads must be Copy",
-                                    None,
-                                );
-                                continue;
-                            }
-                        }
                         let computed = if let Some(enumeration) =
                             self.result.enums.get_mut(&nova_types::EnumId(sid.0))
                         {

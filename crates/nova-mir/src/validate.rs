@@ -799,6 +799,14 @@ impl Validator<'_> {
                 }
                 ty
             }
+            Rvalue::DropEnum(place) => {
+                let ty = self.place_type(body, *place);
+                if !matches!(ty, Some(t @ Type::Enum(id)) if !self.module.sums.contains_key(&id) && self.module.owns_array(t))
+                {
+                    self.report(Violation::InvalidType);
+                }
+                ty
+            }
             Rvalue::Take(source) => {
                 let ty = self.place_type(body, *source);
                 if !ty.is_some_and(|ty| ty == Type::String || self.module.owns_array(ty)) {
@@ -2017,7 +2025,8 @@ impl Validator<'_> {
                     Rvalue::DropArray(_)
                     | Rvalue::DropOption(_)
                     | Rvalue::DropResult(_)
-                    | Rvalue::DropProduct(_) => {}
+                    | Rvalue::DropProduct(_)
+                    | Rvalue::DropEnum(_) => {}
                     Rvalue::Take(source) => {
                         read(self, &state, &Operand::Place(*source), before);
                         clear(&mut state, source.0);
@@ -2077,7 +2086,8 @@ fn dropped_owner(value: &Rvalue) -> Option<Place> {
         Rvalue::DropArray(place)
         | Rvalue::DropOption(place)
         | Rvalue::DropResult(place)
-        | Rvalue::DropProduct(place) => Some(*place),
+        | Rvalue::DropProduct(place)
+        | Rvalue::DropEnum(place) => Some(*place),
         _ => None,
     }
 }

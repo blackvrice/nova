@@ -386,6 +386,61 @@ func main(){
 
 #[test]
 #[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn user_enum_owned_payloads_survive_guard_fallback_and_array_transfer() {
+    let source = r#"
+struct Row{let values:Array<int>}
+enum Packet{Data(int,Array<int>,Row);Number(int);Nested(Option<Row>);Empty}
+enum Only{Content(Array<int>)}
+func inspect(value:Packet)->int{
+    match value{
+        Packet::Data(id,..)=>{return id}
+        Packet::Number(id)=>{return id}
+        _=>{return 0}
+    }
+}
+func sum(take value:Packet)->int{
+    match take value{
+        Packet::Data(_,items,_) if items[0]<0=>{return -99}
+        Packet::Data(id,items,row)=>{return id+items[0]+row.values[0]}
+        Packet::Nested(Option::Some(row))=>{return row.values[0]}
+        Packet::Number(n)=>{return n}
+        _=>{return 0}
+    }
+}
+func make()->Only{return Only::Content([73])}
+func main(){
+    let a=[9]
+    let b=Row([20])
+    var packet=Packet::Data(5,a,b)
+    let id=inspect(packet)
+    let total=sum(take packet)
+    packet=Packet::Nested(Option::Some(Row([44])))
+    print("{id}/{total}/{sum(take packet)}")
+    var packets=[Packet::Number(97),Packet::Data(3,[8],Row([22]))]
+    let saved=packets.clone()
+    match packets.pop(){
+        Option::Some(Packet::Data(_,items,row))=>{print("{items[0]+row.values[0]}")}
+        _=>{print("missing")}
+    }
+    print("{saved.length()}/{packets.length()}")
+    let single=make()
+    let Only::Content(last)=take single
+    print("{last[0]}")
+}"#;
+    for profile in ["debug", "release"] {
+        let result = program_profile(source, profile);
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert_eq!(result.stdout, b"5/34/44\n30\n2/1\n73\n");
+        assert!(result.stderr.is_empty());
+    }
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
 fn array_owned_elements_detach_grow_replace_and_transfer_active_payloads() {
     let source = r#"
 struct Row{let id:int;let data:Array<int>;let held:Option<Array<int>>}

@@ -62,6 +62,15 @@ rustc --edition 2021 --test crates/nova-cli/runtime/stage_a.rs -o target/nova-ru
 ./target/nova-runtime-tests.exe
 ```
 
+## 배열을 소유하는 열거형
+
+사용자 정의 열거형의 생성자는 배열을 직접 담거나 배열을 소유하는 구조체·튜플·내장 합 타입을 페이로드로 받는다. `match take value`와 `let MyEnum::Variant(payload) = take value`로 열거형 전체를 이동해 활성 페이로드를 꺼낸다. 함수의 반환값도 매칭할 수 있다. 가드가 실패하면 다음 분기에서 같은 페이로드를 검사할 수 있다. 이미 이름 붙은 열거형에서 전체를 이동하지 않고 소유 페이로드를 바인딩하면 `N4103`을 보고한다.
+
+```powershell
+cargo test -p nova-cli --offline --test cli user_enum_owned_payloads
+cargo test -p nova-cli --offline --test native user_enum_owned_payloads -- --ignored
+```
+
 ## 정수 범위 패턴
 
 `low through high`의 양 끝은 부호가 선택적인 정수 리터럴이다. 끝값은 대상 정수 타입에 들어가야 하며 시작값은 끝값 이하여야 한다.

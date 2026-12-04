@@ -76,16 +76,20 @@ fn rest_components(
 }
 
 impl Checker<'_> {
+    fn is_owned_user_enum(&self, ty: Type) -> bool {
+        matches!(ty, Type::Enum(id) if !self.result.sums.contains_key(&id)) && self.owns_array(ty)
+    }
+
     pub(super) fn is_nested_match(&self, id: HirId) -> bool {
         let node = &self.module.nodes()[id.0];
+        let ty = self.ty(self.result.type_table[node.children[0].0]);
         if self.owned_projection(node.children[0]).is_some()
             || matches!(
-                self.ty(self.result.type_table[node.children[0].0]),
+                ty,
                 Type::Tuple(_) | Type::Unit | Type::Struct(_) | Type::Char
             )
-            || self
-                .ty(self.result.type_table[node.children[0].0])
-                .numeric()
+            || (matches!(ty, Type::Enum(_)) && self.owns_array(ty))
+            || ty.numeric()
         {
             return true;
         }
@@ -117,13 +121,21 @@ impl Checker<'_> {
         annotation: Option<nova_source::Span>,
         count: &mut usize,
         limit_message: &str,
-        restrict_owned_bindings: bool,
+        scrutinee: HirId,
     ) -> bool {
         let mut valid = true;
         let before = self.result.diagnostics.len();
         let mut names = BTreeSet::new();
-        let mut work = vec![(root, ty, annotation)];
-        while let Some((pattern, expected, annotation)) = work.pop() {
+        let consumes = matches!(
+            self.module.nodes()[self.module.ungroup(scrutinee).0].kind,
+            HirKind::Take { .. } | HirKind::Call
+        );
+        let restrict_fields = matches!(ty, Type::Struct(_) | Type::Tuple(_))
+            || self.owned_projection(scrutinee).is_some();
+        let mut work = vec![(root, ty, annotation, restrict_fields, false)];
+        while let Some((pattern, expected, annotation, restrict_fields, needs_enum_take)) =
+            work.pop()
+        {
             *count += 1;
             if *count == PATTERN_NODE_LIMIT + 1 {
                 self.enum_limit(self.module.nodes()[pattern.0].span, limit_message);
@@ -137,9 +149,21 @@ impl Checker<'_> {
             let mut component_annotations: Option<Vec<Option<HirId>>> = None;
             let kind = match p.kind {
                 HirKind::Binder { name, .. } => {
-                    if restrict_owned_bindings && self.owns_array(expected) {
-                        self.report(4103, p.span, "cannot bind an owned field in a product pattern; move the whole owner instead", annotation);
-                        valid = false;
+                    if self.owns_array(expected) {
+                        if restrict_fields {
+                            self.report(4103, p.span, "cannot bind an owned field in a product pattern; move the whole owner instead", annotation);
+                            valid = false;
+                        } else if !consumes
+                            && (needs_enum_take || self.is_owned_user_enum(expected))
+                        {
+                            self.report(
+                                4103,
+                                p.span,
+                                "use take on the whole enum before binding its owned payload",
+                                Some(self.module.nodes()[scrutinee.0].span),
+                            );
+                            valid = false;
+                        }
                     }
                     if !names.insert(name.0) || self.resolved.declaration_ids[pattern.0].is_none() {
                         valid = false;
@@ -613,6 +637,14 @@ impl Checker<'_> {
                 children: pattern_children,
                 field_indices,
             });
+            let restrict_fields = restrict_fields
+                || matches!(
+                    kind,
+                    RecursivePatternKind::Struct(_) | RecursivePatternKind::Tuple(_)
+                );
+            let needs_enum_take = needs_enum_take
+                || (matches!(kind, RecursivePatternKind::Variant(_))
+                    && self.is_owned_user_enum(expected));
             for (at, &child) in p.children.iter().enumerate().rev() {
                 work.push((
                     child,
@@ -629,6 +661,8 @@ impl Checker<'_> {
                             .get(at)
                             .map(|s| self.module.nodes()[s.0].span)
                     },
+                    restrict_fields,
+                    needs_enum_take,
                 ));
             }
         }
@@ -670,8 +704,7 @@ impl Checker<'_> {
             annotation.map(|a| self.module.nodes()[a.0].span),
             &mut count,
             "binding source pattern node limit: 10000",
-            matches!(ty, Type::Struct(_) | Type::Tuple(_))
-                || self.owned_projection(initializer).is_some(),
+            initializer,
         ) {
             return false;
         }
@@ -784,8 +817,7 @@ impl Checker<'_> {
                 None,
                 &mut count,
                 "match source pattern node limit: 10000",
-                matches!(ty, Type::Struct(_) | Type::Tuple(_))
-                    || self.owned_projection(node.children[0]).is_some(),
+                node.children[0],
             );
             self.set(arm, Type::Unit);
         }

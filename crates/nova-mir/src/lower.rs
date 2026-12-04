@@ -63,7 +63,7 @@ fn local_source(hir: &HirModule, resolved: &Resolved, source: HirId) -> Option<(
 }
 
 fn owns_array(ty: Type, checked: &Checked) -> bool {
-    nova_types::owns_array(ty, &checked.structs, &checked.sums)
+    nova_types::owns_array(ty, &checked.structs)
 }
 
 fn is_struct_constructor(checked: &Checked, resolved: &Resolved, call: HirId) -> bool {
@@ -71,14 +71,8 @@ fn is_struct_constructor(checked: &Checked, resolved: &Resolved, call: HirId) ->
         .is_some_and(|def| matches!(resolved.definitions[def.0].kind, DefinitionKind::Struct(_)))
 }
 
-fn is_array_variant(checked: &Checked, call: HirId) -> bool {
-    checked.variants[call.0].is_some_and(|variant| {
-        checked
-            .sums
-            .get(&variant.enumeration)
-            .and_then(|sum| sum.arguments.get(variant.index))
-            .is_some_and(|&ty| owns_array(ty, checked))
-    })
+fn is_constructor(checked: &Checked, resolved: &Resolved, call: HirId) -> bool {
+    checked.variants[call.0].is_some() || is_struct_constructor(checked, resolved, call)
 }
 
 fn owned_operand_move(
@@ -160,12 +154,7 @@ pub fn lower(
             {
                 &node.children[1..]
             }
-            HirKind::Call
-                if is_array_variant(checked, id)
-                    || is_struct_constructor(checked, resolved, id) =>
-            {
-                &node.children[1..]
-            }
+            HirKind::Call if is_constructor(checked, resolved, id) => &node.children[1..],
             _ => &[],
         };
         taken_definitions.extend(operands.iter().filter_map(|&child| {
@@ -963,9 +952,10 @@ impl Builder<'_> {
             let place = self.scoped_owners[index];
             let drop = match self.body.locals[place.0 .0].ty {
                 Type::Array(_) => Rvalue::DropArray(place),
-                Type::Enum(id) => match self.checked.sums[&id].family {
-                    nova_types::SumFamily::Option => Rvalue::DropOption(place),
-                    nova_types::SumFamily::Result => Rvalue::DropResult(place),
+                Type::Enum(id) => match self.checked.sums.get(&id).map(|sum| sum.family) {
+                    Some(nova_types::SumFamily::Option) => Rvalue::DropOption(place),
+                    Some(nova_types::SumFamily::Result) => Rvalue::DropResult(place),
+                    None => Rvalue::DropEnum(place),
                 },
                 Type::Struct(_) | Type::Tuple(_) => Rvalue::DropProduct(place),
                 _ => return Err(LoweringError::InvalidAnalysis),
@@ -1582,12 +1572,7 @@ impl Builder<'_> {
                                 }
                                 continue;
                             }
-                            if is_array_variant(self.checked, id) {
-                                work.push(self.owner_expression(node.children[1]));
-                                continue;
-                            }
-                            let constructor =
-                                is_struct_constructor(self.checked, self.resolved, id);
+                            let constructor = is_constructor(self.checked, self.resolved, id);
                             let evaluate = |argument| {
                                 if constructor {
                                     self.owner_expression(argument)

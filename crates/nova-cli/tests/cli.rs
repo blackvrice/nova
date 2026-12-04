@@ -1034,13 +1034,78 @@ func run(){let a=[1];var b=Fields(values:a,optional:none,id:3);b.values=[4];let 
             "N4101",
         ),
         ("func f(){var a=Fields(1,[2],none);a.values[0]=3}", "N1102"),
-        ("enum E{Value(Fields)}", "N1102"),
+        ("enum E{Value(Span<int>)}", "N1102"),
     ] {
         let source = format!("struct Fields{{let id:int;var values:Array<int>;let optional:Option<Array<int>>}} {body}");
         let result = invoke(&source, "check");
         assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
         let stderr = String::from_utf8(result.stderr).unwrap();
         assert!(stderr.contains(code), "{source}: {stderr}");
+    }
+}
+
+#[test]
+fn user_enum_owned_payloads_require_consuming_the_enum() {
+    let root = directory();
+    let path = root.join("enum-owned-payloads.nova");
+    let invoke = |body: &str, command| {
+        std::fs::write(
+            &path,
+            format!("struct Row{{let values:Array<int>}} enum Packet{{Data(int,Array<int>,Row);Number(int);Empty}} {body}"),
+        )
+        .unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg(command)
+            .arg(&path)
+            .args(["--diagnostic-format", "json"])
+            .output()
+            .unwrap()
+    };
+    let body = r#"
+func build()->Packet{let values=[2];let row=Row([3]);return Packet::Data(1,values,row)}
+func inspect(value:Packet)->int{match value{Packet::Data(id,..)=>{return id},Packet::Number(id)=>{return id},Packet::Empty=>{return 0}}}
+func main(){let value=build();let tag=inspect(value);match take value{Packet::Data(_,values,row)=>{print("{tag}/{values[0]}/{row.values[0]}")},_=>{}}}
+"#;
+    let result = invoke(body, "mir");
+    assert!(result.status.success(), "{result:?}");
+    let mir = String::from_utf8(result.stdout).unwrap();
+    assert!(
+        mir.contains("DropEnum(") && mir.contains("EnumPayload("),
+        "{mir}"
+    );
+    let result = invoke(body, "emit-ir");
+    assert!(result.status.success(), "{result:?}");
+    let ir = String::from_utf8(result.stdout).unwrap();
+    let (_, release) = ir
+        .split_once("define internal void @nova_release_enum_")
+        .unwrap();
+    let (release, _) = release.split_once("\n}\n").unwrap();
+    assert!(
+        release.contains("getelementptr %nova_variant_"),
+        "{release}"
+    );
+    let row = release.find("call void @nova_release_product_").unwrap();
+    let array = release
+        .find("call void @nova_array_element_release")
+        .unwrap();
+    assert!(
+        row < array,
+        "the active variant must release fields in reverse order: {release}"
+    );
+    for (body, code) in [
+        ("func f(){let a=[1];let p=Packet::Data(0,a,Row([2]));let n=a[0]}", "N4101"),
+        ("func f(){let row=Row([1]);let p=Packet::Data(0,[2],row);let n=row.values[0]}", "N4101"),
+        ("func f(a:Array<int>){let p=Packet::Data(0,a,Row([2]))}", "N4201"),
+        ("func f(p:Packet){match p{Packet::Data(_,rows,_)=>{let n=rows[0]},_=>{}}}", "N4103"),
+        ("func f(p:Option<Packet>){match p{Option::Some(Packet::Data(_,rows,_))=>{let n=rows[0]},_=>{}}}", "N4103"),
+        ("func f(p:Option<Packet>){match p{Option::Some(packet)=>{let q=packet},_=>{}}}", "N4103"),
+        ("func f(take p:Packet){match take p{Packet::Data(_,_,Row(rows))=>{let n=rows[0]},_=>{}}}", "N4103"),
+        ("func f(){let p=Packet::Data(0,[1],Row([2]));match take p{_=>{}};let q=take p}", "N4101"),
+    ] {
+        let result = invoke(body, "check");
+        assert_eq!(result.status.code(), Some(1), "{body}: {result:?}");
+        let diagnostics = String::from_utf8(result.stderr).unwrap();
+        assert!(diagnostics.contains(code), "{body}: {diagnostics}");
     }
 }
 

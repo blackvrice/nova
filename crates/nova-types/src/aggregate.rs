@@ -30,26 +30,23 @@ pub struct StructShape {
 }
 pub type StructRegistry = BTreeMap<StructId, StructShape>;
 
-pub fn owns_array(ty: Type, types: &StructRegistry, sums: &crate::SumRegistry) -> bool {
-    if ty.aggregate().is_none() {
+pub fn owns_array(ty: Type, types: &StructRegistry) -> bool {
+    let Some(root) = ty.aggregate() else {
         return matches!(ty, Type::Array(_));
-    }
-    let mut pending = vec![ty];
+    };
+    let mut pending = vec![root];
     let mut visited = std::collections::BTreeSet::new();
-    while let Some(ty) = pending.pop() {
-        match ty {
-            Type::Array(_) => return true,
-            Type::Enum(id) if visited.insert(StructId(id.0)) => {
-                if let Some(sum) = sums.get(&id) {
-                    pending.extend(sum.arguments.iter().copied());
+    while let Some(id) = pending.pop() {
+        if !visited.insert(id) {
+            continue;
+        }
+        if let Some(shape) = types.get(&id) {
+            for field in &shape.fields {
+                if matches!(field.ty, Type::Array(_)) {
+                    return true;
                 }
+                pending.extend(field.ty.aggregate());
             }
-            Type::Struct(id) | Type::Tuple(id) if visited.insert(id) => {
-                if let Some(shape) = types.get(&id) {
-                    pending.extend(shape.fields.iter().map(|field| field.ty));
-                }
-            }
-            _ => {}
         }
     }
     false

@@ -286,12 +286,16 @@ impl Emitter<'_> {
                     }
                 }
                 Type::Enum(id) => {
-                    let variants = self.mir.sums[&id]
-                        .arguments
+                    let variants = self.mir.enums[&id]
+                        .variants
                         .iter()
-                        .copied()
                         .enumerate()
-                        .filter(|&(_, payload)| self.mir.owns_array(payload))
+                        .filter(|(_, variant)| {
+                            variant
+                                .fields
+                                .iter()
+                                .any(|field| self.mir.owns_array(field.ty))
+                        })
                         .collect::<Vec<_>>();
                     let tag = self.instruction("load i32, ptr %slot");
                     self.line(format!("switch i32 {tag}, label %done ["));
@@ -299,11 +303,16 @@ impl Emitter<'_> {
                         self.line(format!("  i32 {index}, label %variant.{index}"));
                     }
                     self.line("]");
-                    for (index, payload) in variants {
+                    for (index, variant) in variants {
                         let _ = writeln!(self.output, "variant.{index}:");
                         let storage = self
                             .instruction(format!("getelementptr {llvm}, ptr %slot, i32 0, i32 1"));
-                        self.adjust_owner_at(payload, &storage, operation);
+                        for (field_index, field) in variant.fields.iter().enumerate().rev() {
+                            if self.mir.owns_array(field.ty) {
+                                let pointer = self.instruction(format!("getelementptr %nova_variant_{}_{index}, ptr {storage}, i32 0, i32 {field_index}", id.0));
+                                self.adjust_owner_at(field.ty, &pointer, operation);
+                            }
+                        }
                         self.line("br label %done");
                     }
                     self.output.push_str("done:\n");
@@ -1292,7 +1301,8 @@ impl Emitter<'_> {
                     }
                     Rvalue::DropOption(Place(local))
                     | Rvalue::DropResult(Place(local))
-                    | Rvalue::DropProduct(Place(local)) => {
+                    | Rvalue::DropProduct(Place(local))
+                    | Rvalue::DropEnum(Place(local)) => {
                         let type_ = body.locals[local.0].ty;
                         self.release_owner_local(type_, local.0);
                         self.line(format!(

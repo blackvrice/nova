@@ -80,15 +80,14 @@ impl Checker<'_> {
                     }
                     if ty == Type::Error {
                         invalid.insert(sid);
-                    } else if (!ty.numeric()
-                        && !matches!(ty, Type::Unit | Type::Bool | Type::Char)
-                        && ty.aggregate().is_none())
-                        || self.owns_array(ty)
+                    } else if !ty.numeric()
+                        && !matches!(ty, Type::Unit | Type::Bool | Type::Char | Type::Array(_))
+                        && ty.aggregate().is_none()
                     {
                         self.report(
                             1102,
                             self.module.nodes()[ty_node.0].span,
-                            "Enum payload must be Copy",
+                            "Enum payload must be Copy or own arrays",
                             None,
                         );
                         invalid.insert(sid);

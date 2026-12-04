@@ -290,7 +290,7 @@ impl Checker<'_> {
     }
 
     pub(super) fn owns_array(&self, ty: Type) -> bool {
-        nova_types::owns_array(ty, &self.result.structs, &self.result.sums)
+        nova_types::owns_array(ty, &self.result.structs)
     }
 
     pub(super) fn owned_projection(&self, value: HirId) -> Option<HirId> {
