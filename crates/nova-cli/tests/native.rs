@@ -268,6 +268,63 @@ func main(){
 
 #[test]
 #[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn array_result_propagates_errors_and_keeps_the_active_payload() {
+    let source = r#"
+func choose(ok:bool)->Result<Array<int>,int>{
+    if ok {let values=[10,11];return Result::Success(values)}
+    return Result::Error(192)
+}
+func read(ok:bool)->Result<int,int>{
+    let scratch=[7]
+    let values=try choose(ok)
+    return Result::Success(values[1]+scratch[0])
+}
+func prepare(ok:bool)->Result<int,Array<int>>{
+    if ok {return Result::Success(77)}
+    return Result::Error([22,23])
+}
+func hop(take input:Result<int,Array<int>>)->Result<Array<int>,Array<int>>{
+    let scratch=[2]
+    let n=try take input
+    return Result::Success([n+scratch[0]])
+}
+func inspect(r:Result<Array<int>,Array<int>>){
+    match r {
+        Result::Success(values)=>{print("success {values[0]}")}
+        Result::Error(values)=>{print("error {values[0]}")}
+    }
+}
+func main(){
+    match read(true){
+        Result::Success(n)=>{print("{n}")}
+        Result::Error(n)=>{print("unexpected {n}")}
+    }
+    match read(false){
+        Result::Success(n)=>{print("unexpected {n}")}
+        Result::Error(n)=>{print("{n}")}
+    }
+    let ready=prepare(true)
+    var r=hop(take ready)
+    inspect(r)
+    let failed=prepare(false)
+    r=hop(take failed)
+    inspect(r)
+    inspect(r)
+}"#;
+    for profile in ["debug", "release"] {
+        let result = program_profile(source, profile);
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert_eq!(result.stdout, b"18\n192\nsuccess 79\nerror 22\nerror 22\n");
+        assert!(result.stderr.is_empty());
+    }
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
 fn array_mutable_span_detaches_clones_and_writes_through_to_its_owner() {
     let source = r#"func main(){
         var a=[10,20]

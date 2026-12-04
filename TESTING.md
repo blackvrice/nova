@@ -31,6 +31,15 @@ cargo run -p nova-cli --offline -- run examples/array_reserve.nova
 cargo run -p nova-cli --offline -- run examples/array_pop.nova
 ```
 
+## 배열을 담은 Result
+
+`Result`의 성공값과 오류값에 각각 배열을 넣고, `take` 인자와 `try` 오류 반환을 통해 소유권을 전달한다. Windows 네이티브 테스트는 Debug와 Release에서 성공·오류 양쪽과 기존 `Result`를 덮어쓰는 경우를 실행한다.
+
+```powershell
+cargo test -p nova-cli --offline --test cli array_result
+cargo test -p nova-cli --offline --test native array_result -- --ignored
+```
+
 ## 정수 범위 패턴
 
 `low through high`의 양 끝은 부호가 선택적인 정수 리터럴이다. 끝값은 대상 정수 타입에 들어가야 하며 시작값은 끝값 이하여야 한다.

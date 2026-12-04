@@ -167,17 +167,20 @@ pub struct SumKey {
     pub arguments: Vec<crate::Type>,
 }
 impl SumKey {
-    pub fn array_option_element(&self) -> Option<crate::TypeId> {
-        match (self.family, self.arguments.as_slice()) {
-            (SumFamily::Option, [crate::Type::Array(element)]) => Some(*element),
-            _ => None,
-        }
+    pub fn variant_owns_array(&self, index: usize) -> bool {
+        matches!(self.arguments.get(index), Some(crate::Type::Array(_)))
+    }
+
+    pub fn owns_array(&self) -> bool {
+        self.arguments
+            .iter()
+            .any(|ty| matches!(ty, crate::Type::Array(_)))
     }
 }
 
 pub type SumRegistry = BTreeMap<EnumId, SumKey>;
 
-pub fn is_array_option(ty: crate::Type, sums: &SumRegistry) -> bool {
+pub fn is_array_sum(ty: crate::Type, sums: &SumRegistry) -> bool {
     matches!(ty, crate::Type::Enum(id)
-        if sums.get(&id).and_then(SumKey::array_option_element).is_some())
+        if sums.get(&id).is_some_and(SumKey::owns_array))
 }

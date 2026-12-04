@@ -922,6 +922,48 @@ fn array_option_construction_moves_the_payload_and_lowers_cleanup() {
 }
 
 #[test]
+fn array_result_moves_variant_payloads_and_drops_them_on_try_return() {
+    let root = directory();
+    let path = root.join("owned-result.nova");
+    let invoke = |source, command| {
+        std::fs::write(&path, source).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg(command)
+            .arg(&path)
+            .args(["--diagnostic-format", "json"])
+            .output()
+            .unwrap()
+    };
+    let source = r#"func step(take input:Result<Array<int>,Array<int>>)->Result<int,Array<int>>{
+    let scratch=[1]
+    let values=try take input
+    return Result::Success(scratch[0]+values[0])
+}"#;
+    let mir = invoke(source, "mir");
+    assert!(mir.status.success(), "{mir:?}");
+    let dump = String::from_utf8(mir.stdout).unwrap();
+    assert!(
+        dump.contains("DropResult(") && dump.contains("DropArray("),
+        "{dump}"
+    );
+    let native = invoke(source, "emit-ir");
+    assert!(native.status.success(), "{native:?}");
+    assert!(String::from_utf8(native.stdout)
+        .unwrap()
+        .contains("call void @nova_array_release"));
+    for (source, code) in [
+        ("func f(){let a=[1];let r:Result<int,Array<int>>=Result::Error(a);let n=a[0]}", "N4101"),
+        ("func f(input:Result<Array<int>,int>)->Result<int,int>{let r=take input;return Result::Success(0)}", "N4201"),
+        ("func f()->Result<Array<int>,Span<int>>{return Result::Success([1])}", "N1102"),
+    ] {
+        let result = invoke(source, "check");
+        assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
+        let stderr = String::from_utf8(result.stderr).unwrap();
+        assert!(stderr.contains(code), "{source}: {stderr}");
+    }
+}
+
+#[test]
 fn mir_drops_owned_match_binders_on_guard_failure_and_scope_exit() {
     let root = directory();
     let path = root.join("match-drop.nova");

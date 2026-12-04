@@ -291,7 +291,7 @@ impl Checker<'_> {
 
     pub(super) fn check_read_owned_move(&mut self, value: HirId, returning: bool) -> bool {
         let ty = self.ty(self.result.type_table[value.0]);
-        if !matches!(ty, Type::Array(_)) && !nova_types::is_array_option(ty, &self.result.sums) {
+        if !matches!(ty, Type::Array(_)) && !nova_types::is_array_sum(ty, &self.result.sums) {
             return false;
         }
         let place = self.module.ungroup(value);

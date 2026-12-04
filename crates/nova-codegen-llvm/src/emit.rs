@@ -228,28 +228,45 @@ impl Emitter<'_> {
         self.line(format!("store %Array zeroinitializer, ptr %p{}", local.0));
     }
 
-    fn option_handle(&mut self, type_: Type, pointer: &str) -> String {
-        // Every owned Option has zeroed inactive storage. Some(Array) starts
-        // with the owned handle, so the same load is valid for None.
+    fn array_sum_handle(&mut self, type_: Type, pointer: &str) -> String {
+        let Type::Enum(id) = type_ else {
+            unreachable!("array sum type");
+        };
+        let key = &self.mir.sums[&id];
+        let array_variant = match (key.variant_owns_array(0), key.variant_owns_array(1)) {
+            (true, false) if key.family == nova_types::SumFamily::Result => Some(0),
+            (false, true) => Some(1),
+            _ => None,
+        };
+        // Both array variants put their handle at the start of payload storage.
+        // A None or cleared slot already has a null handle. A Copy Result
+        // variant can store other bytes there, so it must use a null handle.
         let storage = self.instruction(format!(
             "getelementptr {}, ptr {pointer}, i32 0, i32 1",
             ty(type_)
         ));
-        self.instruction(format!("load ptr, ptr {storage}"))
+        let handle = self.instruction(format!("load ptr, ptr {storage}"));
+        if let Some(index) = array_variant {
+            let tag = self.instruction(format!("load i32, ptr {pointer}"));
+            let active = self.instruction(format!("icmp eq i32 {tag}, {index}"));
+            self.instruction(format!("select i1 {active}, ptr {handle}, ptr null"))
+        } else {
+            handle
+        }
     }
 
-    fn retain_array_option(&mut self, type_: Type, value: &str) {
+    fn retain_array_sum(&mut self, type_: Type, value: &str) {
         let Type::Enum(id) = type_ else {
-            unreachable!("owned option type")
+            unreachable!("array sum type")
         };
         let scratch = format!("%enum.tmp.{}", id.0);
         self.line(format!("store {} {value}, ptr {scratch}", ty(type_)));
-        let handle = self.option_handle(type_, &scratch);
+        let handle = self.array_sum_handle(type_, &scratch);
         self.line(format!("call void @nova_array_retain(ptr {handle})"));
     }
 
-    fn release_array_option(&mut self, type_: Type, local: usize) {
-        let handle = self.option_handle(type_, &format!("%p{local}"));
+    fn release_array_sum(&mut self, type_: Type, local: usize) {
+        let handle = self.array_sum_handle(type_, &format!("%p{local}"));
         self.line(format!("call void @nova_array_release(ptr {handle})"));
     }
 
@@ -887,7 +904,7 @@ impl Emitter<'_> {
         for (id, local) in body.locals.iter().enumerate() {
             self.line(format!("%p{id} = alloca {}", ty(local.ty)));
             if matches!(local.ty, Type::Array(_))
-                || nova_types::is_array_option(local.ty, &self.mir.sums)
+                || nova_types::is_array_sum(local.ty, &self.mir.sums)
             {
                 self.line(format!(
                     "store {} zeroinitializer, ptr %p{id}",
@@ -933,10 +950,10 @@ impl Emitter<'_> {
             if signature.parameters[id].aggregate().is_some() {
                 let t = ty(signature.parameters[id]);
                 let v = self.instruction(format!("load {t}, ptr %arg{id}"));
-                if nova_types::is_array_option(signature.parameters[id], &self.mir.sums)
+                if nova_types::is_array_sum(signature.parameters[id], &self.mir.sums)
                     && !transferred.contains(&id)
                 {
-                    self.retain_array_option(signature.parameters[id], &v);
+                    self.retain_array_sum(signature.parameters[id], &v);
                 }
                 self.line(format!("store {t} {v}, ptr %p{}", parameter.0));
                 continue;
@@ -958,8 +975,11 @@ impl Emitter<'_> {
                 let StatementKind::Assign(Place(destination), rvalue) = &statement.kind;
                 let result = match rvalue {
                     Rvalue::Enum(v, fields) => {
-                        let owned =
-                            nova_types::is_array_option(Type::Enum(v.enumeration), &self.mir.sums);
+                        let owned = self
+                            .mir
+                            .sums
+                            .get(&v.enumeration)
+                            .is_some_and(|key| key.variant_owns_array(v.index));
                         let fields = fields
                             .iter()
                             .map(|field| {
@@ -1189,9 +1209,9 @@ impl Emitter<'_> {
                         self.line(format!("store %Array zeroinitializer, ptr %p{}", local.0));
                         None
                     }
-                    Rvalue::DropOption(Place(local)) => {
+                    Rvalue::DropOption(Place(local)) | Rvalue::DropResult(Place(local)) => {
                         let type_ = body.locals[local.0].ty;
-                        self.release_array_option(type_, local.0);
+                        self.release_array_sum(type_, local.0);
                         self.line(format!(
                             "store {} zeroinitializer, ptr %p{}",
                             ty(type_),
@@ -1208,8 +1228,8 @@ impl Emitter<'_> {
                         ));
                         if matches!(source_ty, Type::Array(_)) {
                             self.release_array_local(destination.0);
-                        } else if nova_types::is_array_option(source_ty, &self.mir.sums) {
-                            self.release_array_option(source_ty, destination.0);
+                        } else if nova_types::is_array_sum(source_ty, &self.mir.sums) {
+                            self.release_array_sum(source_ty, destination.0);
                         }
                         self.line(format!("store {llvm_ty} {value}, ptr %p{}", destination.0));
                         None
@@ -1226,7 +1246,7 @@ impl Emitter<'_> {
                             .expect("verified element type");
                         let nested = matches!(element, Type::Array(_));
                         if nested {
-                            self.release_array_option(Type::Enum(*option), destination.0);
+                            self.release_array_sum(Type::Enum(*option), destination.0);
                         }
                         let length = self.instruction(format!("extractvalue %Array {array}, 1"));
                         let empty = self.instruction(format!("icmp eq i64 {length}, 0"));
@@ -1446,11 +1466,11 @@ impl Emitter<'_> {
                             self.retain_array(&value);
                         }
                         self.release_array_local(destination.0);
-                    } else if nova_types::is_array_option(type_, &self.mir.sums) {
+                    } else if nova_types::is_array_sum(type_, &self.mir.sums) {
                         if !matches!(rvalue, Rvalue::Enum(..)) {
-                            self.retain_array_option(type_, &value);
+                            self.retain_array_sum(type_, &value);
                         }
-                        self.release_array_option(type_, destination.0);
+                        self.release_array_sum(type_, destination.0);
                     }
                     self.line(format!(
                         "store {} {value}, ptr %p{}",
@@ -1575,8 +1595,8 @@ impl Emitter<'_> {
                     } else {
                         let mut arguments = vec![];
                         if callee_.return_type.aggregate().is_some() {
-                            if nova_types::is_array_option(callee_.return_type, &self.mir.sums) {
-                                self.release_array_option(callee_.return_type, destination.0);
+                            if nova_types::is_array_sum(callee_.return_type, &self.mir.sums) {
+                                self.release_array_sum(callee_.return_type, destination.0);
                             }
                             arguments.push(format!("ptr %p{}", destination.0));
                         }

@@ -792,7 +792,7 @@ impl Checker<'_> {
                     } = self.module.nodes()[id.0].kind
                     {
                         if !matches!(self.ty(ty), Type::String | Type::Array(_) | Type::Error)
-                            && !nova_types::is_array_option(self.ty(ty), &self.result.sums)
+                            && !nova_types::is_array_sum(self.ty(ty), &self.result.sums)
                         {
                             self.report(
                                 2101,
@@ -1667,7 +1667,7 @@ impl Checker<'_> {
                     self.set(id, Type::Error);
                 } else if local
                     && (matches!(ty, Type::Array(_) | Type::String)
-                        || nova_types::is_array_option(ty, &self.result.sums))
+                        || nova_types::is_array_sum(ty, &self.result.sums))
                 {
                     self.set(id, ty);
                 } else {

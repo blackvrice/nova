@@ -65,17 +65,15 @@ fn local_source(hir: &HirModule, resolved: &Resolved, source: HirId) -> Option<(
 }
 
 fn owns_array(ty: Type, sums: &nova_types::SumRegistry) -> bool {
-    matches!(ty, Type::Array(_)) || nova_types::is_array_option(ty, sums)
+    matches!(ty, Type::Array(_)) || nova_types::is_array_sum(ty, sums)
 }
 
-fn is_array_some(checked: &Checked, call: HirId) -> bool {
+fn is_array_variant(checked: &Checked, call: HirId) -> bool {
     checked.variants[call.0].is_some_and(|variant| {
-        variant.index == 0
-            && checked
-                .sums
-                .get(&variant.enumeration)
-                .and_then(nova_types::SumKey::array_option_element)
-                .is_some()
+        checked
+            .sums
+            .get(&variant.enumeration)
+            .is_some_and(|sum| sum.variant_owns_array(variant.index))
     })
 }
 
@@ -164,7 +162,7 @@ pub fn lower(
         }
     }
     for (index, node) in hir.nodes().iter().enumerate() {
-        if node.kind == HirKind::Call && is_array_some(checked, HirId(index)) {
+        if node.kind == HirKind::Call && is_array_variant(checked, HirId(index)) {
             taken_definitions.extend(
                 array_element_move(hir, resolved, checked, node.children[1]).map(|(_, def)| def.0),
             );
@@ -959,10 +957,13 @@ impl Builder<'_> {
     fn drop_owners_since(&mut self, base: usize, id: HirId) -> Result<(), LoweringError> {
         for index in (base..self.scoped_owners.len()).rev() {
             let place = self.scoped_owners[index];
-            let drop = if matches!(self.body.locals[place.0 .0].ty, Type::Array(_)) {
-                Rvalue::DropArray(place)
-            } else {
-                Rvalue::DropOption(place)
+            let drop = match self.body.locals[place.0 .0].ty {
+                Type::Array(_) => Rvalue::DropArray(place),
+                Type::Enum(id) => match self.checked.sums[&id].family {
+                    nova_types::SumFamily::Option => Rvalue::DropOption(place),
+                    nova_types::SumFamily::Result => Rvalue::DropResult(place),
+                },
+                _ => return Err(LoweringError::InvalidAnalysis),
             };
             self.assign(place, drop, id)?;
         }
@@ -1579,7 +1580,7 @@ impl Builder<'_> {
                                 }
                                 continue;
                             }
-                            if is_array_some(self.checked, id) {
+                            if is_array_variant(self.checked, id) {
                                 let element = node.children[1];
                                 if let Some((source, definition)) = array_element_move(
                                     self.hir,

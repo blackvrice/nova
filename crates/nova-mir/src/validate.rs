@@ -245,7 +245,7 @@ pub fn validate(module: &Module) -> Vec<ValidationError> {
         } else if body.locals.iter().any(|local| {
             matches!(local.ty, Type::Array(_))
                 || local.ty.span_element().is_some()
-                || nova_types::is_array_option(local.ty, &module.sums)
+                || nova_types::is_array_sum(local.ty, &module.sums)
         }) {
             validator.report(Violation::InvalidBody);
         }
@@ -265,7 +265,7 @@ pub fn validate(module: &Module) -> Vec<ValidationError> {
                         validator.report(Violation::InvalidArguments);
                     }
                 }
-                if matches!(value, Rvalue::DropArray(source) | Rvalue::DropOption(source) | Rvalue::WriteSpan(source, _, _) if source != place)
+                if matches!(value, Rvalue::DropArray(source) | Rvalue::DropOption(source) | Rvalue::DropResult(source) | Rvalue::WriteSpan(source, _, _) if source != place)
                 {
                     validator.report(Violation::InvalidLocal);
                 }
@@ -776,9 +776,16 @@ impl Validator<'_> {
                 }
                 ty
             }
-            Rvalue::DropOption(place) => {
+            Rvalue::DropOption(place) | Rvalue::DropResult(place) => {
                 let ty = self.place_type(body, *place);
-                if !ty.is_some_and(|ty| nova_types::is_array_option(ty, &self.module.sums)) {
+                let family = if matches!(value, Rvalue::DropOption(_)) {
+                    nova_types::SumFamily::Option
+                } else {
+                    nova_types::SumFamily::Result
+                };
+                if !matches!(ty, Some(Type::Enum(id)) if self.module.sums.get(&id)
+                    .is_some_and(|key| key.family == family && key.owns_array()))
+                {
                     self.report(Violation::InvalidType);
                 }
                 ty
@@ -787,7 +794,7 @@ impl Validator<'_> {
                 let ty = self.place_type(body, *source);
                 if !ty.is_some_and(|ty| {
                     matches!(ty, Type::Array(_) | Type::String)
-                        || nova_types::is_array_option(ty, &self.module.sums)
+                        || nova_types::is_array_sum(ty, &self.module.sums)
                 }) {
                     self.report(Violation::InvalidType);
                 }
@@ -1028,7 +1035,10 @@ impl Validator<'_> {
         for block in &body.blocks {
             for statement in &block.statements {
                 let StatementKind::Assign(place, ref value) = statement.kind;
-                if matches!(value, Rvalue::DropArray(_) | Rvalue::DropOption(_)) {
+                if matches!(
+                    value,
+                    Rvalue::DropArray(_) | Rvalue::DropOption(_) | Rvalue::DropResult(_)
+                ) {
                     continue;
                 }
                 if let Some(n) = writes.get_mut(place.0 .0) {
@@ -1275,7 +1285,13 @@ impl Validator<'_> {
         let mut writes = vec![0usize; body.locals.len()];
         for block in &body.blocks {
             for statement in &block.statements {
-                let StatementKind::Assign(p, _) = &statement.kind;
+                let StatementKind::Assign(p, value) = &statement.kind;
+                if matches!(
+                    value,
+                    Rvalue::DropArray(_) | Rvalue::DropOption(_) | Rvalue::DropResult(_)
+                ) {
+                    continue;
+                }
                 if let Some(n) = writes.get_mut(p.0 .0) {
                     *n += 1;
                 }
@@ -1873,7 +1889,10 @@ impl Validator<'_> {
                 for operand in stored_arrays(body, value) {
                     clear(&mut state, operand.0);
                 }
-                if matches!(value, Rvalue::DropArray(_) | Rvalue::DropOption(_)) {
+                if matches!(
+                    value,
+                    Rvalue::DropArray(_) | Rvalue::DropOption(_) | Rvalue::DropResult(_)
+                ) {
                     clear(&mut state, place.0);
                 } else {
                     set(&mut state, place.0);
@@ -1995,7 +2014,7 @@ impl Validator<'_> {
                     | Rvalue::BorrowArrayMut(array) => {
                         read(self, &state, &Operand::Place(*array), before)
                     }
-                    Rvalue::DropArray(_) | Rvalue::DropOption(_) => {}
+                    Rvalue::DropArray(_) | Rvalue::DropOption(_) | Rvalue::DropResult(_) => {}
                     Rvalue::Take(source) => {
                         read(self, &state, &Operand::Place(*source), before);
                         clear(&mut state, source.0);
@@ -2012,7 +2031,10 @@ impl Validator<'_> {
                 for operand in stored_arrays(body, value) {
                     clear(&mut state, operand.0);
                 }
-                if matches!(value, Rvalue::DropArray(_) | Rvalue::DropOption(_)) {
+                if matches!(
+                    value,
+                    Rvalue::DropArray(_) | Rvalue::DropOption(_) | Rvalue::DropResult(_)
+                ) {
                     clear(&mut state, place.0);
                 } else {
                     set(&mut state, place.0);
