@@ -83,7 +83,7 @@ impl Checker<'_> {
                     } else if (!ty.numeric()
                         && !matches!(ty, Type::Unit | Type::Bool | Type::Char)
                         && ty.aggregate().is_none())
-                        || nova_types::is_array_sum(ty, &self.result.sums)
+                        || self.owns_array(ty)
                     {
                         self.report(
                             1102,

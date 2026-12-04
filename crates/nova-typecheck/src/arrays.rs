@@ -194,7 +194,7 @@ impl Checker<'_> {
         let element = self
             .array_element(Some(self.result.type_table[receiver.0]))
             .expect("Array receiver");
-        let nested = matches!(self.ty(element), Type::Array(_));
+        let owned = self.owns_array(self.ty(element));
         let valid = if args.first().is_some_and(|arg| {
             matches!(
                 self.module.nodes()[arg.0].kind,
@@ -208,7 +208,7 @@ impl Checker<'_> {
                 None,
             );
             false
-        } else if !nova_types::is_copy_value(self.ty(element), &self.result.structs) && !nested {
+        } else if !nova_types::is_copy_value(self.ty(element), &self.result.structs) && !owned {
             self.report(
                 1102,
                 node.span,
@@ -231,7 +231,7 @@ impl Checker<'_> {
                 })
         };
         let missing_take = valid
-            && nested
+            && owned
             && method == ArrayMethod::Push
             && !matches!(
                 self.module.nodes()[self.module.ungroup(args[0]).0].kind,
@@ -241,7 +241,7 @@ impl Checker<'_> {
             self.report(
                 2201,
                 self.module.nodes()[args[0].0].span,
-                "pushing an owned Array requires explicit take",
+                "pushing an owned element requires explicit take",
                 Some(self.module.nodes()[receiver.0].span),
             );
         }
@@ -673,7 +673,7 @@ impl Checker<'_> {
             Type::Array(element) | Type::ReadOnlySpan(element) | Type::Span(element) => {
                 let ty = self.ty(element);
                 if nova_types::is_copy_value(ty, &self.result.structs)
-                    || (matches!(ty, Type::Array(_)) && self.nested_read_indices.contains(&id.0))
+                    || (self.owns_array(ty) && self.nested_read_indices.contains(&id.0))
                 {
                     ty
                 } else {

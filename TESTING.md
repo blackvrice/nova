@@ -19,9 +19,9 @@ cargo run -p nova-cli --offline -- run examples/array_take.nova
 
 `[]`, `[a, b,]`, `items[index]`는 AST와 HIR에 나타난다. 인덱스는 호출과 필드 접근과 같은 후위 우선순위를 갖는다. `nova check`는 `Array<T>` 문맥으로 리터럴의 원소를 검사하고, 문맥이 없는 비어 있지 않은 리터럴은 동일하거나 손실 없이 승격할 수 있는 원소 타입을 추론한다. 빈 배열은 기대 타입이 필요하다. 인덱스는 정수여야 하며 현재 읽기 타입 검사는 Copy 원소에 적용된다.
 
-`nova mir`에서 배열 생성과 검사된 인덱스 읽기·갱신을 확인할 수 있다. Copy 원소 배열은 함수 인자나 반환값으로 사용할 수 있다. `var` 지역 배열의 `values[index] = value`는 인덱스, 우변, 경계 검사, 저장 순으로 진행한다. 여러 값이 같은 저장소를 참조하는 경우 갱신 전에 복사한다. 잘못된 인덱스는 인덱스 식을 가리켜 실행을 중단한다. 네이티브 실행에서 Move 원소 배열에는 `N1102`를 반환한다.
+`nova mir`에서 배열 생성과 검사된 인덱스 읽기·갱신을 확인할 수 있다. 배열은 함수 인자나 반환값으로 사용할 수 있다. `var` 지역 배열의 `values[index] = value`는 인덱스, 우변, 경계 검사, 저장 순으로 진행한다. 여러 값이 같은 저장소를 참조하는 경우 갱신 전에 복사한다. 잘못된 인덱스는 인덱스 식을 가리켜 실행을 중단한다.
 
-`length()`와 `capacity()`는 `uint64`를 반환한다. 가변 지역 배열의 `push(value)`는 Copy 원소를 끝에 추가하며 `Unit`을 반환한다. 초기화된 원소는 용량 증가 후에도 유지된다.
+`length()`와 `capacity()`는 `uint64`를 반환한다. 가변 지역 배열의 `push(value)`는 Copy 원소를, `push(take value)`는 소유 원소를 끝에 추가하며 `Unit`을 반환한다. 초기화된 원소는 용량 증가 후에도 유지된다.
 `reserve(additional)`은 `uint64` 인자를 받아 현재 길이에 인자를 더한 용량을 확보하고 `Unit`을 반환한다. 충분한 공간이 있으면 할당 없이 반환한다. 길이 덧셈과 필요한 저장소 크기에서 오버플로가 발생하면 호출 위치를 가리키는 런타임 오류를 보고한다.
 
 ```powershell
@@ -49,6 +49,17 @@ cargo test -p nova-cli --offline --test native array_result -- --ignored
 ```powershell
 cargo test -p nova-cli --offline --test cli array_fields
 cargo test -p nova-cli --offline --test native array_products -- --ignored
+```
+
+## Move 원소를 담은 배열
+
+배열이 소유권을 갖는 구조체·튜플·`Option`·`Result`를 담을 수 있다. 리터럴, 인덱스 대입, `push(take value)`로 원소를 옮기고 `pop()`으로 전체 원소를 꺼낸다. 전체 원소를 인덱스로 꺼내려 하면 `N1102`를 보고한다. 복제와 용량 증가를 거친 배열은 활성 페이로드의 소유권을 보존하며, 해제 시 초기화된 원소를 역순으로 정리한다.
+
+```powershell
+cargo test -p nova-cli --offline --test cli array_owned_elements
+cargo test -p nova-cli --offline --test native array_owned_elements -- --ignored
+rustc --edition 2021 --test crates/nova-cli/runtime/stage_a.rs -o target/nova-runtime-tests.exe
+./target/nova-runtime-tests.exe
 ```
 
 ## 정수 범위 패턴

@@ -618,7 +618,7 @@ impl Validator<'_> {
             _ => None,
         }
         .filter(|ty| {
-            nova_types::is_copy_value(*ty, &self.module.structs) || matches!(ty, Type::Array(_))
+            nova_types::is_copy_value(*ty, &self.module.structs) || self.module.owns_array(*ty)
         });
         if element.is_none() {
             self.report(Violation::InvalidType);
@@ -760,7 +760,7 @@ impl Validator<'_> {
                 };
                 if !element.is_some_and(|element| {
                     (nova_types::is_copy_value(element, &self.module.structs)
-                        || matches!(element, Type::Array(_)))
+                        || self.module.owns_array(element))
                         && self.module.sums.get(option).is_some_and(|key| {
                             key.family == nova_types::SumFamily::Option
                                 && key.arguments == [element]
@@ -785,7 +785,7 @@ impl Validator<'_> {
                     nova_types::SumFamily::Result
                 };
                 if !matches!(ty, Some(Type::Enum(id)) if self.module.sums.get(&id)
-                    .is_some_and(|key| key.family == family && key.owns_array()))
+                    .is_some_and(|key| key.family == family) && self.module.owns_array(Type::Enum(id)))
                 {
                     self.report(Violation::InvalidType);
                 }
@@ -814,7 +814,7 @@ impl Validator<'_> {
                 }
                 .filter(|ty| {
                     nova_types::is_copy_value(*ty, &self.module.structs)
-                        || matches!(ty, Type::Array(_))
+                        || self.module.owns_array(*ty)
                 });
                 if element.is_none() {
                     self.report(Violation::InvalidType);

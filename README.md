@@ -28,11 +28,13 @@ Unit 값 `()`도 `(..)` 또는 `(..,)`에 매칭됩니다. 두 표기는 Unit �
 
 Copy 원소를 담는 배열을 `[1, 2]`처럼 만들고 `values[0]`으로 읽을 수 있습니다. `var`로 선언한 배열은 `values[0] = 3`처럼 갱신할 수 있으며, 배열 지역 변수를 다른 변수의 초기값으로 쓰거나 대입하면 소유권이 이동합니다. 이동한 원본을 다시 읽으면 `N4101`이 발생하며, 가변 원본은 새 값으로 재초기화할 수 있습니다. 두 변수에서 배열을 계속 사용하려면 `values.clone()`으로 복제합니다. 중첩 배열은 `matrix[0][1]`처럼 읽고, 가변 배열이라면 같은 경로에 대입할 수 있습니다. 잘못된 인덱스는 해당 소스 위치에서 실행을 중단합니다. [예제](examples/arrays.nova)
 
-`values.length()`와 `values.capacity()`는 각각 길이와 용량을 `uint64`로 반환합니다. 가변 지역 배열에서 `values.push(value)`를 호출하면 Copy 원소를 끝에 추가하고, 공간이 부족하면 용량을 늘립니다. [예제](examples/array_growth.nova)
+`values.length()`와 `values.capacity()`는 각각 길이와 용량을 `uint64`로 반환합니다. 가변 지역 배열에서 `values.push(value)`로 Copy 원소를 추가하고, `values.push(take value)`로 배열을 소유한 원소를 옮길 수 있습니다. 공간이 부족하면 용량을 늘립니다. [예제](examples/array_growth.nova)
 
 `values.reserve(additional)`은 현재 길이에 `additional`을 더한 만큼의 용량을 확보합니다. 배열 길이와 기존 원소는 그대로입니다. [예제](examples/array_reserve.nova)
 
 가변 지역 배열의 `values.pop()`은 마지막 원소를 제거하고 `Option<T>`로 반환합니다. 중첩 배열에서는 빠진 내부 배열의 소유권이 `Some`으로 이동하며, 배열이 비어 있으면 `none`을 반환합니다. [예제](examples/array_pop.nova)
+
+배열을 소유한 구조체, 튜플, `Option`, `Result`를 배열에 담을 수 있습니다. `rows[0].id`처럼 원소의 Copy 필드를 읽거나 `rows.pop()`으로 원소 전체를 꺼낼 수 있습니다. 배열을 복제해도 그 복제본의 원소는 이후 원본의 교체와 제거에 영향을 받지 않습니다. [직접 테스트](TESTING.md#move-원소를-담은-배열)
 
 `Result<Array<T>, E>`와 `Result<T, Array<E>>`는 성공값이나 오류값에 배열을 담습니다. `Result::Success(values)`와 `Result::Error(values)`는 배열의 소유권을 옮깁니다. `try`는 성공 배열을 꺼내거나 오류 배열을 호출자에게 전달하며, 오류로 반환할 때 먼저 지역 배열을 정리합니다. [직접 테스트](TESTING.md#배열을-담은-result)
 

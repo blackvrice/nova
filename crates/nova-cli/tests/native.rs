@@ -386,6 +386,82 @@ func main(){
 
 #[test]
 #[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn array_owned_elements_detach_grow_replace_and_transfer_active_payloads() {
+    let source = r#"
+struct Row{let id:int;let data:Array<int>;let held:Option<Array<int>>}
+func make(id:int)->Row{return Row(id,[id+1],Option::Some([id+2]))}
+func choose(ok:bool)->Result<int,Row>{
+    if ok {return Result::Success(70)}
+    return Result::Error(make(80))
+}
+func relay(ok:bool)->Result<Row,Row>{let id=try choose(ok);return Result::Success(make(id))}
+func main(){
+    var rows:Array<Row>=[]
+    rows.reserve(4)
+    let first=make(10)
+    rows.push(take first)
+    let second=make(20)
+    rows.push(take second)
+    let original=rows.clone()
+    let new=make(30)
+    rows[0]=new
+    rows.reserve(8)
+    print("{original[0].data[0]}/{rows[0].data[0]}/{rows[0].held exists}")
+    match rows.pop(){
+        Option::Some(row)=>{print("{row.id}/{row.data[0]}")}
+        Option::None=>{print("missing")}
+    }
+    print("{original.length()}/{rows.length()}/{original[1].data[0]}")
+    var tuples:Array<(int,Array<int>)>=[]
+    let pair=(50,[51])
+    tuples.push(take pair)
+    match tuples.pop(){
+        Option::Some(item)=>{print("{item.0}/{item.1[0]}")}
+        Option::None=>{print("missing")}
+    }
+    var outcomes:Array<Result<Row,int>>=[Result::Error(63),Result::Success(make(60))]
+    let copy=outcomes.clone()
+    match outcomes.pop(){
+        Option::Some(Result::Success(row))=>{print("{row.data[0]}")}
+        Option::Some(Result::Error(n))=>{print("unexpected {n}")}
+        Option::None=>{print("missing")}
+    }
+    match outcomes.pop(){
+        Option::Some(Result::Error(n))=>{print("{n}")}
+        Option::Some(Result::Success(_))=>{print("unexpected")}
+        Option::None=>{print("missing")}
+    }
+    print("{outcomes.length()}/{copy.length()}")
+    var nested=[[make(90)]]
+    let snapshot=nested.clone()
+    nested[0][0]=make(100)
+    print("{snapshot[0][0].data[0]}/{nested[0][0].data[0]}")
+    match relay(true){
+        Result::Success(row)=>{print("{row.data[0]}")}
+        Result::Error(_)=>{print("unexpected")}
+    }
+    match relay(false){
+        Result::Error(row)=>{print("{row.data[0]}")}
+        Result::Success(_)=>{print("unexpected")}
+    }
+}"#;
+    for profile in ["debug", "release"] {
+        let result = program_profile(source, profile);
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert_eq!(
+            result.stdout,
+            b"11/31/true\n20/21\n2/1/21\n50/51\n61\n63\n0/2\n91/101\n71\n81\n"
+        );
+        assert!(result.stderr.is_empty());
+    }
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
 fn array_mutable_span_detaches_clones_and_writes_through_to_its_owner() {
     let source = r#"func main(){
         var a=[10,20]

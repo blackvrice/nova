@@ -41,7 +41,16 @@ struct ArrayAllocation {
     references: std::cell::Cell<usize>,
     layout: std::alloc::Layout,
     data_offset: usize,
-    nested: Option<(usize, usize)>,
+    owned: Option<OwnedElements>,
+}
+
+type ElementOperation = unsafe extern "C" fn(*mut u8);
+
+struct OwnedElements {
+    initialized: usize,
+    stride: usize,
+    retain: ElementOperation,
+    release: ElementOperation,
 }
 
 #[no_mangle]
@@ -52,11 +61,11 @@ pub extern "C" fn nova_array_new(
     start: u32,
     end: u32,
 ) -> *mut u8 {
-    allocate_array(count, stride, false, file, start, end)
+    allocate_array(count, stride, None, file, start, end)
 }
 
-/// Safety: a slot has an aligned owning Array handle at offset zero. The
-/// caller initializes every slot before publishing or releasing the allocation.
+/// Safety: initialized slots have aligned owning Array handles at offset zero.
+/// The caller publishes the initialized prefix before transferring the allocation.
 #[no_mangle]
 pub unsafe extern "C" fn nova_array_new_nested(
     count: u64,
@@ -65,13 +74,34 @@ pub unsafe extern "C" fn nova_array_new_nested(
     start: u32,
     end: u32,
 ) -> *mut u8 {
-    allocate_array(count, stride, true, file, start, end)
+    allocate_array(
+        count,
+        stride,
+        Some((nova_array_element_retain, nova_array_element_release)),
+        file,
+        start,
+        end,
+    )
+}
+
+/// Safety: both callbacks operate on initialized elements with the given stride.
+#[no_mangle]
+pub unsafe extern "C" fn nova_array_new_owned(
+    count: u64,
+    stride: u64,
+    retain: ElementOperation,
+    release: ElementOperation,
+    file: u32,
+    start: u32,
+    end: u32,
+) -> *mut u8 {
+    allocate_array(count, stride, Some((retain, release)), file, start, end)
 }
 
 fn allocate_array(
     count: u64,
     stride: u64,
-    nested: bool,
+    operations: Option<(ElementOperation, ElementOperation)>,
     file: u32,
     start: u32,
     end: u32,
@@ -94,7 +124,7 @@ fn allocate_array(
     let Some((layout, data_offset)) = layout else {
         fatal("Array allocation size overflow", file, start, end);
     };
-    // Nova 0.1 Copy element layouts on both LLVM targets have alignment at most 8.
+    // Nova 0.1 element layouts on both LLVM targets have alignment at most 8.
     let pointer = unsafe { std::alloc::alloc(layout) };
     if pointer.is_null() {
         fatal("Array allocation failed", file, start, end);
@@ -104,7 +134,12 @@ fn allocate_array(
             references: std::cell::Cell::new(1),
             layout,
             data_offset,
-            nested: nested.then_some((count as usize, stride as usize)),
+            owned: operations.map(|(retain, release)| OwnedElements {
+                initialized: 0,
+                stride: stride as usize,
+                retain,
+                release,
+            }),
         });
     }
     pointer
@@ -140,12 +175,10 @@ pub unsafe extern "C" fn nova_array_release(handle: *mut u8) {
         let references = allocation.references.get();
         if references == 1 {
             let layout = allocation.layout;
-            if let Some((count, stride)) = allocation.nested {
+            if let Some(owned) = &allocation.owned {
                 let data = unsafe { nova_array_data(handle) };
-                // A nested slot begins with the inner Array's owning handle.
-                for index in (0..count).rev() {
-                    let child = unsafe { data.add(index * stride).cast::<*mut u8>().read() };
-                    unsafe { nova_array_release(child) };
+                for index in (0..owned.initialized).rev() {
+                    unsafe { (owned.release)(data.add(index * owned.stride)) };
                 }
             }
             unsafe { std::alloc::dealloc(handle, layout) };
@@ -153,6 +186,18 @@ pub unsafe extern "C" fn nova_array_release(handle: *mut u8) {
             allocation.references.set(references - 1);
         }
     }
+}
+
+/// Safety: the slot holds an initialized Array with an owning handle at offset zero.
+#[no_mangle]
+pub unsafe extern "C" fn nova_array_element_retain(slot: *mut u8) {
+    unsafe { nova_array_retain(slot.cast::<*mut u8>().read()) };
+}
+
+/// Safety: the slot holds an initialized Array and relinquishes its handle.
+#[no_mangle]
+pub unsafe extern "C" fn nova_array_element_release(slot: *mut u8) {
+    unsafe { nova_array_release(slot.cast::<*mut u8>().read()) };
 }
 
 /// Safety: the handle and counts describe a live array. The caller transfers
@@ -164,6 +209,8 @@ pub unsafe extern "C" fn nova_array_prepare_write(
     capacity: u64,
     new_capacity: u64,
     stride: u64,
+    retain: Option<ElementOperation>,
+    release: Option<ElementOperation>,
     file: u32,
     start: u32,
     end: u32,
@@ -177,11 +224,15 @@ pub unsafe extern "C" fn nova_array_prepare_write(
     {
         return handle;
     }
-    let nested = !handle.is_null()
-        && unsafe { &*handle.cast::<ArrayAllocation>() }
-            .nested
-            .is_some();
-    let copy = allocate_array(new_capacity, stride, nested, file, start, end);
+    let operations = if handle.is_null() {
+        retain.zip(release)
+    } else {
+        unsafe { &*handle.cast::<ArrayAllocation>() }
+            .owned
+            .as_ref()
+            .map(|owned| (owned.retain, owned.release))
+    };
+    let copy = allocate_array(new_capacity, stride, operations, file, start, end);
     let initialized = length
         .checked_mul(stride)
         .and_then(|n| usize::try_from(n).ok())
@@ -194,13 +245,12 @@ pub unsafe extern "C" fn nova_array_prepare_write(
                 initialized,
             );
         }
-        if nested {
-            (*copy.cast::<ArrayAllocation>()).nested = Some((length as usize, stride as usize));
+        if let Some((retain, _)) = operations.filter(|_| !copy.is_null()) {
             let data = nova_array_data(copy);
             for index in 0..length as usize {
-                let child = data.add(index * stride as usize).cast::<*mut u8>().read();
-                nova_array_retain(child);
+                retain(data.add(index * stride as usize));
             }
+            nova_array_set_initialized(copy, length);
         }
         nova_array_release(handle);
     }
@@ -208,12 +258,14 @@ pub unsafe extern "C" fn nova_array_prepare_write(
 }
 
 /// Safety: the handle is unique and the first length slots have been initialized
-/// with owning Array values. The stride describes the slot layout.
+/// with owning values whose callbacks were registered at allocation.
 #[no_mangle]
-pub unsafe extern "C" fn nova_array_set_nested_length(handle: *mut u8, length: u64, stride: u64) {
-    unsafe {
-        (*handle.cast::<ArrayAllocation>()).nested = Some((length as usize, stride as usize))
-    };
+pub unsafe extern "C" fn nova_array_set_initialized(handle: *mut u8, length: u64) {
+    let owned = unsafe { &mut *handle.cast::<ArrayAllocation>() }
+        .owned
+        .as_mut()
+        .unwrap_or_else(|| std::process::abort());
+    owned.initialized = length as usize;
 }
 
 /// Safety: the same ownership and capacity contract as nova_array_prepare_write.
@@ -224,18 +276,14 @@ pub unsafe extern "C" fn nova_array_reserve(
     capacity: u64,
     new_capacity: u64,
     stride: u64,
-    nested: u32,
+    retain: Option<ElementOperation>,
+    release: Option<ElementOperation>,
     file: u32,
     start: u32,
     end: u32,
 ) -> *mut u8 {
     if new_capacity == capacity {
         return handle;
-    }
-    if handle.is_null() && nested != 0 {
-        let copy = allocate_array(new_capacity, stride, true, file, start, end);
-        unsafe { (*copy.cast::<ArrayAllocation>()).nested = Some((0, stride as usize)) };
-        return copy;
     }
     unsafe {
         nova_array_prepare_write(
@@ -244,6 +292,8 @@ pub unsafe extern "C" fn nova_array_reserve(
             capacity,
             new_capacity,
             stride,
+            retain,
+            release,
             file,
             start,
             end,
@@ -643,6 +693,57 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    thread_local! {
+        static SLOT_EVENTS: RefCell<Vec<(bool, u64)>> = const { RefCell::new(Vec::new()) };
+    }
+
+    #[repr(C)]
+    struct TestSlot {
+        first: u64,
+        id: u64,
+    }
+
+    unsafe extern "C" fn retain_slot(slot: *mut u8) {
+        let id = unsafe { (*slot.cast::<TestSlot>()).id };
+        SLOT_EVENTS.with(|events| events.borrow_mut().push((true, id)));
+    }
+
+    unsafe extern "C" fn release_slot(slot: *mut u8) {
+        let id = unsafe { (*slot.cast::<TestSlot>()).id };
+        SLOT_EVENTS.with(|events| events.borrow_mut().push((false, id)));
+    }
+
+    #[test]
+    fn owned_array_callbacks_only_visit_the_initialized_prefix() {
+        unsafe {
+            let stride = std::mem::size_of::<TestSlot>() as u64;
+            let original = nova_array_new_owned(3, stride, retain_slot, release_slot, 0, 0, 0);
+            let slots = nova_array_data(original).cast::<TestSlot>();
+            for (index, id) in [7, 13, 99].into_iter().enumerate() {
+                slots.add(index).write(TestSlot { first: 0, id });
+            }
+            nova_array_set_initialized(original, 2);
+            nova_array_retain(original);
+            let copy = nova_array_prepare_write(original, 2, 3, 4, stride, None, None, 0, 0, 0);
+            assert_ne!(copy, original);
+            nova_array_release(copy);
+            nova_array_release(original);
+        }
+        SLOT_EVENTS.with(|events| {
+            assert_eq!(
+                *events.borrow(),
+                [
+                    (true, 7),
+                    (true, 13),
+                    (false, 13),
+                    (false, 7),
+                    (false, 13),
+                    (false, 7)
+                ]
+            );
+        });
+    }
+
     #[test]
     fn nested_array_release_releases_each_slot_only_for_the_last_outer_owner() {
         unsafe {
@@ -657,6 +758,7 @@ mod tests {
                     .cast::<*mut u8>()
                     .write(inner);
             }
+            nova_array_set_initialized(outer, 2);
             nova_array_retain(outer);
             let header = &*inner.cast::<ArrayAllocation>();
             nova_array_release(outer);
@@ -675,12 +777,13 @@ mod tests {
             let outer = nova_array_new_nested(1, stride, 0, 0, 0);
             nova_array_retain(child);
             nova_array_data(outer).cast::<*mut u8>().write(child);
+            nova_array_set_initialized(outer, 1);
             nova_array_retain(outer);
-            let unique = nova_array_prepare_write(outer, 1, 1, 1, stride, 0, 0, 0);
+            let unique = nova_array_prepare_write(outer, 1, 1, 1, stride, None, None, 0, 0, 0);
             assert_ne!(outer, unique);
             let popped = nova_array_data(unique).cast::<*mut u8>().read();
             assert_eq!(popped, child);
-            nova_array_set_nested_length(unique, 0, stride);
+            nova_array_set_initialized(unique, 0);
             nova_array_release(unique);
             nova_array_release(outer);
             let header = &*child.cast::<ArrayAllocation>();

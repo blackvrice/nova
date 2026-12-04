@@ -166,21 +166,4 @@ pub struct SumKey {
     pub family: SumFamily,
     pub arguments: Vec<crate::Type>,
 }
-impl SumKey {
-    pub fn variant_owns_array(&self, index: usize) -> bool {
-        matches!(self.arguments.get(index), Some(crate::Type::Array(_)))
-    }
-
-    pub fn owns_array(&self) -> bool {
-        self.arguments
-            .iter()
-            .any(|ty| matches!(ty, crate::Type::Array(_)))
-    }
-}
-
 pub type SumRegistry = BTreeMap<EnumId, SumKey>;
-
-pub fn is_array_sum(ty: crate::Type, sums: &SumRegistry) -> bool {
-    matches!(ty, crate::Type::Enum(id)
-        if sums.get(&id).is_some_and(SumKey::owns_array))
-}

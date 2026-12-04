@@ -125,20 +125,22 @@ impl Checker<'_> {
             if ty == Type::Error {
                 return Type::Error;
             }
-            let owned_sum = nova_types::is_array_sum(ty, &self.result.sums);
             // Declaration checking precedes aggregate layout and cycle checks.
-            let copy = if !ready && ty.aggregate().is_some() {
-                !owned_sum
-            } else {
-                nova_types::is_copy_value(ty, &self.result.structs)
-            };
-            if !copy && !key.variant_owns_array(at) {
+            let supported = (!ready && ty.aggregate().is_some())
+                || nova_types::is_copy_value(ty, &self.result.structs)
+                || self.owns_array(ty);
+            if !supported {
                 let node = &self.module.nodes()[id.0];
                 let span = node
                     .children
                     .get(at + usize::from(node.kind == HirKind::Call))
                     .map_or(node.span, |c| self.module.nodes()[c.0].span);
-                self.report(1102, span, "builtin payload must be Copy", None);
+                self.report(
+                    1102,
+                    span,
+                    "builtin payload must be Copy or own arrays",
+                    None,
+                );
                 return Type::Error;
             }
         }

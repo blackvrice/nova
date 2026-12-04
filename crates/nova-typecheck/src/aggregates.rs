@@ -190,16 +190,19 @@ impl Checker<'_> {
                             invalid.insert(sid);
                             continue;
                         }
-                        if self.result.enums.contains_key(&nova_types::EnumId(sid.0)) {
-                            if let Some(index) = fields.iter().position(|field| {
-                                !matches!(field.ty, Type::Array(_)) && self.owns_array(field.ty)
-                            }) {
+                        let enum_id = nova_types::EnumId(sid.0);
+                        if self.result.enums.contains_key(&enum_id)
+                            && !self.result.sums.contains_key(&enum_id)
+                        {
+                            if let Some(index) =
+                                fields.iter().position(|field| self.owns_array(field.ty))
+                            {
                                 invalid.insert(sid);
                                 self.report(
                                     1102,
                                     self.module.nodes()[self.aggregate_field_source(sid, index).0]
                                         .span,
-                                    "enum payloads must be Copy or direct arrays in a builtin sum",
+                                    "user enum payloads must be Copy",
                                     None,
                                 );
                                 continue;

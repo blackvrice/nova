@@ -1072,7 +1072,13 @@ impl Checker<'_> {
             if node.kind == HirKind::Call {
                 self.prepare_named_call(id);
             }
-            if node.kind == HirKind::Index {
+            if matches!(
+                node.kind,
+                HirKind::Index
+                    | HirKind::Projection { .. }
+                    | HirKind::TupleProjection { .. }
+                    | HirKind::Exists { .. }
+            ) {
                 self.mark_nested_read(node.children[0]);
             }
             match node.kind {

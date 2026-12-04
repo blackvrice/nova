@@ -42,12 +42,15 @@ pub fn emit_ir(
             "%Array = type { ptr, i64, i64 }\n",
             "declare ptr @nova_array_new(i64, i64, i32, i32, i32)\n",
             "declare ptr @nova_array_new_nested(i64, i64, i32, i32, i32)\n",
+            "declare ptr @nova_array_new_owned(i64, i64, ptr, ptr, i32, i32, i32)\n",
             "declare ptr @nova_array_data(ptr)\n",
             "declare void @nova_array_retain(ptr)\n",
             "declare void @nova_array_release(ptr)\n",
-            "declare ptr @nova_array_prepare_write(ptr, i64, i64, i64, i64, i32, i32, i32)\n",
-            "declare void @nova_array_set_nested_length(ptr, i64, i64)\n",
-            "declare ptr @nova_array_reserve(ptr, i64, i64, i64, i64, i32, i32, i32, i32)\n",
+            "declare void @nova_array_element_retain(ptr)\n",
+            "declare void @nova_array_element_release(ptr)\n",
+            "declare ptr @nova_array_prepare_write(ptr, i64, i64, i64, i64, ptr, ptr, i32, i32, i32)\n",
+            "declare void @nova_array_set_initialized(ptr, i64)\n",
+            "declare ptr @nova_array_reserve(ptr, i64, i64, i64, i64, ptr, ptr, i32, i32, i32)\n",
         ));
     }
     for (eid, shape) in &mir.enums {
@@ -155,6 +158,12 @@ pub fn emit_ir(
             );
         }
     }
+    for &id in mir.structs.keys() {
+        let type_ = mir.aggregate_type(id);
+        if mir.owns_array(type_) {
+            emitter.owner_functions(type_);
+        }
+    }
     for body in &mir.bodies {
         emitter.body(body);
     }
@@ -221,13 +230,6 @@ impl Emitter<'_> {
         self.line(format!("call void @nova_array_retain(ptr {handle})"));
     }
 
-    fn clear_array_operand(&mut self, operand: &Operand) {
-        let Operand::Place(Place(local)) = operand else {
-            unreachable!("verified array transfer");
-        };
-        self.line(format!("store %Array zeroinitializer, ptr %p{}", local.0));
-    }
-
     fn clear_owner(&mut self, type_: Type, operand: &Operand) {
         if let Operand::Place(Place(local)) = operand {
             self.line(format!(
@@ -238,45 +240,79 @@ impl Emitter<'_> {
         }
     }
 
-    fn array_sum_handle(&mut self, type_: Type, pointer: &str) -> String {
-        let Type::Enum(id) = type_ else {
-            unreachable!("array sum type");
-        };
-        let key = &self.mir.sums[&id];
-        let array_variant = match (key.variant_owns_array(0), key.variant_owns_array(1)) {
-            (true, false) if key.family == nova_types::SumFamily::Result => Some(0),
-            (false, true) => Some(1),
-            _ => None,
-        };
-        // Both array variants put their handle at the start of payload storage.
-        // A None or cleared slot already has a null handle. A Copy Result
-        // variant can store other bytes there, so it must use a null handle.
-        let storage = self.instruction(format!(
-            "getelementptr {}, ptr {pointer}, i32 0, i32 1",
-            ty(type_)
-        ));
-        let handle = self.instruction(format!("load ptr, ptr {storage}"));
-        if let Some(index) = array_variant {
-            let tag = self.instruction(format!("load i32, ptr {pointer}"));
-            let active = self.instruction(format!("icmp eq i32 {tag}, {index}"));
-            self.instruction(format!("select i1 {active}, ptr {handle}, ptr null"))
-        } else {
-            handle
+    fn owner_function(type_: Type, operation: &str) -> String {
+        match type_ {
+            Type::Array(_) => format!("@nova_array_element_{operation}"),
+            Type::Enum(id) => format!("@nova_{operation}_enum_{}", id.0),
+            Type::Struct(id) | Type::Tuple(id) => format!("@nova_{operation}_product_{}", id.0),
+            _ => unreachable!("verified array owner"),
         }
     }
 
-    fn array_sum_value_handle(&mut self, type_: Type, value: &str) -> String {
-        let Type::Enum(id) = type_ else {
-            unreachable!("array sum type")
-        };
-        let scratch = format!("%enum.tmp.{}", id.0);
-        self.line(format!("store {} {value}, ptr {scratch}", ty(type_)));
-        self.array_sum_handle(type_, &scratch)
+    fn element_callbacks(&self, type_: Type) -> String {
+        if self.mir.owns_array(type_) {
+            format!(
+                "ptr {}, ptr {}",
+                Self::owner_function(type_, "retain"),
+                Self::owner_function(type_, "release")
+            )
+        } else {
+            String::from("ptr null, ptr null")
+        }
     }
 
-    fn release_array_sum(&mut self, type_: Type, local: usize) {
-        let handle = self.array_sum_handle(type_, &format!("%p{local}"));
-        self.line(format!("call void @nova_array_release(ptr {handle})"));
+    fn adjust_owner_at(&mut self, type_: Type, pointer: &str, operation: &str) {
+        let callback = Self::owner_function(type_, operation);
+        self.line(format!("call void {callback}(ptr {pointer})"));
+    }
+
+    fn owner_functions(&mut self, type_: Type) {
+        let llvm = ty(type_);
+        for operation in ["retain", "release"] {
+            let name = Self::owner_function(type_, operation);
+            let _ = writeln!(
+                self.output,
+                "define internal void {name}(ptr %slot) {{\nentry:"
+            );
+            match type_ {
+                Type::Struct(id) | Type::Tuple(id) => {
+                    for (index, field) in self.mir.structs[&id].fields.iter().enumerate().rev() {
+                        if self.mir.owns_array(field.ty) {
+                            let pointer = self.instruction(format!(
+                                "getelementptr {llvm}, ptr %slot, i32 0, i32 {index}"
+                            ));
+                            self.adjust_owner_at(field.ty, &pointer, operation);
+                        }
+                    }
+                }
+                Type::Enum(id) => {
+                    let variants = self.mir.sums[&id]
+                        .arguments
+                        .iter()
+                        .copied()
+                        .enumerate()
+                        .filter(|&(_, payload)| self.mir.owns_array(payload))
+                        .collect::<Vec<_>>();
+                    let tag = self.instruction("load i32, ptr %slot");
+                    self.line(format!("switch i32 {tag}, label %done ["));
+                    for (index, _) in &variants {
+                        self.line(format!("  i32 {index}, label %variant.{index}"));
+                    }
+                    self.line("]");
+                    for (index, payload) in variants {
+                        let _ = writeln!(self.output, "variant.{index}:");
+                        let storage = self
+                            .instruction(format!("getelementptr {llvm}, ptr %slot, i32 0, i32 1"));
+                        self.adjust_owner_at(payload, &storage, operation);
+                        self.line("br label %done");
+                    }
+                    self.output.push_str("done:\n");
+                }
+                _ => unreachable!("verified aggregate owner"),
+            }
+            self.line("ret void");
+            self.output.push_str("}\n");
+        }
     }
 
     fn release_array_local(&mut self, local: usize) {
@@ -285,36 +321,29 @@ impl Emitter<'_> {
         self.line(format!("call void @nova_array_release(ptr {handle})"));
     }
 
-    fn adjust_owner(&mut self, type_: Type, value: &str, retain: bool) {
-        let handle = match type_ {
-            Type::Array(_) => self.instruction(format!("extractvalue %Array {value}, 0")),
-            Type::Enum(_) => self.array_sum_value_handle(type_, value),
+    fn retain_owner(&mut self, type_: Type, value: &str) {
+        match type_ {
+            Type::Array(_) => self.retain_array(value),
+            Type::Enum(id) => {
+                let scratch = format!("%enum.tmp.{}", id.0);
+                self.line(format!("store {} {value}, ptr {scratch}", ty(type_)));
+                self.adjust_owner_at(type_, &scratch, "retain");
+            }
             Type::Struct(id) | Type::Tuple(id) => {
                 for (index, field) in self.mir.structs[&id].fields.iter().enumerate().rev() {
                     if self.mir.owns_array(field.ty) {
                         let field_value = self
                             .instruction(format!("extractvalue {} {value}, {index}", ty(type_)));
-                        self.adjust_owner(field.ty, &field_value, retain);
+                        self.retain_owner(field.ty, &field_value);
                     }
                 }
-                return;
-            }
-            _ => unreachable!("verified array owner"),
-        };
-        let operation = if retain { "retain" } else { "release" };
-        self.line(format!("call void @nova_array_{operation}(ptr {handle})"));
-    }
-
-    fn release_owner_local(&mut self, type_: Type, local: usize) {
-        match type_ {
-            Type::Array(_) => self.release_array_local(local),
-            Type::Enum(_) => self.release_array_sum(type_, local),
-            Type::Struct(_) | Type::Tuple(_) => {
-                let value = self.instruction(format!("load {}, ptr %p{local}", ty(type_)));
-                self.adjust_owner(type_, &value, false);
             }
             _ => unreachable!("verified array owner"),
         }
+    }
+
+    fn release_owner_local(&mut self, type_: Type, local: usize) {
+        self.adjust_owner_at(type_, &format!("%p{local}"), "release");
     }
 
     fn array_value(
@@ -331,27 +360,33 @@ impl Emitter<'_> {
             .mir
             .array_element(element)
             .expect("verified array element");
-        let nested = matches!(element_type, Type::Array(_));
-        let allocator = if nested {
-            "nova_array_new_nested"
-        } else {
-            "nova_array_new"
-        };
+        let owned = self.mir.owns_array(element_type);
         let llvm = ty(element_type);
         let count = elements.len();
         let stride = format!("ptrtoint (ptr getelementptr ({llvm}, ptr null, i64 1) to i64)");
+        let (allocator, callbacks) = match element_type {
+            Type::Array(_) => ("nova_array_new_nested", String::new()),
+            _ if owned => (
+                "nova_array_new_owned",
+                format!("{}, ", self.element_callbacks(element_type)),
+            ),
+            _ => ("nova_array_new", String::new()),
+        };
         let handle = self.instruction(format!(
-            "call ptr @{allocator}(i64 {count}, i64 {stride}, {})",
+            "call ptr @{allocator}(i64 {count}, i64 {stride}, {callbacks}{})",
             Self::location(source)
         ));
         let data = self.instruction(format!("call ptr @nova_array_data(ptr {handle})"));
         for (index, element) in elements.iter().enumerate() {
             let (_, value) = self.operand(body, element);
-            if nested {
-                self.clear_array_operand(element);
+            if owned {
+                self.clear_owner(element_type, element);
             }
             let slot = self.instruction(format!("getelementptr {llvm}, ptr {data}, i64 {index}"));
             self.line(format!("store {llvm} {value}, ptr {slot}"));
+        }
+        if owned {
+            self.set_initialized(&handle, &count.to_string());
         }
         let array = self.instruction(format!(
             "insertvalue %Array zeroinitializer, ptr {handle}, 0"
@@ -482,18 +517,22 @@ impl Emitter<'_> {
             let llvm = ty(element_type);
             let length = self.instruction(format!("extractvalue %Array {array}, 1"));
             let capacity = self.instruction(format!("extractvalue %Array {array}, 2"));
-            let handle =
-                self.array_write_handle(&array, &length, &capacity, &capacity, &llvm, *source);
+            let handle = self.array_write_handle(
+                &array,
+                &length,
+                &capacity,
+                &capacity,
+                element_type,
+                *source,
+            );
             let updated = self.instruction(format!("insertvalue %Array {array}, ptr {handle}, 0"));
             self.line(format!("store %Array {updated}, ptr {pointer}"));
             pointer = self.array_slot(&handle, &index, &llvm);
             array_type = element_type;
         }
-        if matches!(array_type, Type::Array(_)) {
-            self.clear_array_operand(operand);
-            let old = self.instruction(format!("load %Array, ptr {pointer}"));
-            let old_handle = self.instruction(format!("extractvalue %Array {old}, 0"));
-            self.line(format!("call void @nova_array_release(ptr {old_handle})"));
+        if self.mir.owns_array(array_type) {
+            self.clear_owner(array_type, operand);
+            self.adjust_owner_at(array_type, &pointer, "release");
         }
         self.line(format!("store {} {value}, ptr {pointer}", ty(array_type)));
     }
@@ -509,13 +548,15 @@ impl Emitter<'_> {
         length: &str,
         capacity: &str,
         new_capacity: &str,
-        element: &str,
+        element: Type,
         source: SourceInfo,
     ) -> String {
         let handle = self.instruction(format!("extractvalue %Array {array}, 0"));
-        let stride = format!("ptrtoint (ptr getelementptr ({element}, ptr null, i64 1) to i64)");
+        let llvm = ty(element);
+        let stride = format!("ptrtoint (ptr getelementptr ({llvm}, ptr null, i64 1) to i64)");
+        let callbacks = self.element_callbacks(element);
         self.instruction(format!(
-            "call ptr @nova_array_prepare_write(ptr {handle}, i64 {length}, i64 {capacity}, i64 {new_capacity}, i64 {stride}, {})",
+            "call ptr @nova_array_prepare_write(ptr {handle}, i64 {length}, i64 {capacity}, i64 {new_capacity}, i64 {stride}, {callbacks}, {})",
             Self::location(source)
         ))
     }
@@ -523,9 +564,9 @@ impl Emitter<'_> {
     fn array_push(&mut self, body: &Body, receiver: Place, value: &Operand, source: SourceInfo) {
         let (_, array) = self.operand(body, &Operand::Place(receiver));
         let operand = value;
-        let (element, value) = self.operand(body, operand);
-        let nested = matches!(element, Type::Array(_));
-        let element = ty(element);
+        let (element_type, value) = self.operand(body, operand);
+        let owned = self.mir.owns_array(element_type);
+        let element = ty(element_type);
         let length = self.instruction(format!("extractvalue %Array {array}, 1"));
         let capacity = self.instruction(format!("extractvalue %Array {array}, 2"));
         let new_length = self.instruction(format!("add i64 {length}, 1"));
@@ -542,15 +583,21 @@ impl Emitter<'_> {
         let grown = self.instruction(format!("select i1 {empty}, i64 1, i64 {bounded}"));
         let new_capacity =
             self.instruction(format!("select i1 {full}, i64 {grown}, i64 {capacity}"));
-        let handle =
-            self.array_write_handle(&array, &length, &capacity, &new_capacity, &element, source);
+        let handle = self.array_write_handle(
+            &array,
+            &length,
+            &capacity,
+            &new_capacity,
+            element_type,
+            source,
+        );
         let slot = self.array_slot(&handle, &length, &element);
-        if nested {
-            self.clear_array_operand(operand);
+        if owned {
+            self.clear_owner(element_type, operand);
         }
         self.line(format!("store {element} {value}, ptr {slot}"));
-        if nested {
-            self.set_nested_array_length(&handle, &new_length, &element);
+        if owned {
+            self.set_initialized(&handle, &new_length);
         }
         let array = self.instruction(format!("insertvalue %Array {array}, ptr {handle}, 0"));
         let array = self.instruction(format!("insertvalue %Array {array}, i64 {new_length}, 1"));
@@ -558,10 +605,9 @@ impl Emitter<'_> {
         self.line(format!("store %Array {array}, ptr %p{}", receiver.0 .0));
     }
 
-    fn set_nested_array_length(&mut self, handle: &str, length: &str, element: &str) {
-        let stride = format!("ptrtoint (ptr getelementptr ({element}, ptr null, i64 1) to i64)");
+    fn set_initialized(&mut self, handle: &str, length: &str) {
         self.line(format!(
-            "call void @nova_array_set_nested_length(ptr {handle}, i64 {length}, i64 {stride})"
+            "call void @nova_array_set_initialized(ptr {handle}, i64 {length})"
         ));
     }
 
@@ -590,11 +636,11 @@ impl Emitter<'_> {
             .mir
             .array_element(element)
             .expect("verified element type");
-        let nested = u32::from(matches!(element, Type::Array(_)));
+        let callbacks = self.element_callbacks(element);
         let llvm = ty(element);
         let stride = format!("ptrtoint (ptr getelementptr ({llvm}, ptr null, i64 1) to i64)");
         let handle = self.instruction(format!(
-            "call ptr @nova_array_reserve(ptr {handle}, i64 {length}, i64 {capacity}, i64 {new_capacity}, i64 {stride}, i32 {nested}, {})",
+            "call ptr @nova_array_reserve(ptr {handle}, i64 {length}, i64 {capacity}, i64 {new_capacity}, i64 {stride}, {callbacks}, {})",
             Self::location(source)
         ));
         let array = self.instruction(format!("insertvalue %Array {array}, ptr {handle}, 0"));
@@ -990,7 +1036,7 @@ impl Emitter<'_> {
                 let t = ty(signature.parameters[id]);
                 let v = self.instruction(format!("load {t}, ptr %arg{id}"));
                 if self.mir.owns_array(signature.parameters[id]) && !transferred.contains(&id) {
-                    self.adjust_owner(signature.parameters[id], &v, true);
+                    self.retain_owner(signature.parameters[id], &v);
                 }
                 self.line(format!("store {t} {v}, ptr %p{}", parameter.0));
                 continue;
@@ -1012,17 +1058,12 @@ impl Emitter<'_> {
                 let StatementKind::Assign(Place(destination), rvalue) = &statement.kind;
                 let result = match rvalue {
                     Rvalue::Enum(v, fields) => {
-                        let owned = self
-                            .mir
-                            .sums
-                            .get(&v.enumeration)
-                            .is_some_and(|key| key.variant_owns_array(v.index));
                         let fields = fields
                             .iter()
                             .map(|field| {
                                 let loaded = self.operand(body, field);
-                                if owned {
-                                    self.clear_array_operand(field);
+                                if self.mir.owns_array(loaded.0) {
+                                    self.clear_owner(loaded.0, field);
                                 }
                                 loaded
                             })
@@ -1169,7 +1210,7 @@ impl Emitter<'_> {
                                 &length,
                                 &capacity,
                                 &capacity,
-                                &ty(element_type),
+                                element_type,
                                 statement.source,
                             );
                             let updated = self.instruction(format!(
@@ -1284,9 +1325,9 @@ impl Emitter<'_> {
                             .mir
                             .array_element(element)
                             .expect("verified element type");
-                        let nested = matches!(element, Type::Array(_));
-                        if nested {
-                            self.release_array_sum(Type::Enum(*option), destination.0);
+                        let owned = self.mir.owns_array(element);
+                        if owned {
+                            self.release_owner_local(Type::Enum(*option), destination.0);
                         }
                         let length = self.instruction(format!("extractvalue %Array {array}, 1"));
                         let empty = self.instruction(format!("icmp eq i64 {length}, 0"));
@@ -1307,7 +1348,7 @@ impl Emitter<'_> {
                         let last = self.instruction(format!("sub i64 {length}, 1"));
                         let llvm = ty(element);
                         let mut shortened = array;
-                        let handle = if nested {
+                        let handle = if owned {
                             let capacity =
                                 self.instruction(format!("extractvalue %Array {shortened}, 2"));
                             let handle = self.array_write_handle(
@@ -1315,7 +1356,7 @@ impl Emitter<'_> {
                                 &length,
                                 &capacity,
                                 &capacity,
-                                &llvm,
+                                element,
                                 statement.source,
                             );
                             shortened = self.instruction(format!(
@@ -1327,10 +1368,10 @@ impl Emitter<'_> {
                         };
                         let slot = self.array_slot(&handle, &last, &llvm);
                         let value = self.instruction(format!("load {llvm}, ptr {slot}"));
-                        if nested {
+                        if owned {
                             // Transfer the live slot to Some before publishing the shorter array.
-                            self.line(format!("store %Array zeroinitializer, ptr {slot}"));
-                            self.set_nested_array_length(&handle, &last, &llvm);
+                            self.line(format!("store {llvm} zeroinitializer, ptr {slot}"));
+                            self.set_initialized(&handle, &last);
                         }
                         let shortened = self
                             .instruction(format!("insertvalue %Array {shortened}, i64 {last}, 1"));
@@ -1506,7 +1547,7 @@ impl Emitter<'_> {
                             rvalue,
                             Rvalue::Array(..) | Rvalue::Enum(..) | Rvalue::Aggregate(..)
                         ) {
-                            self.adjust_owner(type_, &value, true);
+                            self.retain_owner(type_, &value);
                         }
                         self.release_owner_local(type_, destination.0);
                     }

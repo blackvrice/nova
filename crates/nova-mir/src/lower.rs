@@ -76,7 +76,8 @@ fn is_array_variant(checked: &Checked, call: HirId) -> bool {
         checked
             .sums
             .get(&variant.enumeration)
-            .is_some_and(|sum| sum.variant_owns_array(variant.index))
+            .and_then(|sum| sum.arguments.get(variant.index))
+            .is_some_and(|&ty| owns_array(ty, checked))
     })
 }
 
@@ -192,7 +193,7 @@ pub fn lower(
                 .get(element)
                 .ok_or(LoweringError::InvalidAnalysis)?;
             if !nova_types::is_copy_value(element_type, &checked.structs)
-                && !matches!(element_type, Type::Array(_))
+                && !owns_array(element_type, checked)
             {
                 unsupported_array_source.get_or_insert(sources[index]);
             }

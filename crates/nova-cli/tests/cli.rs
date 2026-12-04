@@ -922,7 +922,7 @@ fn array_option_construction_moves_the_payload_and_lowers_cleanup() {
             "func f(){let x:Option<Array<int>>=none;let y=x;let z=x}",
             "N4101",
         ),
-        ("func f(x:Option<Option<Array<int>>>){}", "N1102"),
+        ("func f(x:Option<Span<int>>){}", "N1102"),
     ] {
         let result = invoke(source, "check");
         assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
@@ -1034,13 +1034,75 @@ func run(){let a=[1];var b=Fields(values:a,optional:none,id:3);b.values=[4];let 
             "N4101",
         ),
         ("func f(){var a=Fields(1,[2],none);a.values[0]=3}", "N1102"),
-        ("func f(value:Option<Fields>){}", "N1102"),
+        ("enum E{Value(Fields)}", "N1102"),
     ] {
         let source = format!("struct Fields{{let id:int;var values:Array<int>;let optional:Option<Array<int>>}} {body}");
         let result = invoke(&source, "check");
         assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
         let stderr = String::from_utf8(result.stderr).unwrap();
         assert!(stderr.contains(code), "{source}: {stderr}");
+    }
+}
+
+#[test]
+fn array_owned_elements_move_into_slots_and_out_of_pop() {
+    let root = directory();
+    let path = root.join("array-owned-elements.nova");
+    let invoke = |body: &str, command| {
+        std::fs::write(
+            &path,
+            format!("struct Row{{let id:int;let values:Array<int>}} {body}"),
+        )
+        .unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg(command)
+            .arg(&path)
+            .args(["--diagnostic-format", "json"])
+            .output()
+            .unwrap()
+    };
+    let body = r#"func test()->Option<Row>{var rows:Array<Row>=[];rows.reserve(3);let first=Row(1,[2]);rows.push(take first);let value=Row(3,[4]);rows[0]=value;let n=rows[0].values[0];return rows.pop()}"#;
+    let result = invoke(body, "mir");
+    assert!(result.status.success(), "{result:?}");
+    let mir = String::from_utf8(result.stdout).unwrap();
+    assert!(
+        mir.contains("ArrayPop(") && mir.contains("DropOption("),
+        "{mir}"
+    );
+    let result = invoke(body, "emit-ir");
+    assert!(result.status.success(), "{result:?}");
+    let ir = String::from_utf8(result.stdout).unwrap();
+    assert!(
+        ir.contains("ptr @nova_retain_product_") && ir.contains("ptr @nova_release_product_"),
+        "{ir}"
+    );
+    for (body, code) in [
+        (
+            "func f(){let a=Row(1,[2]);let rows=[a];let id=a.id}",
+            "N4101",
+        ),
+        (
+            "func f(){var rows=[Row(1,[2])];let a=Row(3,[4]);rows[0]=a;let id=a.id}",
+            "N4101",
+        ),
+        (
+            "func f(){var rows=[Row(1,[2])];let a=Row(3,[4]);rows.push(a)}",
+            "N2201",
+        ),
+        ("func f(){let rows=[Row(1,[2])];let a=rows[0]}", "N1102"),
+        (
+            "func f(){let rows=[Row(1,[2])];let a=rows[0].values}",
+            "N4103",
+        ),
+        (
+            "func f(){let rows=[Row(1,[2])];let span=rows.asReadOnlySpan()}",
+            "N4202",
+        ),
+    ] {
+        let result = invoke(body, "check");
+        assert_eq!(result.status.code(), Some(1), "{body}: {result:?}");
+        let diagnostics = String::from_utf8(result.stderr).unwrap();
+        assert!(diagnostics.contains(code), "{body}: {diagnostics}");
     }
 }
 
