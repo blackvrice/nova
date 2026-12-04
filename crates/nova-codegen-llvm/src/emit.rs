@@ -338,9 +338,10 @@ impl Emitter<'_> {
         end: &Operand,
         source: SourceInfo,
     ) -> (Type, String) {
-        let (Type::ReadOnlySpan(element), span) = self.operand(body, receiver) else {
-            unreachable!("verified slice receiver")
-        };
+        let (receiver_type, span) = self.operand(body, receiver);
+        let element = receiver_type
+            .span_element()
+            .expect("verified slice receiver");
         let start = self.index_as_i64(body, start);
         let end = self.index_as_i64(body, end);
         let length = self.instruction(format!("extractvalue %Span {span}, 1"));
@@ -355,7 +356,7 @@ impl Emitter<'_> {
             .expect("verified span element"));
         let base = self.instruction(format!("getelementptr {llvm}, ptr {data}, i64 {start}"));
         let length = self.instruction(format!("sub i64 {end}, {start}"));
-        (Type::ReadOnlySpan(element), self.span_value(&base, &length))
+        (receiver_type, self.span_value(&base, &length))
     }
 
     fn span_value(&mut self, base: &str, length: &str) -> String {

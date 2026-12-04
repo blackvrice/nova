@@ -1024,6 +1024,8 @@ fn mutable_spans_exclude_owner_access_until_their_last_use() {
         "func f(){var a=[1];let s=a.asSpan();s[0]=2;a.reserve(3);let t=a.asReadOnlySpan();let n=t[0]}",
         "func f(){var a=[1];var b=[2];let s=a.asSpan();let t=b.asSpan();s[0]=3;t[0]=4}",
         "func f(){var a=[1];let s=a.asReadOnlySpan();let n=s[0];let w=a.asSpan();w[0]=n}",
+        "func f(){var a=[1,2,3];let s=a.asSpan();let t=s.slice(1,3);let u=t.slice(0,1);u[0]=5;t[1]=6;s[0]=7;a[0]=8}",
+        "func f(flag:bool){var a=[1,2];let s=a.asSpan();let t=s.slice(0,1);if flag{t[0]=3}else{s[1]=4};a[0]=5}",
     ] {
         let checked = check(source);
         assert!(checked.status.success(), "{source}: {checked:?}");
@@ -1050,6 +1052,9 @@ fn mutable_spans_exclude_owner_access_until_their_last_use() {
             "N4201",
         ),
         ("func f(){let a=[1];let s=a.asSpan()}", "N4202"),
+        ("func f(){var a=[1,2];let s=a.asSpan();let t=s.slice(0,1);s[1]=5;t[0]=6}", "N4201"),
+        ("func f(){var a=[1,2];let s=a.asSpan();let t=s.slice(0,2).slice(0,1);let n=s.length();t[0]=6}", "N4201"),
+        ("func f(){var a=[1,2];let s=a.asSpan();let t=s.slice(0,1);let u=s.slice(1,2);t[0]=4;u[0]=5}", "N4201"),
         (
             "func f(){var a=[1];let s=a.asReadOnlySpan();s[0]=2}",
             "N3004",

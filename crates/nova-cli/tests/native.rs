@@ -280,6 +280,13 @@ fn array_mutable_span_detaches_clones_and_writes_through_to_its_owner() {
         let second=a.asSpan()
         second[2]=41
         print("{a[2]}")
+        let parent=a.asSpan()
+        let child=parent.slice(1,3)
+        let grandchild=child.slice(1,2)
+        grandchild[0]=42
+        child[0]=36
+        parent[0]=11
+        print("{a[0]}/{a[1]}/{a[2]}")
         var empty:Array<int>=[]
         let z=empty.asSpan()
         print("{z.length()}")
@@ -291,7 +298,7 @@ fn array_mutable_span_detaches_clones_and_writes_through_to_its_owner() {
             "{}",
             String::from_utf8_lossy(&result.stderr)
         );
-        assert_eq!(result.stdout, b"2/35\n35/20\n41\n0\n");
+        assert_eq!(result.stdout, b"2/35\n35/20\n41\n11/36/42\n0\n");
         let invalid = r#"func main(){var a=[1];let s=a.asSpan();s[1]=2}"#;
         let result = program_profile(invalid, profile);
         assert!(!result.status.success(), "{result:?}");

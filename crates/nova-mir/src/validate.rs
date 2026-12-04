@@ -662,7 +662,7 @@ impl Validator<'_> {
             }
             Rvalue::SpanSlice(receiver, start, end) => {
                 let ty = self.operand_type(body, receiver);
-                if !matches!(ty, Some(Type::ReadOnlySpan(_))) {
+                if !ty.is_some_and(|ty| ty.span_element().is_some()) {
                     self.report(Violation::InvalidType);
                 }
                 for bound in [start, end] {
@@ -1465,22 +1465,30 @@ impl Validator<'_> {
             }
         }
         let mut origins = BTreeMap::new();
+        let mut loans = BTreeMap::new();
+        let mut parents = BTreeMap::new();
         for (&local, &(_, source)) in &definitions {
             let mut cursor = local;
+            let mut first_slice = None;
             let mut remaining = definitions.len();
             while let Some(&(value, origin)) = definitions.get(&cursor) {
                 match value {
                     Rvalue::BorrowArray(owner) | Rvalue::BorrowArrayMut(owner) => {
+                        let (loan, origin) = first_slice.unwrap_or((cursor, origin));
+                        loans.insert(local, loan);
                         origins.insert(
                             local,
                             (owner.0, origin, matches!(value, Rvalue::BorrowArrayMut(_))),
                         );
                         break;
                     }
-                    Rvalue::Use(Operand::Place(alias))
-                    | Rvalue::SpanSlice(Operand::Place(alias), _, _)
-                        if remaining > 0 =>
-                    {
+                    Rvalue::Use(Operand::Place(alias)) if remaining > 0 => {
+                        remaining -= 1;
+                        cursor = alias.0;
+                    }
+                    Rvalue::SpanSlice(Operand::Place(alias), _, _) if remaining > 0 => {
+                        first_slice.get_or_insert((cursor, origin));
+                        parents.insert(cursor, alias.0);
                         remaining -= 1;
                         cursor = alias.0;
                     }
@@ -1494,6 +1502,19 @@ impl Validator<'_> {
             }
         }
 
+        let suspends = |child: LocalId, parent: LocalId| {
+            let Some(&parent) = loans.get(&parent) else {
+                return false;
+            };
+            let mut cursor = child;
+            while let Some(ancestor) = loans.get(&cursor).and_then(|loan| parents.get(loan)) {
+                if loans.get(ancestor) == Some(&parent) {
+                    return true;
+                }
+                cursor = *ancestor;
+            }
+            false
+        };
         let reads_view = |value: &Rvalue| match value {
             Rvalue::Use(Operand::Place(place))
             | Rvalue::CheckedIndex(Operand::Place(place), _)
@@ -1576,12 +1597,15 @@ impl Validator<'_> {
                     | Rvalue::BorrowArray(place) => Some(place.0),
                     _ => None,
                 };
+                let accessed_span = reads_view(value);
                 if let Some(origin) = live.iter().find_map(|local| {
                     let &(owner, origin, exclusive) = origins.get(local)?;
                     (*local != destination.0
                         && (destination.0 == owner
                             || changed == Some(owner)
-                            || (exclusive && read == Some(owner))))
+                            || (exclusive && read == Some(owner))
+                            || (exclusive
+                                && accessed_span.is_some_and(|parent| suspends(*local, parent)))))
                     .then_some(origin)
                 }) {
                     self.report_loan_conflict(statement.source, origin);

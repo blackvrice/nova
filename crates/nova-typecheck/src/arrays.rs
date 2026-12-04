@@ -44,7 +44,7 @@ impl Checker<'_> {
             Some("capacity") if !is_span => ArrayMethod::Capacity,
             Some("clone") if !is_span => ArrayMethod::Clone,
             Some("asReadOnlySpan") if !is_span => ArrayMethod::AsReadOnlySpan,
-            Some("slice") if matches!(receiver_type, Type::ReadOnlySpan(_)) => ArrayMethod::Slice,
+            Some("slice") if is_span => ArrayMethod::Slice,
             Some("asSpan") if !is_span => ArrayMethod::AsSpan,
             Some("push") if !is_span => ArrayMethod::Push,
             Some("reserve") if !is_span => ArrayMethod::Reserve,

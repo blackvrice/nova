@@ -455,7 +455,7 @@ fn frontend(
                     let (code, message, primary, secondary) = match error.violation {
                         nova_mir::Violation::BorrowConflict => (
                             4201,
-                            "array access conflicts with a live span",
+                            "access conflicts with a live span",
                             "conflicting access here",
                             "borrow starts here",
                         ),
