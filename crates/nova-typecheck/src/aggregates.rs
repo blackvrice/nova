@@ -122,6 +122,7 @@ impl Checker<'_> {
                             | Type::Enum(_)
                             | Type::Error
                     )
+                    || nova_types::is_array_option(ty, &self.result.sums)
                 {
                     self.report(
                         1102,
@@ -294,6 +295,7 @@ impl Checker<'_> {
                         | Type::Tuple(_)
                         | Type::Enum(_)
                 )
+                || nova_types::is_array_option(ty, &self.result.sums)
             {
                 self.report(
                     1102,

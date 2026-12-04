@@ -44,7 +44,9 @@ fn implicit_move(
     match checked.types.get(checked.type_table[source.0]) {
         Some(Type::String) => Some((source, def)),
         // Array returns already transfer ownership in Builder::end.
-        Some(Type::Array(_)) if node.kind != HirKind::Return => Some((source, def)),
+        Some(ty) if node.kind != HirKind::Return && owns_array(ty, &checked.sums) => {
+            Some((source, def))
+        }
         _ => None,
     }
 }
@@ -60,6 +62,10 @@ fn local_source(hir: &HirModule, resolved: &Resolved, source: HirId) -> Option<(
         DefinitionKind::Local(_) | DefinitionKind::Parameter(_)
     ) && !definition.constant)
         .then_some((source, def))
+}
+
+fn owns_array(ty: Type, sums: &nova_types::SumRegistry) -> bool {
+    matches!(ty, Type::Array(_)) || nova_types::is_array_option(ty, sums)
 }
 
 fn is_array_some(checked: &Checked, call: HirId) -> bool {
@@ -465,7 +471,7 @@ pub fn lower(
             values: &mut values,
             current: None,
             loops: vec![],
-            scoped_arrays: vec![],
+            scoped_owners: vec![],
             match_falls: Default::default(),
             tries: vec![],
             named_snapshots: BTreeMap::new(),
@@ -527,7 +533,7 @@ pub fn lower(
             .body
             .locals
             .iter()
-            .any(|local| matches!(local.ty, Type::Array(_)))
+            .any(|local| owns_array(local.ty, &checked.sums))
             || builder.body.blocks.iter().any(|block| {
                 block.statements.iter().any(|statement| {
                     matches!(statement.kind, StatementKind::Assign(_, Rvalue::Take(_)))
@@ -602,7 +608,7 @@ enum Work {
     Statement(HirId),
     ScopeExit {
         id: HirId,
-        array_base: usize,
+        owner_base: usize,
     },
     Expression(HirId),
     Convert(HirId),
@@ -686,7 +692,7 @@ struct Builder<'a> {
     current: Option<BlockId>,
     /// Active lexical loops: continue target, break target, and array scope boundary.
     loops: Vec<(BlockId, BlockId, usize)>,
-    scoped_arrays: Vec<Place>,
+    scoped_owners: Vec<Place>,
     match_falls: std::collections::BTreeSet<usize>,
     tries: Vec<TryCertificate>,
     named_snapshots: BTreeMap<usize, Vec<(BlockId, usize, Statement)>>,
@@ -921,15 +927,20 @@ impl Builder<'_> {
             source: self.sources[id.0],
         });
         let place = Place(local);
-        if matches!(ty, Type::Array(_)) {
-            self.scoped_arrays.push(place);
+        if owns_array(ty, &self.checked.sums) {
+            self.scoped_owners.push(place);
         }
         place
     }
-    fn drop_arrays_since(&mut self, base: usize, id: HirId) -> Result<(), LoweringError> {
-        for index in (base..self.scoped_arrays.len()).rev() {
-            let place = self.scoped_arrays[index];
-            self.assign(place, Rvalue::DropArray(place), id)?;
+    fn drop_owners_since(&mut self, base: usize, id: HirId) -> Result<(), LoweringError> {
+        for index in (base..self.scoped_owners.len()).rev() {
+            let place = self.scoped_owners[index];
+            let drop = if matches!(self.body.locals[place.0 .0].ty, Type::Array(_)) {
+                Rvalue::DropArray(place)
+            } else {
+                Rvalue::DropOption(place)
+            };
+            self.assign(place, drop, id)?;
         }
         Ok(())
     }
@@ -937,15 +948,15 @@ impl Builder<'_> {
         if let TerminatorKind::Return(value) = &mut kind {
             if let Operand::Place(source) = *value {
                 let ty = self.body.locals[source.0 .0].ty;
-                if matches!(ty, Type::Array(_)) {
+                if owns_array(ty, &self.checked.sums) {
                     // The return slot transfers its reference to the caller.
                     let returned = self.temporary(ty, id);
-                    self.scoped_arrays.pop();
+                    self.scoped_owners.pop();
                     self.assign(returned, Rvalue::Take(source), id)?;
                     *value = Operand::Place(returned);
                 }
             }
-            self.drop_arrays_since(0, id)?;
+            self.drop_owners_since(0, id)?;
         }
         let block = self.current.take().ok_or(LoweringError::InvalidAnalysis)?;
         self.body.blocks[block.0].terminator = Some(Terminator {
@@ -988,7 +999,7 @@ impl Builder<'_> {
                             let exit = self.block();
                             self.end(TerminatorKind::Goto(body), id)?;
                             self.current = Some(body);
-                            self.loops.push((body, exit, self.scoped_arrays.len()));
+                            self.loops.push((body, exit, self.scoped_owners.len()));
                             work.push(Work::AfterLoop {
                                 id,
                                 condition: body,
@@ -999,7 +1010,7 @@ impl Builder<'_> {
                         HirKind::Block => {
                             work.push(Work::ScopeExit {
                                 id,
-                                array_base: self.scoped_arrays.len(),
+                                owner_base: self.scoped_owners.len(),
                             });
                             work.extend(node.children.iter().rev().copied().map(Work::Statement));
                         }
@@ -1081,9 +1092,9 @@ impl Builder<'_> {
                             work.push(Work::Expression(node.children[0]));
                         }
                         HirKind::Break | HirKind::Continue => {
-                            let &(condition, exit, array_base) =
+                            let &(condition, exit, owner_base) =
                                 self.loops.last().ok_or(LoweringError::InvalidAnalysis)?;
-                            self.drop_arrays_since(array_base, id)?;
+                            self.drop_owners_since(owner_base, id)?;
                             self.end(
                                 TerminatorKind::Goto(if node.kind == HirKind::Break {
                                     exit
@@ -1099,11 +1110,11 @@ impl Builder<'_> {
                         _ => return Err(LoweringError::InvalidAnalysis),
                     }
                 }
-                Work::ScopeExit { id, array_base } => {
+                Work::ScopeExit { id, owner_base } => {
                     if self.current.is_some() {
-                        self.drop_arrays_since(array_base, id)?;
+                        self.drop_owners_since(owner_base, id)?;
                     }
-                    self.scoped_arrays.truncate(array_base);
+                    self.scoped_owners.truncate(owner_base);
                 }
                 Work::Match(id) => {
                     let node = &self.hir.nodes()[id.0];
@@ -1567,7 +1578,7 @@ impl Builder<'_> {
                     }
                     let value = match operand {
                         Operand::Place(place)
-                            if matches!(ty, Type::Array(_))
+                            if owns_array(ty, &self.checked.sums)
                                 && matches!(
                                     self.hir.nodes()[expression.0].kind,
                                     HirKind::Take { .. }
@@ -2193,7 +2204,7 @@ impl Builder<'_> {
                         Rvalue::Use(Operand::Place(counter)),
                         node.children[0],
                     )?;
-                    self.loops.push((advance, exit, self.scoped_arrays.len()));
+                    self.loops.push((advance, exit, self.scoped_owners.len()));
                     work.push(Work::RangeDone {
                         id,
                         counter,
@@ -2284,7 +2295,7 @@ impl Builder<'_> {
                         },
                         id,
                     )?;
-                    self.loops.push((condition, exit, self.scoped_arrays.len()));
+                    self.loops.push((condition, exit, self.scoped_owners.len()));
                     self.current = Some(body);
                     work.push(Work::AfterLoop {
                         id,

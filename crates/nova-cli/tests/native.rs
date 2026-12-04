@@ -106,6 +106,43 @@ func main(){
 
 #[test]
 #[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn array_option_native_cleans_payloads_and_transfers_calls() {
+    let source = r#"
+func wrap(take row:Array<int>)->Array<int>?{return Option::Some(row)}
+func forward(take item:Array<int>?)->Array<int>?{return item}
+func value(item:Array<int>?)->int{
+    match item {Option::Some(row)=>{return row[0]};none=>{return -1}}
+}
+func main(){
+    let row=[7]
+    var opt=wrap(take row)
+    print("{value(opt)}")
+    let moved=forward(item:take opt)
+    print("{value(moved)}")
+    opt=none
+    print("{value(opt)}")
+    var i=0
+    while i<3 {
+        let next=[i]
+        opt=wrap(take next)
+        i=i+1
+    }
+    print("{value(opt)}")
+}"#;
+    for profile in ["debug", "release"] {
+        let result = program_profile(source, profile);
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert_eq!(result.stdout, b"7\n7\n-1\n2\n");
+        assert!(result.stderr.is_empty());
+    }
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
 fn array_nested_collections_survive_moves_and_drop_in_both_profiles() {
     let source = r#"func collect(take inner:Array<int>)->Array<Array<int>> {
     let empty:Array<int>=[]

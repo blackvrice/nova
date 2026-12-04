@@ -37,14 +37,6 @@ pub struct Callee {
     pub return_type: Type,
     pub builtin_print: bool,
 }
-impl Callee {
-    pub fn array_transfers(&self) -> impl Iterator<Item = usize> + '_ {
-        self.take_parameters
-            .iter()
-            .copied()
-            .filter(|&index| matches!(self.parameters.get(index), Some(Type::Array(_))))
-    }
-}
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Local {
     pub ty: Type,
@@ -164,6 +156,7 @@ pub enum Rvalue {
     ArrayPop(Place, nova_types::EnumId),
     Take(Place),
     DropArray(Place),
+    DropOption(Place),
     Project(Operand, FieldId),
     /// Whole-root reconstruction through a checked mutable field path.
     Update(Operand, Vec<FieldId>, Operand),
@@ -343,14 +336,15 @@ impl Module {
         self.unsupported_array_source
     }
 
-    pub fn unsupported_native_owned_option(&self) -> Option<SourceInfo> {
-        self.sums_original
-            .iter()
-            .filter_map(|(enumeration, key)| {
-                key.array_option_element()?;
-                self.sum_origins.get(enumeration).copied()
+    pub fn owned_argument_transfers<'a>(
+        &'a self,
+        callee: &'a Callee,
+    ) -> impl Iterator<Item = usize> + 'a {
+        callee.take_parameters.iter().copied().filter(|&index| {
+            callee.parameters.get(index).is_some_and(|&ty| {
+                matches!(ty, Type::Array(_)) || nova_types::is_array_option(ty, &self.sums)
             })
-            .min_by_key(|source| (source.span.file().as_u32(), source.span.start()))
+        })
     }
 
     pub fn array_element(&self, id: nova_types::TypeId) -> Option<Type> {

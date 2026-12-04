@@ -22,9 +22,6 @@ pub fn emit_ir(
     if mir.unsupported_native_array().is_some() {
         return Err(CodegenError::UnsupportedArray);
     }
-    if mir.unsupported_native_owned_option().is_some() {
-        return Err(CodegenError::UnsupportedOwnedOption);
-    }
     let entry = if executable {
         Some(unit.executable_entry()?.0)
     } else {
@@ -219,6 +216,31 @@ impl Emitter<'_> {
             unreachable!("verified array transfer");
         };
         self.line(format!("store %Array zeroinitializer, ptr %p{}", local.0));
+    }
+
+    fn option_handle(&mut self, type_: Type, pointer: &str) -> String {
+        // Every owned Option has zeroed inactive storage. Some(Array) starts
+        // with the owned handle, so the same load is valid for None.
+        let storage = self.instruction(format!(
+            "getelementptr {}, ptr {pointer}, i32 0, i32 1",
+            ty(type_)
+        ));
+        self.instruction(format!("load ptr, ptr {storage}"))
+    }
+
+    fn retain_array_option(&mut self, type_: Type, value: &str) {
+        let Type::Enum(id) = type_ else {
+            unreachable!("owned option type")
+        };
+        let scratch = format!("%enum.tmp.{}", id.0);
+        self.line(format!("store {} {value}, ptr {scratch}", ty(type_)));
+        let handle = self.option_handle(type_, &scratch);
+        self.line(format!("call void @nova_array_retain(ptr {handle})"));
+    }
+
+    fn release_array_option(&mut self, type_: Type, local: usize) {
+        let handle = self.option_handle(type_, &format!("%p{local}"));
+        self.line(format!("call void @nova_array_release(ptr {handle})"));
     }
 
     fn release_array_local(&mut self, local: usize) {
@@ -783,8 +805,13 @@ impl Emitter<'_> {
         // All allocas are hoisted so a future cyclic CFG does not grow the stack.
         for (id, local) in body.locals.iter().enumerate() {
             self.line(format!("%p{id} = alloca {}", ty(local.ty)));
-            if matches!(local.ty, Type::Array(_)) {
-                self.line(format!("store %Array zeroinitializer, ptr %p{id}"));
+            if matches!(local.ty, Type::Array(_))
+                || nova_types::is_array_option(local.ty, &self.mir.sums)
+            {
+                self.line(format!(
+                    "store {} zeroinitializer, ptr %p{id}",
+                    ty(local.ty)
+                ));
             }
         }
         for (bb, block) in body.blocks.iter().enumerate() {
@@ -817,13 +844,19 @@ impl Emitter<'_> {
                 }
             }
         }
-        let transferred = signature
-            .array_transfers()
+        let transferred = self
+            .mir
+            .owned_argument_transfers(signature)
             .collect::<std::collections::BTreeSet<_>>();
         for (id, parameter) in body.parameters.iter().enumerate() {
             if signature.parameters[id].aggregate().is_some() {
                 let t = ty(signature.parameters[id]);
                 let v = self.instruction(format!("load {t}, ptr %arg{id}"));
+                if nova_types::is_array_option(signature.parameters[id], &self.mir.sums)
+                    && !transferred.contains(&id)
+                {
+                    self.retain_array_option(signature.parameters[id], &v);
+                }
                 self.line(format!("store {t} {v}, ptr %p{}", parameter.0));
                 continue;
             }
@@ -844,9 +877,17 @@ impl Emitter<'_> {
                 let StatementKind::Assign(Place(destination), rvalue) = &statement.kind;
                 let result = match rvalue {
                     Rvalue::Enum(v, fields) => {
+                        let owned =
+                            nova_types::is_array_option(Type::Enum(v.enumeration), &self.mir.sums);
                         let fields = fields
                             .iter()
-                            .map(|f| self.operand(body, f))
+                            .map(|field| {
+                                let loaded = self.operand(body, field);
+                                if owned {
+                                    self.clear_array_operand(field);
+                                }
+                                loaded
+                            })
                             .collect::<Vec<_>>();
                         Some((Type::Enum(v.enumeration), self.enum_value(*v, fields)))
                     }
@@ -993,6 +1034,16 @@ impl Emitter<'_> {
                         self.line(format!("store %Array zeroinitializer, ptr %p{}", local.0));
                         None
                     }
+                    Rvalue::DropOption(Place(local)) => {
+                        let type_ = body.locals[local.0].ty;
+                        self.release_array_option(type_, local.0);
+                        self.line(format!(
+                            "store {} zeroinitializer, ptr %p{}",
+                            ty(type_),
+                            local.0
+                        ));
+                        None
+                    }
                     Rvalue::Take(source) => {
                         let (source_ty, value) = self.operand(body, &Operand::Place(*source));
                         let llvm_ty = ty(source_ty);
@@ -1002,6 +1053,8 @@ impl Emitter<'_> {
                         ));
                         if matches!(source_ty, Type::Array(_)) {
                             self.release_array_local(destination.0);
+                        } else if nova_types::is_array_option(source_ty, &self.mir.sums) {
+                            self.release_array_option(source_ty, destination.0);
                         }
                         self.line(format!("store {llvm_ty} {value}, ptr %p{}", destination.0));
                         None
@@ -1211,6 +1264,11 @@ impl Emitter<'_> {
                             self.retain_array(&value);
                         }
                         self.release_array_local(destination.0);
+                    } else if nova_types::is_array_option(type_, &self.mir.sums) {
+                        if !matches!(rvalue, Rvalue::Enum(..)) {
+                            self.retain_array_option(type_, &value);
+                        }
+                        self.release_array_option(type_, destination.0);
                     }
                     self.line(format!(
                         "store {} {value}, ptr %p{}",
@@ -1310,12 +1368,13 @@ impl Emitter<'_> {
                         .iter()
                         .map(|arg| self.operand(body, arg))
                         .collect::<Vec<_>>();
-                    for index in callee_.array_transfers() {
+                    for index in self.mir.owned_argument_transfers(callee_) {
                         let Operand::Place(place) = arguments[index] else {
                             unreachable!("validated array transfer");
                         };
                         self.line(format!(
-                            "store %Array zeroinitializer, ptr %p{}",
+                            "store {} zeroinitializer, ptr %p{}",
+                            ty(callee_.parameters[index]),
                             place.0 .0
                         ));
                     }
@@ -1334,6 +1393,9 @@ impl Emitter<'_> {
                     } else {
                         let mut arguments = vec![];
                         if callee_.return_type.aggregate().is_some() {
+                            if nova_types::is_array_option(callee_.return_type, &self.mir.sums) {
+                                self.release_array_option(callee_.return_type, destination.0);
+                            }
                             arguments.push(format!("ptr %p{}", destination.0));
                         }
                         for (index, (type_, value)) in args.iter().enumerate() {

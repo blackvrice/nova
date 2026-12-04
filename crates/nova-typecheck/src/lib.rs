@@ -776,11 +776,13 @@ impl Checker<'_> {
                         ..
                     } = self.module.nodes()[id.0].kind
                     {
-                        if !matches!(self.ty(ty), Type::String | Type::Array(_) | Type::Error) {
+                        if !matches!(self.ty(ty), Type::String | Type::Array(_) | Type::Error)
+                            && !nova_types::is_array_option(self.ty(ty), &self.result.sums)
+                        {
                             self.report(
                                 2101,
                                 keyword,
-                                "take parameter requires String or Array",
+                                "take parameter requires String or Array, including Option<Array<T>>",
                                 None,
                             );
                         }
@@ -1646,9 +1648,12 @@ impl Checker<'_> {
                 let local = matches!(self.resolved.references[self.module.ungroup(target).0], Some(Resolution::Definition(def))
                     if matches!(self.resolved.definitions[def.0].kind, DefinitionKind::Local(_) | DefinitionKind::Parameter(_))
                         && !self.resolved.definitions[def.0].constant);
-                if ty == Type::Error || self.check_read_array_move(target, false) {
+                if ty == Type::Error || self.check_read_owned_move(target, false) {
                     self.set(id, Type::Error);
-                } else if local && matches!(ty, Type::Array(_) | Type::String) {
+                } else if local
+                    && (matches!(ty, Type::Array(_) | Type::String)
+                        || nova_types::is_array_option(ty, &self.result.sums))
+                {
                     self.set(id, ty);
                 } else {
                     let mut owner = target;
@@ -1677,7 +1682,7 @@ impl Checker<'_> {
                         self.report(
                             1102,
                             node.span,
-                            "take requires an owned String or Array local or parameter",
+                            "take requires an owned String, Array, or Option<Array<T>> local or parameter",
                             None,
                         );
                     }
@@ -1773,7 +1778,7 @@ impl Checker<'_> {
                 );
                 let ty = if mismatch
                     || self.ty(inferred) == Type::Error
-                    || (!*constant && self.check_read_array_move(value, false))
+                    || (!*constant && self.check_read_owned_move(value, false))
                 {
                     self.result.types.intern(Type::Error)
                 } else {
@@ -1829,7 +1834,7 @@ impl Checker<'_> {
                 self.flow[id.0] = Flow::Return;
                 if let Some(&value) = node.children.first() {
                     if !self.mismatch(value, context.return_type, context.return_span) {
-                        self.check_read_array_move(value, true);
+                        self.check_read_owned_move(value, true);
                     }
                 } else if !matches!(self.ty(context.return_type), Type::Unit | Type::Error) {
                     self.report(
@@ -1847,7 +1852,7 @@ impl Checker<'_> {
                     self.module.nodes()[node.children[0].0].kind,
                     HirKind::Name(_) | HirKind::Index
                 ) {
-                    self.check_read_array_move(node.children[1], false);
+                    self.check_read_owned_move(node.children[1], false);
                 }
                 self.set(id, Type::Unit);
             }

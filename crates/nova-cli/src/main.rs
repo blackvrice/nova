@@ -252,15 +252,6 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
             diagnostic_format,
         );
     }
-    if let Some(source) = unit.mir().unsupported_native_owned_option() {
-        return source_failure(
-            &sources,
-            source.span,
-            1102,
-            CodegenError::UnsupportedOwnedOption.to_string(),
-            diagnostic_format,
-        );
-    }
     drop(hir);
     drop(sources);
     if command == "emit-ir" {

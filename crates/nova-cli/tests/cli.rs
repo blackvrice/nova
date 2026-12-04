@@ -869,7 +869,7 @@ fn read_array_parameters_cannot_be_consumed_as_owned_values() {
 }
 
 #[test]
-fn array_option_construction_moves_the_payload_and_gates_native_execution() {
+fn array_option_construction_moves_the_payload_and_lowers_cleanup() {
     let root = directory();
     let path = root.join("owned-option.nova");
     let invoke = |source, command| {
@@ -888,20 +888,29 @@ fn array_option_construction_moves_the_payload_and_gates_native_execution() {
     assert!(mir.status.success(), "{mir:?}");
     let dump = String::from_utf8(mir.stdout).unwrap();
     assert!(
-        dump.contains("Enum(VariantId") && dump.contains("DropArray("),
+        dump.contains("Enum(VariantId") && dump.contains("DropOption("),
         "{dump}"
     );
     let native = invoke(source, "emit-ir");
-    assert_eq!(native.status.code(), Some(1), "{native:?}");
-    assert!(String::from_utf8(native.stderr)
+    assert!(native.status.success(), "{native:?}");
+    assert!(String::from_utf8(native.stdout)
         .unwrap()
-        .contains("requires payload cleanup"));
+        .contains("call void @nova_array_release"));
     for (source, code) in [
         (
             "func f(){let a=[1];let x=Option::Some((a));let value=a[0]}",
             "N4101",
         ),
         ("func f(a:Array<int>){let x=Option::Some(a)}", "N4201"),
+        (
+            "func f(a:Option<Array<int>>)->Array<int>?{return a}",
+            "N4202",
+        ),
+        (
+            "func f(){let x:Option<Array<int>>=none;let y=x;let z=x}",
+            "N4101",
+        ),
+        ("struct A{let x:Option<Array<int>>}func f(){}", "N1102"),
     ] {
         let result = invoke(source, "check");
         assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");

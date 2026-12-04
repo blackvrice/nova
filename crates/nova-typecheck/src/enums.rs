@@ -80,9 +80,10 @@ impl Checker<'_> {
                     }
                     if ty == Type::Error {
                         invalid.insert(sid);
-                    } else if !ty.numeric()
+                    } else if (!ty.numeric()
                         && !matches!(ty, Type::Unit | Type::Bool | Type::Char)
-                        && ty.aggregate().is_none()
+                        && ty.aggregate().is_none())
+                        || nova_types::is_array_option(ty, &self.result.sums)
                     {
                         self.report(
                             1102,
@@ -236,7 +237,7 @@ impl Checker<'_> {
             let tid = self.result.types.intern(field.ty);
             wrong |= self.mismatch(arg, tid, None)
                 || self.ty(self.result.type_table[arg.0]) == Type::Error
-                || self.check_read_array_move(arg, false);
+                || self.check_read_owned_move(arg, false);
         }
         self.set(
             id,

@@ -176,3 +176,8 @@ impl SumKey {
 }
 
 pub type SumRegistry = BTreeMap<EnumId, SumKey>;
+
+pub fn is_array_option(ty: crate::Type, sums: &SumRegistry) -> bool {
+    matches!(ty, crate::Type::Enum(id)
+        if sums.get(&id).and_then(SumKey::array_option_element).is_some())
+}

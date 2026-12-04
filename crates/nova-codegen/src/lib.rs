@@ -116,7 +116,6 @@ pub enum CodegenError {
     InvalidMir(Vec<ValidationError>),
     UnsupportedTarget(TargetSpec),
     UnsupportedArray,
-    UnsupportedOwnedOption,
     MissingTool(PathBuf),
     ToolInvocation {
         tool: PathBuf,
@@ -157,9 +156,6 @@ impl fmt::Display for CodegenError {
                 write!(f, "unsupported backend target {}", target.triple())
             }
             Self::UnsupportedArray => f.write_str("native Array execution requires Copy elements"),
-            Self::UnsupportedOwnedOption => {
-                f.write_str("native Option<Array<T>> requires payload cleanup support")
-            }
             Self::MissingTool(tool) => write!(f, "tool not found: {}", tool.display()),
             Self::ToolInvocation { tool, message } => {
                 write!(f, "could not invoke {}: {message}", tool.display())

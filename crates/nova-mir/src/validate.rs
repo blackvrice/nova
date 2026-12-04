@@ -234,11 +234,10 @@ pub fn validate(module: &Module) -> Vec<ValidationError> {
             if original != body {
                 validator.report(Violation::InvalidBody);
             }
-        } else if body
-            .locals
-            .iter()
-            .any(|local| matches!(local.ty, Type::Array(_)))
-        {
+        } else if body.locals.iter().any(|local| {
+            matches!(local.ty, Type::Array(_))
+                || nova_types::is_array_option(local.ty, &module.sums)
+        }) {
             validator.report(Violation::InvalidBody);
         }
         for (block_index, block) in body.blocks.iter().enumerate() {
@@ -257,7 +256,8 @@ pub fn validate(module: &Module) -> Vec<ValidationError> {
                         validator.report(Violation::InvalidArguments);
                     }
                 }
-                if matches!(value, Rvalue::DropArray(source) if source != place) {
+                if matches!(value, Rvalue::DropArray(source) | Rvalue::DropOption(source) if source != place)
+                {
                     validator.report(Violation::InvalidLocal);
                 }
                 if let Rvalue::Update(Operand::Place(root), _, _)
@@ -425,7 +425,7 @@ pub fn validate(module: &Module) -> Vec<ValidationError> {
                             validator.same_type(Some(expected), actual);
                         }
                         let mut transferred = BTreeSet::new();
-                        for index in signature.array_transfers() {
+                        for index in module.owned_argument_transfers(signature) {
                             if !matches!(arguments.get(index), Some(Operand::Place(place))
                                 if transferred.insert(place.0) && body.locals.get(place.0.0)
                                     .is_some_and(|local| local.definition.is_none()))
@@ -679,9 +679,19 @@ impl Validator<'_> {
                 }
                 ty
             }
+            Rvalue::DropOption(place) => {
+                let ty = self.place_type(body, *place);
+                if !ty.is_some_and(|ty| nova_types::is_array_option(ty, &self.module.sums)) {
+                    self.report(Violation::InvalidType);
+                }
+                ty
+            }
             Rvalue::Take(source) => {
                 let ty = self.place_type(body, *source);
-                if !matches!(ty, Some(Type::Array(_) | Type::String)) {
+                if !ty.is_some_and(|ty| {
+                    matches!(ty, Type::Array(_) | Type::String)
+                        || nova_types::is_array_option(ty, &self.module.sums)
+                }) {
                     self.report(Violation::InvalidType);
                 }
                 ty
@@ -921,7 +931,7 @@ impl Validator<'_> {
         for block in &body.blocks {
             for statement in &block.statements {
                 let StatementKind::Assign(place, ref value) = statement.kind;
-                if matches!(value, Rvalue::DropArray(_)) {
+                if matches!(value, Rvalue::DropArray(_) | Rvalue::DropOption(_)) {
                     continue;
                 }
                 if let Some(n) = writes.get_mut(place.0 .0) {
@@ -1410,7 +1420,7 @@ impl Validator<'_> {
                 for operand in stored_arrays(body, value) {
                     clear(&mut state, operand.0);
                 }
-                if matches!(value, Rvalue::DropArray(_)) {
+                if matches!(value, Rvalue::DropArray(_) | Rvalue::DropOption(_)) {
                     clear(&mut state, place.0);
                 } else {
                     set(&mut state, place.0);
@@ -1428,7 +1438,7 @@ impl Validator<'_> {
             }) = &body.blocks[index].terminator
             {
                 if let Some(signature) = self.module.callees.get(callee.0) {
-                    for at in signature.array_transfers() {
+                    for at in self.module.owned_argument_transfers(signature) {
                         if let Some(Operand::Place(place)) = arguments.get(at) {
                             clear(&mut state, place.0);
                         }
@@ -1516,7 +1526,7 @@ impl Validator<'_> {
                     Rvalue::ArrayPop(array, _) => {
                         read(self, &state, &Operand::Place(*array), before)
                     }
-                    Rvalue::DropArray(_) => {}
+                    Rvalue::DropArray(_) | Rvalue::DropOption(_) => {}
                     Rvalue::Take(source) => {
                         read(self, &state, &Operand::Place(*source), before);
                         clear(&mut state, source.0);
@@ -1533,7 +1543,7 @@ impl Validator<'_> {
                 for operand in stored_arrays(body, value) {
                     clear(&mut state, operand.0);
                 }
-                if matches!(value, Rvalue::DropArray(_)) {
+                if matches!(value, Rvalue::DropArray(_) | Rvalue::DropOption(_)) {
                     clear(&mut state, place.0);
                 } else {
                     set(&mut state, place.0);

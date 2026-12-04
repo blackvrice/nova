@@ -175,8 +175,9 @@ impl Checker<'_> {
         false
     }
 
-    pub(super) fn check_read_array_move(&mut self, value: HirId, returning: bool) -> bool {
-        if !matches!(self.ty(self.result.type_table[value.0]), Type::Array(_)) {
+    pub(super) fn check_read_owned_move(&mut self, value: HirId, returning: bool) -> bool {
+        let ty = self.ty(self.result.type_table[value.0]);
+        if !matches!(ty, Type::Array(_)) && !nova_types::is_array_option(ty, &self.result.sums) {
             return false;
         }
         let place = self.module.ungroup(value);
@@ -198,13 +199,10 @@ impl Checker<'_> {
         let (code, message) = if returning {
             (
                 4202,
-                "cannot return a borrowed array as owned; clone it or use a take parameter",
+                "cannot return a borrowed value as owned; use a take parameter",
             )
         } else {
-            (
-                4201,
-                "cannot move a borrowed array; clone it or use a take parameter",
-            )
+            (4201, "cannot move a borrowed value; use a take parameter")
         };
         self.report(
             code,
@@ -352,7 +350,7 @@ impl Checker<'_> {
         for &child in &node.children {
             valid &= self.ty(self.result.type_table[child.0]) != Type::Error
                 && !self.mismatch(child, element, expected_span)
-                && !self.check_read_array_move(child, false);
+                && !self.check_read_owned_move(child, false);
         }
         self.set(
             id,
