@@ -22,6 +22,9 @@ pub fn emit_ir(
     if mir.unsupported_native_array().is_some() {
         return Err(CodegenError::UnsupportedArray);
     }
+    if mir.unsupported_native_owned_option().is_some() {
+        return Err(CodegenError::UnsupportedOwnedOption);
+    }
     let entry = if executable {
         Some(unit.executable_entry()?.0)
     } else {

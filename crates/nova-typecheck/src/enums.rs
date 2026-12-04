@@ -235,7 +235,8 @@ impl Checker<'_> {
         for (&arg, field) in node.children[1..].iter().zip(fields) {
             let tid = self.result.types.intern(field.ty);
             wrong |= self.mismatch(arg, tid, None)
-                || self.ty(self.result.type_table[arg.0]) == Type::Error;
+                || self.ty(self.result.type_table[arg.0]) == Type::Error
+                || self.check_read_array_move(arg, false);
         }
         self.set(
             id,

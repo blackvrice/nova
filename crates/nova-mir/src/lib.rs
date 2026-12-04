@@ -343,6 +343,16 @@ impl Module {
         self.unsupported_array_source
     }
 
+    pub fn unsupported_native_owned_option(&self) -> Option<SourceInfo> {
+        self.sums_original
+            .iter()
+            .filter_map(|(enumeration, key)| {
+                key.array_option_element()?;
+                self.sum_origins.get(enumeration).copied()
+            })
+            .min_by_key(|source| (source.span.file().as_u32(), source.span.start()))
+    }
+
     pub fn array_element(&self, id: nova_types::TypeId) -> Option<Type> {
         self.array_elements.get(&id).copied()
     }

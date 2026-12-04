@@ -125,10 +125,15 @@ impl Checker<'_> {
             if ty == Type::Error {
                 return Type::Error;
             }
-            if !ty.numeric()
-                && !matches!(ty, Type::Unit | Type::Bool | Type::Char)
-                && ty.aggregate().is_none()
-            {
+            let owned_option = matches!(ty, Type::Enum(e)
+                if self.result.sums.get(&e).and_then(SumKey::array_option_element).is_some());
+            // Declaration checking precedes aggregate layout and cycle checks.
+            let copy = if !ready && ty.aggregate().is_some() {
+                !owned_option
+            } else {
+                nova_types::is_copy_value(ty, &self.result.structs)
+            };
+            if !copy && key.array_option_element().is_none() {
                 let node = &self.module.nodes()[id.0];
                 let span = node
                     .children

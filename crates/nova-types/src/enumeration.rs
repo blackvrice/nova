@@ -166,4 +166,13 @@ pub struct SumKey {
     pub family: SumFamily,
     pub arguments: Vec<crate::Type>,
 }
+impl SumKey {
+    pub fn array_option_element(&self) -> Option<crate::TypeId> {
+        match (self.family, self.arguments.as_slice()) {
+            (SumFamily::Option, [crate::Type::Array(element)]) => Some(*element),
+            _ => None,
+        }
+    }
+}
+
 pub type SumRegistry = BTreeMap<EnumId, SumKey>;

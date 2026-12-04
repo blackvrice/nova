@@ -62,6 +62,17 @@ fn local_source(hir: &HirModule, resolved: &Resolved, source: HirId) -> Option<(
         .then_some((source, def))
 }
 
+fn is_array_some(checked: &Checked, call: HirId) -> bool {
+    checked.variants[call.0].is_some_and(|variant| {
+        variant.index == 0
+            && checked
+                .sums
+                .get(&variant.enumeration)
+                .and_then(nova_types::SumKey::array_option_element)
+                .is_some()
+    })
+}
+
 fn array_element_move(
     hir: &HirModule,
     resolved: &Resolved,
@@ -141,6 +152,13 @@ pub fn lower(
         .filter(|node| node.kind == HirKind::Assignment)
     {
         if hir.nodes()[node.children[0].0].kind == HirKind::Index {
+            taken_definitions.extend(
+                array_element_move(hir, resolved, checked, node.children[1]).map(|(_, def)| def.0),
+            );
+        }
+    }
+    for (index, node) in hir.nodes().iter().enumerate() {
+        if node.kind == HirKind::Call && is_array_some(checked, HirId(index)) {
             taken_definitions.extend(
                 array_element_move(hir, resolved, checked, node.children[1]).map(|(_, def)| def.0),
             );
@@ -1422,6 +1440,24 @@ impl Builder<'_> {
                                     work.push(Work::Expression(
                                         self.hir.nodes()[node.children[0].0].children[0],
                                     ));
+                                }
+                                continue;
+                            }
+                            if is_array_some(self.checked, id) {
+                                let element = node.children[1];
+                                if let Some((source, definition)) = array_element_move(
+                                    self.hir,
+                                    self.resolved,
+                                    self.checked,
+                                    element,
+                                ) {
+                                    work.push(Work::MoveArrayElement {
+                                        element,
+                                        source,
+                                        definition,
+                                    });
+                                } else {
+                                    work.push(Work::Expression(element));
                                 }
                                 continue;
                             }

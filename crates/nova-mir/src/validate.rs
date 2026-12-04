@@ -1573,7 +1573,7 @@ impl Validator<'_> {
 }
 fn stored_arrays<'a>(body: &'a Body, value: &'a Rvalue) -> impl Iterator<Item = Place> + 'a {
     let operands = match value {
-        Rvalue::Array(_, elements) => elements.as_slice(),
+        Rvalue::Array(_, elements) | Rvalue::Enum(_, elements) => elements.as_slice(),
         Rvalue::ArrayPush(_, value)
         | Rvalue::ArrayUpdate(_, _, value)
         | Rvalue::ArrayUpdatePath(_, _, value) => std::slice::from_ref(value),

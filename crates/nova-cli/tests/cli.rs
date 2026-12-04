@@ -869,6 +869,50 @@ fn read_array_parameters_cannot_be_consumed_as_owned_values() {
 }
 
 #[test]
+fn array_option_construction_moves_the_payload_and_gates_native_execution() {
+    let root = directory();
+    let path = root.join("owned-option.nova");
+    let invoke = |source, command| {
+        std::fs::write(&path, source).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg(command)
+            .arg(&path)
+            .args(["--diagnostic-format", "json"])
+            .output()
+            .unwrap()
+    };
+    let source = "func f(a:Array<int>){let x:Option<Array<int>>=Option::Some(a.clone());let empty:Array<int>?=none}";
+    let checked = invoke(source, "check");
+    assert!(checked.status.success(), "{checked:?}");
+    let mir = invoke(source, "mir");
+    assert!(mir.status.success(), "{mir:?}");
+    let dump = String::from_utf8(mir.stdout).unwrap();
+    assert!(
+        dump.contains("Enum(VariantId") && dump.contains("DropArray("),
+        "{dump}"
+    );
+    let native = invoke(source, "emit-ir");
+    assert_eq!(native.status.code(), Some(1), "{native:?}");
+    assert!(String::from_utf8(native.stderr)
+        .unwrap()
+        .contains("requires payload cleanup"));
+    for (source, code) in [
+        (
+            "func f(){let a=[1];let x=Option::Some((a));let value=a[0]}",
+            "N4101",
+        ),
+        ("func f(a:Array<int>){let x=Option::Some(a)}", "N4201"),
+    ] {
+        let result = invoke(source, "check");
+        assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
+        assert!(
+            String::from_utf8(result.stderr).unwrap().contains(code),
+            "{source}"
+        );
+    }
+}
+
+#[test]
 fn array_clone_keeps_the_source_initialized_and_checks_arity() {
     let root = directory();
     let path = root.join("clone.nova");
