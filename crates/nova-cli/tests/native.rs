@@ -141,6 +141,17 @@ func main(){
     var empty:Array<Array<int>>=[]
     empty.reserve(4)
     print("{changed.capacity()}/{previous.capacity()}/{empty.length()}/{empty.capacity()}")
+    let first=[21]
+    empty.push(take first)
+    let copy=empty.clone()
+    let second=[22]
+    empty.push(take second)
+    var grown:Array<Array<int>>=[]
+    let a=[31]
+    grown.push(take a)
+    let b=[32]
+    grown.push(take b)
+    print("{empty[1][0]}/{copy[0][0]}/{copy.length()}/{grown[0][0]}/{grown[1][0]}")
 }"#;
     for profile in ["debug", "release"] {
         let result = program_profile(source, profile);
@@ -151,7 +162,7 @@ func main(){
         );
         assert_eq!(
             result.stdout,
-            b"2\n3/2/2/1\n7/8\n11/10/5/6/12/10\n7/2/0/4\n"
+            b"2\n3/2/2/1\n7/8\n11/10/5/6/12/10\n7/2/0/4\n22/21/1/31/32\n"
         );
         assert!(result.stderr.is_empty());
         for (expression, failed_index) in [("a[1][0]", "a[1]"), ("a[0][1]", "a[0][1]")] {

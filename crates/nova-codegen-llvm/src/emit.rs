@@ -37,6 +37,7 @@ pub fn emit_ir(
             "declare void @nova_array_retain(ptr)\n",
             "declare void @nova_array_release(ptr)\n",
             "declare ptr @nova_array_prepare_write(ptr, i64, i64, i64, i64, i32, i32, i32)\n",
+            "declare void @nova_array_finish_nested_push(ptr, i64, i64)\n",
             "declare ptr @nova_array_reserve(ptr, i64, i64, i64, i64, i32, i32, i32, i32)\n",
         ));
     }
@@ -360,6 +361,7 @@ impl Emitter<'_> {
     fn array_push(&mut self, body: &Body, receiver: Place, value: &Operand, source: SourceInfo) {
         let (_, array) = self.operand(body, &Operand::Place(receiver));
         let (element, value) = self.operand(body, value);
+        let nested = matches!(element, Type::Array(_));
         let element = ty(element);
         let length = self.instruction(format!("extractvalue %Array {array}, 1"));
         let capacity = self.instruction(format!("extractvalue %Array {array}, 2"));
@@ -380,7 +382,15 @@ impl Emitter<'_> {
         let handle =
             self.array_write_handle(&array, &length, &capacity, &new_capacity, &element, source);
         let slot = self.array_slot(&handle, &length, &element);
+        if nested {
+            self.retain_array(&value);
+        }
         self.line(format!("store {element} {value}, ptr {slot}"));
+        if nested {
+            let stride =
+                format!("ptrtoint (ptr getelementptr ({element}, ptr null, i64 1) to i64)");
+            self.line(format!("call void @nova_array_finish_nested_push(ptr {handle}, i64 {new_length}, i64 {stride})"));
+        }
         let array = self.instruction(format!("insertvalue %Array {array}, ptr {handle}, 0"));
         let array = self.instruction(format!("insertvalue %Array {array}, i64 {new_length}, 1"));
         let array = self.instruction(format!("insertvalue %Array {array}, i64 {new_capacity}, 2"));

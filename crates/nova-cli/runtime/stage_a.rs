@@ -202,6 +202,15 @@ pub unsafe extern "C" fn nova_array_prepare_write(
     copy
 }
 
+/// Safety: the handle is unique and the first length slots have been initialized
+/// with owning Array values. The stride describes the slot layout.
+#[no_mangle]
+pub unsafe extern "C" fn nova_array_finish_nested_push(handle: *mut u8, length: u64, stride: u64) {
+    unsafe {
+        (*handle.cast::<ArrayAllocation>()).nested = Some((length as usize, stride as usize))
+    };
+}
+
 /// Safety: the same ownership and capacity contract as nova_array_prepare_write.
 #[no_mangle]
 pub unsafe extern "C" fn nova_array_reserve(

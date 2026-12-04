@@ -660,6 +660,7 @@ fn owned_moves_reject_reads_after_moves_and_allow_reinitialization() {
         "func f(){let a=[1];let b=[(a),a]}",
         "func f(){let a=[1];let b=[a];let c=a[0]}",
         "func f(){let a=[1];var b=[[2]];b[0]=(a);let c=a[0]}",
+        "func f(){let a=[1];var b=[[2]];b.push(take a);let c=a[0]}",
         "func f(){let a=[1];var b=[2];b=a;let c=a.length()}",
         "func f(flag:bool){let a=[1];var b=[2];if flag{b=a};let c=a[0]}",
         "func f(){let a=[1];let b=take ((a));let c=a[0]}",
@@ -892,6 +893,11 @@ fn array_clone_keeps_the_source_initialized_and_checks_arity() {
     assert!(String::from_utf8(result.stderr)
         .unwrap()
         .contains("requires a view"));
+    let result = check("func f(){let row=[1];var rows=[[2]];rows.push(row)}");
+    assert_eq!(result.status.code(), Some(1), "{result:?}");
+    assert!(String::from_utf8(result.stderr)
+        .unwrap()
+        .contains("requires explicit take"));
     let result = check("func f(){let source=[1];let value=source.clone(2)}");
     assert_eq!(result.status.code(), Some(1), "{result:?}");
     assert!(String::from_utf8(result.stderr).unwrap().contains("N2201"));

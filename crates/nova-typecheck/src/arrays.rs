@@ -78,6 +78,7 @@ impl Checker<'_> {
         let element = self
             .array_element(Some(self.result.type_table[receiver.0]))
             .expect("Array receiver");
+        let nested = matches!(self.ty(element), Type::Array(_));
         let valid = if args.first().is_some_and(|arg| {
             matches!(
                 self.module.nodes()[arg.0].kind,
@@ -92,7 +93,7 @@ impl Checker<'_> {
             );
             false
         } else if !self.ty(element).is_copy_value()
-            && !(method == ArrayMethod::Reserve && matches!(self.ty(element), Type::Array(_)))
+            && !(nested && matches!(method, ArrayMethod::Push | ArrayMethod::Reserve))
         {
             self.report(
                 1102,
@@ -115,7 +116,22 @@ impl Checker<'_> {
                     self.ty(self.result.type_table[arg.0]) != Type::Error
                 })
         };
-        let ty = if !valid || self.array_receiver_conflict(receiver, args) {
+        let missing_take = valid
+            && nested
+            && method == ArrayMethod::Push
+            && !matches!(
+                self.module.nodes()[self.module.ungroup(args[0]).0].kind,
+                HirKind::Take { .. }
+            );
+        if missing_take {
+            self.report(
+                2201,
+                self.module.nodes()[args[0].0].span,
+                "pushing an owned Array requires explicit take",
+                Some(self.module.nodes()[receiver.0].span),
+            );
+        }
+        let ty = if !valid || missing_take || self.array_receiver_conflict(receiver, args) {
             Type::Error
         } else if method == ArrayMethod::Pop {
             self.intern_sum(
