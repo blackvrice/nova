@@ -634,11 +634,11 @@ fn loop_end_forms_and_jump_newlines_preserve_statement_shapes() {
 
 #[test]
 fn unsupported_assignment_and_jump_forms_preserve_later_functions() {
-    assert_pass("func f(){x[0]=1}");
+    assert_pass("func f(){x[0]=1;x[0].field=2;x.rows[indices[0]].field[0]=3}");
     for body in [
         "(x)=1",
         "f()=1",
-        "x[0].field=1",
+        "x[0].field()=1",
         "x= y=1",
         "x+=1",
         "f(x=1)",

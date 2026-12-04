@@ -874,52 +874,35 @@ impl<'a> Parser<'a> {
             return false;
         }
         at += 1;
-        if self
-            .tokens
-            .get(at)
-            .is_some_and(|t| t.kind == TokenKind::LeftBracket)
-        {
-            let mut depth = 0usize;
-            for (offset, token) in self.tokens[at..].iter().enumerate() {
-                match token.kind {
-                    TokenKind::LeftBracket => depth += 1,
-                    TokenKind::RightBracket => {
-                        depth -= 1;
-                        if depth == 0 {
-                            match self.tokens.get(at + offset + 1).map(|t| t.kind) {
-                                Some(TokenKind::LeftBracket) => {}
-                                Some(TokenKind::Symbol(Symbol::Equal)) => return true,
-                                _ => return false,
-                            }
+        while let Some(token) = self.tokens.get(at) {
+            match token.kind {
+                TokenKind::Dot => match self.tokens.get(at + 1).map(|token| token.kind) {
+                    Some(TokenKind::Identifier | TokenKind::Integer | TokenKind::Float) => at += 2,
+                    _ => return false,
+                },
+                TokenKind::LeftBracket => {
+                    at += 1;
+                    let mut depth = 1;
+                    while depth != 0 {
+                        match self.tokens.get(at).map(|token| token.kind) {
+                            Some(TokenKind::LeftBracket) => depth += 1,
+                            Some(TokenKind::RightBracket) => depth -= 1,
+                            None
+                            | Some(
+                                TokenKind::Eof
+                                | TokenKind::RightBrace
+                                | TokenKind::Keyword(Keyword::Func),
+                            ) => return false,
+                            _ => {}
                         }
+                        at += 1;
                     }
-                    TokenKind::Eof | TokenKind::RightBrace | TokenKind::Keyword(Keyword::Func) => {
-                        break
-                    }
-                    _ => {}
                 }
+                TokenKind::Symbol(Symbol::Equal) => return true,
+                _ => return false,
             }
-            return false;
         }
-        while self
-            .tokens
-            .get(at)
-            .is_some_and(|t| t.kind == TokenKind::Dot)
-        {
-            at += 1;
-            if !self.tokens.get(at).is_some_and(|t| {
-                matches!(
-                    t.kind,
-                    TokenKind::Identifier | TokenKind::Integer | TokenKind::Float
-                )
-            }) {
-                return false;
-            }
-            at += 1;
-        }
-        self.tokens
-            .get(at)
-            .is_some_and(|t| t.kind == TokenKind::Symbol(Symbol::Equal))
+        false
     }
     fn projection(&mut self, receiver: AstNodeId) -> AstNodeId {
         let start = self.arena.get(receiver).expect("receiver").span.start();
@@ -1546,11 +1529,12 @@ impl<'a> Parser<'a> {
             TokenKind::Identifier if self.assignment_ahead() => {
                 self.bump();
                 let mut target = self.node(NodeKind::Name, start, vec![]);
-                while self.kind() == TokenKind::LeftBracket {
-                    target = self.index_expression(target);
-                }
-                while self.kind() == TokenKind::Dot {
-                    target = self.projection(target);
+                loop {
+                    target = match self.kind() {
+                        TokenKind::LeftBracket => self.index_expression(target),
+                        TokenKind::Dot => self.projection(target),
+                        _ => break,
+                    };
                 }
                 self.bump();
                 let value = self.expression(0);

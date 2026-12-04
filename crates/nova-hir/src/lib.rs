@@ -2223,28 +2223,15 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
                 return false;
             }
             let mut target = node.children[0];
-            if arena.get(target).is_some_and(|n| n.kind == NodeKind::Index) {
-                while let Some(index) = arena.get(target) {
-                    if index.kind != NodeKind::Index {
-                        return index.kind == NodeKind::Name;
-                    }
-                    if index.children.len() != 2 {
-                        return false;
-                    }
-                    target = index.children[0];
-                }
-                return false;
-            }
             while let Some(n) = arena.get(target) {
-                if matches!(
-                    n.kind,
+                match n.kind {
+                    NodeKind::Name => return true,
+                    NodeKind::Index if n.children.len() == 2 => {}
                     NodeKind::Projection { .. } | NodeKind::TupleProjection { .. }
-                ) && n.children.len() == 1
-                {
-                    target = n.children[0];
-                } else {
-                    return n.kind == NodeKind::Name;
+                        if n.children.len() == 1 => {}
+                    _ => return false,
                 }
+                target = n.children[0];
             }
             false
         }

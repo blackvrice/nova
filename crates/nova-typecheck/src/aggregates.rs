@@ -564,37 +564,36 @@ impl Checker<'_> {
         self.set(id, ty);
     }
     pub(super) fn assignment_target(&mut self, mut id: HirId) -> bool {
-        if self.module.nodes()[id.0].kind == HirKind::Index {
-            let base = self.module.nodes()[id.0].children[0];
-            if matches!(self.ty(self.result.type_table[base.0]), Type::Span(_)) {
-                return true;
-            }
-        }
+        let target = id;
         let mut path = vec![];
-        let index_target = (self.module.nodes()[id.0].kind == HirKind::Index).then_some(id);
-        while self.module.nodes()[id.0].kind == HirKind::Index {
-            id = self.module.nodes()[id.0].children[0];
-        }
-        if let Some(target) = index_target {
-            if matches!(
-                self.module.nodes()[id.0].kind,
-                HirKind::Projection { .. } | HirKind::TupleProjection { .. }
-            ) {
-                self.report(
-                    1102,
-                    self.module.nodes()[target.0].span,
-                    "indexed assignment requires a local array or span",
-                    None,
-                );
-                return false;
+        loop {
+            let node = &self.module.nodes()[id.0];
+            match node.kind {
+                HirKind::Index => {
+                    let base = node.children[0];
+                    let ty = self.ty(self.result.type_table[base.0]);
+                    if ty.span_element().is_some() {
+                        if id == target
+                            && matches!(self.module.nodes()[base.0].kind, HirKind::Name(_))
+                        {
+                            if matches!(ty, Type::Span(_)) {
+                                return true;
+                            }
+                        } else {
+                            self.report(
+                                1102,
+                                self.module.nodes()[target.0].span,
+                                "projected assignment through a span is unsupported",
+                                None,
+                            );
+                            return false;
+                        }
+                    }
+                }
+                HirKind::Projection { .. } | HirKind::TupleProjection { .. } => path.push(id),
+                _ => break,
             }
-        }
-        while matches!(
-            self.module.nodes()[id.0].kind,
-            HirKind::Projection { .. } | HirKind::TupleProjection { .. }
-        ) {
-            path.push(id);
-            id = self.module.nodes()[id.0].children[0];
+            id = node.children[0];
         }
         let Some(Resolution::Definition(def)) = self.resolved.references[id.0] else {
             return false;
@@ -614,13 +613,15 @@ impl Checker<'_> {
                 return false;
             };
             if !self.result.structs[&field.structure].fields[field.index].mutable {
-                let HirKind::Projection { name_span, .. } = self.module.nodes()[id.0].kind else {
-                    unreachable!()
+                let span = match self.module.nodes()[id.0].kind {
+                    HirKind::Projection { name_span, .. } => name_span,
+                    HirKind::TupleProjection { index_span, .. } => index_span,
+                    _ => unreachable!(),
                 };
                 let source = self.result.field_sources[&field.structure][field.index];
                 self.report(
                     3004,
-                    name_span,
+                    span,
                     "assignment path crosses a let field",
                     Some(self.module.nodes()[source.0].span),
                 );

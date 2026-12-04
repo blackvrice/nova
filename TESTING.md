@@ -51,6 +51,15 @@ cargo test -p nova-cli --offline --test cli array_fields
 cargo test -p nova-cli --offline --test native array_products -- --ignored
 ```
 
+## 배열 인덱스와 필드를 섞은 대입
+
+구조체·튜플 필드와 배열 인덱스를 같은 경로에서 갱신한다. 지역 변수와 구조체 필드의 가변성을 검사하며, 대상 배열을 가리키는 살아 있는 뷰가 있으면 `N4201`을 보고한다. Windows Debug와 Release에서 인덱스 및 오른쪽 값의 평가 순서, 각 인덱스의 경계 오류 위치, 복제한 배열이 기존 문자열과 내부 배열을 보존하는지 확인한다.
+
+```powershell
+cargo test -p nova-cli --offline --test cli indexed_field
+cargo test -p nova-cli --offline --test native indexed_field -- --ignored
+```
+
 ## Move 원소를 담은 배열
 
 배열이 소유권을 갖는 구조체·튜플·`Option`·`Result`를 담을 수 있다. 리터럴, 인덱스 대입, `push(take value)`로 원소를 옮기고 `pop()`으로 전체 원소를 꺼낸다. 전체 원소를 인덱스로 꺼내려 하면 `N1102`를 보고한다. 복제와 용량 증가를 거친 배열은 활성 페이로드의 소유권을 보존하며, 해제 시 초기화된 원소를 역순으로 정리한다.

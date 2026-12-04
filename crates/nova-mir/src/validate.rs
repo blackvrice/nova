@@ -273,6 +273,7 @@ pub fn validate(module: &Module) -> Vec<ValidationError> {
                 if let Rvalue::Update(Operand::Place(root), _, _)
                 | Rvalue::ArrayUpdate(root, _, _)
                 | Rvalue::ArrayUpdatePath(root, _, _)
+                | Rvalue::UpdateIndexedPlace(root, _, _)
                 | Rvalue::ArrayPush(root, _)
                 | Rvalue::ArrayReserve(root, _) = value
                 {
@@ -626,6 +627,31 @@ impl Validator<'_> {
         element
     }
 
+    fn mutable_field_type(&mut self, receiver: Option<Type>, field: FieldId) -> Option<Type> {
+        let aggregate = self.module.aggregate_type(field.structure);
+        if matches!(aggregate, Type::Enum(_)) {
+            self.report(Violation::InvalidType);
+        }
+        self.same_type(Some(aggregate), receiver);
+        match self
+            .module
+            .structs
+            .get(&field.structure)
+            .and_then(|s| s.fields.get(field.index))
+        {
+            Some(field) => {
+                if !field.mutable {
+                    self.report(Violation::InvalidLocal);
+                }
+                Some(field.ty)
+            }
+            None => {
+                self.report(Violation::InvalidType);
+                None
+            }
+        }
+    }
+
     fn rvalue_type(&mut self, body: &Body, value: &Rvalue) -> Option<Type> {
         match value {
             Rvalue::Array(element, elements) => {
@@ -668,6 +694,33 @@ impl Validator<'_> {
                 let actual = self.operand_type(body, value);
                 self.same_type(element, actual);
                 receiver
+            }
+            Rvalue::UpdateIndexedPlace(place, path, value) => {
+                let root = self.place_type(body, *place);
+                let mut leaf = root;
+                let mut indices = 0;
+                for step in path {
+                    match step {
+                        PlaceProjection::Field(field, source) => {
+                            self.check_source(body, *source);
+                            if self.module.projection_provenance.get(&source.hir.0) != Some(field) {
+                                self.report(Violation::InvalidSource);
+                            }
+                            leaf = self.mutable_field_type(leaf, *field);
+                        }
+                        PlaceProjection::Index(index, source) => {
+                            self.check_source(body, *source);
+                            leaf = self.indexed_type(body, leaf, index);
+                            indices += 1;
+                        }
+                    }
+                }
+                if indices == 0 || indices == path.len() || path.len() > self.module.sources.len() {
+                    self.report(Violation::InvalidArguments);
+                }
+                let actual = self.operand_type(body, value);
+                self.same_type(leaf, actual);
+                root
             }
             Rvalue::SpanAt(receiver, index, mutable) => {
                 let span = self.operand_type(body, receiver);
@@ -922,29 +975,7 @@ impl Validator<'_> {
                     self.report(Violation::InvalidArguments);
                 }
                 for field in path {
-                    if matches!(self.module.aggregate_type(field.structure), Type::Enum(_)) {
-                        self.report(Violation::InvalidType);
-                    }
-                    self.same_type(Some(self.module.aggregate_type(field.structure)), ty);
-                    ty = match self
-                        .module
-                        .structs
-                        .get(&field.structure)
-                        .and_then(|s| s.fields.get(field.index))
-                    {
-                        Some(f) => {
-                            let mutable = f.mutable;
-                            let ty = f.ty;
-                            if !mutable {
-                                self.report(Violation::InvalidLocal);
-                            }
-                            Some(ty)
-                        }
-                        None => {
-                            self.report(Violation::InvalidType);
-                            None
-                        }
-                    };
+                    ty = self.mutable_field_type(ty, *field);
                 }
                 let actual = self.operand_type(body, value);
                 self.same_type(ty, actual);
@@ -2006,6 +2037,15 @@ impl Validator<'_> {
                         }
                         read(self, &state, value, before);
                     }
+                    Rvalue::UpdateIndexedPlace(root, path, value) => {
+                        read(self, &state, &Operand::Place(*root), before);
+                        for step in path {
+                            if let PlaceProjection::Index(index, _) = step {
+                                read(self, &state, index, before);
+                            }
+                        }
+                        read(self, &state, value, before);
+                    }
                     Rvalue::ArrayPush(array, value) | Rvalue::ArrayReserve(array, value) => {
                         read(self, &state, &Operand::Place(*array), before);
                         read(self, &state, value, before);
@@ -2112,7 +2152,8 @@ fn stored_owners<'a>(
         }
         Rvalue::ArrayPush(_, value)
         | Rvalue::ArrayUpdate(_, _, value)
-        | Rvalue::ArrayUpdatePath(_, _, value) => std::slice::from_ref(value),
+        | Rvalue::ArrayUpdatePath(_, _, value)
+        | Rvalue::UpdateIndexedPlace(_, _, value) => std::slice::from_ref(value),
         _ => &[],
     };
     operands.iter().filter_map(move |operand| {

@@ -991,13 +991,15 @@ fn array_fields_move_with_their_owner_and_reject_partial_moves() {
     let source = r#"
 struct Fields{let id:int;var values:Array<int>;let optional:Option<Array<int>>}
 func transfer(take input:Fields)->(Fields,Array<int>){return (input,[2])}
-func run(){let a=[1];var b=Fields(values:a,optional:none,id:3);b.values=[4];let result=transfer(take b);let n=result.0.values[0]+result.1[0]}
+func run(){let a=[1];var b=Fields(values:a,optional:none,id:3);b.values=[4];b.values[0]=5;let result=transfer(take b);let n=result.0.values[0]+result.1[0]}
 "#;
     let result = invoke(source, "mir");
     assert!(result.status.success(), "{result:?}");
     let dump = String::from_utf8(result.stdout).unwrap();
     assert!(
-        dump.contains("DropProduct(") && dump.contains("Take("),
+        dump.contains("DropProduct(")
+            && dump.contains("Take(")
+            && dump.contains("UpdateIndexedPlace("),
         "{dump}"
     );
     let result = invoke(source, "emit-ir");
@@ -1033,11 +1035,54 @@ func run(){let a=[1];var b=Fields(values:a,optional:none,id:3);b.values=[4];let 
             "func f(){var a=Fields(1,[2],none);let x=[4];a.values=x;let n=x[0]}",
             "N4101",
         ),
-        ("func f(){var a=Fields(1,[2],none);a.values[0]=3}", "N1102"),
+        ("func f(){let a=Fields(1,[2],none);a.values[0]=3}", "N3004"),
         ("enum E{Value(Span<int>)}", "N1102"),
     ] {
         let source = format!("struct Fields{{let id:int;var values:Array<int>;let optional:Option<Array<int>>}} {body}");
         let result = invoke(&source, "check");
+        assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
+        let stderr = String::from_utf8(result.stderr).unwrap();
+        assert!(stderr.contains(code), "{source}: {stderr}");
+    }
+}
+
+#[test]
+fn indexed_field_assignments_check_mutability_and_loans() {
+    let root = directory();
+    let path = root.join("indexed-field.nova");
+    let check = |source: &str| {
+        std::fs::write(&path, source).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("check")
+            .arg(&path)
+            .args(["--diagnostic-format", "json"])
+            .output()
+            .unwrap()
+    };
+    let source = r#"
+struct Row{var values:Array<int>;var stamp:int}
+struct Table{var rows:Array<Row>}
+func f(){
+    var table=Table([Row([1],2)])
+    table.rows[0].values[0]=9
+    table.rows[0].stamp=7
+    var pair=([1],2)
+    pair.0[0]=3
+    var entries=[(1,2)]
+    entries[0].1=4
+}
+"#;
+    let result = check(source);
+    assert!(result.status.success(), "{result:?}");
+    for (source, code) in [
+        ("struct Row{let values:Array<int>}func f(){var rows=[Row([1])];rows[0].values[0]=2}", "N3004"),
+        ("struct Row{let n:int}func f(){var rows=[Row(1)];rows[0].n=2}", "N3004"),
+        ("struct Row{var n:int}func f(){var rows=[Row(1)];let span=rows.asReadOnlySpan();rows[0].n=2;let n=span[0].n}", "N4201"),
+        ("struct Row{var n:int}func f(){var rows=[Row(1)];var span=rows.asSpan();span[0].n=2}", "N1102"),
+        ("struct Row{var n:int}struct Table{var rows:Array<Row>}func consume(take table:Table)->int{return 0}func f(){var table=Table([Row(1)]);table.rows[consume(take table)].n=2}", "N4201"),
+        ("struct Row{var n:int}func consume(take rows:Array<Row>)->int{return 0}func f(){var rows=[Row(1)];rows[0].n=consume(take rows)}", "N4201"),
+    ] {
+        let result = check(source);
         assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
         let stderr = String::from_utf8(result.stderr).unwrap();
         assert!(stderr.contains(code), "{source}: {stderr}");

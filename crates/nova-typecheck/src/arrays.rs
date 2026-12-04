@@ -368,19 +368,24 @@ impl Checker<'_> {
     }
 
     pub(super) fn check_array_update_loan(&mut self, target: HirId, value: HirId) {
-        let index = &self.module.nodes()[target.0];
-        if index.kind != HirKind::Index
-            || self.ty(self.result.type_table[target.0]) == Type::Error
+        if self.ty(self.result.type_table[target.0]) == Type::Error
             || self.ty(self.result.type_table[value.0]) == Type::Error
         {
             return;
         }
         let mut receiver = target;
         let mut pending = vec![value];
-        while self.module.nodes()[receiver.0].kind == HirKind::Index {
-            let children = &self.module.nodes()[receiver.0].children;
-            pending.push(children[1]);
-            receiver = children[0];
+        loop {
+            let node = &self.module.nodes()[receiver.0];
+            match node.kind {
+                HirKind::Index => pending.push(node.children[1]),
+                HirKind::Projection { .. } | HirKind::TupleProjection { .. } => {}
+                _ => break,
+            }
+            receiver = node.children[0];
+        }
+        if pending.len() == 1 {
+            return;
         }
         let Some(nova_resolve::Resolution::Definition(owner)) =
             self.resolved.references[receiver.0]
@@ -390,7 +395,7 @@ impl Checker<'_> {
         if !self.resolved.definitions[owner.0].mutable {
             return;
         }
-        let origin = index.span;
+        let origin = self.module.nodes()[target.0].span;
         while let Some(expression) = pending.pop() {
             let node = &self.module.nodes()[expression.0];
             if let Some(place) = self.ownership_write_place(expression) {

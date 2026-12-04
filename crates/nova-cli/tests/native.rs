@@ -960,6 +960,61 @@ func main(){var a=[3];a[position()]=replacement();print("after")}"#;
 
 #[test]
 #[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn indexed_field_updates_detach_shared_arrays_and_preserve_evaluation_order() {
+    let source = r#"
+struct Row{var items:Array<int>;var label:string}
+struct Table{var rows:Array<Row>}
+func outer()->int{print("outer");return 0}
+func inner()->int{print("inner");return 1}
+func replacement()->int{print("value");return 33}
+func label(n:int)->string{return "new{n}"}
+func main(){
+    var table=Table([Row([1,2],label(0))])
+    let before=table.rows.clone()
+    let items=table.rows[0].items.clone()
+    table.rows[outer()].items[inner()]=replacement()
+    table.rows[0].label=label(1)
+    var pair=([4],5)
+    pair.0[0]=6
+    var pairs=[(7,8)]
+    let old=pairs.clone()
+    pairs[0].1=9
+    print("{table.rows[0].items[1]}/{before[0].items[1]}/{items[1]}/{table.rows[0].label}/{before[0].label}/{pair.0[0]}/{pairs[0].1}/{old[0].1}")
+}
+"#;
+    for profile in ["debug", "release"] {
+        let result = program_profile(source, profile);
+        assert!(result.status.success(), "{result:?}");
+        assert_eq!(
+            result.stdout,
+            b"outer\ninner\nvalue\n33/2/2/new1/new0/6/9/8\n"
+        );
+        assert!(result.stderr.is_empty());
+        for (target, failed_index) in [
+            ("table.rows[1].items[0]", "table.rows[1]"),
+            ("table.rows[0].items[1]", "table.rows[0].items[1]"),
+        ] {
+            let source = format!(
+                "struct Row{{var items:Array<int>}}struct Table{{var rows:Array<Row>}}func main(){{var table=Table([Row([1])]);{target}=2;print(\"after\")}}"
+            );
+            let result = program_profile(&source, profile);
+            assert_eq!(result.status.code(), Some(1), "{result:?}");
+            assert!(result.stdout.is_empty(), "{result:?}");
+            let start = source.find(failed_index).unwrap();
+            let end = start + failed_index.len();
+            let stderr = String::from_utf8(result.stderr).unwrap();
+            assert!(
+                stderr.contains(&format!(
+                    "Nova panic: Array index out of bounds at file#0:{start}..{end}"
+                )),
+                "{stderr}"
+            );
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
 fn integer_range_patterns_run_at_inclusive_bounds() {
     for profile in ["debug", "release"] {
         let result = program_profile(

@@ -29,12 +29,7 @@ fn implicit_move(
         HirKind::Binding {
             constant: false, ..
         } => *node.children.last()?,
-        HirKind::Assignment
-            if matches!(
-                resolved.references[node.children[0].0],
-                Some(Resolution::Definition(_))
-            ) =>
-        {
+        HirKind::Assignment if matches!(hir.nodes()[node.children[0].0].kind, HirKind::Name(_)) => {
             node.children[1]
         }
         _ => return None,
@@ -363,7 +358,7 @@ pub fn lower(
                 path.push(checked.projections[root.0].ok_or(LoweringError::InvalidAnalysis)?);
                 root = hir.nodes()[root.0].children[0];
             }
-            if !path.is_empty() {
+            if !path.is_empty() && hir.nodes()[root.0].kind != HirKind::Index {
                 path.reverse();
                 let Some(Resolution::Definition(def)) = resolved.references[root.0] else {
                     return Err(LoweringError::InvalidAnalysis);
@@ -1076,19 +1071,20 @@ impl Builder<'_> {
                         }
                         HirKind::Assignment => {
                             work.push(Work::Assignment(id));
-                            let target = &self.hir.nodes()[node.children[0].0];
-                            let element = node.children[1];
-                            if target.kind == HirKind::Index {
-                                work.push(self.owner_expression(element));
-                                let mut target = target;
-                                while target.kind == HirKind::Index {
-                                    work.push(Work::Expression(target.children[1]));
+                            if implicit_move(self.hir, self.resolved, self.checked, id).is_none() {
+                                work.push(self.owner_expression(node.children[1]));
+                                let mut target = &self.hir.nodes()[node.children[0].0];
+                                loop {
+                                    match target.kind {
+                                        HirKind::Index => {
+                                            work.push(Work::Expression(target.children[1]))
+                                        }
+                                        HirKind::Projection { .. }
+                                        | HirKind::TupleProjection { .. } => {}
+                                        _ => break,
+                                    }
                                     target = &self.hir.nodes()[target.children[0].0];
                                 }
-                            } else if implicit_move(self.hir, self.resolved, self.checked, id)
-                                .is_none()
-                            {
-                                work.push(self.owner_expression(element));
                             }
                         }
                         HirKind::While => {
@@ -2195,24 +2191,24 @@ impl Builder<'_> {
                 Work::Assignment(id) => {
                     let children = &self.hir.nodes()[id.0].children;
                     let mut root = children[0];
-                    let target = &self.hir.nodes()[root.0];
-                    let mut indices = vec![];
-                    while self.hir.nodes()[root.0].kind == HirKind::Index {
-                        let index = &self.hir.nodes()[root.0];
-                        indices.push((self.value(index.children[1])?, self.sources[root.0]));
-                        root = index.children[0];
-                    }
-                    indices.reverse();
                     let mut path = vec![];
-                    while matches!(
-                        self.hir.nodes()[root.0].kind,
-                        HirKind::Projection { .. } | HirKind::TupleProjection { .. }
-                    ) {
-                        path.push(
-                            self.checked.projections[root.0]
-                                .ok_or(LoweringError::InvalidAnalysis)?,
-                        );
-                        root = self.hir.nodes()[root.0].children[0];
+                    let mut index_count = 0;
+                    loop {
+                        let node = &self.hir.nodes()[root.0];
+                        let source = self.sources[root.0];
+                        path.push(match node.kind {
+                            HirKind::Index => {
+                                index_count += 1;
+                                PlaceProjection::Index(self.value(node.children[1])?, source)
+                            }
+                            HirKind::Projection { .. } | HirKind::TupleProjection { .. } => {
+                                let field = self.checked.projections[root.0]
+                                    .ok_or(LoweringError::InvalidAnalysis)?;
+                                PlaceProjection::Field(field, source)
+                            }
+                            _ => break,
+                        });
+                        root = node.children[0];
                     }
                     path.reverse();
                     let Some(Resolution::Definition(def)) = self.resolved.references[root.0] else {
@@ -2233,27 +2229,40 @@ impl Builder<'_> {
                         continue;
                     }
                     let rhs = self.value(children[1])?;
-                    self.assign(
-                        Place(local),
-                        if indices.len() > 1 {
-                            Rvalue::ArrayUpdatePath(Place(local), indices, rhs)
-                        } else if let Some((index, _)) = indices.pop() {
-                            if matches!(self.body.locals[local.0].ty, Type::Span(_)) {
-                                Rvalue::WriteSpan(Place(local), index, rhs)
-                            } else {
-                                Rvalue::ArrayUpdate(Place(local), index, rhs)
-                            }
-                        } else if path.is_empty() {
-                            Rvalue::Use(rhs)
+                    let root = Place(local);
+                    let value = if path.is_empty() {
+                        Rvalue::Use(rhs)
+                    } else if index_count == 0 {
+                        let fields = path
+                            .into_iter()
+                            .filter_map(|step| match step {
+                                PlaceProjection::Field(field, _) => Some(field),
+                                PlaceProjection::Index(..) => None,
+                            })
+                            .collect();
+                        Rvalue::Update(Operand::Place(root), fields, rhs)
+                    } else if index_count != path.len() {
+                        Rvalue::UpdateIndexedPlace(root, path, rhs)
+                    } else if index_count == 1 {
+                        let Some(PlaceProjection::Index(index, _)) = path.pop() else {
+                            return Err(LoweringError::InvalidAnalysis);
+                        };
+                        if matches!(self.body.locals[local.0].ty, Type::Span(_)) {
+                            Rvalue::WriteSpan(root, index, rhs)
                         } else {
-                            Rvalue::Update(Operand::Place(Place(local)), path, rhs)
-                        },
-                        if target.kind == HirKind::Index {
-                            children[0]
-                        } else {
-                            id
-                        },
-                    )?;
+                            Rvalue::ArrayUpdate(root, index, rhs)
+                        }
+                    } else {
+                        let indices = path
+                            .into_iter()
+                            .filter_map(|step| match step {
+                                PlaceProjection::Index(index, source) => Some((index, source)),
+                                PlaceProjection::Field(..) => None,
+                            })
+                            .collect();
+                        Rvalue::ArrayUpdatePath(root, indices, rhs)
+                    };
+                    self.assign(root, value, if index_count == 0 { id } else { children[0] })?;
                 }
                 Work::RangeStart(id) => {
                     let start = self.hir.nodes()[id.0].children[1];

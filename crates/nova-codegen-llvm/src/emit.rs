@@ -518,21 +518,33 @@ impl Emitter<'_> {
         self.instruction(format!("insertvalue %Span {span}, i64 {length}, 1"))
     }
 
-    fn array_update_path(
+    fn update_indexed_place(
         &mut self,
         body: &Body,
         receiver: Place,
-        indices: &[(Operand, SourceInfo)],
+        path: &[PlaceProjection],
         value: &Operand,
     ) {
         let operand = value;
         let (_, value) = self.operand(body, operand);
-        let mut array_type = body.locals[receiver.0 .0].ty;
+        let mut current_type = body.locals[receiver.0 .0].ty;
         let mut pointer = format!("%p{}", receiver.0 .0);
-        for (index, source) in indices {
+        for step in path {
+            let (index, source) = match step {
+                PlaceProjection::Field(field, _) => {
+                    let llvm = ty(current_type);
+                    pointer = self.instruction(format!(
+                        "getelementptr {llvm}, ptr {pointer}, i32 0, i32 {}",
+                        field.index
+                    ));
+                    current_type = self.mir.structs[&field.structure].fields[field.index].ty;
+                    continue;
+                }
+                PlaceProjection::Index(index, source) => (index, source),
+            };
             let array = self.instruction(format!("load %Array, ptr {pointer}"));
             let (element_type, index) =
-                self.array_index_value(body, array_type, &array, index, *source);
+                self.array_index_value(body, current_type, &array, index, *source);
             let llvm = ty(element_type);
             let length = self.instruction(format!("extractvalue %Array {array}, 1"));
             let capacity = self.instruction(format!("extractvalue %Array {array}, 2"));
@@ -547,13 +559,13 @@ impl Emitter<'_> {
             let updated = self.instruction(format!("insertvalue %Array {array}, ptr {handle}, 0"));
             self.line(format!("store %Array {updated}, ptr {pointer}"));
             pointer = self.array_slot(&handle, &index, &llvm);
-            array_type = element_type;
+            current_type = element_type;
         }
-        if self.mir.needs_drop(array_type) {
-            self.clear_owner(array_type, operand);
-            self.adjust_owner_at(array_type, &pointer, "release");
+        if self.mir.needs_drop(current_type) {
+            self.clear_owner(current_type, operand);
+            self.adjust_owner_at(current_type, &pointer, "release");
         }
-        self.line(format!("store {} {value}, ptr {pointer}", ty(array_type)));
+        self.line(format!("store {} {value}, ptr {pointer}", ty(current_type)));
     }
 
     fn array_slot(&mut self, handle: &str, index: &str, llvm: &str) -> String {
@@ -1198,16 +1210,25 @@ impl Emitter<'_> {
                         Some(self.checked_index(body, array, index, statement.source))
                     }
                     Rvalue::ArrayUpdate(receiver, index, value) => {
-                        self.array_update_path(
+                        self.update_indexed_place(
                             body,
                             *receiver,
-                            &[(index.clone(), statement.source)],
+                            &[PlaceProjection::Index(index.clone(), statement.source)],
                             value,
                         );
                         None
                     }
                     Rvalue::ArrayUpdatePath(receiver, indices, value) => {
-                        self.array_update_path(body, *receiver, indices, value);
+                        let path = indices
+                            .iter()
+                            .cloned()
+                            .map(|(index, source)| PlaceProjection::Index(index, source))
+                            .collect::<Vec<_>>();
+                        self.update_indexed_place(body, *receiver, &path, value);
+                        None
+                    }
+                    Rvalue::UpdateIndexedPlace(receiver, path, value) => {
+                        self.update_indexed_place(body, *receiver, path, value);
                         None
                     }
                     Rvalue::BorrowArray(owner) | Rvalue::BorrowArrayMut(owner) => {

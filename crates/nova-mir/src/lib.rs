@@ -142,6 +142,11 @@ pub enum Operand {
     Constant(Constant),
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
+pub enum PlaceProjection {
+    Field(FieldId, SourceInfo),
+    Index(Operand, SourceInfo),
+}
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Rvalue {
     Enum(nova_types::VariantId, Vec<Operand>),
     EnumPayload(Operand, nova_types::VariantId, usize),
@@ -154,6 +159,8 @@ pub enum Rvalue {
     /// Replace an element in the destination array, consuming an Array operand.
     ArrayUpdate(Place, Operand, Operand),
     ArrayUpdatePath(Place, Vec<(Operand, SourceInfo)>, Operand),
+    /// Replace a leaf below at least one field and one array index.
+    UpdateIndexedPlace(Place, Vec<PlaceProjection>, Operand),
     BorrowArray(Place),
     BorrowArrayMut(Place),
     WriteSpan(Place, Operand, Operand),
