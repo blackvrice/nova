@@ -121,13 +121,14 @@ impl Checker<'_> {
                             | Type::Tuple(_)
                             | Type::Enum(_)
                             | Type::Array(_)
+                            | Type::String
                             | Type::Error
                     )
                 {
                     self.report(
                         1102,
                         self.module.nodes()[ty_id.0].span,
-                        "struct fields must be Copy or own arrays",
+                        "struct fields must be Copy or own strings or arrays",
                         None,
                     );
                     invalid.insert(sid);
@@ -295,12 +296,13 @@ impl Checker<'_> {
                         | Type::Tuple(_)
                         | Type::Enum(_)
                         | Type::Array(_)
+                        | Type::String
                 )
             {
                 self.report(
                     1102,
                     self.module.nodes()[node.children[index].0].span,
-                    "tuple elements must be Copy or own arrays",
+                    "tuple elements must be Copy or own strings or arrays",
                     None,
                 );
                 valid = false;

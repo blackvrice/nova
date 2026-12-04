@@ -325,6 +325,12 @@ fn execute_with_fuel(
                         fields.iter().map(|field| operand(field, &locals)).collect(),
                     ),
                     Rvalue::Use(op) => operand(op, &locals),
+                    Rvalue::Take(Place(source)) => locals[source.0].take().expect("moved local"),
+                    Rvalue::DropString(Place(source)) => {
+                        assert_eq!(local, source);
+                        locals[source.0] = None;
+                        continue;
+                    }
                     Rvalue::Unary(Symbol::Bang, op) => {
                         let Constant::Bool(value) = operand(op, &locals) else {
                             panic!("bool")
@@ -3525,6 +3531,7 @@ fn p28_const_lowering_has_no_initializer_arithmetic_aggregate_projection_or_tag_
             s.kind,
             StatementKind::Assign(_, Rvalue::Use(Operand::Constant(_)))
                 | StatementKind::Assign(_, Rvalue::Interpolate(_))
+                | StatementKind::Assign(_, Rvalue::DropString(_))
         )));
     assert!(!b.blocks.iter().any(|b| matches!(
         b.terminator.as_ref().map(|t| &t.kind),

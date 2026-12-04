@@ -173,6 +173,7 @@ pub enum Rvalue {
     DropResult(Place),
     DropProduct(Place),
     DropEnum(Place),
+    DropString(Place),
     Project(Operand, FieldId),
     /// Whole-root reconstruction through a checked mutable field path.
     Update(Operand, Vec<FieldId>, Operand),
@@ -360,12 +361,12 @@ impl Module {
             callee
                 .parameters
                 .get(index)
-                .is_some_and(|&ty| self.owns_array(ty))
+                .is_some_and(|&ty| self.needs_drop(ty))
         })
     }
 
-    pub fn owns_array(&self, ty: Type) -> bool {
-        nova_types::owns_array(ty, &self.structs)
+    pub fn needs_drop(&self, ty: Type) -> bool {
+        nova_types::needs_drop(ty, &self.structs)
     }
 
     pub fn array_element(&self, id: nova_types::TypeId) -> Option<Type> {

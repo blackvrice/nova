@@ -194,7 +194,7 @@ impl Checker<'_> {
         let element = self
             .array_element(Some(self.result.type_table[receiver.0]))
             .expect("Array receiver");
-        let owned = self.owns_array(self.ty(element));
+        let owned = self.needs_drop(self.ty(element));
         let valid = if args.first().is_some_and(|arg| {
             matches!(
                 self.module.nodes()[arg.0].kind,
@@ -289,8 +289,8 @@ impl Checker<'_> {
         false
     }
 
-    pub(super) fn owns_array(&self, ty: Type) -> bool {
-        nova_types::owns_array(ty, &self.result.structs)
+    pub(super) fn needs_drop(&self, ty: Type) -> bool {
+        nova_types::needs_drop(ty, &self.result.structs)
     }
 
     pub(super) fn owned_projection(&self, value: HirId) -> Option<HirId> {
@@ -298,7 +298,7 @@ impl Checker<'_> {
         (matches!(
             self.module.nodes()[place.0].kind,
             HirKind::Projection { .. } | HirKind::TupleProjection { .. }
-        ) && self.owns_array(self.ty(self.result.type_table[place.0])))
+        ) && self.needs_drop(self.ty(self.result.type_table[place.0])))
         .then_some(place)
     }
 
@@ -323,12 +323,16 @@ impl Checker<'_> {
 
     pub(super) fn check_read_owned_move(&mut self, value: HirId, returning: bool) -> bool {
         let ty = self.ty(self.result.type_table[value.0]);
-        if !self.owns_array(ty) {
+        if !self.needs_drop(ty) {
             return false;
         }
         if let Some(place) = self.owned_projection(value) {
             self.report_partial_move(place);
             return true;
+        }
+        // A Read string parameter has its own retained reference for the call.
+        if ty == Type::String {
+            return false;
         }
         let place = self.module.ungroup(value);
         let Some(nova_resolve::Resolution::Definition(owner)) = self.resolved.references[place.0]
@@ -673,7 +677,7 @@ impl Checker<'_> {
             Type::Array(element) | Type::ReadOnlySpan(element) | Type::Span(element) => {
                 let ty = self.ty(element);
                 if nova_types::is_copy_value(ty, &self.result.structs)
-                    || (self.owns_array(ty) && self.nested_read_indices.contains(&id.0))
+                    || (self.needs_drop(ty) && self.nested_read_indices.contains(&id.0))
                 {
                     ty
                 } else {

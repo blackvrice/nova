@@ -517,6 +517,66 @@ func main(){
 
 #[test]
 #[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn string_owners_survive_arrays_payloads_interpolation_and_scope_exits() {
+    let source = r#"
+struct Parcel{var label:string;let extra:Option<string>}
+enum Message{Data(Parcel,string);Empty}
+func word(prefix:string,n:int)->string{return "{prefix}{n}"}
+func relay(message:string)->string{return message}
+func join(take left:string,right:string)->string{return "{left}/{right}"}
+func failure(take text:string)->Result<int,string>{return Result::Error(text)}
+func report()->Result<int,string>{
+    let message=word("error",8)
+    let scratch=word("scratch",19)
+    let n=try failure(take message)
+    return Result::Success(n)
+}
+func main(){
+    let a=word("old",1)
+    var words=[a,word("keep",2)]
+    let replacement=word("new",3)
+    var original=words.clone()
+    words[0]=replacement
+    words.reserve(10)
+    let suffix=word("last",4)
+    words.push(take suffix)
+    match words.pop(){Option::Some(s)=>{print(s)},Option::None=>{print("missing")}}
+    match original.pop(){Option::Some(s)=>{print(s)},Option::None=>{print("missing")}}
+    match original.pop(){Option::Some(s)=>{print(s)},Option::None=>{print("missing")}}
+    let label=relay(word("label",5))
+    var parcel=Parcel(label,Option::Some(word("note",6)))
+    parcel.label=word("changed",7)
+    let packet=Message::Data(parcel,word("tail",9))
+    match take packet {
+        Message::Data(p,t)=>{let copy=relay(t);print(join(take t,"{p.label}/{p.extra exists}/{copy}"))}
+        Message::Empty=>{print("missing")}
+    }
+    match report(){Result::Error(s)=>{print(s)},Result::Success(_)=>{print("missing")}}
+    var loopText=word("first",0)
+    for i in 1 through 3 {
+        let local=word("next",i)
+        loopText="{loopText},{local}"
+        if i==2 {continue}
+    }
+    print(loopText)
+}"#;
+    for profile in ["debug", "release"] {
+        let result = program_profile(source, profile);
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert_eq!(
+            result.stdout,
+            b"last4\nkeep2\nold1\ntail9/changed7/true/tail9\nerror8\nfirst0,next1,next2,next3\n"
+        );
+        assert!(result.stderr.is_empty());
+    }
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
 fn array_mutable_span_detaches_clones_and_writes_through_to_its_owner() {
     let source = r#"func main(){
         var a=[10,20]

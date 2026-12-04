@@ -128,7 +128,7 @@ impl Checker<'_> {
             // Declaration checking precedes aggregate layout and cycle checks.
             let supported = (!ready && ty.aggregate().is_some())
                 || nova_types::is_copy_value(ty, &self.result.structs)
-                || self.owns_array(ty);
+                || self.needs_drop(ty);
             if !supported {
                 let node = &self.module.nodes()[id.0];
                 let span = node
@@ -138,7 +138,7 @@ impl Checker<'_> {
                 self.report(
                     1102,
                     span,
-                    "builtin payload must be Copy or own arrays",
+                    "builtin payload must be Copy or own strings or arrays",
                     None,
                 );
                 return Type::Error;

@@ -71,6 +71,17 @@ cargo test -p nova-cli --offline --test cli user_enum_owned_payloads
 cargo test -p nova-cli --offline --test native user_enum_owned_payloads -- --ignored
 ```
 
+## 문자열 소유권과 정리
+
+보간으로 만든 문자열은 마지막 소유자가 해제할 때 메모리가 정리된다. 보간에 사용된 임시 형식화 문자열도 보간이 끝나면 해제된다. 문자열은 배열·구조체·튜플·사용자 정의 열거형·내장 합 타입에 들어갈 수 있다. `Read` 문자열 인자와 `take` 인자의 기존 동작을 각각 검증한다. P12~P15와 P21의 문자열 필드·페이로드 fixture는 당시 제안의 거부 사례를 기록하며, 현재 테스트에서는 해당 소스가 통과한다.
+
+```powershell
+cargo test -p nova-cli --offline --test cli string_owners
+cargo test -p nova-cli --offline --test native string_ -- --ignored
+rustc --edition 2021 --test crates/nova-cli/runtime/stage_a.rs -o target/nova-runtime-tests.exe
+./target/nova-runtime-tests.exe
+```
+
 ## 정수 범위 패턴
 
 `low through high`의 양 끝은 부호가 선택적인 정수 리터럴이다. 끝값은 대상 정수 타입에 들어가야 하며 시작값은 끝값 이하여야 한다.

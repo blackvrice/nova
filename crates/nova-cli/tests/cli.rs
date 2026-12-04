@@ -780,7 +780,7 @@ fn take_parameters_require_explicit_moves_for_positional_and_named_arguments() {
         ),
         (
             "func receive(take value:int){}",
-            "Option or Result with an array payload",
+            "type that owns strings or arrays",
         ),
         (
             r#"func receive(take value:string){} func f(){let s="a";receive(take s);print(s)}"#,
@@ -1101,6 +1101,69 @@ func main(){let value=build();let tag=inspect(value);match take value{Packet::Da
         ("func f(p:Option<Packet>){match p{Option::Some(packet)=>{let q=packet},_=>{}}}", "N4103"),
         ("func f(take p:Packet){match take p{Packet::Data(_,_,Row(rows))=>{let n=rows[0]},_=>{}}}", "N4103"),
         ("func f(){let p=Packet::Data(0,[1],Row([2]));match take p{_=>{}};let q=take p}", "N4101"),
+    ] {
+        let result = invoke(body, "check");
+        assert_eq!(result.status.code(), Some(1), "{body}: {result:?}");
+        let diagnostics = String::from_utf8(result.stderr).unwrap();
+        assert!(diagnostics.contains(code), "{body}: {diagnostics}");
+    }
+}
+
+#[test]
+fn string_owners_are_dropped_and_move_into_containers() {
+    let root = directory();
+    let path = root.join("owned-string.nova");
+    let invoke = |body: &str, command| {
+        std::fs::write(
+            &path,
+            format!("struct Message{{let text:string}} enum Record{{Saved(string);Empty}} {body}"),
+        )
+        .unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg(command)
+            .arg(&path)
+            .args(["--diagnostic-format", "json"])
+            .output()
+            .unwrap()
+    };
+    let body = r#"
+type Words=Option<string>;
+func forward(s:string)->string{return s}
+func main(){var original=forward("text");for i in 0 through 2{original="{original}/{i}"};let a=Message(original);print(a.text);let saved:Words=Option::Some("kept");let code:Result<int,string>=Result::Error("error")}
+"#;
+    let mir = invoke(body, "mir");
+    assert!(mir.status.success(), "{mir:?}");
+    assert!(String::from_utf8(mir.stdout)
+        .unwrap()
+        .contains("DropString("));
+    let ir = invoke(body, "emit-ir");
+    assert!(ir.status.success(), "{ir:?}");
+    let ir = String::from_utf8(ir.stdout).unwrap();
+    assert!(
+        ir.contains("call void @nova_string_retain(")
+            && ir.contains("call void @nova_string_element_release(")
+    );
+    for (body, code) in [
+        (
+            r#"func f(){let text="x";let message=Message(text);print(text)}"#,
+            "N4101",
+        ),
+        (
+            r#"func f(){let text="x";let record=Record::Saved(text);print(text)}"#,
+            "N4101",
+        ),
+        (
+            r#"func f(){let text="x";let words=[text];print(text)}"#,
+            "N4101",
+        ),
+        (
+            r#"func f(){let message=Message("x");let copy=message.text}"#,
+            "N4103",
+        ),
+        (
+            r#"func f(value:Record){match value{Record::Saved(t)=>{print(t)},_=>{}}}"#,
+            "N4103",
+        ),
     ] {
         let result = invoke(body, "check");
         assert_eq!(result.status.code(), Some(1), "{body}: {result:?}");
@@ -1648,13 +1711,10 @@ fn array_syntax_can_be_inspected_before_the_execution_gate() {
         .contains("call void @nova_panic(i32 5"));
     std::fs::write(&source, "func main(){let values=[\"hello\"]}").unwrap();
     let result = inspect("emit-ir");
-    assert_eq!(result.status.code(), Some(1));
-    assert!(result.stdout.is_empty());
-    let stderr = String::from_utf8(result.stderr).unwrap();
-    assert!(
-        stderr.contains("N1102")
-            && stderr.contains("native Array execution requires Copy elements")
-    );
+    assert!(result.status.success(), "{result:?}");
+    let ir = String::from_utf8(result.stdout).unwrap();
+    assert!(ir.contains("call ptr @nova_array_new_owned("));
+    assert!(ir.contains("ptr @nova_string_element_retain, ptr @nova_string_element_release"));
     assert!(!root.join("target").exists());
 }
 
@@ -2271,7 +2331,7 @@ fn p10_cast_source_failures_precede_tools_but_runtime_failures_pass_check() {
 #[test]
 fn p12_struct_failures_preserve_outputs_and_gate_native_tools() {
     for (source, code) in [
-        ("struct P{let text:string} func main(){}", "N1102"),
+        ("struct P{let view:Span<int>} func main(){}", "N1102"),
         ("struct P{let p:P} func main(){}", "N2101"),
         ("struct P{var x:int} func main(){let p=P(1);p.x=2}", "N3004"),
         ("struct P{let x:int} const P0=P(1/0);func main(){}", "N3201"),
@@ -2350,7 +2410,7 @@ fn p14_enum_failures_preserve_outputs_and_gate_native_tools() {
             "N3004",
         ),
         ("enum E{A(int);}const C=E::A(1/0);func main(){}", "N3201"),
-        ("enum E{A(string);}func main(){}", "N1102"),
+        ("enum E{A(Span<int>);}func main(){}", "N1102"),
     ] {
         let root = directory();
         let path = root.join("main.nova");
@@ -2704,7 +2764,6 @@ fn p21_alias_fixture_check_and_invalid_gate_preserve_outputs() {
         "constructor_head",
         "variant_head",
         "alias_value",
-        "string_payload",
         "layout_cycle",
         "const_type_mismatch",
     ] {

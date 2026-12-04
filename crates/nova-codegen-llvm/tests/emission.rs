@@ -13,12 +13,13 @@ fn ir_without_comments(text: &str) -> Vec<&str> {
 }
 
 #[test]
-fn array_mir_with_non_copy_elements_is_rejected_before_llvm_emission() {
+fn native_string_array_registers_its_element_ownership_operations() {
     let unit = unit("func main(){let a=[\"hello\"]}");
-    assert_eq!(
-        emit_ir(&unit, TargetSpec::WindowsX64Msvc, true),
-        Err(CodegenError::UnsupportedArray)
-    );
+    for target in [TargetSpec::WindowsX64Msvc, TargetSpec::LinuxX64Gnu] {
+        let ir = emit_ir(&unit, target, true).unwrap().text;
+        assert!(ir.contains("call ptr @nova_array_new_owned("));
+        assert!(ir.contains("ptr @nova_string_element_retain, ptr @nova_string_element_release"));
+    }
 }
 
 #[test]

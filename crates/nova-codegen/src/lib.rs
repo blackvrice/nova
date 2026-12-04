@@ -155,7 +155,9 @@ impl fmt::Display for CodegenError {
             Self::UnsupportedTarget(target) => {
                 write!(f, "unsupported backend target {}", target.triple())
             }
-            Self::UnsupportedArray => f.write_str("native Array execution requires Copy elements"),
+            Self::UnsupportedArray => {
+                f.write_str("Array element type is unsupported in native execution")
+            }
             Self::MissingTool(tool) => write!(f, "tool not found: {}", tool.display()),
             Self::ToolInvocation { tool, message } => {
                 write!(f, "could not invoke {}: {message}", tool.display())

@@ -28,8 +28,7 @@ fn implicit_move(
     let source = match node.kind {
         HirKind::Binding {
             constant: false, ..
-        }
-        | HirKind::Return => *node.children.last()?,
+        } => *node.children.last()?,
         HirKind::Assignment
             if matches!(
                 resolved.references[node.children[0].0],
@@ -41,12 +40,8 @@ fn implicit_move(
         _ => return None,
     };
     let (source, def) = local_source(hir, resolved, source)?;
-    match checked.types.get(checked.type_table[source.0]) {
-        Some(Type::String) => Some((source, def)),
-        // Array returns already transfer ownership in Builder::end.
-        Some(ty) if node.kind != HirKind::Return && owns_array(ty, checked) => Some((source, def)),
-        _ => None,
-    }
+    let ty = checked.types.get(checked.type_table[source.0])?;
+    needs_drop(ty, checked).then_some((source, def))
 }
 
 fn local_source(hir: &HirModule, resolved: &Resolved, source: HirId) -> Option<(HirId, DefId)> {
@@ -62,8 +57,8 @@ fn local_source(hir: &HirModule, resolved: &Resolved, source: HirId) -> Option<(
         .then_some((source, def))
 }
 
-fn owns_array(ty: Type, checked: &Checked) -> bool {
-    nova_types::owns_array(ty, &checked.structs)
+fn needs_drop(ty: Type, checked: &Checked) -> bool {
+    nova_types::needs_drop(ty, &checked.structs)
 }
 
 fn is_struct_constructor(checked: &Checked, resolved: &Resolved, call: HirId) -> bool {
@@ -89,7 +84,7 @@ fn owned_operand_move(
     };
     let (source, def) = local_source(hir, resolved, value)?;
     let ty = checked.types.get(checked.type_table[source.0])?;
-    owns_array(ty, checked).then_some((source, def))
+    needs_drop(ty, checked).then_some((source, def))
 }
 
 /// `upstream_has_errors` MUST include Lexer and Parser diagnostics. Recovery HIR
@@ -182,7 +177,7 @@ pub fn lower(
                 .get(element)
                 .ok_or(LoweringError::InvalidAnalysis)?;
             if !nova_types::is_copy_value(element_type, &checked.structs)
-                && !owns_array(element_type, checked)
+                && !needs_drop(element_type, checked)
             {
                 unsupported_array_source.get_or_insert(sources[index]);
             }
@@ -537,7 +532,7 @@ pub fn lower(
             .body
             .locals
             .iter()
-            .any(|local| owns_array(local.ty, checked) || local.ty.span_element().is_some())
+            .any(|local| needs_drop(local.ty, checked) || local.ty.span_element().is_some())
             || builder.body.blocks.iter().any(|block| {
                 block.statements.iter().any(|statement| {
                     matches!(statement.kind, StatementKind::Assign(_, Rvalue::Take(_)))
@@ -942,7 +937,7 @@ impl Builder<'_> {
             source: self.sources[id.0],
         });
         let place = Place(local);
-        if owns_array(ty, self.checked) {
+        if needs_drop(ty, self.checked) {
             self.scoped_owners.push(place);
         }
         place
@@ -952,6 +947,7 @@ impl Builder<'_> {
             let place = self.scoped_owners[index];
             let drop = match self.body.locals[place.0 .0].ty {
                 Type::Array(_) => Rvalue::DropArray(place),
+                Type::String => Rvalue::DropString(place),
                 Type::Enum(id) => match self.checked.sums.get(&id).map(|sum| sum.family) {
                     Some(nova_types::SumFamily::Option) => Rvalue::DropOption(place),
                     Some(nova_types::SumFamily::Result) => Rvalue::DropResult(place),
@@ -968,7 +964,7 @@ impl Builder<'_> {
         if let TerminatorKind::Return(value) = &mut kind {
             if let Operand::Place(source) = *value {
                 let ty = self.body.locals[source.0 .0].ty;
-                if owns_array(ty, self.checked) {
+                if needs_drop(ty, self.checked) {
                     // The return slot transfers its reference to the caller.
                     let returned = self.temporary(ty, id);
                     self.scoped_owners.pop();
@@ -1065,9 +1061,7 @@ impl Builder<'_> {
                         }
                         HirKind::Return => {
                             work.push(Work::Return(id));
-                            if implicit_move(self.hir, self.resolved, self.checked, id).is_none() {
-                                work.extend(node.children.first().copied().map(Work::Expression));
-                            }
+                            work.extend(node.children.first().copied().map(Work::Expression));
                         }
                         HirKind::Match { .. } => {
                             work.push(Work::Match {
@@ -1143,7 +1137,7 @@ impl Builder<'_> {
                     let operand = self.value(expression)?;
                     let value = match operand {
                         Operand::Place(source)
-                            if owns_array(self.body.locals[source.0 .0].ty, self.checked)
+                            if needs_drop(self.body.locals[source.0 .0].ty, self.checked)
                                 && self.body.locals[source.0 .0].definition.is_none() =>
                         {
                             Rvalue::Take(source)
@@ -1669,7 +1663,7 @@ impl Builder<'_> {
                     }
                     let value = match operand {
                         Operand::Place(place)
-                            if owns_array(ty, self.checked)
+                            if needs_drop(ty, self.checked)
                                 && matches!(
                                     self.hir.nodes()[expression.0].kind,
                                     HirKind::Take { .. }
@@ -2170,21 +2164,9 @@ impl Builder<'_> {
                     self.declarations.insert(definition.0, local);
                 }
                 Work::Return(id) => {
-                    let value = if let Some((source, def)) =
-                        implicit_move(self.hir, self.resolved, self.checked, id)
-                    {
-                        let origin = *self
-                            .declarations
-                            .get(&def.0)
-                            .ok_or(LoweringError::InvalidAnalysis)?;
-                        let result = self.temporary(Type::String, source);
-                        self.assign(result, Rvalue::Take(Place(origin)), source)?;
-                        Operand::Place(result)
-                    } else {
-                        match self.hir.nodes()[id.0].children.first() {
-                            Some(&child) => self.value(child)?,
-                            None => Operand::Constant(Constant::Unit),
-                        }
+                    let value = match self.hir.nodes()[id.0].children.first() {
+                        Some(&child) => self.value(child)?,
+                        None => Operand::Constant(Constant::Unit),
                     };
                     self.end(TerminatorKind::Return(value), id)?;
                 }

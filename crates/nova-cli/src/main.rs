@@ -248,7 +248,7 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
             &sources,
             source.span,
             1102,
-            "native Array execution requires Copy elements".into(),
+            "Array element type is unsupported in native execution".into(),
             diagnostic_format,
         );
     }

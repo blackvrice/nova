@@ -1,6 +1,5 @@
 //! P03 private runtime, compiled with panic=abort and linked to the emitted object.
 //! C symbols are internal compiler/runtime boundaries, not the public Nova FFI ABI.
-use std::cell::RefCell;
 use std::io::{self, Write};
 
 #[repr(C)]
@@ -8,8 +7,18 @@ use std::io::{self, Write};
 pub struct NovaString {
     ptr: *const u8,
     len: u64,
+    owner: *mut StringAllocation,
 }
-thread_local! {static STRINGS:RefCell<Vec<Vec<u8>>>=const{RefCell::new(Vec::new())};}
+
+struct StringAllocation {
+    references: std::cell::Cell<usize>,
+    bytes: Vec<u8>,
+}
+
+#[cfg(test)]
+thread_local! {
+    static LIVE_STRINGS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 fn fatal(reason: &str, file: u32, start: u32, end: u32) -> ! {
     let _ = writeln!(
         io::stderr().lock(),
@@ -320,23 +329,92 @@ fn allocate(length: usize, file: u32, start: u32, end: u32) -> Vec<u8> {
     }
     value
 }
-fn retain(value: Vec<u8>, file: u32, start: u32, end: u32) -> NovaString {
-    let string = NovaString {
-        ptr: value.as_ptr(),
-        len: value.len() as u64,
-    };
-    STRINGS.with(|arena| {
-        let mut arena = arena.borrow_mut();
-        if arena.try_reserve(1).is_err() {
-            fatal("String arena allocation failed", file, start, end)
+fn own_string(value: Vec<u8>, file: u32, start: u32, end: u32) -> NovaString {
+    if value.is_empty() {
+        return NovaString {
+            ptr: std::ptr::null(),
+            len: 0,
+            owner: std::ptr::null_mut(),
+        };
+    }
+    let layout = std::alloc::Layout::new::<StringAllocation>();
+    let owner = unsafe { std::alloc::alloc(layout) }.cast::<StringAllocation>();
+    if owner.is_null() {
+        fatal("String allocation failed", file, start, end);
+    }
+    #[cfg(test)]
+    LIVE_STRINGS.with(|live| live.set(live.get() + 1));
+    unsafe {
+        owner.write(StringAllocation {
+            references: std::cell::Cell::new(1),
+            bytes: value,
+        });
+        let bytes = &(*owner).bytes;
+        NovaString {
+            ptr: bytes.as_ptr(),
+            len: bytes.len() as u64,
+            owner,
         }
-        arena.push(value);
-    });
-    string
+    }
+}
+
+/// Safety: a non-null owner points to a live string allocation.
+#[no_mangle]
+pub unsafe extern "C" fn nova_string_retain(owner: *mut u8) {
+    if let Some(owner) = unsafe { owner.cast::<StringAllocation>().as_ref() } {
+        let references = owner
+            .references
+            .get()
+            .checked_add(1)
+            .unwrap_or_else(|| std::process::abort());
+        owner.references.set(references);
+    }
+}
+
+/// Safety: a non-null owner represents a live reference the caller relinquishes.
+#[no_mangle]
+pub unsafe extern "C" fn nova_string_release(owner: *mut u8) {
+    let owner = owner.cast::<StringAllocation>();
+    if let Some(allocation) = unsafe { owner.as_ref() } {
+        let references = allocation.references.get();
+        if references == 1 {
+            unsafe {
+                std::ptr::drop_in_place(owner);
+                std::alloc::dealloc(owner.cast(), std::alloc::Layout::new::<StringAllocation>());
+            }
+            #[cfg(test)]
+            LIVE_STRINGS.with(|live| live.set(live.get() - 1));
+        } else {
+            allocation.references.set(references - 1);
+        }
+    }
+}
+
+/// Safety: slot points to an initialized NovaString with a live owner or a null owner.
+#[no_mangle]
+pub unsafe extern "C" fn nova_string_element_retain(slot: *mut u8) {
+    unsafe { nova_string_retain((*slot.cast::<NovaString>()).owner.cast()) };
+}
+
+/// Safety: slot contains a NovaString whose reference the caller relinquishes.
+#[no_mangle]
+pub unsafe extern "C" fn nova_string_element_release(slot: *mut u8) {
+    unsafe { nova_string_release((*slot.cast::<NovaString>()).owner.cast()) };
 }
 #[no_mangle]
 pub unsafe extern "C" fn nova_print(ptr: *const u8, len: u64, file: u32, start: u32, end: u32) {
-    let value = unsafe { bytes(NovaString { ptr, len }, file, start, end) };
+    let value = unsafe {
+        bytes(
+            NovaString {
+                ptr,
+                len,
+                owner: std::ptr::null_mut(),
+            },
+            file,
+            start,
+            end,
+        )
+    };
     let mut output = io::stdout().lock();
     if output
         .write_all(value)
@@ -372,7 +450,7 @@ pub unsafe extern "C" fn nova_format_int(
     }
     let mut text = allocate(buffer.len() - position, file, start, end);
     text.extend_from_slice(&buffer[position..]);
-    let result = retain(text, file, start, end);
+    let result = own_string(text, file, start, end);
     unsafe { out.write(result) }
 }
 fn format_wide(mut magnitude: u64, negative: bool, file: u32, start: u32, end: u32) -> NovaString {
@@ -392,7 +470,7 @@ fn format_wide(mut magnitude: u64, negative: bool, file: u32, start: u32, end: u
     }
     let mut text = allocate(buffer.len() - position, file, start, end);
     text.extend_from_slice(&buffer[position..]);
-    retain(text, file, start, end)
+    own_string(text, file, start, end)
 }
 /// Safety: out points to writable NovaString storage owned by generated code.
 #[no_mangle]
@@ -409,7 +487,7 @@ pub unsafe extern "C" fn nova_format_char(
     let encoded = scalar.encode_utf8(&mut buffer).as_bytes();
     let mut text = allocate(encoded.len(), file, start, end);
     text.extend_from_slice(encoded);
-    unsafe { out.write(retain(text, file, start, end)) }
+    unsafe { out.write(own_string(text, file, start, end)) }
 }
 #[no_mangle]
 pub unsafe extern "C" fn nova_format_i64(
@@ -446,6 +524,7 @@ pub unsafe extern "C" fn nova_format_bool(out: *mut NovaString, value: i32) {
         out.write(NovaString {
             ptr: text.as_ptr(),
             len: text.len() as u64,
+            owner: std::ptr::null_mut(),
         })
     }
 }
@@ -473,7 +552,7 @@ fn float_text(
         fatal("String allocation failed", file, start, end);
     }
     decimal_even_tie(&mut text.0, bits, width, file, start, end);
-    retain(text.0, file, start, end)
+    own_string(text.0, file, start, end)
 }
 // Rust's shortest Display candidate rounds decimal ties upward. P09 requires
 // the even decimal coefficient. Detect exact midpoint equality with integers:
@@ -648,6 +727,8 @@ pub fn initialize_float_environment() {
     #[cfg(not(target_arch = "x86_64"))]
     fatal("unsupported float host", 0, 0, 0);
 }
+/// Safety: each part transfers one reference to a live string to this call. The
+/// writable output slot is disjoint from the parts.
 #[no_mangle]
 pub unsafe extern "C" fn nova_concat(
     out: *mut NovaString,
@@ -677,7 +758,10 @@ pub unsafe extern "C" fn nova_concat(
     for &part in parts {
         text.extend_from_slice(unsafe { bytes(part, file, start, end) });
     }
-    let result = retain(text, file, start, end);
+    let result = own_string(text, file, start, end);
+    for part in parts.iter().rev() {
+        unsafe { nova_string_release(part.owner.cast()) };
+    }
     unsafe { out.write(result) }
 }
 extern "C" {
@@ -687,12 +771,31 @@ fn main() {
     initialize_float_environment();
     // Link-time bridge is generated only after checking main() -> Unit.
     unsafe { nova_stage_a_entry() };
-    STRINGS.with(|arena| arena.borrow_mut().clear());
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::RefCell;
+
+    #[test]
+    fn interpolation_releases_its_parts_and_preserves_a_retained_alias() {
+        let left = own_string(b"left".to_vec(), 0, 0, 0);
+        let right = own_string(b"right".to_vec(), 0, 0, 0);
+        let mut out = std::mem::MaybeUninit::<NovaString>::uninit();
+        unsafe {
+            nova_string_retain(left.owner.cast());
+            nova_concat(out.as_mut_ptr(), [left, right].as_ptr(), 2, 0, 0, 0);
+            let result = out.assume_init();
+            assert_eq!(bytes(result, 0, 0, 0), b"leftright");
+            assert_eq!(bytes(left, 0, 0, 0), b"left");
+            assert_eq!(LIVE_STRINGS.get(), 2);
+            nova_string_release(result.owner.cast());
+            nova_string_release(left.owner.cast());
+        }
+        assert_eq!(LIVE_STRINGS.get(), 0);
+    }
+
     thread_local! {
         static SLOT_EVENTS: RefCell<Vec<(bool, u64)>> = const { RefCell::new(Vec::new()) };
     }
@@ -806,11 +909,12 @@ mod tests {
                 } else {
                     nova_format_f64(out.as_mut_ptr(), bits, 0, 1, 2);
                 }
-                let value = bytes(out.assume_init(), 0, 1, 2);
+                let out = out.assume_init();
+                let value = bytes(out, 0, 1, 2);
                 assert_eq!(value, row[2].as_bytes(), "{row:?}");
                 assert!(!value.contains(&b'e') && !value.contains(&b'E'));
+                nova_string_release(out.owner.cast());
             }
         }
-        STRINGS.with(|arena| arena.borrow_mut().clear());
     }
 }

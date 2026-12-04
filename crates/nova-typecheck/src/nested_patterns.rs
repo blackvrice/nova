@@ -77,7 +77,7 @@ fn rest_components(
 
 impl Checker<'_> {
     fn is_owned_user_enum(&self, ty: Type) -> bool {
-        matches!(ty, Type::Enum(id) if !self.result.sums.contains_key(&id)) && self.owns_array(ty)
+        matches!(ty, Type::Enum(id) if !self.result.sums.contains_key(&id)) && self.needs_drop(ty)
     }
 
     pub(super) fn is_nested_match(&self, id: HirId) -> bool {
@@ -88,7 +88,7 @@ impl Checker<'_> {
                 ty,
                 Type::Tuple(_) | Type::Unit | Type::Struct(_) | Type::Char
             )
-            || (matches!(ty, Type::Enum(_)) && self.owns_array(ty))
+            || (matches!(ty, Type::Enum(_)) && self.needs_drop(ty))
             || ty.numeric()
         {
             return true;
@@ -149,7 +149,7 @@ impl Checker<'_> {
             let mut component_annotations: Option<Vec<Option<HirId>>> = None;
             let kind = match p.kind {
                 HirKind::Binder { name, .. } => {
-                    if self.owns_array(expected) {
+                    if self.needs_drop(expected) {
                         if restrict_fields {
                             self.report(4103, p.span, "cannot bind an owned field in a product pattern; move the whole owner instead", annotation);
                             valid = false;

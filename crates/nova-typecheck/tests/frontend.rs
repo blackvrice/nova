@@ -752,13 +752,13 @@ fn array_growth_methods_require_valid_arity_and_a_mutable_push_receiver() {
 #[test]
 fn array_update_requires_mutable_target_and_compatible_operands() {
     pass("func f(){var a:Array<uint8>=[1,2];a[[0][0]]=9}");
+    pass("func f(){var a=[\"a\"];a[0]=\"b\"}");
     for (source, expected) in [
         ("func f(){let a=[1];a[0]=2}", "N3004"),
         ("func f(a:Array<int>){a[0]=2}", "N3004"),
         ("func f(){var a=[1];a[false]=2}", "N2101"),
         ("func f(){var a=[1];a[0]=false}", "N2101"),
         ("func f(){var a:Array<uint8>=[1];a[0]=256}", "N2102"),
-        ("func f(){var a=[\"a\"];a[0]=\"b\"}", "N1102"),
     ] {
         assert_eq!(codes(&frontend(source)), [expected], "{source}");
     }
@@ -2085,7 +2085,7 @@ fn p12_nominal_const_copy_fields_context_and_diagnostics() {
     for (source, code) in [
         ("struct A{let x:A}", "N2101"),
         ("struct A{let b:B} struct B{let a:A}", "N2101"),
-        ("struct A{let x:string}", "N1102"),
+        ("struct A{let x:Span<int>}", "N1102"),
         ("struct A{let x:int;var x:int}", "N2002"),
         ("struct int{}", "N2002"),
         ("struct A{let x:Missing}", "N2001"),
@@ -2272,8 +2272,10 @@ fn p12_all_scalar_layouts_and_struct_count_boundary() {
 
 #[test]
 fn p12_documented_negative_fixtures_have_exact_code_and_source_spans() {
+    pass(include_str!(
+        "../../../docs/development-v0.1/struct-proposal-fixtures/string-field.nova"
+    ));
     for (source,code,start,end) in [
-        (include_str!("../../../docs/development-v0.1/struct-proposal-fixtures/string-field.nova"),"N1102",23,29),
         (include_str!("../../../docs/development-v0.1/struct-proposal-fixtures/recursive-field.nova"),"N2101",24,28),
         (include_str!("../../../docs/development-v0.1/struct-proposal-fixtures/immutable-root.nova"),"N3004",52,53),
         (include_str!("../../../docs/development-v0.1/struct-proposal-fixtures/immutable-field.nova"),"N3004",54,55),
@@ -2471,6 +2473,9 @@ fn p13_tuple_layout_has_independent_padding_and_zero_size_oracle() {
 
 #[test]
 fn p13_documented_negative_fixtures_have_exact_codes_and_byte_spans() {
+    pass(include_str!(
+        "../../../docs/development-v0.1/tuple-proposal-fixtures/string-element.nova"
+    ));
     for (source,code,start,end) in [
 (include_str!("../../../docs/development-v0.1/tuple-proposal-fixtures/immutable-root.nova"),"N3004",37,38),
 (include_str!("../../../docs/development-v0.1/tuple-proposal-fixtures/immutable-field.nova"),"N3004",76,80),
@@ -2478,7 +2483,6 @@ fn p13_documented_negative_fixtures_have_exact_codes_and_byte_spans() {
 (include_str!("../../../docs/development-v0.1/tuple-proposal-fixtures/arity-mismatch.nova"),"N2101",38,42),
 (include_str!("../../../docs/development-v0.1/tuple-proposal-fixtures/element-mismatch.nova"),"N2101",43,44),
 (include_str!("../../../docs/development-v0.1/tuple-proposal-fixtures/nominal-element.nova"),"N2101",81,85),
-(include_str!("../../../docs/development-v0.1/tuple-proposal-fixtures/string-element.nova"),"N1102",27,33),
 (include_str!("../../../docs/development-v0.1/tuple-proposal-fixtures/selector-exponent.nova"),"N1102",53,58),
 (include_str!("../../../docs/development-v0.1/tuple-proposal-fixtures/aggregate-interpolation.nova"),"N2101",48,49),
 (include_str!("../../../docs/development-v0.1/tuple-proposal-fixtures/recursive-tuple-field.nova"),"N2101",23,24),
@@ -2490,6 +2494,9 @@ fn p13_documented_negative_fixtures_have_exact_codes_and_byte_spans() {
 
 #[test]
 fn p14_documented_negative_fixtures_preserve_exact_code_and_byte_spans() {
+    pass(include_str!(
+        "../../../docs/development-v0.1/enum-proposal-fixtures/string_payload.nova"
+    ));
     for (source, code, start, end) in [
         (
             include_str!(
@@ -2558,14 +2565,6 @@ fn p14_documented_negative_fixtures_preserve_exact_code_and_byte_spans() {
             "N2001",
             109,
             110,
-        ),
-        (
-            include_str!(
-                "../../../docs/development-v0.1/enum-proposal-fixtures/string_payload.nova"
-            ),
-            "N1102",
-            46,
-            52,
         ),
         (
             include_str!(
@@ -2813,6 +2812,9 @@ fn p14_module_alias_identity_visibility_and_unused_cross_file_cycles() {
 
 #[test]
 fn p15_proposal_failures_have_exact_utf8_byte_spans() {
+    pass(include_str!(
+        "../../../docs/development-v0.1/option-result-proposal-fixtures/string_payload.nova"
+    ));
     for (source, code, start, end) in [
         (include_str!("../../../docs/development-v0.1/option-result-proposal-fixtures/untyped_none.nova"), "N2103", 37, 41),
         (include_str!("../../../docs/development-v0.1/option-result-proposal-fixtures/untyped_result.nova"), "N2103", 37, 55),
@@ -2825,7 +2827,6 @@ fn p15_proposal_failures_have_exact_utf8_byte_spans() {
         (include_str!("../../../docs/development-v0.1/option-result-proposal-fixtures/missing_result.nova"), "N3101", 46, 51),
         (include_str!("../../../docs/development-v0.1/option-result-proposal-fixtures/wrong_family.nova"), "N2101", 54, 66),
         (include_str!("../../../docs/development-v0.1/option-result-proposal-fixtures/wrong_error_type.nova"), "N2101", 68, 73),
-        (include_str!("../../../docs/development-v0.1/option-result-proposal-fixtures/string_payload.nova"), "N1102", 35, 41),
         (include_str!("../../../docs/development-v0.1/option-result-proposal-fixtures/generic_arity.nova"), "N2101", 28, 44),
         (include_str!("../../../docs/development-v0.1/option-result-proposal-fixtures/unknown_variant.nova"), "N2001", 50, 57),
         (include_str!("../../../docs/development-v0.1/option-result-proposal-fixtures/immutable_binder.nova"), "N3004", 60, 61),
@@ -3043,9 +3044,8 @@ fn p15_mixed_cycles_depth_occurrence_and_first_origin_are_bounded() {
     assert!(matches!(hir.nodes()[at.0].kind, HirKind::Call));
     assert_eq!(hir.nodes()[at.0].span.start(), 19);
     for source in [
-        "func f(x:Option<string>){}",
-        "func f(x:Result<int,string>){}",
-        "func f(){let x=Option::Some(\"text\")}",
+        "func f(x:Option<Span<int>>){}",
+        "func f(x:Result<int,Span<int>>){}",
         "func f(){let x=Option<int>::Some(1)}",
     ] {
         assert!(
@@ -3840,14 +3840,6 @@ fn p21_alias_fixture_exact_diagnostics_and_cycle_cascade_suppression() {
         ),
         (
             include_str!(
-                "../../../docs/development-v0.1/alias-proposal-fixtures/string_payload.nova"
-            ),
-            "N1102",
-            64,
-            68,
-        ),
-        (
-            include_str!(
                 "../../../docs/development-v0.1/alias-proposal-fixtures/layout_cycle.nova"
             ),
             "N2101",
@@ -4030,11 +4022,10 @@ fn p21_alias_1024_1025_small_stack_and_expansion_limits() {
         "{:?}",
         f.diagnostics()
     );
-    let f = frontend("type Text=string;struct S{let s:Text}");
-    assert!(f
-        .diagnostics()
-        .iter()
-        .any(|d| d.code.to_string() == "N1102"));
+    pass("type Text=string;struct S{let s:Text}");
+    pass(include_str!(
+        "../../../docs/development-v0.1/alias-proposal-fixtures/string_payload.nova"
+    ));
 }
 
 #[test]

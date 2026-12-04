@@ -245,7 +245,7 @@ pub fn validate(module: &Module) -> Vec<ValidationError> {
         } else if body
             .locals
             .iter()
-            .any(|local| module.owns_array(local.ty) || local.ty.span_element().is_some())
+            .any(|local| module.needs_drop(local.ty) || local.ty.span_element().is_some())
         {
             validator.report(Violation::InvalidBody);
         }
@@ -618,7 +618,7 @@ impl Validator<'_> {
             _ => None,
         }
         .filter(|ty| {
-            nova_types::is_copy_value(*ty, &self.module.structs) || self.module.owns_array(*ty)
+            nova_types::is_copy_value(*ty, &self.module.structs) || self.module.needs_drop(*ty)
         });
         if element.is_none() {
             self.report(Violation::InvalidType);
@@ -760,7 +760,7 @@ impl Validator<'_> {
                 };
                 if !element.is_some_and(|element| {
                     (nova_types::is_copy_value(element, &self.module.structs)
-                        || self.module.owns_array(element))
+                        || self.module.needs_drop(element))
                         && self.module.sums.get(option).is_some_and(|key| {
                             key.family == nova_types::SumFamily::Option
                                 && key.arguments == [element]
@@ -785,7 +785,7 @@ impl Validator<'_> {
                     nova_types::SumFamily::Result
                 };
                 if !matches!(ty, Some(Type::Enum(id)) if self.module.sums.get(&id)
-                    .is_some_and(|key| key.family == family) && self.module.owns_array(Type::Enum(id)))
+                    .is_some_and(|key| key.family == family) && self.module.needs_drop(Type::Enum(id)))
                 {
                     self.report(Violation::InvalidType);
                 }
@@ -793,7 +793,7 @@ impl Validator<'_> {
             }
             Rvalue::DropProduct(place) => {
                 let ty = self.place_type(body, *place);
-                if !matches!(ty, Some(t @ (Type::Struct(_) | Type::Tuple(_))) if self.module.owns_array(t))
+                if !matches!(ty, Some(t @ (Type::Struct(_) | Type::Tuple(_))) if self.module.needs_drop(t))
                 {
                     self.report(Violation::InvalidType);
                 }
@@ -801,15 +801,22 @@ impl Validator<'_> {
             }
             Rvalue::DropEnum(place) => {
                 let ty = self.place_type(body, *place);
-                if !matches!(ty, Some(t @ Type::Enum(id)) if !self.module.sums.contains_key(&id) && self.module.owns_array(t))
+                if !matches!(ty, Some(t @ Type::Enum(id)) if !self.module.sums.contains_key(&id) && self.module.needs_drop(t))
                 {
+                    self.report(Violation::InvalidType);
+                }
+                ty
+            }
+            Rvalue::DropString(place) => {
+                let ty = self.place_type(body, *place);
+                if ty != Some(Type::String) {
                     self.report(Violation::InvalidType);
                 }
                 ty
             }
             Rvalue::Take(source) => {
                 let ty = self.place_type(body, *source);
-                if !ty.is_some_and(|ty| ty == Type::String || self.module.owns_array(ty)) {
+                if !ty.is_some_and(|ty| self.module.needs_drop(ty)) {
                     self.report(Violation::InvalidType);
                 }
                 ty
@@ -822,7 +829,7 @@ impl Validator<'_> {
                 }
                 .filter(|ty| {
                     nova_types::is_copy_value(*ty, &self.module.structs)
-                        || self.module.owns_array(*ty)
+                        || self.module.needs_drop(*ty)
                 });
                 if element.is_none() {
                     self.report(Violation::InvalidType);
@@ -2026,7 +2033,8 @@ impl Validator<'_> {
                     | Rvalue::DropOption(_)
                     | Rvalue::DropResult(_)
                     | Rvalue::DropProduct(_)
-                    | Rvalue::DropEnum(_) => {}
+                    | Rvalue::DropEnum(_)
+                    | Rvalue::DropString(_) => {}
                     Rvalue::Take(source) => {
                         read(self, &state, &Operand::Place(*source), before);
                         clear(&mut state, source.0);
@@ -2087,7 +2095,8 @@ fn dropped_owner(value: &Rvalue) -> Option<Place> {
         | Rvalue::DropOption(place)
         | Rvalue::DropResult(place)
         | Rvalue::DropProduct(place)
-        | Rvalue::DropEnum(place) => Some(*place),
+        | Rvalue::DropEnum(place)
+        | Rvalue::DropString(place) => Some(*place),
         _ => None,
     }
 }
@@ -2112,7 +2121,7 @@ fn stored_owners<'a>(
         };
         body.locals
             .get(place.0 .0)
-            .filter(|local| module.owns_array(local.ty))
+            .filter(|local| module.needs_drop(local.ty))
             .map(|_| *place)
     })
 }

@@ -30,9 +30,9 @@ pub struct StructShape {
 }
 pub type StructRegistry = BTreeMap<StructId, StructShape>;
 
-pub fn owns_array(ty: Type, types: &StructRegistry) -> bool {
+pub fn needs_drop(ty: Type, types: &StructRegistry) -> bool {
     let Some(root) = ty.aggregate() else {
-        return matches!(ty, Type::Array(_));
+        return matches!(ty, Type::Array(_) | Type::String);
     };
     let mut pending = vec![root];
     let mut visited = std::collections::BTreeSet::new();
@@ -42,7 +42,7 @@ pub fn owns_array(ty: Type, types: &StructRegistry) -> bool {
         }
         if let Some(shape) = types.get(&id) {
             for field in &shape.fields {
-                if matches!(field.ty, Type::Array(_)) {
+                if matches!(field.ty, Type::Array(_) | Type::String) {
                     return true;
                 }
                 pending.extend(field.ty.aggregate());
@@ -120,8 +120,8 @@ pub fn layout(fields: &[StructField], types: &StructRegistry) -> Result<StructLa
             Type::Bool => (1, 1, 0, 0),
             Type::Char | Type::Float32 => (4, 4, 0, 0),
             Type::Float64 => (8, 8, 0, 0),
-            // The private x64 Array ABI stores a handle, length and capacity.
-            Type::Array(_) => (24, 8, 0, 0),
+            // Both private x64 layouts contain three 8-byte fields.
+            Type::Array(_) | Type::String => (24, 8, 0, 0),
             t if t.integer().is_some() => {
                 let n = t.integer().ok_or(index)?.bits() as usize / 8;
                 (n, n, 0, 0)

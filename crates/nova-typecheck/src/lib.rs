@@ -791,13 +791,11 @@ impl Checker<'_> {
                         ..
                     } = self.module.nodes()[id.0].kind
                     {
-                        if !matches!(self.ty(ty), Type::String | Type::Array(_) | Type::Error)
-                            && !self.owns_array(self.ty(ty))
-                        {
+                        if self.ty(ty) != Type::Error && !self.needs_drop(self.ty(ty)) {
                             self.report(
                                 2101,
                                 keyword,
-                                "take parameter requires String, Array, Option or Result with an array payload, or a structure or tuple that owns arrays",
+                                "take parameter requires a type that owns strings or arrays",
                                 None,
                             );
                         }
@@ -1678,7 +1676,7 @@ impl Checker<'_> {
                         && !self.resolved.definitions[def.0].constant);
                 if ty == Type::Error || self.check_read_owned_move(target, false) {
                     self.set(id, Type::Error);
-                } else if local && (ty == Type::String || self.owns_array(ty)) {
+                } else if local && self.needs_drop(ty) {
                     self.set(id, ty);
                 } else {
                     let mut owner = target;

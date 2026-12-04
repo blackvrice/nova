@@ -1,7 +1,7 @@
 //! P02 Stage A semantic types. No LLVM or target host type dependency.
 mod aggregate;
 pub use aggregate::{
-    is_copy_value, layout as struct_layout, owns_array, span_pair_element, FieldId, StructField,
+    is_copy_value, layout as struct_layout, needs_drop, span_pair_element, FieldId, StructField,
     StructId, StructLayout, StructRegistry, StructShape,
 };
 mod enumeration;

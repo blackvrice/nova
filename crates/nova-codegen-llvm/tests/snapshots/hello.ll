@@ -1,7 +1,10 @@
 ; Nova Stage A / P03 / LLVM 21.1.8
 source_filename = "nova-stage-a"
 target triple = "x86_64-pc-windows-msvc"
-%String = type { ptr, i64 }
+%String = type { ptr, i64, ptr }
+declare void @nova_string_retain(ptr)
+declare void @nova_string_element_retain(ptr)
+declare void @nova_string_element_release(ptr)
 declare void @nova_panic(i32, i32, i32, i32) noreturn
 declare void @nova_print(ptr, i64, i32, i32, i32)
 declare void @nova_format_int(ptr, i32, i32, i32, i32)
@@ -16,8 +19,8 @@ entry:
   br label %bb0
 bb0:
   ; hir 2 file 0 bytes 12..32 origin Source(AstNodeId(2))
-  %v0 = extractvalue %String { ptr @nova_str_0, i64 11 }, 0
-  %v1 = extractvalue %String { ptr @nova_str_0, i64 11 }, 1
+  %v0 = extractvalue %String { ptr @nova_str_0, i64 11, ptr null }, 0
+  %v1 = extractvalue %String { ptr @nova_str_0, i64 11, ptr null }, 1
   call void @nova_print(ptr %v0, i64 %v1, i32 0, i32 12, i32 32)
   store {} zeroinitializer, ptr %p0
   br label %bb1
