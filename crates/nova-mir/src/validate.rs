@@ -104,6 +104,27 @@ pub fn validate(module: &Module) -> Vec<ValidationError> {
     if module.callees != module.callee_provenance {
         validator.report(Violation::InvalidCallee);
     }
+    for (&id, shape) in &module.structs {
+        let destructor = module.destructor(id);
+        if shape.user_drop != destructor.is_some()
+            || destructor.is_some_and(|callee| {
+                !module.callees.get(callee.0).is_some_and(|signature| {
+                    signature.parameters == [Type::Struct(id)]
+                        && signature.change_parameters == [0]
+                        && signature.return_type == Type::Unit
+                })
+            })
+        {
+            validator.report(Violation::InvalidCallee);
+        }
+    }
+    if module
+        .array_elements
+        .values()
+        .any(|&element| module.has_user_drop(element))
+    {
+        validator.report(Violation::InvalidType);
+    }
     let body_ids = module
         .bodies
         .iter()
@@ -276,7 +297,7 @@ pub fn validate(module: &Module) -> Vec<ValidationError> {
                 if let Rvalue::Update(Operand::Place(root), _, _)
                 | Rvalue::ArrayUpdate(root, _, _)
                 | Rvalue::ArrayUpdatePath(root, _, _)
-                | Rvalue::UpdateIndexedPlace(root, _, _)
+                | Rvalue::UpdatePlace(root, _, _)
                 | Rvalue::ArrayPush(root, _)
                 | Rvalue::ArrayReserve(root, _) = value
                 {
@@ -500,6 +521,14 @@ impl Validator<'_> {
             self.report(Violation::InvalidCallee);
             return;
         };
+        if self
+            .module
+            .destructors
+            .values()
+            .any(|&destructor| destructor == callee)
+        {
+            self.report(Violation::InvalidCallee);
+        }
         self.same_type(Some(signature.return_type), destination_type);
         if arguments.len() != signature.parameters.len() {
             self.report(Violation::InvalidArguments);
@@ -745,10 +774,12 @@ impl Validator<'_> {
                 self.same_type(element, actual);
                 receiver
             }
-            Rvalue::UpdateIndexedPlace(place, path, value) => {
+            Rvalue::UpdatePlace(place, path, value) => {
                 let root = self.place_type(body, *place);
                 let (leaf, indices) = self.projected_place_type(body, root, path);
-                if indices == 0 || indices == path.len() {
+                if indices == path.len()
+                    || (indices == 0 && !root.is_some_and(|ty| self.module.has_user_drop(ty)))
+                {
                     self.report(Violation::InvalidArguments);
                 }
                 let actual = self.operand_type(body, value);
@@ -2088,15 +2119,14 @@ impl Validator<'_> {
                         }
                         read(self, &state, value, before);
                     }
-                    Rvalue::UpdateIndexedPlace(root, path, _)
-                    | Rvalue::BorrowChange(root, path) => {
+                    Rvalue::UpdatePlace(root, path, _) | Rvalue::BorrowChange(root, path) => {
                         read(self, &state, &Operand::Place(*root), before);
                         for step in path {
                             if let PlaceProjection::Index(index, _) = step {
                                 read(self, &state, index, before);
                             }
                         }
-                        if let Rvalue::UpdateIndexedPlace(_, _, replacement) = value {
+                        if let Rvalue::UpdatePlace(_, _, replacement) = value {
                             read(self, &state, replacement, before);
                         }
                     }
@@ -2207,7 +2237,7 @@ fn stored_owners<'a>(
         Rvalue::ArrayPush(_, value)
         | Rvalue::ArrayUpdate(_, _, value)
         | Rvalue::ArrayUpdatePath(_, _, value)
-        | Rvalue::UpdateIndexedPlace(_, _, value) => std::slice::from_ref(value),
+        | Rvalue::UpdatePlace(_, _, value) => std::slice::from_ref(value),
         _ => &[],
     };
     operands.iter().filter_map(move |operand| {

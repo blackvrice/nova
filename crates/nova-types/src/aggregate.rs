@@ -27,6 +27,7 @@ pub struct StructShape {
     pub name: String,
     pub fields: Vec<StructField>,
     pub layout: Option<StructLayout>,
+    pub user_drop: bool,
 }
 pub type StructRegistry = BTreeMap<StructId, StructShape>;
 
@@ -41,11 +42,30 @@ pub fn needs_drop(ty: Type, types: &StructRegistry) -> bool {
             continue;
         }
         if let Some(shape) = types.get(&id) {
+            if shape.user_drop {
+                return true;
+            }
             for field in &shape.fields {
                 if matches!(field.ty, Type::Array(_) | Type::String) {
                     return true;
                 }
                 pending.extend(field.ty.aggregate());
+            }
+        }
+    }
+    false
+}
+
+pub fn has_user_drop(ty: Type, types: &StructRegistry) -> bool {
+    let mut pending = ty.aggregate().into_iter().collect::<Vec<_>>();
+    let mut visited = std::collections::BTreeSet::new();
+    while let Some(id) = pending.pop() {
+        if visited.insert(id) {
+            if let Some(shape) = types.get(&id) {
+                if shape.user_drop {
+                    return true;
+                }
+                pending.extend(shape.fields.iter().filter_map(|field| field.ty.aggregate()));
             }
         }
     }
@@ -75,6 +95,9 @@ pub fn is_copy_value(ty: Type, types: &StructRegistry) -> bool {
         let Some(shape) = types.get(&id) else {
             return false;
         };
+        if shape.user_drop {
+            return false;
+        }
         for field in &shape.fields {
             if let Some(id) = field.ty.aggregate() {
                 pending.push(id);
@@ -84,6 +107,24 @@ pub fn is_copy_value(ty: Type, types: &StructRegistry) -> bool {
         }
     }
     true
+}
+
+impl StructShape {
+    pub fn compute_layout(&self, types: &StructRegistry) -> Result<StructLayout, usize> {
+        if !self.user_drop {
+            return layout(&self.fields, types);
+        }
+        // The trailing flag distinguishes a live owner from an empty slot or read snapshot.
+        let mut storage = self.fields.clone();
+        storage.push(StructField {
+            name: String::new(),
+            ty: Type::Bool,
+            mutable: false,
+        });
+        let mut result = layout(&storage, types)?;
+        result.offsets.pop();
+        Ok(result)
+    }
 }
 /// Acyclic dependency order is established by the checker. Returns the field
 /// causing an invalid dependency or a resource limit; never unchecked arithmetic.

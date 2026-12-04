@@ -150,6 +150,10 @@ impl Checker<'_> {
                     name: self.module.symbol(name).expect("struct symbol").into(),
                     fields,
                     layout: None,
+                    user_drop: node
+                        .children
+                        .iter()
+                        .any(|&member| self.module.is_destructor(member)),
                 },
             );
             self.result.field_sources.insert(sid, sources);
@@ -196,7 +200,7 @@ impl Checker<'_> {
                         {
                             nova_types::enum_layout(enumeration, &self.result.structs)
                         } else {
-                            struct_layout(fields, &self.result.structs)
+                            self.result.structs[&sid].compute_layout(&self.result.structs)
                         };
                         match computed {
                             Ok(layout) => {
@@ -396,6 +400,7 @@ impl Checker<'_> {
                 name: format!("tuple#{}", sid.0),
                 fields,
                 layout,
+                user_drop: false,
             },
         );
         Type::Tuple(sid)
@@ -581,6 +586,15 @@ impl Checker<'_> {
         self.set(id, ty);
     }
     pub(super) fn assignment_target(&mut self, mut id: HirId) -> bool {
+        if self.is_destructor_self(id) {
+            self.report(
+                4201,
+                self.module.nodes()[id.0].span,
+                "cannot replace self while its drop block is running",
+                None,
+            );
+            return false;
+        }
         let target = id;
         let mut path = vec![];
         loop {

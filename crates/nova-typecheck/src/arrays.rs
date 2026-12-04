@@ -32,6 +32,28 @@ impl ArrayMethod {
 }
 
 impl Checker<'_> {
+    pub(super) fn check_drop_array_elements(&mut self) {
+        if !self.result.structs.values().any(|shape| shape.user_drop) {
+            return;
+        }
+        let mut checked = std::collections::BTreeSet::new();
+        for index in 0..self.result.type_table.len() {
+            let Type::Array(element) = self.ty(self.result.type_table[index]) else {
+                continue;
+            };
+            if checked.insert(element)
+                && nova_types::has_user_drop(self.ty(element), &self.result.structs)
+            {
+                self.report(
+                    1102,
+                    self.module.nodes()[index].span,
+                    "array elements with a user-defined drop block are unsupported",
+                    None,
+                );
+            }
+        }
+    }
+
     pub(super) fn array_method_projection(
         &mut self,
         id: HirId,

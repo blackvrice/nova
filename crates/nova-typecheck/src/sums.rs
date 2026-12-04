@@ -224,6 +224,7 @@ impl Checker<'_> {
                 name,
                 fields,
                 layout,
+                user_drop: false,
             },
         );
         self.result.field_sources.insert(StructId(eid.0), sources);

@@ -17,6 +17,7 @@ fn malformed_child_layout_is_rejected_without_arithmetic_panics() {
             StructShape {
                 name: "bad".into(),
                 fields: vec![],
+                user_drop: false,
                 layout: Some(StructLayout {
                     size,
                     align,

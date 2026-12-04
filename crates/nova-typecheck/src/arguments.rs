@@ -382,6 +382,13 @@ impl Checker<'_> {
         }
     }
 
+    pub(super) fn is_destructor_self(&self, target: HirId) -> bool {
+        let target = self.module.ungroup(target);
+        matches!(self.resolved.references[target.0], Some(Resolution::Definition(definition))
+            if matches!(self.resolved.definitions[definition.0].kind, DefinitionKind::Parameter(parameter)
+                if matches!(self.module.nodes()[parameter.0].kind, HirKind::Receiver { destructor: true, .. })))
+    }
+
     pub(super) fn allow_change_argument(
         &mut self,
         argument: HirId,

@@ -1132,6 +1132,59 @@ func main(){
 
 #[test]
 #[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn user_drop_runs_once_in_ownership_and_reverse_field_order() {
+    let source = r#"
+struct Leaf{var n:int;drop{print("leaf{self.n}")}}
+struct Empty{drop{print("empty")}}
+struct Parent{
+    var first:Leaf
+    var second:Leaf
+    drop{print("parent");self.first.n=9}
+}
+enum Wrapped{Nothing;Held(Leaf)}
+func read(value:Parent)->int{return value.first.n}
+func pass(take value:Parent)->Parent{return value}
+func fail()->Result<int,int>{return Result::Error(0)}
+func unwind()->Result<int,int>{let value=Leaf(5);let unused=try fail();return Result::Success(0)}
+func early(){let value=Leaf(4);return}
+func main(){
+    var value=Parent(second:Leaf(2),first:Leaf(1))
+    let before=read(value)
+    print("before{before}")
+    value.second=Leaf(3)
+    let moved=pass(take value)
+    print("after{moved.second.n}")
+    early()
+    let result=unwind()
+    if true{let empty=Empty()}
+    var choice=Wrapped::Held(Leaf(6))
+    choice=Wrapped::Nothing
+    if true{let tuple=(Leaf(7),Leaf(8))}
+}
+"#;
+    let recursive = "struct D{drop{let next=D()}}func main(){let value=D()}";
+    for profile in ["debug", "release"] {
+        let result = program_profile(source, profile);
+        assert!(result.status.success(), "{result:?}");
+        assert_eq!(result.stdout, b"before1\nleaf2\nafter3\nleaf4\nleaf5\nempty\nleaf6\nleaf8\nleaf7\nparent\nleaf3\nleaf9\n");
+        assert!(result.stderr.is_empty());
+
+        let result = program_profile(recursive, profile);
+        assert_eq!(result.status.code(), Some(1), "{result:?}");
+        let start = recursive.find("drop").unwrap();
+        let end = recursive.find("}}").unwrap() + 1;
+        let stderr = String::from_utf8(result.stderr).unwrap();
+        assert!(
+            stderr.contains(&format!(
+                "Nova panic: user drop recursion limit exceeded at file#0:{start}..{end}"
+            )),
+            "{stderr}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
 fn integer_range_patterns_run_at_inclusive_bounds() {
     for profile in ["debug", "release"] {
         let result = program_profile(

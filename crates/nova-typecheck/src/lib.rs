@@ -565,6 +565,7 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
         }
     }
     checker.check_span_uses();
+    checker.check_drop_array_elements();
     checker.check_tuple_limit();
     checker.check_sum_limit();
     Ok(checker.result)
@@ -1629,6 +1630,16 @@ impl Checker<'_> {
                     return;
                 }
                 if source == Type::Error {
+                    self.set(id, Type::Error);
+                    return;
+                }
+                if nova_types::has_user_drop(source, &self.result.structs) {
+                    self.report(
+                        1102,
+                        *keyword,
+                        "try cannot extract payloads with a user-defined drop block",
+                        None,
+                    );
                     self.set(id, Type::Error);
                     return;
                 }

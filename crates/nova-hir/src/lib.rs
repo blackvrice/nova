@@ -45,6 +45,7 @@ pub enum HirKind {
         visibility: Visibility,
         take: Option<Span>,
         change: Option<Span>,
+        destructor: bool,
     },
     Parameter {
         name: SymbolId,
@@ -238,6 +239,9 @@ impl HirKind {
             }
             | Self::Receiver {
                 change: Some(_), ..
+            }
+            | Self::Receiver {
+                destructor: true, ..
             } => PassingMode::Change,
             Self::Parameter { take: Some(_), .. } | Self::Receiver { take: Some(_), .. } => {
                 PassingMode::Take
@@ -324,6 +328,17 @@ impl Module {
     }
     pub fn method_owner(&self, id: HirId) -> Option<HirId> {
         self.method_source(id).map(|m| m.owner)
+    }
+    pub fn is_destructor(&self, id: HirId) -> bool {
+        let node = &self.nodes[id.0];
+        matches!(node.kind, HirKind::Function { parameters: 1, .. })
+            && matches!(
+                self.nodes[node.children[0].0].kind,
+                HirKind::Receiver {
+                    destructor: true,
+                    ..
+                }
+            )
     }
     pub fn owner(&self, id: HirId) -> Option<usize> {
         let node = self.node(id)?;
@@ -606,6 +621,36 @@ pub fn lower(
                     })
                     .count()
                     != 1
+            {
+                return Err(LoweringError::MalformedAst);
+            }
+        }
+        if let NodeKind::Destructor { keyword } = node.kind {
+            if !valid_shape(arena, node)
+                || !inside(node.span, keyword)
+                || keyword.start() != node.span.start()
+                || sources.slice(keyword)? != "drop"
+                || !token_boundary(sources.file(keyword.file())?.text(), keyword)
+                || arena
+                    .iter()
+                    .filter(|(_, parent)| {
+                        matches!(parent.kind, NodeKind::Struct { .. })
+                            && parent.children.contains(&id)
+                    })
+                    .count()
+                    != 1
+            {
+                return Err(LoweringError::MalformedAst);
+            }
+            let body = arena
+                .get(node.children[0])
+                .ok_or(LoweringError::MalformedAst)?;
+            if body.span.start() < keyword.end()
+                || body.span.end() != node.span.end()
+                || !type_punctuation(
+                    sources.slice(Span::new(keyword.file(), keyword.end(), body.span.start())?)?,
+                    &[""],
+                )
             {
                 return Err(LoweringError::MalformedAst);
             }
@@ -1461,6 +1506,37 @@ pub fn lower(
                 name_span: name,
             },
             NodeKind::DefaultValue { equals } => HirKind::DefaultValue { equals },
+            NodeKind::Destructor { keyword } => {
+                let receiver = HirId(module.nodes.len());
+                let self_name = intern_symbol("self", &mut module, &mut interned);
+                module.nodes.push(HirNode {
+                    kind: HirKind::Receiver {
+                        name: self_name,
+                        name_span: keyword,
+                        visibility: Visibility::Private,
+                        take: None,
+                        change: None,
+                        destructor: true,
+                    },
+                    span: keyword,
+                    origin: SourceOrigin::Source(id),
+                    children: vec![],
+                });
+                let unit = HirId(module.nodes.len());
+                module.nodes.push(HirNode {
+                    kind: HirKind::UnitType,
+                    span: Span::new(keyword.file(), keyword.end(), keyword.end())?,
+                    origin: SourceOrigin::ImplicitReturn(id),
+                    children: vec![],
+                });
+                children.insert(0, unit);
+                children.insert(0, receiver);
+                HirKind::Function {
+                    name: intern(keyword, &mut module, &mut interned)?,
+                    name_span: keyword,
+                    parameters: 1,
+                }
+            }
             NodeKind::Receiver { name, take, change } => {
                 let visibility = arena
                     .iter()
@@ -1479,6 +1555,7 @@ pub fn lower(
                     visibility,
                     take,
                     change,
+                    destructor: false,
                 }
             }
             NodeKind::Parameter { name, take, change } => HirKind::Parameter {
@@ -2242,9 +2319,13 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
         NodeKind::Struct { .. } => kinds.iter().all(|k| {
             matches!(
                 k,
-                NodeKind::Field { .. } | NodeKind::Method { .. } | NodeKind::Error
+                NodeKind::Field { .. }
+                    | NodeKind::Method { .. }
+                    | NodeKind::Destructor { .. }
+                    | NodeKind::Error
             )
         }),
+        NodeKind::Destructor { .. } => kinds == [NodeKind::Block],
         NodeKind::Field { .. } | NodeKind::TypeAlias { .. } => kinds.len() == 1 && ty(kinds[0]),
         NodeKind::Projection { .. } | NodeKind::TupleProjection { .. } => {
             kinds.len() == 1 && expr(kinds[0])

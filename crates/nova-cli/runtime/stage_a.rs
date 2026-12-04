@@ -26,6 +26,26 @@ fn fatal(reason: &str, file: u32, start: u32, end: u32) -> ! {
     );
     std::process::abort()
 }
+
+thread_local! {
+    static USER_DROP_DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+#[no_mangle]
+pub extern "C" fn nova_drop_enter(file: u32, start: u32, end: u32) {
+    USER_DROP_DEPTH.with(|depth| {
+        if depth.get() >= 64 {
+            fatal("user drop recursion limit exceeded", file, start, end);
+        }
+        depth.set(depth.get() + 1);
+    });
+}
+
+#[no_mangle]
+pub extern "C" fn nova_drop_exit() {
+    USER_DROP_DEPTH.with(|depth| depth.set(depth.get() - 1));
+}
+
 #[no_mangle]
 pub extern "C" fn nova_panic(reason: i32, file: u32, start: u32, end: u32) -> ! {
     fatal(

@@ -78,6 +78,15 @@ cargo test -p nova-cli --offline --test cli method_receiver_modes
 cargo test -p nova-cli --offline --test native method_receiver_modes -- --ignored
 ```
 
+## 사용자 정의 `drop`
+
+구조체의 `drop { ... }`는 소유값이 스코프를 벗어나거나 교체될 때 실행된다. 블록이 끝나면 필드를 선언의 역순으로 정리한다. Windows Debug와 Release에서 이름 인자로 생성한 값, 이동, 읽기 인자, 조기 반환과 `try` 오류 반환, 필드 및 열거형 값 교체, 빈 구조체를 검증한다. 사용자 정리 블록이 64단계를 넘겨 재귀 호출되면 해당 블록의 소스 위치를 보고하고 실행을 중단한다.
+
+```powershell
+cargo test -p nova-cli --offline --test cli user_drop
+cargo test -p nova-cli --offline --test native user_drop -- --ignored
+```
+
 ## Move 원소를 담은 배열
 
 배열이 소유권을 갖는 구조체·튜플·`Option`·`Result`를 담을 수 있다. 리터럴, 인덱스 대입, `push(take value)`로 원소를 옮기고 `pop()`으로 전체 원소를 꺼낸다. 전체 원소를 인덱스로 꺼내려 하면 `N1102`를 보고한다. 복제와 용량 증가를 거친 배열은 활성 페이로드의 소유권을 보존하며, 해제 시 초기화된 원소를 역순으로 정리한다.

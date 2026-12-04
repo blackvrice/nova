@@ -103,6 +103,7 @@ pub fn emit_ir(
             .fields
             .iter()
             .map(|f| ty(f.ty))
+            .chain(shape.user_drop.then_some("i1".into()))
             .collect::<Vec<_>>()
             .join(", ");
         let _ = writeln!(
@@ -118,6 +119,11 @@ pub fn emit_ir(
             matches!(&s.kind, StatementKind::Assign(_, Rvalue::Interpolate(parts)) if parts.iter().any(|p| matches!(p, Operand::Constant(Constant::Integer(_)))))
         });
     emitter.output.push_str("declare void @nova_panic(i32, i32, i32, i32) noreturn\ndeclare void @nova_print(ptr, i64, i32, i32, i32)\ndeclare void @nova_format_int(ptr, i32, i32, i32, i32)\n");
+    if mir.structs.values().any(|shape| shape.user_drop) {
+        emitter.output.push_str(
+            "declare void @nova_drop_enter(i32, i32, i32)\ndeclare void @nova_drop_exit()\n",
+        );
+    }
     if expanded {
         emitter.output.push_str("declare void @nova_format_i64(ptr, i64, i32, i32, i32)\ndeclare void @nova_format_u64(ptr, i64, i32, i32, i32)\n");
     }
@@ -274,7 +280,8 @@ impl Emitter<'_> {
 
     fn owner_functions(&mut self, type_: Type) {
         let llvm = ty(type_);
-        for operation in ["retain", "release"] {
+        let borrowed = self.mir.has_user_drop(type_).then_some("borrow");
+        for operation in ["retain", "release"].into_iter().chain(borrowed) {
             let name = Self::owner_function(type_, operation);
             let _ = writeln!(
                 self.output,
@@ -282,8 +289,44 @@ impl Emitter<'_> {
             );
             match type_ {
                 Type::Struct(id) | Type::Tuple(id) => {
+                    if let Some(destructor) = self.mir.destructor(id) {
+                        if operation != "retain" {
+                            let index = self.mir.structs[&id].fields.len();
+                            let flag = self.instruction(format!(
+                                "getelementptr {llvm}, ptr %slot, i32 0, i32 {index}"
+                            ));
+                            if operation == "release" {
+                                let active = self.instruction(format!("load i1, ptr {flag}"));
+                                self.line(format!(
+                                    "br i1 {active}, label %drop.user, label %drop.fields"
+                                ));
+                                self.output.push_str("drop.user:\n");
+                                self.line(format!("store i1 false, ptr {flag}"));
+                                let source = self
+                                    .mir
+                                    .bodies
+                                    .iter()
+                                    .find(|body| body.callee == destructor)
+                                    .expect("validated destructor body")
+                                    .source;
+                                self.line(format!(
+                                    "call void @nova_drop_enter({})",
+                                    Self::location(source)
+                                ));
+                                self.line(format!(
+                                    "call fastcc void @nova_fn_{}(ptr %slot)",
+                                    destructor.0
+                                ));
+                                self.line("call void @nova_drop_exit()");
+                                self.line("br label %drop.fields");
+                                self.output.push_str("drop.fields:\n");
+                            } else {
+                                self.line(format!("store i1 false, ptr {flag}"));
+                            }
+                        }
+                    }
                     for (index, field) in self.mir.structs[&id].fields.iter().enumerate().rev() {
-                        if self.mir.needs_drop(field.ty) {
+                        if self.adjusted_field(field.ty, operation) {
                             let pointer = self.instruction(format!(
                                 "getelementptr {llvm}, ptr %slot, i32 0, i32 {index}"
                             ));
@@ -300,7 +343,7 @@ impl Emitter<'_> {
                             variant
                                 .fields
                                 .iter()
-                                .any(|field| self.mir.needs_drop(field.ty))
+                                .any(|field| self.adjusted_field(field.ty, operation))
                         })
                         .collect::<Vec<_>>();
                     let tag = self.instruction("load i32, ptr %slot");
@@ -314,7 +357,7 @@ impl Emitter<'_> {
                         let storage = self
                             .instruction(format!("getelementptr {llvm}, ptr %slot, i32 0, i32 1"));
                         for (field_index, field) in variant.fields.iter().enumerate().rev() {
-                            if self.mir.needs_drop(field.ty) {
+                            if self.adjusted_field(field.ty, operation) {
                                 let pointer = self.instruction(format!("getelementptr %nova_variant_{}_{index}, ptr {storage}, i32 0, i32 {field_index}", id.0));
                                 self.adjust_owner_at(field.ty, &pointer, operation);
                             }
@@ -327,6 +370,20 @@ impl Emitter<'_> {
             }
             self.line("ret void");
             self.output.push_str("}\n");
+        }
+    }
+
+    fn adjusted_field(&self, ty: Type, operation: &str) -> bool {
+        if operation == "borrow" {
+            self.mir.has_user_drop(ty)
+        } else {
+            self.mir.needs_drop(ty)
+        }
+    }
+
+    fn mark_read_snapshot(&mut self, ty: Type, local: usize) {
+        if self.mir.has_user_drop(ty) {
+            self.adjust_owner_at(ty, &format!("%p{local}"), "borrow");
         }
     }
 
@@ -1100,6 +1157,9 @@ impl Emitter<'_> {
                     self.retain_owner(signature.parameters[id], &v);
                 }
                 self.line(format!("store {t} {v}, ptr %p{}", parameter.0));
+                if !transferred.contains(&id) {
+                    self.mark_read_snapshot(signature.parameters[id], parameter.0);
+                }
                 continue;
             }
             if self.mir.needs_drop(signature.parameters[id]) && !transferred.contains(&id) {
@@ -1158,6 +1218,13 @@ impl Emitter<'_> {
                                 "insertvalue {} {v}, {} {f}, {index}",
                                 ty(self.mir.aggregate_type(*id)),
                                 ty(t)
+                            ));
+                        }
+                        if self.mir.destructor(*id).is_some() {
+                            v = self.instruction(format!(
+                                "insertvalue {} {v}, i1 true, {}",
+                                ty(self.mir.aggregate_type(*id)),
+                                fields.len()
                             ));
                         }
                         Some((self.mir.aggregate_type(*id), v))
@@ -1257,7 +1324,7 @@ impl Emitter<'_> {
                         self.update_indexed_place(body, *receiver, &path, value);
                         None
                     }
-                    Rvalue::UpdateIndexedPlace(receiver, path, value) => {
+                    Rvalue::UpdatePlace(receiver, path, value) => {
                         self.update_indexed_place(body, *receiver, path, value);
                         None
                     }
@@ -1635,6 +1702,12 @@ impl Emitter<'_> {
                         ty(type_),
                         destination.0
                     ));
+                    if !matches!(
+                        rvalue,
+                        Rvalue::Array(..) | Rvalue::Enum(..) | Rvalue::Aggregate(..)
+                    ) {
+                        self.mark_read_snapshot(type_, destination.0);
+                    }
                 }
             }
             let terminator = block.terminator.as_ref().expect("verified terminator");

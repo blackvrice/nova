@@ -149,7 +149,10 @@ impl Checker<'_> {
             let mut component_annotations: Option<Vec<Option<HirId>>> = None;
             let kind = match p.kind {
                 HirKind::Binder { name, .. } => {
-                    if self.needs_drop(expected) {
+                    if nova_types::has_user_drop(expected, &self.result.structs) {
+                        self.report(4103, p.span, "cannot extract a value with a user-defined drop block through a pattern", annotation);
+                        valid = false;
+                    } else if self.needs_drop(expected) {
                         if restrict_fields {
                             self.report(4103, p.span, "cannot bind an owned field in a product pattern; move the whole owner instead", annotation);
                             valid = false;
@@ -1724,6 +1727,7 @@ mod specialization_tests {
             tuple,
             nova_types::StructShape {
                 name: "tuple".into(),
+                user_drop: false,
                 fields: (0..1024)
                     .map(|i| nova_types::StructField {
                         name: i.to_string(),

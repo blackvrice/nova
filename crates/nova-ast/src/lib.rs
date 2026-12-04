@@ -65,6 +65,9 @@ pub enum NodeKind {
         take: Option<Span>,
         change: Option<Span>,
     },
+    Destructor {
+        keyword: Span,
+    },
     /// One type child.
     Parameter {
         name: Span,

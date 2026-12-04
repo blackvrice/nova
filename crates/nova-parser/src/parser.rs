@@ -809,6 +809,22 @@ impl<'a> Parser<'a> {
                 }
                 _ => Visibility::Internal,
             };
+            if self.kind() == TokenKind::Keyword(Keyword::Drop) {
+                let keyword = self.bump().span;
+                if let Some(span) = visibility_keyword {
+                    self.report(1102, span, "drop blocks cannot have a visibility modifier");
+                }
+                let body = self.block();
+                fields.push(self.node(
+                    NodeKind::Destructor { keyword },
+                    keyword.start(),
+                    vec![body],
+                ));
+                if self.at_end() {
+                    self.bump();
+                }
+                continue;
+            }
             if self.kind() == TokenKind::Keyword(Keyword::Func) {
                 let receiver = self.tokens.get(self.cursor + 3).copied();
                 if self.diagnostics.last().is_some_and(|d| {

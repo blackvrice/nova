@@ -160,8 +160,8 @@ pub enum Rvalue {
     /// Replace an element in the destination array, consuming an Array operand.
     ArrayUpdate(Place, Operand, Operand),
     ArrayUpdatePath(Place, Vec<(Operand, SourceInfo)>, Operand),
-    /// Replace a leaf below at least one field and one array index.
-    UpdateIndexedPlace(Place, Vec<PlaceProjection>, Operand),
+    /// Replace a projected leaf without releasing the surrounding aggregate.
+    UpdatePlace(Place, Vec<PlaceProjection>, Operand),
     /// Materialize a mutable place address for an upcoming call.
     BorrowChange(Place, Vec<PlaceProjection>),
     BorrowArray(Place),
@@ -323,6 +323,7 @@ struct NamedConstructorCertificate {
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Module {
+    destructors: std::collections::BTreeMap<StructId, CalleeId>,
     entry: SourceInfo,
     array_source: Option<SourceInfo>,
     unsupported_array_source: Option<SourceInfo>,
@@ -389,6 +390,14 @@ impl Module {
 
     pub fn needs_drop(&self, ty: Type) -> bool {
         nova_types::needs_drop(ty, &self.structs)
+    }
+
+    pub fn destructor(&self, structure: StructId) -> Option<CalleeId> {
+        self.destructors.get(&structure).copied()
+    }
+
+    pub fn has_user_drop(&self, ty: Type) -> bool {
+        nova_types::has_user_drop(ty, &self.structs)
     }
 
     pub fn array_element(&self, id: nova_types::TypeId) -> Option<Type> {

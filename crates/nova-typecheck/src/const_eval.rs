@@ -68,6 +68,18 @@ pub(crate) fn evaluate(
             });
         }
         let node = &module.nodes()[id.0];
+        if checked
+            .types
+            .get(checked.type_table[id.0])
+            .is_some_and(|ty| nova_types::has_user_drop(ty, &checked.structs))
+        {
+            return Err(Failure {
+                code: 3201,
+                node: id,
+                nodes,
+                message: "values with a user-defined drop block are not constant values",
+            });
+        }
         let allowed = match node.kind {
             HirKind::Integer(_)
             | HirKind::Float(_)

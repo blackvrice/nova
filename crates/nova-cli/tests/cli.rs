@@ -997,9 +997,7 @@ func run(){let a=[1];var b=Fields(values:a,optional:none,id:3);b.values=[4];b.va
     assert!(result.status.success(), "{result:?}");
     let dump = String::from_utf8(result.stdout).unwrap();
     assert!(
-        dump.contains("DropProduct(")
-            && dump.contains("Take(")
-            && dump.contains("UpdateIndexedPlace("),
+        dump.contains("DropProduct(") && dump.contains("Take(") && dump.contains("UpdatePlace("),
         "{dump}"
     );
     let result = invoke(source, "emit-ir");
@@ -1137,6 +1135,47 @@ func main() {
         ("func f(change a:Array<int>){}func g(){var a=[1];let s=a.asReadOnlySpan();f(change a);let n=s[0]}", "N4201"),
         ("func f(change a:string)->string{return a}", "N4202"),
         ("func f(change a:Array<int>){let b=take a}", "N4201"),
+    ] {
+        let result = invoke(source, "check");
+        assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
+        let stderr = String::from_utf8(result.stderr).unwrap();
+        assert!(stderr.contains(code), "{source}: {stderr}");
+    }
+}
+
+#[test]
+fn user_drop_checks_ownership_and_drop_body_restrictions() {
+    let root = directory();
+    let path = root.join("user-drop.nova");
+    let invoke = |source: &str, command| {
+        std::fs::write(&path, source).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg(command)
+            .arg(&path)
+            .args(["--diagnostic-format", "json"])
+            .output()
+            .unwrap()
+    };
+    let result = invoke(
+        "struct D{var n:int;drop{self.n=self.n+1}}func main(){let d=D(1);let owner=d}",
+        "emit-ir",
+    );
+    assert!(result.status.success(), "{result:?}");
+    let ir = String::from_utf8(result.stdout).unwrap();
+    assert!(
+        ir.contains("drop.user:") && ir.contains("call void @nova_drop_enter("),
+        "{ir}"
+    );
+    for (source, code) in [
+        ("struct D{drop{};drop{}}", "N2002"),
+        ("struct D{var n:int;drop{let owner=take self}}", "N4201"),
+        ("struct D{drop{self=D()}}", "N4201"),
+        ("struct D{drop{reinit(change self)}}func reinit(change value:D){value=D()}", "N4201"),
+        ("struct D{var n:int;drop{}}func f(){let original=D(1);let owner=original;let n=original.n}", "N4101"),
+        ("struct D{drop{}}func f(value:D)->D{return value}", "N4202"),
+        ("struct D{drop{}}func f(){let values=[D()]}", "N1102"),
+        ("struct D{drop{}}const value=D()", "N3201"),
+        ("struct D{drop{}}enum E{Full(D)}func f(){let value=E::Full(D());match take value{E::Full(x)=>{}}}", "N4103"),
     ] {
         let result = invoke(source, "check");
         assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");

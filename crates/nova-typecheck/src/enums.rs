@@ -123,6 +123,7 @@ impl Checker<'_> {
                     name: self.module.symbol(name).expect("enum name").into(),
                     fields: flat,
                     layout: None,
+                    user_drop: false,
                 },
             );
             self.result.field_sources.insert(sid, sources);

@@ -275,6 +275,7 @@ pub fn lower(
             .map(|(&d, o)| (d, StructId(o.0)))
             .collect(),
         method_bodies: BTreeMap::new(),
+        destructors: BTreeMap::new(),
         entry_main: None,
         callees: vec![],
         bodies: vec![],
@@ -295,6 +296,12 @@ pub fn lower(
         let mut take_parameters = vec![];
         let mut change_parameters = vec![];
         if let DefinitionKind::Function(function) = definition.kind {
+            if hir.is_destructor(function) {
+                result.destructors.insert(
+                    StructId(resolved.method_owners[&index].0),
+                    CalleeId(result.callees.len()),
+                );
+            }
             for (index, node) in hir.nodes()[function.0].children[..signature.parameters.len()]
                 .iter()
                 .enumerate()
@@ -1093,6 +1100,20 @@ impl Builder<'_> {
             None => Work::Expression(element),
         }
     }
+
+    fn storage_value(&self, value: Operand) -> Rvalue {
+        match value {
+            Operand::Place(place)
+                if nova_types::has_user_drop(
+                    self.body.locals[place.0 .0].ty,
+                    &self.checked.structs,
+                ) =>
+            {
+                Rvalue::Take(place)
+            }
+            _ => Rvalue::Use(value),
+        }
+    }
     fn walk(&mut self, root: HirId) -> Result<(), LoweringError> {
         let mut work = vec![Work::Statement(root)];
         while let Some(task) = work.pop() {
@@ -1150,7 +1171,20 @@ impl Builder<'_> {
                         }
                         HirKind::Return => {
                             work.push(Work::Return(id));
-                            work.extend(node.children.first().copied().map(Work::Expression));
+                            if let Some(&value) = node.children.first() {
+                                let ty = self
+                                    .checked
+                                    .types
+                                    .get(self.checked.type_table[value.0])
+                                    .ok_or(LoweringError::InvalidAnalysis)?;
+                                work.push(
+                                    if nova_types::has_user_drop(ty, &self.checked.structs) {
+                                        self.owner_expression(value)
+                                    } else {
+                                        Work::Expression(value)
+                                    },
+                                );
+                            }
                         }
                         HirKind::Match { .. } => {
                             work.push(Work::Match {
@@ -1778,8 +1812,13 @@ impl Builder<'_> {
                             let snapshot = self.temporary(ty, argument);
                             let value = match operand {
                                 Operand::Place(place)
-                                    if needs_drop(ty, self.checked)
-                                        && mode == PassingMode::Take =>
+                                    if mode == PassingMode::Take
+                                        && needs_drop(ty, self.checked)
+                                        || self.checked.named_constructors[call.0].is_some()
+                                            && nova_types::has_user_drop(
+                                                ty,
+                                                &self.checked.structs,
+                                            ) =>
                                 {
                                     Rvalue::Take(place)
                                 }
@@ -2274,7 +2313,7 @@ impl Builder<'_> {
                         } else {
                             self.value(initializer)?
                         };
-                        self.assign(Place(local), Rvalue::Use(value), id)?;
+                        self.assign(Place(local), self.storage_value(value), id)?;
                     }
                     self.declarations.insert(definition.0, local);
                 }
@@ -2326,8 +2365,13 @@ impl Builder<'_> {
                     }
                     let rhs = self.value(children[1])?;
                     let value = if path.is_empty() {
-                        Rvalue::Use(rhs)
-                    } else if index_count == 0 {
+                        self.storage_value(rhs)
+                    } else if index_count == 0
+                        && !nova_types::has_user_drop(
+                            self.body.locals[root.0 .0].ty,
+                            &self.checked.structs,
+                        )
+                    {
                         let fields = path
                             .into_iter()
                             .filter_map(|step| match step {
@@ -2337,7 +2381,7 @@ impl Builder<'_> {
                             .collect();
                         Rvalue::Update(Operand::Place(root), fields, rhs)
                     } else if index_count != path.len() {
-                        Rvalue::UpdateIndexedPlace(root, path, rhs)
+                        Rvalue::UpdatePlace(root, path, rhs)
                     } else if index_count == 1 {
                         let Some(PlaceProjection::Index(index, _)) = path.pop() else {
                             return Err(LoweringError::InvalidAnalysis);

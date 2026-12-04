@@ -326,10 +326,12 @@ pub fn resolve(module: &Module) -> Resolved {
             });
             result.declaration_ids[member.0] = Some(def);
             result.method_owners.insert(def.0, owner_def);
-            result
-                .methods
-                .entry((owner_def.0, name.into()))
-                .or_insert(def);
+            if !module.is_destructor(member) {
+                result
+                    .methods
+                    .entry((owner_def.0, name.into()))
+                    .or_insert(def);
+            }
         }
     }
     // Capture direct declarations before any alias is inserted. Reexports do
