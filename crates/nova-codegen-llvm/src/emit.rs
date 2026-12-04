@@ -37,7 +37,7 @@ pub fn emit_ir(
             "declare void @nova_array_retain(ptr)\n",
             "declare void @nova_array_release(ptr)\n",
             "declare ptr @nova_array_prepare_write(ptr, i64, i64, i64, i64, i32, i32, i32)\n",
-            "declare void @nova_array_finish_nested_push(ptr, i64, i64)\n",
+            "declare void @nova_array_set_nested_length(ptr, i64, i64)\n",
             "declare ptr @nova_array_reserve(ptr, i64, i64, i64, i64, i32, i32, i32, i32)\n",
         ));
     }
@@ -421,14 +421,19 @@ impl Emitter<'_> {
         }
         self.line(format!("store {element} {value}, ptr {slot}"));
         if nested {
-            let stride =
-                format!("ptrtoint (ptr getelementptr ({element}, ptr null, i64 1) to i64)");
-            self.line(format!("call void @nova_array_finish_nested_push(ptr {handle}, i64 {new_length}, i64 {stride})"));
+            self.set_nested_array_length(&handle, &new_length, &element);
         }
         let array = self.instruction(format!("insertvalue %Array {array}, ptr {handle}, 0"));
         let array = self.instruction(format!("insertvalue %Array {array}, i64 {new_length}, 1"));
         let array = self.instruction(format!("insertvalue %Array {array}, i64 {new_capacity}, 2"));
         self.line(format!("store %Array {array}, ptr %p{}", receiver.0 .0));
+    }
+
+    fn set_nested_array_length(&mut self, handle: &str, length: &str, element: &str) {
+        let stride = format!("ptrtoint (ptr getelementptr ({element}, ptr null, i64 1) to i64)");
+        self.line(format!(
+            "call void @nova_array_set_nested_length(ptr {handle}, i64 {length}, i64 {stride})"
+        ));
     }
 
     fn array_reserve(
@@ -1065,6 +1070,14 @@ impl Emitter<'_> {
                         else {
                             unreachable!("verified Array operand")
                         };
+                        let element = self
+                            .mir
+                            .array_element(element)
+                            .expect("verified element type");
+                        let nested = matches!(element, Type::Array(_));
+                        if nested {
+                            self.release_array_option(Type::Enum(*option), destination.0);
+                        }
                         let length = self.instruction(format!("extractvalue %Array {array}, 1"));
                         let empty = self.instruction(format!("icmp eq i64 {length}, 0"));
                         let label = self.next();
@@ -1082,16 +1095,35 @@ impl Emitter<'_> {
                         self.line(format!("br label %pop.done.{label}"));
                         let _ = writeln!(self.output, "pop.some.{label}:");
                         let last = self.instruction(format!("sub i64 {length}, 1"));
-                        let element = self
-                            .mir
-                            .array_element(element)
-                            .expect("verified element type");
                         let llvm = ty(element);
-                        let handle = self.instruction(format!("extractvalue %Array {array}, 0"));
+                        let mut shortened = array;
+                        let handle = if nested {
+                            let capacity =
+                                self.instruction(format!("extractvalue %Array {shortened}, 2"));
+                            let handle = self.array_write_handle(
+                                &shortened,
+                                &length,
+                                &capacity,
+                                &capacity,
+                                &llvm,
+                                statement.source,
+                            );
+                            shortened = self.instruction(format!(
+                                "insertvalue %Array {shortened}, ptr {handle}, 0"
+                            ));
+                            handle
+                        } else {
+                            self.instruction(format!("extractvalue %Array {shortened}, 0"))
+                        };
                         let slot = self.array_slot(&handle, &last, &llvm);
                         let value = self.instruction(format!("load {llvm}, ptr {slot}"));
-                        let shortened =
-                            self.instruction(format!("insertvalue %Array {array}, i64 {last}, 1"));
+                        if nested {
+                            // Transfer the live slot to Some before publishing the shorter array.
+                            self.line(format!("store %Array zeroinitializer, ptr {slot}"));
+                            self.set_nested_array_length(&handle, &last, &llvm);
+                        }
+                        let shortened = self
+                            .instruction(format!("insertvalue %Array {shortened}, i64 {last}, 1"));
                         self.line(format!("store %Array {shortened}, ptr %p{}", receiver.0 .0));
                         let some = self.enum_value(variant(0), vec![(element, value)]);
                         self.line(format!("store {sum} {some}, ptr %p{}", destination.0));

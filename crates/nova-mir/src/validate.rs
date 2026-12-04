@@ -662,7 +662,8 @@ impl Validator<'_> {
                     _ => None,
                 };
                 if !element.is_some_and(|element| {
-                    nova_types::is_copy_value(element, &self.module.structs)
+                    (nova_types::is_copy_value(element, &self.module.structs)
+                        || matches!(element, Type::Array(_)))
                         && self.module.sums.get(option).is_some_and(|key| {
                             key.family == nova_types::SumFamily::Option
                                 && key.arguments == [element]

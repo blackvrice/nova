@@ -205,7 +205,7 @@ pub unsafe extern "C" fn nova_array_prepare_write(
 /// Safety: the handle is unique and the first length slots have been initialized
 /// with owning Array values. The stride describes the slot layout.
 #[no_mangle]
-pub unsafe extern "C" fn nova_array_finish_nested_push(handle: *mut u8, length: u64, stride: u64) {
+pub unsafe extern "C" fn nova_array_set_nested_length(handle: *mut u8, length: u64, stride: u64) {
     unsafe {
         (*handle.cast::<ArrayAllocation>()).nested = Some((length as usize, stride as usize))
     };
@@ -659,6 +659,30 @@ mod tests {
             nova_array_release(outer);
             assert_eq!(header.references.get(), 1);
             nova_array_release(inner);
+        }
+    }
+
+    #[test]
+    fn shortened_nested_owner_does_not_release_the_transferred_slot() {
+        unsafe {
+            let child = nova_array_new(1, 4, 0, 0, 0);
+            let stride = (3 * std::mem::size_of::<u64>()) as u64;
+            let outer = nova_array_new_nested(1, stride, 0, 0, 0);
+            nova_array_retain(child);
+            nova_array_data(outer).cast::<*mut u8>().write(child);
+            nova_array_retain(outer);
+            let unique = nova_array_prepare_write(outer, 1, 1, 1, stride, 0, 0, 0);
+            assert_ne!(outer, unique);
+            let popped = nova_array_data(unique).cast::<*mut u8>().read();
+            assert_eq!(popped, child);
+            nova_array_set_nested_length(unique, 0, stride);
+            nova_array_release(unique);
+            nova_array_release(outer);
+            let header = &*child.cast::<ArrayAllocation>();
+            assert_eq!(header.references.get(), 2);
+            nova_array_release(popped);
+            assert_eq!(header.references.get(), 1);
+            nova_array_release(child);
         }
     }
 

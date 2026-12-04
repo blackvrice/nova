@@ -268,6 +268,46 @@ func main(){
 
 #[test]
 #[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn array_nested_pop_transfers_payload_and_preserves_outer_aliases() {
+    let source = r#"
+func last(take rows:Array<Array<int>>)->Array<int>?{
+    var owned=rows
+    return owned.pop()
+}
+func value(item:Array<int>?)->int{
+    match item {Option::Some(row)=>{return row[0]};none=>{return -1}}
+}
+func main(){
+    var rows=[[11],[22],[33]]
+    rows.reserve(5)
+    let previous=rows.clone()
+    var result:Array<int>?=none
+    var i=0
+    while i<4 {
+        result=rows.pop()
+        print("{value(result)}/{rows.length()}")
+        i=i+1
+    }
+    let extra=[44]
+    rows.push(take extra)
+    print("{previous[2][0]}/{rows[0][0]}")
+    let detached=last(take rows)
+    print("{value(detached)}")
+}"#;
+    for profile in ["debug", "release"] {
+        let result = program_profile(source, profile);
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert_eq!(result.stdout, b"33/2\n22/1\n11/0\n-1/0\n33/44\n44\n");
+        assert!(result.stderr.is_empty());
+    }
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
 fn array_pop_native_preserves_aliases_and_handles_empty_arrays() {
     for profile in ["debug", "release"] {
         let result = program_profile(include_str!("../../../examples/array_pop.nova"), profile);

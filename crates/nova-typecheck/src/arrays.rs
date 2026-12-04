@@ -92,9 +92,7 @@ impl Checker<'_> {
                 None,
             );
             false
-        } else if !nova_types::is_copy_value(self.ty(element), &self.result.structs)
-            && !(nested && matches!(method, ArrayMethod::Push | ArrayMethod::Reserve))
-        {
+        } else if !nova_types::is_copy_value(self.ty(element), &self.result.structs) && !nested {
             self.report(
                 1102,
                 node.span,

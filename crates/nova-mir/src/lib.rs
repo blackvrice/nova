@@ -152,7 +152,7 @@ pub enum Rvalue {
     /// Append an evaluated element, consuming an Array operand.
     ArrayPush(Place, Operand),
     ArrayReserve(Place, Operand),
-    /// Shorten an array and return its last Copy element as an Option.
+    /// Shorten an array and return its last element as an owning Option.
     ArrayPop(Place, nova_types::EnumId),
     Take(Place),
     DropArray(Place),
