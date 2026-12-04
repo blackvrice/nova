@@ -2936,6 +2936,61 @@ fn p22_method_failures_gate_tools_and_member_main_is_not_executable_entry() {
 }
 
 #[test]
+fn method_receiver_modes_validate_borrows_and_consumption() {
+    let root = directory();
+    let path = root.join("method-receiver-modes.nova");
+    let invoke = |source: &str, command| {
+        std::fs::write(&path, source).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg(command)
+            .arg(&path)
+            .args(["--diagnostic-format", "json"])
+            .output()
+            .unwrap()
+    };
+    let prefix = r#"
+struct Item {
+    var values:Array<int>
+    var n:int
+    func add(change self,by:int=1){self.n=self.n+by}
+    func pair(change self,change n:int){self.add();n=n+2}
+    func read(self)->int{return self.n}
+    func consume(take self)->int{return self.n+self.values[0]}
+    func same(take self)->Item{return self}
+}
+struct Bundle{var item:Item;var n:int}
+"#;
+    let source = format!("{prefix} func main(){{var bundle=Bundle(Item([3],4),5);bundle.item.pair(n:change bundle.n);var items=[Item([1],2)];items[0].add(by:3);let n=items[0].read();var value=Item([9],10);let moved=value.same();value=Item([0],0);let other=Item([1],2).consume()}}");
+    let result = invoke(&source, "mir");
+    assert!(result.status.success(), "{result:?}");
+    let dump = String::from_utf8(result.stdout).unwrap();
+    assert!(dump.contains("BorrowChange(") && dump.contains("Take("));
+
+    for (body, code) in [
+        ("func f(){let value=Item([1],2);value.add()}", "N3004"),
+        ("func f(){Item([1],2).add()}", "N3004"),
+        ("struct Fixed{let item:Item}func f(){var value=Fixed(Item([1],2));value.item.add()}", "N3004"),
+        ("func f(){var value=Item([1],2);value.pair(n:change value.n)}", "N4201"),
+        ("func f(){var value=Item([1],2);value.add(by:value.read())}", "N4201"),
+        ("func read(a:Item,n:int){}func f(){var value=Item([1],2);read(value,value.consume())}", "N4201"),
+        ("func f(){let value=Item([1],2);let n=value.consume();let again=value.read()}", "N4101"),
+        ("func f(){let value=Item([1],2);let n=value.consume();let x=value.n}", "N4101"),
+        ("func f(){let value=[Item([1],2)];let n=value[0].consume()}", "N4103"),
+        ("func f(){let value=Bundle(Item([1],2),3);let n=value.item.consume()}", "N4103"),
+        ("func f(value:Item){let n=value.consume()}", "N4201"),
+        ("struct Owned{let a:Array<int>;func invalid(self)->Owned{return self}}", "N4202"),
+        ("struct Owned{let a:Array<int>;func invalid(change self)->Owned{return self}}", "N4202"),
+        ("struct Owned{var n:int;func add(change self){self.n=1}}func f(){var a=[Owned(0)];let span=a.asReadOnlySpan();a[0].add();let n=span[0].n}", "N4201"),
+    ] {
+        let source = format!("{prefix} {body}");
+        let result = invoke(&source, "check");
+        assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
+        let stderr = String::from_utf8(result.stderr).unwrap();
+        assert!(stderr.contains(code), "{source}: {stderr}");
+    }
+}
+
+#[test]
 fn p23_constructor_checks_gate_invalid_fields_without_native_tools() {
     let dir = directory();
     let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR"))

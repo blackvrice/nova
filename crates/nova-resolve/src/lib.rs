@@ -1,6 +1,6 @@
 //! P02 lexical name resolution. HIR identities and scopes remain immutable afterwards.
 use nova_diagnostics::{Diagnostic, DiagnosticCode, Label, Severity};
-use nova_hir::{HirId, HirKind, Module, Visibility};
+use nova_hir::{HirId, HirKind, Module, PassingMode, Visibility};
 use nova_source::Span;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
@@ -567,13 +567,7 @@ pub fn resolve(module: &Module) -> Resolved {
                         name_span,
                         parameter,
                     );
-                    if matches!(
-                        module.nodes()[parameter.0].kind,
-                        HirKind::Parameter {
-                            change: Some(_),
-                            ..
-                        }
-                    ) {
+                    if module.nodes()[parameter.0].kind.passing_mode() == PassingMode::Change {
                         let id = result.declaration_ids[parameter.0].expect("declared parameter");
                         result.definitions[id.0].mutable = true;
                     }

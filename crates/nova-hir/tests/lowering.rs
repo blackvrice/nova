@@ -1032,14 +1032,14 @@ fn p21_alias_source_shape_token_boundaries_and_file_origins_gate_external_ast() 
 
 #[test]
 fn p22_external_method_source_receiver_owner_and_punctuation_are_proven() {
-    let text = "struct P{private func 名(self, a:int=1)->int{return a}}";
+    let text = "struct P{private func 名(change /*한글*/ self, a:int=1)->int{return a}}";
     let mut db = SourceDatabase::default();
     let file = db.add("method.nova", text.into()).unwrap();
     let lexed = nova_lexer::lex(&db, file).unwrap();
     let p = nova_parser::parse(&db, file, &nova_lexer::normalize_ends(&lexed.tokens)).unwrap();
     assert!(!p.has_errors());
     lower(&db, &p.arena, p.root).unwrap();
-    for change in 0..8 {
+    for change in 0..11 {
         let mut ast = Arena::default();
         let mut ids = vec![];
         for (id, n) in p.arena.iter() {
@@ -1067,9 +1067,22 @@ fn p22_external_method_source_receiver_owner_and_punctuation_are_proven() {
                     _ => {}
                 }
             }
-            if change == 7 && matches!(kind, NodeKind::Receiver { .. }) {
-                span = Span::new(file, span.start(), span.end() - 1).unwrap();
-                kind = NodeKind::Receiver { name: span };
+            if let NodeKind::Receiver {
+                ref mut name,
+                ref mut take,
+                change: ref mut modifier,
+            } = kind
+            {
+                match change {
+                    7 => {
+                        span = Span::new(file, span.start(), span.end() - 1).unwrap();
+                        *name = Span::new(file, name.start(), span.end()).unwrap();
+                    }
+                    8 => *take = modifier.take(),
+                    9 => *take = *modifier,
+                    10 => *modifier = None,
+                    _ => {}
+                }
             }
             ids.push(
                 ast.insert(

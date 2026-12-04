@@ -62,6 +62,8 @@ pub enum NodeKind {
     },
     Receiver {
         name: Span,
+        take: Option<Span>,
+        change: Option<Span>,
     },
     /// One type child.
     Parameter {

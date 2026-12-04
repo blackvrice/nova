@@ -1,5 +1,5 @@
 use crate::Checker;
-use nova_hir::{HirId, HirKind, SymbolId};
+use nova_hir::{HirId, HirKind, PassingMode, SymbolId};
 use nova_source::Span;
 use nova_types::{IntKind, SumFamily, SumKey, Type, TypeId};
 
@@ -340,19 +340,12 @@ impl Checker<'_> {
         else {
             return false;
         };
-        if !matches!(
-            self.module.nodes()[parameter.0].kind,
-            HirKind::Parameter { take: None, .. }
-        ) {
+        let mode = self.module.nodes()[parameter.0].kind.passing_mode();
+        if mode == PassingMode::Take {
             return false;
         }
         // A Read string parameter has its own retained reference for the call.
-        if ty == Type::String
-            && matches!(
-                self.module.nodes()[parameter.0].kind,
-                HirKind::Parameter { change: None, .. }
-            )
-        {
+        if ty == Type::String && mode == PassingMode::Read {
             return false;
         }
         let (code, message) = if returning {
@@ -425,13 +418,23 @@ impl Checker<'_> {
             HirKind::Take { .. } | HirKind::Change { .. } => {
                 Some(self.module.ungroup(node.children[0]))
             }
-            HirKind::Call
-                if self.result.array_methods[node.children[0].0].is_some_and(|method| {
+            HirKind::Call => {
+                let head = node.children[0];
+                let projection = &self.module.nodes()[head.0];
+                if self.result.array_methods[head.0].is_some_and(|method| {
                     method.mutates()
                         || matches!(method, ArrayMethod::AsSpan | ArrayMethod::ChangeAt)
-                }) =>
-            {
-                Some(self.module.nodes()[node.children[0].0].children[0])
+                }) {
+                    return Some(projection.children[0]);
+                }
+                let mode = self.method_receiver_mode(head);
+                if mode == PassingMode::Read {
+                    return None;
+                }
+                let receiver = projection.children[0];
+                (mode == PassingMode::Change
+                    || self.needs_drop(self.ty(self.result.type_table[receiver.0])))
+                .then_some(receiver)
             }
             _ => None,
         }

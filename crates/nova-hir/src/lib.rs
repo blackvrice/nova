@@ -43,6 +43,8 @@ pub enum HirKind {
         name: SymbolId,
         name_span: Span,
         visibility: Visibility,
+        take: Option<Span>,
+        change: Option<Span>,
     },
     Parameter {
         name: SymbolId,
@@ -219,6 +221,30 @@ pub enum HirKind {
     },
     InterpolatedString,
     Interpolation,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PassingMode {
+    Read,
+    Change,
+    Take,
+}
+
+impl HirKind {
+    pub fn passing_mode(&self) -> PassingMode {
+        match self {
+            Self::Parameter {
+                change: Some(_), ..
+            }
+            | Self::Receiver {
+                change: Some(_), ..
+            } => PassingMode::Change,
+            Self::Parameter { take: Some(_), .. } | Self::Receiver { take: Some(_), .. } => {
+                PassingMode::Take
+            }
+            _ => PassingMode::Read,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -545,7 +571,7 @@ pub fn lower(
         sources.slice(node.span)?;
         if let NodeKind::Function { name, .. }
         | NodeKind::Method { name, .. }
-        | NodeKind::Receiver { name }
+        | NodeKind::Receiver { name, .. }
         | NodeKind::Parameter { name, .. }
         | NodeKind::Binding { name, .. } = node.kind
         {
@@ -568,9 +594,9 @@ pub fn lower(
         {
             return Err(LoweringError::MalformedAst);
         }
-        if let NodeKind::Receiver { name } = node.kind {
+        if let NodeKind::Receiver { name, .. } = node.kind {
             let text = sources.file(name.file())?.text();
-            if name != node.span
+            if name.end() != node.span.end()
                 || sources.slice(name)? != "self"
                 || !token_boundary(text, name)
                 || arena
@@ -1135,7 +1161,9 @@ pub fn lower(
                 return Err(LoweringError::MalformedAst);
             }
         }
-        if let NodeKind::Parameter { name, take, change } = node.kind {
+        if let NodeKind::Parameter { name, take, change }
+        | NodeKind::Receiver { name, take, change } = node.kind
+        {
             if take.is_some() && change.is_some() {
                 return Err(LoweringError::MalformedAst);
             }
@@ -1146,10 +1174,25 @@ pub fn lower(
                         || keyword.end() > name.start()
                         || sources.slice(keyword)? != spelling
                         || !token_boundary(sources.file(keyword.file())?.text(), keyword)
+                        || !type_punctuation(
+                            sources.slice(Span::new(name.file(), keyword.end(), name.start())?)?,
+                            &[""],
+                        )
                     {
                         return Err(LoweringError::MalformedAst);
                     }
                 }
+            }
+            if matches!(
+                node.kind,
+                NodeKind::Receiver {
+                    take: None,
+                    change: None,
+                    ..
+                }
+            ) && name != node.span
+            {
+                return Err(LoweringError::MalformedAst);
             }
         }
         if let NodeKind::Take { keyword } | NodeKind::Change { keyword } = node.kind {
@@ -1292,7 +1335,7 @@ pub fn lower(
             NodeKind::Error => HirKind::Error,
             NodeKind::Function { name, .. }
             | NodeKind::Method { name, .. }
-            | NodeKind::Receiver { name }
+            | NodeKind::Receiver { name, .. }
             | NodeKind::Parameter { name, .. }
             | NodeKind::Binding { name, .. }
                 if name.start() == name.end() =>
@@ -1418,7 +1461,7 @@ pub fn lower(
                 name_span: name,
             },
             NodeKind::DefaultValue { equals } => HirKind::DefaultValue { equals },
-            NodeKind::Receiver { name } => {
+            NodeKind::Receiver { name, take, change } => {
                 let visibility = arena
                     .iter()
                     .find_map(|(_, parent)| {
@@ -1434,6 +1477,8 @@ pub fn lower(
                     name: intern(name, &mut module, &mut interned)?,
                     name_span: name,
                     visibility,
+                    take,
+                    change,
                 }
             }
             NodeKind::Parameter { name, take, change } => HirKind::Parameter {

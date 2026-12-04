@@ -1,5 +1,5 @@
 use crate::*;
-use nova_hir::{HirKind, Module as HirModule};
+use nova_hir::{HirKind, Module as HirModule, PassingMode};
 use nova_resolve::{DefId, DefinitionKind, Resolution, Resolved};
 use nova_typecheck::{ArrayMethod, Checked, ConstEvaluation};
 use std::collections::BTreeMap;
@@ -65,6 +65,23 @@ fn is_constructor(checked: &Checked, resolved: &Resolved, call: HirId) -> bool {
     checked.variants[call.0].is_some() || is_struct_constructor(checked, resolved, call)
 }
 
+fn method_receiver(
+    hir: &HirModule,
+    resolved: &Resolved,
+    checked: &Checked,
+    head: HirId,
+) -> Option<(HirId, PassingMode)> {
+    let definition = checked.method_callees[head.0]?;
+    let DefinitionKind::Function(method) = resolved.definitions[definition.0].kind else {
+        return None;
+    };
+    let parameter = hir.nodes()[method.0].children[0];
+    Some((
+        hir.nodes()[head.0].children[0],
+        hir.nodes()[parameter.0].kind.passing_mode(),
+    ))
+}
+
 fn owned_operand_move(
     hir: &HirModule,
     resolved: &Resolved,
@@ -122,8 +139,14 @@ pub fn lower(
         .iter()
         .enumerate()
         .filter_map(|(index, node)| {
-            if matches!(node.kind, HirKind::Take { .. } | HirKind::Change { .. }) {
-                let mut root = hir.ungroup(node.children[0]);
+            let place = match node.kind {
+                HirKind::Take { .. } | HirKind::Change { .. } => Some(node.children[0]),
+                HirKind::Call => method_receiver(hir, resolved, checked, node.children[0])
+                    .and_then(|(receiver, mode)| (mode != PassingMode::Read).then_some(receiver)),
+                _ => None,
+            };
+            if let Some(place) = place {
+                let mut root = hir.ungroup(place);
                 while matches!(
                     hir.nodes()[root.0].kind,
                     HirKind::Index | HirKind::Projection { .. } | HirKind::TupleProjection { .. }
@@ -276,12 +299,10 @@ pub fn lower(
                 .iter()
                 .enumerate()
             {
-                match hir.nodes()[node.0].kind {
-                    HirKind::Parameter { take: Some(_), .. } => take_parameters.push(index),
-                    HirKind::Parameter {
-                        change: Some(_), ..
-                    } => change_parameters.push(index),
-                    _ => {}
+                match hir.nodes()[node.0].kind.passing_mode() {
+                    PassingMode::Take => take_parameters.push(index),
+                    PassingMode::Change => change_parameters.push(index),
+                    PassingMode::Read => {}
                 }
             }
         }
@@ -490,13 +511,8 @@ pub fn lower(
             let definition =
                 resolved.declaration_ids[parameter.0].ok_or(LoweringError::InvalidAnalysis)?;
             let local = builder.local(parameter, Some(definition))?;
-            if matches!(
-                hir.nodes()[parameter.0].kind,
-                HirKind::Parameter {
-                    change: Some(_),
-                    ..
-                }
-            ) && needs_drop(builder.body.locals[local.0].ty, checked)
+            if hir.nodes()[parameter.0].kind.passing_mode() == PassingMode::Change
+                && needs_drop(builder.body.locals[local.0].ty, checked)
             {
                 builder.scoped_owners.pop();
             }
@@ -643,6 +659,7 @@ enum Work {
     SnapshotArgument {
         call: HirId,
         argument: HirId,
+        mode: PassingMode,
     },
     BorrowChange {
         argument: HirId,
@@ -1632,12 +1649,21 @@ impl Builder<'_> {
                             let named = self.checked.named_calls[id.0].is_some()
                                 || self.checked.named_constructors[id.0].is_some();
                             for &argument in node.children[1..].iter().rev() {
-                                if named {
-                                    work.push(Work::SnapshotArgument { call: id, argument });
-                                }
                                 let expression =
                                     &self.hir.nodes()[self.argument_expression(argument).0];
-                                if matches!(expression.kind, HirKind::Change { .. }) {
+                                let mode = match expression.kind {
+                                    HirKind::Change { .. } => PassingMode::Change,
+                                    HirKind::Take { .. } => PassingMode::Take,
+                                    _ => PassingMode::Read,
+                                };
+                                if named {
+                                    work.push(Work::SnapshotArgument {
+                                        call: id,
+                                        argument,
+                                        mode,
+                                    });
+                                }
+                                if mode == PassingMode::Change {
                                     let target = expression.children[0];
                                     work.push(Work::BorrowChange { argument, target });
                                     self.schedule_place_indices(target, &mut work);
@@ -1649,13 +1675,28 @@ impl Builder<'_> {
                                     });
                                 }
                             }
-                            if self.checked.method_callees[node.children[0].0].is_some() {
-                                let receiver = self.hir.nodes()[node.children[0].0].children[0];
+                            if let Some((receiver, mode)) = method_receiver(
+                                self.hir,
+                                self.resolved,
+                                self.checked,
+                                node.children[0],
+                            ) {
                                 work.push(Work::SnapshotArgument {
                                     call: id,
                                     argument: receiver,
+                                    mode,
                                 });
-                                work.push(Work::Expression(receiver));
+                                match mode {
+                                    PassingMode::Change => {
+                                        work.push(Work::BorrowChange {
+                                            argument: receiver,
+                                            target: receiver,
+                                        });
+                                        self.schedule_place_indices(receiver, &mut work);
+                                    }
+                                    PassingMode::Take => work.push(self.owner_expression(receiver)),
+                                    PassingMode::Read => work.push(Work::Expression(receiver)),
+                                }
                             }
                         }
                         HirKind::Try { .. } => {
@@ -1717,7 +1758,11 @@ impl Builder<'_> {
                     self.assign(destination, Rvalue::BorrowChange(root, path), argument)?;
                     self.values[argument.0] = Some(Operand::Place(destination));
                 }
-                Work::SnapshotArgument { call, argument } => {
+                Work::SnapshotArgument {
+                    call,
+                    argument,
+                    mode,
+                } => {
                     let ty = self
                         .checked
                         .types
@@ -1727,15 +1772,14 @@ impl Builder<'_> {
                         )
                         .ok_or(LoweringError::InvalidAnalysis)?;
                     let operand = self.value(argument)?;
-                    let expression = self.argument_expression(argument);
-                    let snapshot = match (&self.hir.nodes()[expression.0].kind, operand) {
-                        (HirKind::Change { .. }, Operand::Place(place)) => place,
-                        (kind, operand) => {
+                    let snapshot = match (mode, operand) {
+                        (PassingMode::Change, Operand::Place(place)) => place,
+                        (mode, operand) => {
                             let snapshot = self.temporary(ty, argument);
                             let value = match operand {
                                 Operand::Place(place)
                                     if needs_drop(ty, self.checked)
-                                        && matches!(kind, HirKind::Take { .. }) =>
+                                        && mode == PassingMode::Take =>
                                 {
                                     Rvalue::Take(place)
                                 }

@@ -586,7 +586,13 @@ fn p16_two_file_alias_fixture_reaches_verified_mir() {
 fn p22_method_contract_bundle_and_exact_diagnostic_spans() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../docs/development-v0.1/method-proposal-fixtures");
-    for name in ["main.nova", "newline_and_self.nova", "method_abort.nova"] {
+    for name in [
+        "main.nova",
+        "newline_and_self.nova",
+        "method_abort.nova",
+        "change_receiver.nova",
+        "take_receiver.nova",
+    ] {
         let loaded = load(&root.join(name), Some(&root)).unwrap();
         let unit = unit(&loaded);
         assert!(nova_mir::validate(unit.mir()).is_empty());
@@ -610,8 +616,6 @@ fn p22_method_contract_bundle_and_exact_diagnostic_spans() {
     for (name, code, start, end) in [
         ("missing_receiver.nova", "N1102", 62, 63),
         ("typed_receiver.nova", "N1102", 66, 67),
-        ("change_receiver.nova", "N1102", 62, 68),
-        ("take_receiver.nova", "N1102", 62, 66),
         ("receiver_not_first.nova", "N1102", 62, 63),
         ("duplicate_method.nova", "N2002", 87, 90),
         ("field_method_collision.nova", "N2002", 70, 73),
@@ -657,8 +661,8 @@ fn p22_method_contract_bundle_and_exact_diagnostic_spans() {
 #[test]
 fn p22_opaque_factory_methods_use_original_owner_and_declaration_scope() {
     let loaded = fixture(&[
-        ("main.nova", "use lib::factory;func main(){let p=factory();print(p.text())}"),
-        ("lib.nova", "private struct Hidden{private let x:int;public func text(self)->string{return self.secret()};private func secret(self)->string{return \"{self.x}\"}}public func factory()->Hidden{return Hidden(7)}"),
+        ("main.nova", "use lib::factory;func main(){var p=factory();p.bump();print(p.text());print(p.consume())}"),
+        ("lib.nova", "private struct Hidden{private var x:int;let values:Array<int>;public func text(self)->string{return self.secret()};public func bump(change self){self.x=self.x+1};public func consume(take self)->string{return self.secret()};private func secret(self)->string{return \"{self.x+self.values[0]}\"}}public func factory()->Hidden{return Hidden(7,[1])}"),
     ]);
     unit(&loaded);
 }

@@ -69,6 +69,15 @@ cargo test -p nova-cli --offline --test cli change_arguments
 cargo test -p nova-cli --offline --test native change_arguments -- --ignored
 ```
 
+## 메서드 수신자 소유권
+
+`change self`는 가변 지역 변수나 필드·배열 원소를 빌린다. 수신자의 위치를 일반 인자보다 먼저 평가하고, 인자와의 빌림 충돌을 검사한다. `take self`는 소유 구조체 전체를 이전하며 Copy 구조체는 복사한다. Windows Debug와 Release에서 인자 평가 순서, 경계 오류 위치, 배열 복제본 보존, 소유값 이동과 재초기화를 확인한다.
+
+```powershell
+cargo test -p nova-cli --offline --test cli method_receiver_modes
+cargo test -p nova-cli --offline --test native method_receiver_modes -- --ignored
+```
+
 ## Move 원소를 담은 배열
 
 배열이 소유권을 갖는 구조체·튜플·`Option`·`Result`를 담을 수 있다. 리터럴, 인덱스 대입, `push(take value)`로 원소를 옮기고 `pop()`으로 전체 원소를 꺼낸다. 전체 원소를 인덱스로 꺼내려 하면 `N1102`를 보고한다. 복제와 용량 증가를 거친 배열은 활성 페이로드의 소유권을 보존하며, 해제 시 초기화된 원소를 역순으로 정리한다.

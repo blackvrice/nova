@@ -20,7 +20,7 @@ mod const_eval;
 mod global_consts;
 pub use const_eval::{ConstEvaluation, CONST_NODE_LIMIT};
 use nova_diagnostics::{Diagnostic, DiagnosticCode, Label, Severity};
-use nova_hir::{HirId, HirKind, Module};
+use nova_hir::{HirId, HirKind, Module, PassingMode};
 use nova_resolve::{DefId, DefinitionKind, Resolution, Resolved};
 use nova_source::Span;
 use nova_syntax::Symbol;
@@ -366,14 +366,9 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
         if module.symbol(*name) != Some(definition.name.as_str())
             || resolved.declaration_ids[id.0] != Some(DefId(index))
             || definition.mutable
-                != (matches!(
-                    node.kind,
-                    HirKind::Binding { mutable: true, .. }
-                        | HirKind::Parameter {
-                            change: Some(_),
-                            ..
-                        }
-                ) || mutable_pattern_binders[id.0])
+                != (matches!(node.kind, HirKind::Binding { mutable: true, .. })
+                    || node.kind.passing_mode() == PassingMode::Change
+                    || mutable_pattern_binders[id.0])
             || definition.constant
                 != (matches!(node.kind, HirKind::Binding { constant: true, .. })
                     || constant_pattern_binders[id.0])
@@ -1081,11 +1076,7 @@ impl Checker<'_> {
                 )
             {
                 let projection = &self.module.nodes()[node.children[0].0];
-                if matches!(projection.kind, HirKind::Projection { name, .. }
-                    if matches!(self.module.symbol(name), Some("clone" | "length" | "capacity")))
-                {
-                    self.mark_nested_read(projection.children[0]);
-                }
+                self.mark_nested_read(projection.children[0]);
                 pending.push(Work::MethodArguments(id, context));
                 pending.push(Work::Enter(
                     node.children[0],
@@ -1719,22 +1710,6 @@ impl Checker<'_> {
                     false
                 } else if ty == Type::Error {
                     false
-                } else if self.loan_place(target).is_none() {
-                    self.report(
-                        3004,
-                        self.module.nodes()[target.0].span,
-                        "change requires a mutable local place",
-                        None,
-                    );
-                    false
-                } else if self.place_uses_span(target) {
-                    self.report(
-                        4202,
-                        self.module.nodes()[target.0].span,
-                        "change arguments cannot borrow through a span",
-                        None,
-                    );
-                    false
                 } else if context.expected.is_some_and(|expected| {
                     self.ty(expected) != ty && self.ty(expected) != Type::Error
                 }) {
@@ -1746,7 +1721,7 @@ impl Checker<'_> {
                     );
                     false
                 } else {
-                    self.assignment_target(target)
+                    self.check_change_place(target)
                 };
                 self.set(id, if valid { ty } else { Type::Error });
             }

@@ -1,6 +1,6 @@
 //! P12 declarations, nominal fields and finite by-value layouts.
 use crate::Checker;
-use nova_hir::{HirId, HirKind, SymbolId, Visibility};
+use nova_hir::{HirId, HirKind, PassingMode, SymbolId, Visibility};
 use nova_resolve::{DefId, DefinitionKind, Resolution};
 use nova_source::Span;
 use nova_types::{struct_layout, FieldId, StructField, StructId, StructShape, Type};
@@ -524,8 +524,25 @@ impl Checker<'_> {
                 );
                 self.set(id, Type::Error);
             } else {
-                self.result.method_callees[id.0] = Some(def);
-                self.set(id, Type::Function);
+                let parameter = self.parameter(def, 0).expect("method receiver");
+                let mode = self.module.nodes()[parameter.0].kind.passing_mode();
+                let valid = match mode {
+                    PassingMode::Change => self.check_change_place(recv),
+                    PassingMode::Take if self.needs_drop(ty) => {
+                        let place = self.module.ungroup(recv);
+                        if self.module.nodes()[place.0].kind == HirKind::Index {
+                            self.report_partial_move(place);
+                            false
+                        } else {
+                            !self.check_read_owned_move(recv, false)
+                        }
+                    }
+                    _ => true,
+                };
+                if valid {
+                    self.result.method_callees[id.0] = Some(def);
+                }
+                self.set(id, if valid { Type::Function } else { Type::Error });
             }
             return;
         }

@@ -1142,6 +1142,9 @@ impl<'a> Parser<'a> {
         let mut children = vec![];
         let mut receiver_comma = None;
         if method.is_some() {
+            let take = (self.kind() == TokenKind::Keyword(Keyword::Take)).then(|| self.bump().span);
+            let change = (take.is_none() && self.kind() == TokenKind::Keyword(Keyword::Change))
+                .then(|| self.bump().span);
             if self.kind() == TokenKind::Identifier
                 && self
                     .text
@@ -1149,18 +1152,26 @@ impl<'a> Parser<'a> {
                     == Some("self")
             {
                 let name = self.bump().span;
-                children.push(self.node(NodeKind::Receiver { name }, name.start(), vec![]));
+                children.push(self.node(
+                    NodeKind::Receiver { name, take, change },
+                    take.or(change).unwrap_or(name).start(),
+                    vec![],
+                ));
                 if self.kind() == TokenKind::Comma {
                     receiver_comma = Some(self.bump().span);
                 } else if self.kind() != TokenKind::RightParen {
-                    self.report(1102, self.current().span, "Read receiver must be bare self");
+                    self.report(
+                        1102,
+                        self.current().span,
+                        "self receiver cannot have a type annotation or default",
+                    );
                     self.skip_list_element();
                 }
             } else {
                 self.report(
                     1102,
                     self.current().span,
-                    "method requires a first bare self receiver",
+                    "method requires self as its first parameter",
                 );
                 self.skip_list_element();
                 if self.kind() == TokenKind::Comma {

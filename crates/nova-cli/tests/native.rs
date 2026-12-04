@@ -1071,6 +1071,67 @@ func main(){var a=[2];bump(change a[position()],amount())}
 
 #[test]
 #[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn method_receiver_modes_preserve_caller_storage_and_transfer_owned_values() {
+    let source = r#"
+struct Item{
+    var text:string
+    var values:Array<int>
+    func set(change self,n:int=7){self.values[0]=n;self.text="label{n}"}
+    func relay(change self,n:int){self.set(n:n)}
+    func read(self)->string{return "{self.text}/{self.values[0]}"}
+    func into(take self,extra:int=0)->Item{
+        var result=self
+        result.values[0]=result.values[0]+extra
+        return result
+    }
+}
+struct Small{let n:int;func value(take self)->int{return self.n}}
+func position()->int{print("receiver");return 0}
+func replacement()->int{print("argument");return 4}
+func main(){
+    var rows=[Item("label{1}",[1])]
+    let copy=rows.clone()
+    rows[position()].relay(n:replacement())
+    print(rows[0].read())
+    print(copy[0].read())
+    var owned=Item("label{2}",[2])
+    let moved=owned.into(extra:3)
+    owned=Item("label{3}",[3])
+    print(moved.read())
+    print(owned.read())
+    print(Item("label{4}",[4]).into().read())
+    let small=Small(8)
+    let n=small.value()
+    print("{n}/{small.n}")
+}
+"#;
+    let invalid = source.replacen("return 0}", "return -1}", 1);
+    for profile in ["debug", "release"] {
+        let result = program_profile(source, profile);
+        assert!(result.status.success(), "{result:?}");
+        assert_eq!(
+            result.stdout,
+            b"receiver\nargument\nlabel4/4\nlabel1/1\nlabel2/5\nlabel3/3\nlabel4/4\n8/8\n"
+        );
+        assert!(result.stderr.is_empty());
+        let result = program_profile(&invalid, profile);
+        assert_eq!(result.status.code(), Some(1), "{result:?}");
+        assert_eq!(result.stdout, b"receiver\n");
+        let target = "rows[position()]";
+        let start = invalid.find(target).unwrap();
+        let end = start + target.len();
+        let stderr = String::from_utf8(result.stderr).unwrap();
+        assert!(
+            stderr.contains(&format!(
+                "Nova panic: Array index out of bounds at file#0:{start}..{end}"
+            )),
+            "{stderr}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
 fn integer_range_patterns_run_at_inclusive_bounds() {
     for profile in ["debug", "release"] {
         let result = program_profile(

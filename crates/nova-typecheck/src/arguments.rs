@@ -349,7 +349,7 @@ impl Checker<'_> {
         }
     }
 
-    fn parameter(&self, def: DefId, at: usize) -> Option<HirId> {
+    pub(super) fn parameter(&self, def: DefId, at: usize) -> Option<HirId> {
         let DefinitionKind::Function(function) = self.resolved.definitions[def.0].kind else {
             return None;
         };
@@ -358,6 +358,28 @@ impl Checker<'_> {
             return None;
         };
         node.children[..parameters].get(at).copied()
+    }
+
+    pub(super) fn method_receiver_mode(&self, head: HirId) -> PassingMode {
+        self.result.method_callees[head.0]
+            .and_then(|definition| self.parameter(definition, 0))
+            .map_or(PassingMode::Read, |parameter| {
+                self.module.nodes()[parameter.0].kind.passing_mode()
+            })
+    }
+
+    pub(super) fn check_change_place(&mut self, target: HirId) -> bool {
+        let target = self.module.ungroup(target);
+        let span = self.module.nodes()[target.0].span;
+        if self.loan_place(target).is_none() {
+            self.report(3004, span, "change requires a mutable local place", None);
+            false
+        } else if self.place_uses_span(target) {
+            self.report(4202, span, "change cannot borrow through a span", None);
+            false
+        } else {
+            self.assignment_target(target)
+        }
     }
 
     pub(super) fn allow_change_argument(
@@ -489,11 +511,16 @@ impl Checker<'_> {
             let argument = self.argument_value(argument);
             let span = self.module.nodes()[argument.0].span;
             let value = self.module.ungroup(argument);
-            let takes = matches!(
-                self.module.nodes()[parameters[at].0].kind,
-                HirKind::Parameter { take: Some(_), .. }
-            );
-            let change = matches!(self.module.nodes()[value.0].kind, HirKind::Change { .. });
+            let parameter = &self.module.nodes()[parameters[at].0].kind;
+            let mode = parameter.passing_mode();
+            let change_target =
+                if matches!(parameter, HirKind::Receiver { .. }) && mode == PassingMode::Change {
+                    Some(value)
+                } else if matches!(self.module.nodes()[value.0].kind, HirKind::Change { .. }) {
+                    Some(self.module.nodes()[value.0].children[0])
+                } else {
+                    None
+                };
             if !changes.is_empty() || !read_places.is_empty() {
                 let mut pending = vec![value];
                 while let Some(expression) = pending.pop() {
@@ -509,7 +536,7 @@ impl Checker<'_> {
                         let conflicting_read = write
                             .filter(|_| {
                                 !matches!(node.kind, HirKind::Take { .. })
-                                    || takes
+                                    || mode == PassingMode::Take
                                     || expression != value
                             })
                             .and_then(|_| {
@@ -551,11 +578,11 @@ impl Checker<'_> {
                     }
                 }
             }
-            if change {
-                if let Some(place) = self.loan_place(self.module.nodes()[value.0].children[0]) {
+            if let Some(target) = change_target {
+                if let Some(place) = self.loan_place(target) {
                     changes.push((place, span));
                 }
-            } else if !takes {
+            } else if mode != PassingMode::Take {
                 if let Some(place) = self.loan_place(value) {
                     read_places.push((place, span));
                 }
