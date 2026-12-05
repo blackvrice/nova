@@ -96,6 +96,15 @@ cargo test -p nova-cli --offline --test cli drop_payload
 cargo test -p nova-cli --offline --test native drop_payload -- --ignored
 ```
 
+## 사용자 `drop` 배열 원소
+
+사용자 `drop`이 있는 원소를 배열 생성, 인덱스 대입, `push(take value)`로 옮기고 `pop()`으로 꺼낸다. 읽기 인자의 임시 참조가 살아 있는 동안 용량을 늘리거나 `pop()`을 호출해도 Drop의 소유권이 새 저장소로 옮겨진다. 실제 소유자가 스코프를 벗어나면 남은 원소를 역순으로 정리한다. Debug와 Release에서 중첩 배열, `capacity()` 값, 재귀 정리 한도를 검증한다. 컴파일러 테스트는 사용자 Drop 원소를 담은 배열의 `clone()` 거부를 확인한다.
+
+```powershell
+cargo test -p nova-cli --offline --test cli arrays_store_user_drop
+cargo test -p nova-cli --offline --test native arrays_transfer_and_drop -- --ignored
+```
+
 ## Move 원소를 담은 배열
 
 배열이 소유권을 갖는 구조체·튜플·`Option`·`Result`를 담을 수 있다. 리터럴, 인덱스 대입, `push(take value)`로 원소를 옮기고 `pop()`으로 전체 원소를 꺼낸다. 전체 원소를 인덱스로 꺼내려 하면 `N1102`를 보고한다. 복제와 용량 증가를 거친 배열은 활성 페이로드의 소유권을 보존하며, 해제 시 초기화된 원소를 역순으로 정리한다.

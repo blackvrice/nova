@@ -118,13 +118,6 @@ pub fn validate(module: &Module) -> Vec<ValidationError> {
             validator.report(Violation::InvalidCallee);
         }
     }
-    if module
-        .array_elements
-        .values()
-        .any(|&element| module.has_user_drop(element))
-    {
-        validator.report(Violation::InvalidType);
-    }
     let body_ids = module
         .bodies
         .iter()

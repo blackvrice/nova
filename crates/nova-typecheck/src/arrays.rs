@@ -32,28 +32,6 @@ impl ArrayMethod {
 }
 
 impl Checker<'_> {
-    pub(super) fn check_drop_array_elements(&mut self) {
-        if !self.result.structs.values().any(|shape| shape.user_drop) {
-            return;
-        }
-        let mut checked = std::collections::BTreeSet::new();
-        for index in 0..self.result.type_table.len() {
-            let Type::Array(element) = self.ty(self.result.type_table[index]) else {
-                continue;
-            };
-            if checked.insert(element)
-                && nova_types::has_user_drop(self.ty(element), &self.result.structs)
-            {
-                self.report(
-                    1102,
-                    self.module.nodes()[index].span,
-                    "array elements with a user-defined drop block are unsupported",
-                    None,
-                );
-            }
-        }
-    }
-
     pub(super) fn array_method_projection(
         &mut self,
         id: HirId,
@@ -162,7 +140,18 @@ impl Checker<'_> {
         }
         if !method.mutates() {
             let ty = if method == ArrayMethod::Clone {
-                self.ty(self.result.type_table[receiver.0])
+                let receiver_type = self.ty(self.result.type_table[receiver.0]);
+                if self.result.has_user_drop(receiver_type) {
+                    self.report(
+                        1102,
+                        node.span,
+                        "cloning an array with user Drop requires an element clone implementation",
+                        None,
+                    );
+                    Type::Error
+                } else {
+                    receiver_type
+                }
             } else {
                 Type::UInt64
             };
@@ -450,10 +439,9 @@ impl Checker<'_> {
                 Some(self.module.ungroup(node.children[0]))
             }
             HirKind::Try { .. }
-                if nova_types::has_user_drop(
-                    self.ty(self.result.type_table[node.children[0].0]),
-                    &self.result.structs,
-                ) =>
+                if self
+                    .result
+                    .has_user_drop(self.ty(self.result.type_table[node.children[0].0])) =>
             {
                 Some(self.module.ungroup(node.children[0]))
             }

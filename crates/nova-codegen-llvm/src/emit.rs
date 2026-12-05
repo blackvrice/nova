@@ -175,6 +175,19 @@ pub fn emit_ir(
             emitter.owner_functions(type_);
         }
     }
+    let mut drop_arrays = mir
+        .array_types()
+        .filter(|&ty| mir.has_user_drop(ty))
+        .peekable();
+    if drop_arrays.peek().is_some() {
+        emitter.output.push_str(concat!(
+            "declare void @nova_array_finalize(ptr, ptr)\n",
+            "declare ptr @nova_array_prepare_write_move(ptr, i64, i64, i64, i64, ptr, ptr, ptr, i32, i32, i32, i32)\n",
+        ));
+    }
+    for array in drop_arrays {
+        emitter.array_owner_functions(array);
+    }
     for body in &mir.bodies {
         emitter.body(body);
     }
@@ -251,8 +264,11 @@ impl Emitter<'_> {
         }
     }
 
-    fn owner_function(type_: Type, operation: &str) -> String {
+    fn owner_function(&self, type_: Type, operation: &str) -> String {
         match type_ {
+            Type::Array(id) if operation != "retain" && self.mir.has_user_drop(type_) => {
+                format!("@nova_array_drop_{operation}_{}", id.index())
+            }
             Type::Array(_) => format!("@nova_array_element_{operation}"),
             Type::String => format!("@nova_string_element_{operation}"),
             Type::Enum(id) => format!("@nova_{operation}_enum_{}", id.0),
@@ -265,8 +281,8 @@ impl Emitter<'_> {
         if self.mir.needs_drop(type_) {
             format!(
                 "ptr {}, ptr {}",
-                Self::owner_function(type_, "retain"),
-                Self::owner_function(type_, "release")
+                self.owner_function(type_, "retain"),
+                self.owner_function(type_, "release")
             )
         } else {
             String::from("ptr null, ptr null")
@@ -274,15 +290,22 @@ impl Emitter<'_> {
     }
 
     fn adjust_owner_at(&mut self, type_: Type, pointer: &str, operation: &str) {
-        let callback = Self::owner_function(type_, operation);
+        let callback = self.owner_function(type_, operation);
         self.line(format!("call void {callback}(ptr {pointer})"));
     }
 
     fn owner_functions(&mut self, type_: Type) {
         let llvm = ty(type_);
-        let borrowed = self.mir.has_user_drop(type_).then_some("borrow");
-        for operation in ["retain", "release"].into_iter().chain(borrowed) {
-            let name = Self::owner_function(type_, operation);
+        let drop_operations = if self.mir.has_user_drop(type_) {
+            &["borrow", "finalize"][..]
+        } else {
+            &[]
+        };
+        for operation in ["retain", "release"]
+            .into_iter()
+            .chain(drop_operations.iter().copied())
+        {
+            let name = self.owner_function(type_, operation);
             let _ = writeln!(
                 self.output,
                 "define internal void {name}(ptr %slot) {{\nentry:"
@@ -295,7 +318,7 @@ impl Emitter<'_> {
                             let flag = self.instruction(format!(
                                 "getelementptr {llvm}, ptr %slot, i32 0, i32 {index}"
                             ));
-                            if operation == "release" {
+                            if matches!(operation, "release" | "finalize") {
                                 let active = self.instruction(format!("load i1, ptr {flag}"));
                                 self.line(format!(
                                     "br i1 {active}, label %drop.user, label %drop.fields"
@@ -374,10 +397,79 @@ impl Emitter<'_> {
     }
 
     fn adjusted_field(&self, ty: Type, operation: &str) -> bool {
-        if operation == "borrow" {
+        if matches!(operation, "borrow" | "finalize") {
             self.mir.has_user_drop(ty)
         } else {
             self.mir.needs_drop(ty)
+        }
+    }
+
+    fn array_owner_functions(&mut self, array: Type) {
+        let Type::Array(element) = array else {
+            unreachable!("registered array type")
+        };
+        let element = self
+            .mir
+            .array_element(element)
+            .expect("verified element type");
+        let borrow = self.owner_function(array, "borrow");
+        let finalize = self.owner_function(array, "finalize");
+        let release = self.owner_function(array, "release");
+        let element_finalize = self.owner_function(element, "finalize");
+        let _ = writeln!(
+            self.output,
+            "define internal void {borrow}(ptr %slot) {{\nentry:"
+        );
+        let capacity_pointer = self.instruction("getelementptr %Array, ptr %slot, i32 0, i32 2");
+        let raw_capacity = self.instruction(format!("load i64, ptr {capacity_pointer}"));
+        let capacity = self.instruction(format!("and i64 {raw_capacity}, {}", i64::MAX));
+        self.line(format!("store i64 {capacity}, ptr {capacity_pointer}"));
+        self.line("ret void");
+        self.output.push_str("}\n");
+
+        let _ = writeln!(
+            self.output,
+            "define internal void {finalize}(ptr %slot) {{\nentry:"
+        );
+        let capacity_pointer = self.instruction("getelementptr %Array, ptr %slot, i32 0, i32 2");
+        let raw_capacity = self.instruction(format!("load i64, ptr {capacity_pointer}"));
+        let active = self.instruction(format!("icmp slt i64 {raw_capacity}, 0"));
+        self.line(format!("br i1 {active}, label %drop.elements, label %done"));
+        self.output.push_str("drop.elements:\n");
+        self.line(format!("call void {borrow}(ptr %slot)"));
+        let handle = self.instruction("load ptr, ptr %slot");
+        self.line(format!(
+            "call void @nova_array_finalize(ptr {handle}, ptr {element_finalize})"
+        ));
+        self.line("br label %done");
+        self.output.push_str("done:\n  ret void\n}\n");
+
+        let _ = writeln!(
+            self.output,
+            "define internal void {release}(ptr %slot) {{\nentry:"
+        );
+        self.line(format!("call void {finalize}(ptr %slot)"));
+        self.line("call void @nova_array_element_release(ptr %slot)");
+        self.line("ret void");
+        self.output.push_str("}\n");
+    }
+
+    // Capacities are bounded by isize::MAX. The spare bit records ownership
+    // of logical element destruction independently of the buffer refcount.
+    fn array_capacity(&mut self, array: &str, logical: bool) -> String {
+        let raw_capacity = self.instruction(format!("extractvalue %Array {array}, 2"));
+        if logical {
+            self.instruction(format!("and i64 {raw_capacity}, {}", i64::MAX))
+        } else {
+            raw_capacity
+        }
+    }
+
+    fn owned_array_capacity(&mut self, capacity: &str, logical: bool) -> String {
+        if logical {
+            self.instruction(format!("or i64 {capacity}, {}", i64::MIN))
+        } else {
+            capacity.to_owned()
         }
     }
 
@@ -412,7 +504,11 @@ impl Emitter<'_> {
         self.line(format!("store {llvm} {value}, ptr %p{}", destination.0));
     }
 
-    fn release_array_local(&mut self, local: usize) {
+    fn release_array_local(&mut self, ty: Type, local: usize) {
+        if self.mir.has_user_drop(ty) {
+            self.release_owner_local(ty, local);
+            return;
+        }
         let value = self.instruction(format!("load %Array, ptr %p{local}"));
         let handle = self.instruction(format!("extractvalue %Array {value}, 0"));
         self.line(format!("call void @nova_array_release(ptr {handle})"));
@@ -462,11 +558,12 @@ impl Emitter<'_> {
             .array_element(element)
             .expect("verified array element");
         let owned = self.mir.needs_drop(element_type);
+        let logical = self.mir.has_user_drop(element_type);
         let llvm = ty(element_type);
         let count = elements.len();
         let stride = format!("ptrtoint (ptr getelementptr ({llvm}, ptr null, i64 1) to i64)");
         let (allocator, callbacks) = match element_type {
-            Type::Array(_) => ("nova_array_new_nested", String::new()),
+            Type::Array(_) if !logical => ("nova_array_new_nested", String::new()),
             _ if owned => (
                 "nova_array_new_owned",
                 format!("{}, ", self.element_callbacks(element_type)),
@@ -493,7 +590,8 @@ impl Emitter<'_> {
             "insertvalue %Array zeroinitializer, ptr {handle}, 0"
         ));
         let array = self.instruction(format!("insertvalue %Array {array}, i64 {count}, 1"));
-        self.instruction(format!("insertvalue %Array {array}, i64 {count}, 2"))
+        let capacity = self.owned_array_capacity(&count.to_string(), logical);
+        self.instruction(format!("insertvalue %Array {array}, i64 {capacity}, 2"))
     }
 
     fn array_index_value(
@@ -643,13 +741,13 @@ impl Emitter<'_> {
                 self.array_index_value(body, current_type, &array, index, *source);
             let llvm = ty(element_type);
             let length = self.instruction(format!("extractvalue %Array {array}, 1"));
-            let capacity = self.instruction(format!("extractvalue %Array {array}, 2"));
+            let capacity = self.array_capacity(&array, self.mir.has_user_drop(element_type));
             let handle = self.array_write_handle(
                 &array,
                 &length,
-                &capacity,
-                &capacity,
+                (&capacity, &capacity),
                 element_type,
+                false,
                 *source,
             );
             let updated = self.instruction(format!("insertvalue %Array {array}, ptr {handle}, 0"));
@@ -669,17 +767,29 @@ impl Emitter<'_> {
         &mut self,
         array: &str,
         length: &str,
-        capacity: &str,
-        new_capacity: &str,
+        capacities: (&str, &str),
         element: Type,
+        reserve_only: bool,
         source: SourceInfo,
     ) -> String {
         let handle = self.instruction(format!("extractvalue %Array {array}, 0"));
         let llvm = ty(element);
         let stride = format!("ptrtoint (ptr getelementptr ({llvm}, ptr null, i64 1) to i64)");
         let callbacks = self.element_callbacks(element);
+        let (capacity, new_capacity) = capacities;
+        let (callee, movement) = if self.mir.has_user_drop(element) {
+            let borrow = self.owner_function(element, "borrow");
+            (
+                "nova_array_prepare_write_move",
+                format!(", ptr {borrow}, i32 {}", i32::from(reserve_only)),
+            )
+        } else if reserve_only {
+            ("nova_array_reserve", String::new())
+        } else {
+            ("nova_array_prepare_write", String::new())
+        };
         self.instruction(format!(
-            "call ptr @nova_array_prepare_write(ptr {handle}, i64 {length}, i64 {capacity}, i64 {new_capacity}, i64 {stride}, {callbacks}, {})",
+            "call ptr @{callee}(ptr {handle}, i64 {length}, i64 {capacity}, i64 {new_capacity}, i64 {stride}, {callbacks}{movement}, {})",
             Self::location(source)
         ))
     }
@@ -689,9 +799,10 @@ impl Emitter<'_> {
         let operand = value;
         let (element_type, value) = self.operand(body, operand);
         let owned = self.mir.needs_drop(element_type);
+        let logical = self.mir.has_user_drop(element_type);
         let element = ty(element_type);
         let length = self.instruction(format!("extractvalue %Array {array}, 1"));
-        let capacity = self.instruction(format!("extractvalue %Array {array}, 2"));
+        let capacity = self.array_capacity(&array, logical);
         let new_length = self.instruction(format!("add i64 {length}, 1"));
         let overflow = self.instruction(format!("icmp ugt i64 {new_length}, {}", i64::MAX));
         self.guard(&overflow, 6, source);
@@ -709,9 +820,9 @@ impl Emitter<'_> {
         let handle = self.array_write_handle(
             &array,
             &length,
-            &capacity,
-            &new_capacity,
+            (&capacity, &new_capacity),
             element_type,
+            false,
             source,
         );
         let slot = self.array_slot(&handle, &length, &element);
@@ -724,7 +835,8 @@ impl Emitter<'_> {
         }
         let array = self.instruction(format!("insertvalue %Array {array}, ptr {handle}, 0"));
         let array = self.instruction(format!("insertvalue %Array {array}, i64 {new_length}, 1"));
-        let array = self.instruction(format!("insertvalue %Array {array}, i64 {new_capacity}, 2"));
+        let capacity = self.owned_array_capacity(&new_capacity, logical);
+        let array = self.instruction(format!("insertvalue %Array {array}, i64 {capacity}, 2"));
         self.line(format!("store %Array {array}, ptr %p{}", receiver.0 .0));
     }
 
@@ -744,9 +856,14 @@ impl Emitter<'_> {
         let (Type::Array(element), array) = self.operand(body, &Operand::Place(receiver)) else {
             unreachable!("verified Array operand")
         };
+        let element = self
+            .mir
+            .array_element(element)
+            .expect("verified element type");
+        let logical = self.mir.has_user_drop(element);
         let (_, additional) = self.operand(body, additional);
         let length = self.instruction(format!("extractvalue %Array {array}, 1"));
-        let capacity = self.instruction(format!("extractvalue %Array {array}, 2"));
+        let capacity = self.array_capacity(&array, logical);
         let available = self.instruction(format!("sub i64 {}, {length}", i64::MAX));
         let overflow = self.instruction(format!("icmp ugt i64 {additional}, {available}"));
         self.guard(&overflow, 6, source);
@@ -754,20 +871,17 @@ impl Emitter<'_> {
         let grow = self.instruction(format!("icmp ugt i64 {needed}, {capacity}"));
         let new_capacity =
             self.instruction(format!("select i1 {grow}, i64 {needed}, i64 {capacity}"));
-        let handle = self.instruction(format!("extractvalue %Array {array}, 0"));
-        let element = self
-            .mir
-            .array_element(element)
-            .expect("verified element type");
-        let callbacks = self.element_callbacks(element);
-        let llvm = ty(element);
-        let stride = format!("ptrtoint (ptr getelementptr ({llvm}, ptr null, i64 1) to i64)");
-        let handle = self.instruction(format!(
-            "call ptr @nova_array_reserve(ptr {handle}, i64 {length}, i64 {capacity}, i64 {new_capacity}, i64 {stride}, {callbacks}, {})",
-            Self::location(source)
-        ));
+        let handle = self.array_write_handle(
+            &array,
+            &length,
+            (&capacity, &new_capacity),
+            element,
+            true,
+            source,
+        );
         let array = self.instruction(format!("insertvalue %Array {array}, ptr {handle}, 0"));
-        let array = self.instruction(format!("insertvalue %Array {array}, i64 {new_capacity}, 2"));
+        let capacity = self.owned_array_capacity(&new_capacity, logical);
+        let array = self.instruction(format!("insertvalue %Array {array}, i64 {capacity}, 2"));
         self.line(format!("store %Array {array}, ptr %p{}", receiver.0 .0));
     }
 
@@ -1195,6 +1309,9 @@ impl Emitter<'_> {
                 ty(signature.parameters[id]),
                 parameter.0
             ));
+            if !transferred.contains(&id) {
+                self.mark_read_snapshot(signature.parameters[id], parameter.0);
+            }
         }
         self.line(format!("br label %bb{}", body.entry.0));
         for (bb, block) in body.blocks.iter().enumerate() {
@@ -1379,9 +1496,9 @@ impl Emitter<'_> {
                             let handle = self.array_write_handle(
                                 &array,
                                 &length,
-                                &capacity,
-                                &capacity,
+                                (&capacity, &capacity),
                                 element_type,
+                                false,
                                 statement.source,
                             );
                             let updated = self.instruction(format!(
@@ -1440,13 +1557,15 @@ impl Emitter<'_> {
                         } else {
                             2
                         };
-                        Some((
-                            Type::UInt64,
+                        let value = if field == 2 {
+                            self.array_capacity(&array, self.mir.has_user_drop(receiver))
+                        } else {
                             self.instruction(format!(
                                 "extractvalue {} {array}, {field}",
                                 ty(receiver)
-                            )),
-                        ))
+                            ))
+                        };
+                        Some((Type::UInt64, value))
                     }
                     Rvalue::ArrayPush(receiver, value) => {
                         self.array_push(body, *receiver, value, statement.source);
@@ -1457,7 +1576,7 @@ impl Emitter<'_> {
                         None
                     }
                     Rvalue::DropArray(Place(local)) => {
-                        self.release_array_local(local.0);
+                        self.release_array_local(body.locals[local.0].ty, local.0);
                         self.line(format!("store %Array zeroinitializer, ptr %p{}", local.0));
                         None
                     }
@@ -1523,13 +1642,13 @@ impl Emitter<'_> {
                         let mut shortened = array;
                         let handle = if owned {
                             let capacity =
-                                self.instruction(format!("extractvalue %Array {shortened}, 2"));
+                                self.array_capacity(&shortened, self.mir.has_user_drop(element));
                             let handle = self.array_write_handle(
                                 &shortened,
                                 &length,
-                                &capacity,
-                                &capacity,
+                                (&capacity, &capacity),
                                 element,
+                                false,
                                 statement.source,
                             );
                             shortened = self.instruction(format!(

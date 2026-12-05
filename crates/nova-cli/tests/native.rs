@@ -1239,6 +1239,68 @@ func main(){
 
 #[test]
 #[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn arrays_transfer_and_drop_user_owned_elements_with_retained_read_snapshots() {
+    let source = r#"
+struct Item{var id:int;drop{print("item{self.id}")}}
+struct Outer{let items:Array<Item>;drop{print("outer")}}
+func inspect(items:Array<Item>)->int{return items[0].id}
+func consume(take items:Array<Item>){print("consume{items[0].id}")}
+func main(){
+    var items:Array<Item>=[]
+    let first=Item(1)
+    items.push(take first)
+    let seen=inspect(items:items)
+    print("before{seen}")
+    items.reserve(4)
+    print("capacity{items.capacity()}")
+    items[0].id=2
+    items[0]=Item(3)
+    let last=Item(4)
+    items.push(take last)
+    let held=inspect(items:items)
+    match items.pop(){
+        Option::Some(value)=>{print("popped{value.id}")},
+        Option::None=>{}
+    }
+    let still=inspect(items:items)
+    print("still{still}")
+    consume(take items)
+    print("consumed")
+    if true{
+        var lists=[[Item(5)],[Item(6),Item(7)]]
+        lists[0][0].id=8
+        match lists.pop(){
+            Option::Some(child)=>{print("nested{child[0].id}")},
+            Option::None=>{}
+        }
+    }
+    if true{let packed=[Outer([Item(9),Item(10)])]}
+    print("done")
+}
+"#;
+    let deep = "struct Node{let children:Array<Node>;drop{}}func main(){var root=Node([]);var n=0;while n<70{let previous=take root;root=Node([previous]);n=n+1}}";
+    for profile in ["debug", "release"] {
+        let result = program_profile(source, profile);
+        assert!(result.status.success(), "{result:?}");
+        assert_eq!(result.stdout, b"before1\ncapacity5\nitem2\npopped4\nitem4\nstill3\nconsume3\nitem3\nconsumed\nnested6\nitem7\nitem6\nitem8\nouter\nitem10\nitem9\ndone\n");
+        assert!(result.stderr.is_empty());
+
+        let result = program_profile(deep, profile);
+        assert_eq!(result.status.code(), Some(1), "{result:?}");
+        let start = deep.find("drop{}").unwrap();
+        let end = start + "drop{}".len();
+        let stderr = String::from_utf8(result.stderr).unwrap();
+        assert!(
+            stderr.contains(&format!(
+                "Nova panic: user drop recursion limit exceeded at file#0:{start}..{end}"
+            )),
+            "{stderr}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
 fn integer_range_patterns_run_at_inclusive_bounds() {
     for profile in ["debug", "release"] {
         let result = program_profile(

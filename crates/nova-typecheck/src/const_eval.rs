@@ -71,7 +71,7 @@ pub(crate) fn evaluate(
         if checked
             .types
             .get(checked.type_table[id.0])
-            .is_some_and(|ty| nova_types::has_user_drop(ty, &checked.structs))
+            .is_some_and(|ty| checked.has_user_drop(ty))
         {
             return Err(Failure {
                 code: 3201,

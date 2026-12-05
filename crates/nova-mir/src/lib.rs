@@ -399,7 +399,11 @@ impl Module {
     }
 
     pub fn has_user_drop(&self, ty: Type) -> bool {
-        nova_types::has_user_drop(ty, &self.structs)
+        nova_types::has_user_drop(ty, &self.structs, |id| self.array_element(id))
+    }
+
+    pub fn array_types(&self) -> impl Iterator<Item = Type> + '_ {
+        self.array_elements.keys().copied().map(Type::Array)
     }
 
     pub fn array_element(&self, id: nova_types::TypeId) -> Option<Type> {

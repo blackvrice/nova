@@ -70,6 +70,7 @@ struct ArrayAllocation {
     references: std::cell::Cell<usize>,
     layout: std::alloc::Layout,
     data_offset: usize,
+    source: (u32, u32, u32),
     owned: Option<OwnedElements>,
 }
 
@@ -163,6 +164,7 @@ fn allocate_array(
             references: std::cell::Cell::new(1),
             layout,
             data_offset,
+            source: (file, start, end),
             owned: operations.map(|(retain, release)| OwnedElements {
                 initialized: 0,
                 stride: stride as usize,
@@ -229,6 +231,40 @@ pub unsafe extern "C" fn nova_array_element_release(slot: *mut u8) {
     unsafe { nova_array_release(slot.cast::<*mut u8>().read()) };
 }
 
+/// Safety: the caller relinquishes the unique logical owner of the initialized prefix.
+/// `finalize` runs and clears logical Drop without freeing the slot's retained storage.
+#[no_mangle]
+pub unsafe extern "C" fn nova_array_finalize(handle: *mut u8, finalize: ElementOperation) {
+    if handle.is_null() {
+        return;
+    }
+    let allocation = unsafe { &*handle.cast::<ArrayAllocation>() };
+    let owned = allocation
+        .owned
+        .as_ref()
+        .unwrap_or_else(|| std::process::abort());
+    if owned.initialized == 0 {
+        return;
+    }
+    let (file, start, end) = allocation.source;
+    nova_drop_enter(file, start, end);
+    let data = unsafe { nova_array_data(handle) };
+    for index in (0..owned.initialized).rev() {
+        unsafe { finalize(data.add(index * owned.stride)) };
+    }
+    nova_drop_exit();
+}
+
+struct ArrayWrite {
+    handle: *mut u8,
+    length: u64,
+    capacity: u64,
+    new_capacity: u64,
+    stride: u64,
+    operations: Option<(ElementOperation, ElementOperation)>,
+    borrow_old: Option<ElementOperation>,
+}
+
 /// Safety: the handle and counts describe a live array. The caller transfers
 /// one reference and gets back the sole reference to storage of the new capacity.
 #[no_mangle]
@@ -244,6 +280,72 @@ pub unsafe extern "C" fn nova_array_prepare_write(
     start: u32,
     end: u32,
 ) -> *mut u8 {
+    unsafe {
+        prepare_array_write(
+            ArrayWrite {
+                handle,
+                length,
+                capacity,
+                new_capacity,
+                stride,
+                operations: retain.zip(release),
+                borrow_old: None,
+            },
+            file,
+            start,
+            end,
+        )
+    }
+}
+
+/// Safety: the caller also owns the initialized elements logically. After a
+/// detach, `borrow_old` clears the logical ownership in each old slot.
+#[no_mangle]
+pub unsafe extern "C" fn nova_array_prepare_write_move(
+    handle: *mut u8,
+    length: u64,
+    capacity: u64,
+    new_capacity: u64,
+    stride: u64,
+    retain: ElementOperation,
+    release: ElementOperation,
+    borrow_old: ElementOperation,
+    reserve_only: i32,
+    file: u32,
+    start: u32,
+    end: u32,
+) -> *mut u8 {
+    if reserve_only != 0 && capacity == new_capacity {
+        return handle;
+    }
+    unsafe {
+        prepare_array_write(
+            ArrayWrite {
+                handle,
+                length,
+                capacity,
+                new_capacity,
+                stride,
+                operations: Some((retain, release)),
+                borrow_old: Some(borrow_old),
+            },
+            file,
+            start,
+            end,
+        )
+    }
+}
+
+unsafe fn prepare_array_write(write: ArrayWrite, file: u32, start: u32, end: u32) -> *mut u8 {
+    let ArrayWrite {
+        handle,
+        length,
+        capacity,
+        new_capacity,
+        stride,
+        operations,
+        borrow_old,
+    } = write;
     if capacity == new_capacity
         && !handle.is_null()
         && unsafe { &*handle.cast::<ArrayAllocation>() }
@@ -254,7 +356,7 @@ pub unsafe extern "C" fn nova_array_prepare_write(
         return handle;
     }
     let operations = if handle.is_null() {
-        retain.zip(release)
+        operations
     } else {
         unsafe { &*handle.cast::<ArrayAllocation>() }
             .owned
@@ -278,6 +380,12 @@ pub unsafe extern "C" fn nova_array_prepare_write(
             let data = nova_array_data(copy);
             for index in 0..length as usize {
                 retain(data.add(index * stride as usize));
+            }
+            if let Some(borrow_old) = borrow_old.filter(|_| length != 0) {
+                let old_data = nova_array_data(handle);
+                for index in 0..length as usize {
+                    borrow_old(old_data.add(index * stride as usize));
+                }
             }
             nova_array_set_initialized(copy, length);
         }

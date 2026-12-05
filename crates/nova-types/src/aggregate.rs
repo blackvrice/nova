@@ -1,5 +1,5 @@
 //! P12 nominal aggregate identities and checked target-independent x64 layout.
-use crate::Type;
+use crate::{Type, TypeId};
 use std::collections::BTreeMap;
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
 pub struct StructId(pub usize);
@@ -56,16 +56,31 @@ pub fn needs_drop(ty: Type, types: &StructRegistry) -> bool {
     false
 }
 
-pub fn has_user_drop(ty: Type, types: &StructRegistry) -> bool {
-    let mut pending = ty.aggregate().into_iter().collect::<Vec<_>>();
-    let mut visited = std::collections::BTreeSet::new();
-    while let Some(id) = pending.pop() {
-        if visited.insert(id) {
-            if let Some(shape) = types.get(&id) {
-                if shape.user_drop {
-                    return true;
+pub fn has_user_drop(
+    ty: Type,
+    types: &StructRegistry,
+    array_element: impl Fn(TypeId) -> Option<Type>,
+) -> bool {
+    if ty.aggregate().is_none() && !matches!(ty, Type::Array(_)) {
+        return false;
+    }
+    let mut pending = vec![ty];
+    let mut aggregates = std::collections::BTreeSet::new();
+    let mut arrays = std::collections::BTreeSet::new();
+    while let Some(ty) = pending.pop() {
+        match ty {
+            Type::Array(id) if arrays.insert(id) => pending.extend(array_element(id)),
+            ty => {
+                if let Some(shape) = ty
+                    .aggregate()
+                    .filter(|&id| aggregates.insert(id))
+                    .and_then(|id| types.get(&id))
+                {
+                    if shape.user_drop {
+                        return true;
+                    }
+                    pending.extend(shape.fields.iter().map(|field| field.ty));
                 }
-                pending.extend(shape.fields.iter().filter_map(|field| field.ty.aggregate()));
             }
         }
     }

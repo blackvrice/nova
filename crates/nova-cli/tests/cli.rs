@@ -1173,7 +1173,7 @@ fn user_drop_checks_ownership_and_drop_body_restrictions() {
         ("struct D{drop{reinit(change self)}}func reinit(change value:D){value=D()}", "N4201"),
         ("struct D{var n:int;drop{}}func f(){let original=D(1);let owner=original;let n=original.n}", "N4101"),
         ("struct D{drop{}}func f(value:D)->D{return value}", "N4202"),
-        ("struct D{drop{}}func f(){let values=[D()]}", "N1102"),
+        ("struct D{drop{}}func f(){let values=[D()];let duplicate=values.clone()}", "N1102"),
         ("struct D{drop{}}const value=D()", "N3201"),
         ("struct D{drop{}}enum E{Full(D)}func f(){let value=E::Full(D());match value{E::Full(x)=>{}}}", "N4103"),
     ] {
@@ -1181,6 +1181,52 @@ fn user_drop_checks_ownership_and_drop_body_restrictions() {
         assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
         let stderr = String::from_utf8(result.stderr).unwrap();
         assert!(stderr.contains(code), "{source}: {stderr}");
+    }
+}
+
+#[test]
+fn arrays_store_user_drop_values_without_implicit_cloning() {
+    let root = directory();
+    let path = root.join("array-user-drop.nova");
+    let prefix = "struct D{var n:int;drop{}}struct Nest{let values:Array<D>}";
+    let invoke = |body: &str, command| {
+        std::fs::write(&path, format!("{prefix} {body}")).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg(command)
+            .arg(&path)
+            .args(["--diagnostic-format", "json"])
+            .output()
+            .unwrap()
+    };
+    let valid = "func inspect(values:Array<D>)->int{return values[0].n}func main(){var xs=[D(1)];let n=inspect(values:xs);xs.reserve(2);xs[0].n=2;xs[0]=D(3);let d=D(4);xs.push(take d);match xs.pop(){Option::Some(item)=>{let n=item.n},Option::None=>{}};let nested=[xs]}";
+    let result = invoke(valid, "emit-ir");
+    assert!(result.status.success(), "{result:?}");
+    let ir = String::from_utf8_lossy(&result.stdout);
+    assert!(
+        ir.contains("call ptr @nova_array_prepare_write_move(")
+            && ir.contains("call void @nova_array_finalize(")
+    );
+    for (body, code) in [
+        ("func f(){let xs=[D(1)];let duplicate=xs.clone()}", "N1102"),
+        (
+            "func f(){let xs=[Nest([D(1)])];let duplicate=xs.clone()}",
+            "N1102",
+        ),
+        (
+            "func f(){let inner=[D(1)];let xs=[inner];let duplicate=xs.clone()}",
+            "N1102",
+        ),
+        ("func f(){let xs=[D(1)];let item=xs[0]}", "N1102"),
+        (
+            "func f(){let xs=[D(1)];let span=xs.asReadOnlySpan()}",
+            "N4202",
+        ),
+        ("func f(xs:Array<D>){let ys=xs}", "N4201"),
+    ] {
+        let result = invoke(body, "check");
+        assert_eq!(result.status.code(), Some(1), "{body}: {result:?}");
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(stderr.contains(code), "{body}: {stderr}");
     }
 }
 

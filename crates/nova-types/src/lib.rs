@@ -210,6 +210,11 @@ impl ConstValue {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
 pub struct TypeId(usize);
+impl TypeId {
+    pub const fn index(self) -> usize {
+        self.0
+    }
+}
 
 #[derive(Debug, Default, Eq, PartialEq)]
 pub struct TypeInterner {

@@ -105,6 +105,9 @@ pub struct Checked {
     upstream_errors: bool,
 }
 impl Checked {
+    pub fn has_user_drop(&self, ty: Type) -> bool {
+        nova_types::has_user_drop(ty, &self.structs, |id| self.types.get(id))
+    }
     pub fn has_errors(&self) -> bool {
         self.upstream_errors
             || !self.diagnostics.is_empty()
@@ -569,7 +572,6 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
         }
     }
     checker.check_span_uses();
-    checker.check_drop_array_elements();
     checker.check_tuple_limit();
     checker.check_sum_limit();
     Ok(checker.result)
@@ -956,7 +958,7 @@ impl Checker<'_> {
                     while let Some(component) = patterns.pop() {
                         if let Some(def) = self.resolved.declaration_ids[component.0] {
                             let ty = self.ty(self.result.definition_types[def.0]);
-                            if nova_types::has_user_drop(ty, &self.result.structs) {
+                            if self.result.has_user_drop(ty) {
                                 self.guard_read_only.insert(def.0);
                             }
                         }
@@ -1671,7 +1673,7 @@ impl Checker<'_> {
                         self.set(id, Type::Error);
                         return;
                     }
-                    if nova_types::has_user_drop(source, &self.result.structs)
+                    if self.result.has_user_drop(source)
                         && self.check_read_owned_move(operand, false)
                     {
                         self.set(id, Type::Error);

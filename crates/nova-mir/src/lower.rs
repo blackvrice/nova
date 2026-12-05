@@ -145,7 +145,7 @@ pub fn lower(
                     if checked
                         .types
                         .get(checked.type_table[node.children[0].0])
-                        .is_some_and(|ty| nova_types::has_user_drop(ty, &checked.structs)) =>
+                        .is_some_and(|ty| checked.has_user_drop(ty)) =>
                 {
                     Some(node.children[0])
                 }
@@ -995,7 +995,7 @@ impl Builder<'_> {
             let local = self.local(binder, Some(def))?;
             let destination = Place(local);
             self.declarations.insert(def.0, local);
-            if nova_types::has_user_drop(self.body.locals[local.0].ty, &self.checked.structs) {
+            if self.checked.has_user_drop(self.body.locals[local.0].ty) {
                 let mut path = vec![];
                 let mut place = component;
                 while place != snapshot {
@@ -1181,10 +1181,7 @@ impl Builder<'_> {
     fn storage_value(&self, value: Operand) -> Rvalue {
         match value {
             Operand::Place(place)
-                if nova_types::has_user_drop(
-                    self.body.locals[place.0 .0].ty,
-                    &self.checked.structs,
-                ) =>
+                if self.checked.has_user_drop(self.body.locals[place.0 .0].ty) =>
             {
                 Rvalue::Take(place)
             }
@@ -1254,13 +1251,11 @@ impl Builder<'_> {
                                     .types
                                     .get(self.checked.type_table[value.0])
                                     .ok_or(LoweringError::InvalidAnalysis)?;
-                                work.push(
-                                    if nova_types::has_user_drop(ty, &self.checked.structs) {
-                                        self.owner_expression(value)
-                                    } else {
-                                        Work::Expression(value)
-                                    },
-                                );
+                                work.push(if self.checked.has_user_drop(ty) {
+                                    self.owner_expression(value)
+                                } else {
+                                    Work::Expression(value)
+                                });
                             }
                         }
                         HirKind::Match { .. } => {
@@ -1809,7 +1804,7 @@ impl Builder<'_> {
                                 .types
                                 .get(self.checked.type_table[operand.0])
                                 .ok_or(LoweringError::InvalidAnalysis)?;
-                            work.push(if nova_types::has_user_drop(ty, &self.checked.structs) {
+                            work.push(if self.checked.has_user_drop(ty) {
                                 self.owner_expression(operand)
                             } else {
                                 Work::Expression(operand)
@@ -1893,10 +1888,7 @@ impl Builder<'_> {
                                     if mode == PassingMode::Take
                                         && needs_drop(ty, self.checked)
                                         || self.checked.named_constructors[call.0].is_some()
-                                            && nova_types::has_user_drop(
-                                                ty,
-                                                &self.checked.structs,
-                                            ) =>
+                                            && self.checked.has_user_drop(ty) =>
                                 {
                                     Rvalue::Take(place)
                                 }
@@ -2018,9 +2010,7 @@ impl Builder<'_> {
                     self.current = Some(error);
                     let error_value = self.temporary(error_type, id);
                     let payload = |index, ty| {
-                        if nova_types::has_user_drop(from, &self.checked.structs)
-                            && needs_drop(ty, self.checked)
-                        {
+                        if self.checked.has_user_drop(from) && needs_drop(ty, self.checked) {
                             Rvalue::TakePayload(snapshot, vec![(variant(index), 0)])
                         } else {
                             Rvalue::EnumPayload(Operand::Place(snapshot), variant(index), 0)
@@ -2452,10 +2442,7 @@ impl Builder<'_> {
                     let value = if path.is_empty() {
                         self.storage_value(rhs)
                     } else if index_count == 0
-                        && !nova_types::has_user_drop(
-                            self.body.locals[root.0 .0].ty,
-                            &self.checked.structs,
-                        )
+                        && !self.checked.has_user_drop(self.body.locals[root.0 .0].ty)
                     {
                         let fields = path
                             .into_iter()
