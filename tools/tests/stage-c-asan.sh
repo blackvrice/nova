@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
+fixtures="$repo/tools/tests/fixtures/stage-c"
+nova=${NOVA_ASAN_NOVA:-"$repo/target/debug/nova"}
+clang=${NOVA_ASAN_CLANG:-clang}
+rustc=(rustc +nightly)
+if [[ -n ${NOVA_ASAN_RUSTC:-} ]]; then
+    rustc=("$NOVA_ASAN_RUSTC")
+fi
+out_root=${NOVA_ASAN_OUT:-"$repo/target/stage-c-asan"}
+target=x86_64-unknown-linux-gnu
+
+mkdir -p -- "$out_root"
+out=$(mktemp -d "$out_root/run.XXXXXX")
+printf 'Stage C AddressSanitizer output: %s\n' "$out"
+"$clang" --version | sed -n '1p'
+"${rustc[@]}" --version
+
+assert_instrumented() {
+    local object=$1
+    nm -u -- "$object" >"$object.symbols"
+    if ! awk '/[[:space:]]__asan_(report|load|store)/ { found = 1 } END { exit !found }' "$object.symbols"; then
+        printf 'Missing AddressSanitizer instrumentation in %s\n' "$object" >&2
+        return 1
+    fi
+}
+
+for source in "$fixtures"/*.nova; do
+    name=$(basename -- "$source" .nova)
+    expected="$fixtures/$name.stdout.txt"
+    "$nova" emit-ir "$source" --executable --target "$target" -o "$out/$name.ll"
+    # Clang's ASan pass instruments definitions with this LLVM function attribute.
+    sed -E '/^define / s/ \{$/ sanitize_address {/' "$out/$name.ll" >"$out/$name.asan.ll"
+
+    for optimization in 0 2; do
+        prefix="$out/$name-O$optimization"
+        "$clang" --target="$target" "-O$optimization" -fsanitize=address -Werror \
+            -c "$out/$name.asan.ll" -o "$prefix.nova.o"
+        assert_instrumented "$prefix.nova.o"
+
+        # Use Clang's runtime for both instrumented inputs, including Rust's allocations.
+        "${rustc[@]}" --edition 2021 --target "$target" --crate-name nova_stage_c_runtime \
+            -Zsanitizer=address -Zexternal-clangrt -Cpanic=abort "-Copt-level=$optimization" \
+            "-Clinker=$clang" -Clink-arg=-fsanitize=address "-Clink-arg=$prefix.nova.o" \
+            --out-dir "$out" "--emit=link=$prefix,obj=$prefix.runtime.o" "$repo/crates/nova-cli/runtime/stage_a.rs"
+        assert_instrumented "$prefix.runtime.o"
+
+        if ! ASAN_OPTIONS=halt_on_error=1:detect_leaks=1:detect_stack_use_after_return=1 \
+            timeout --kill-after=5s 40s "$prefix" >"$prefix.stdout" 2>"$prefix.stderr" || [[ -s "$prefix.stderr" ]]; then
+            cat -- "$prefix.stderr" >&2
+            printf 'AddressSanitizer execution failed for %s at O%s\n' "$name" "$optimization" >&2
+            exit 1
+        fi
+        diff -u -- "$expected" "$prefix.stdout"
+        printf '%s O%s passed\n' "$name" "$optimization"
+    done
+done

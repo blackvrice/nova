@@ -1,0 +1,19 @@
+func main() {
+    var values = [1, 2, 3, 4]
+    let snapshot = values.clone()
+    let parent = values.asSpan()
+    let (left, right) = parent.splitAt(2)
+    let (first, second) = left.splitAt(1)
+    first[0] = 10
+    right[0] = 30
+    second[0] = 20
+    right[1] = 40
+    parent[3] = 41
+    print("{values[0]}/{values[1]}/{values[2]}/{values[3]}")
+    let read = values.asReadOnlySpan()
+    let (empty, all) = read.splitAt(0)
+    let (whole, tail) = read.splitAt(read.length())
+    print("{empty.length()}/{all[0]}/{whole[3]}/{tail.length()}")
+    values[0] = 11
+    print("{values[0]}/{snapshot[0]}")
+}

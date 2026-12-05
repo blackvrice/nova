@@ -711,22 +711,7 @@ fn array_element_views_access_one_slot_and_trap_outside_it() {
 #[test]
 #[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
 fn array_span_split_supports_disjoint_writes_and_endpoints() {
-    let source = r#"func main(){
-        var a=[1,2,3,4]
-        let parent=a.asSpan()
-        let (left,right)=parent.splitAt(2)
-        let (first,second)=left.splitAt(1)
-        first[0]=10
-        right[0]=30
-        second[0]=20
-        right[1]=40
-        parent[3]=41
-        print("{a[0]}/{a[1]}/{a[2]}/{a[3]}")
-        let read=a.asReadOnlySpan()
-        let (empty,all)=read.splitAt(0)
-        let (whole,tail)=read.splitAt(read.length())
-        print("{empty.length()}/{all[0]}/{whole[3]}/{tail.length()}")
-    }"#;
+    let source = include_str!("../../../tools/tests/fixtures/stage-c/views.nova");
     for profile in ["debug", "release"] {
         let result = program_profile(source, profile);
         assert!(
@@ -734,7 +719,11 @@ fn array_span_split_supports_disjoint_writes_and_endpoints() {
             "{}",
             String::from_utf8_lossy(&result.stderr)
         );
-        assert_eq!(result.stdout, b"10/20/30/41\n0/10/41/0\n");
+        assert_eq!(
+            result.stdout,
+            include_bytes!("../../../tools/tests/fixtures/stage-c/views.stdout.txt")
+        );
+        assert!(result.stderr.is_empty());
         for index in ["-1", "3"] {
             let source =
                 format!("func main(){{var a=[1,2];let s=a.asSpan();let (l,r)=s.splitAt({index})}}");
@@ -1133,40 +1122,15 @@ func main(){
 #[test]
 #[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
 fn user_drop_runs_once_in_ownership_and_reverse_field_order() {
-    let source = r#"
-struct Leaf{var n:int;drop{print("leaf{self.n}")}}
-struct Empty{drop{print("empty")}}
-struct Parent{
-    var first:Leaf
-    var second:Leaf
-    drop{print("parent");self.first.n=9}
-}
-enum Wrapped{Nothing;Held(Leaf)}
-func read(value:Parent)->int{return value.first.n}
-func pass(take value:Parent)->Parent{return value}
-func fail()->Result<int,int>{return Result::Error(0)}
-func unwind()->Result<int,int>{let value=Leaf(5);let unused=try fail();return Result::Success(0)}
-func early(){let value=Leaf(4);return}
-func main(){
-    var value=Parent(second:Leaf(2),first:Leaf(1))
-    let before=read(value)
-    print("before{before}")
-    value.second=Leaf(3)
-    let moved=pass(take value)
-    print("after{moved.second.n}")
-    early()
-    let result=unwind()
-    if true{let empty=Empty()}
-    var choice=Wrapped::Held(Leaf(6))
-    choice=Wrapped::Nothing
-    if true{let tuple=(Leaf(7),Leaf(8))}
-}
-"#;
+    let source = include_str!("../../../tools/tests/fixtures/stage-c/drop-order.nova");
     let recursive = "struct D{drop{let next=D()}}func main(){let value=D()}";
     for profile in ["debug", "release"] {
         let result = program_profile(source, profile);
         assert!(result.status.success(), "{result:?}");
-        assert_eq!(result.stdout, b"before1\nleaf2\nafter3\nleaf4\nleaf5\nempty\nleaf6\nleaf8\nleaf7\nparent\nleaf3\nleaf9\n");
+        assert_eq!(
+            result.stdout,
+            include_bytes!("../../../tools/tests/fixtures/stage-c/drop-order.stdout.txt")
+        );
         assert!(result.stderr.is_empty());
 
         let result = program_profile(recursive, profile);
@@ -1240,49 +1204,15 @@ func main(){
 #[test]
 #[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
 fn arrays_transfer_and_drop_user_owned_elements_with_retained_read_snapshots() {
-    let source = r#"
-struct Item{var id:int;drop{print("item{self.id}")}}
-struct Outer{let items:Array<Item>;drop{print("outer")}}
-func inspect(items:Array<Item>)->int{return items[0].id}
-func consume(take items:Array<Item>){print("consume{items[0].id}")}
-func main(){
-    var items:Array<Item>=[]
-    let first=Item(1)
-    items.push(take first)
-    let seen=inspect(items:items)
-    print("before{seen}")
-    items.reserve(4)
-    print("capacity{items.capacity()}")
-    items[0].id=2
-    items[0]=Item(3)
-    let last=Item(4)
-    items.push(take last)
-    let held=inspect(items:items)
-    match items.pop(){
-        Option::Some(value)=>{print("popped{value.id}")},
-        Option::None=>{}
-    }
-    let still=inspect(items:items)
-    print("still{still}")
-    consume(take items)
-    print("consumed")
-    if true{
-        var lists=[[Item(5)],[Item(6),Item(7)]]
-        lists[0][0].id=8
-        match lists.pop(){
-            Option::Some(child)=>{print("nested{child[0].id}")},
-            Option::None=>{}
-        }
-    }
-    if true{let packed=[Outer([Item(9),Item(10)])]}
-    print("done")
-}
-"#;
+    let source = include_str!("../../../tools/tests/fixtures/stage-c/owned-arrays.nova");
     let deep = "struct Node{let children:Array<Node>;drop{}}func main(){var root=Node([]);var n=0;while n<70{let previous=take root;root=Node([previous]);n=n+1}}";
     for profile in ["debug", "release"] {
         let result = program_profile(source, profile);
         assert!(result.status.success(), "{result:?}");
-        assert_eq!(result.stdout, b"before1\ncapacity5\nitem2\npopped4\nitem4\nstill3\nconsume3\nitem3\nconsumed\nnested6\nitem7\nitem6\nitem8\nouter\nitem10\nitem9\ndone\n");
+        assert_eq!(
+            result.stdout,
+            include_bytes!("../../../tools/tests/fixtures/stage-c/owned-arrays.stdout.txt")
+        );
         assert!(result.stderr.is_empty());
 
         let result = program_profile(deep, profile);

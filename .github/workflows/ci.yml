@@ -20,6 +20,18 @@ jobs:
           node-version: '24'
       - run: node tools/docs/validate-pack.mjs
 
+  ownership-sanitizer:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y clang-18 libclang-rt-18-dev
+      - run: rustup toolchain install nightly --profile minimal
+      - run: cargo build --locked -p nova-cli
+      - run: bash tools/tests/stage-c-asan.sh
+        env:
+          NOVA_ASAN_CLANG: clang-18
+
   native-windows:
     runs-on: windows-latest
     steps:

@@ -1,0 +1,54 @@
+struct Item { var id: int; drop { print("item{self.id}") } }
+struct Outer { let items: Array<Item>; drop { print("outer") } }
+struct Packet {
+    let text: string
+    let numbers: Array<int>
+    drop { print("packet{self.text}/{self.numbers[0]}") }
+}
+
+func inspect(items: Array<Item>) -> int { return items[0].id }
+func consume(take items: Array<Item>) { print("consume{items[0].id}") }
+func inspect_packets(items: Array<Packet>) {
+    print("look{items[0].text}/{items[0].numbers[0]}")
+}
+func consume_packets(take items: Array<Packet>) {}
+
+func main() {
+    var items: Array<Item> = []
+    let first = Item(1)
+    items.push(take first)
+    let seen = inspect(items: items)
+    print("before{seen}")
+    items.reserve(4)
+    print("capacity{items.capacity()}")
+    items[0].id = 2
+    items[0] = Item(3)
+    let last = Item(4)
+    items.push(take last)
+    let held = inspect(items: items)
+    match items.pop() {
+        Option::Some(value) => { print("popped{value.id}") },
+        Option::None => {},
+    }
+    let still = inspect(items: items)
+    print("still{still}")
+    consume(take items)
+    print("consumed")
+    if true {
+        var lists = [[Item(5)], [Item(6), Item(7)]]
+        lists[0][0].id = 8
+        match lists.pop() {
+            Option::Some(child) => { print("nested{child[0].id}") },
+            Option::None => {},
+        }
+    }
+    if true { let packed = [Outer([Item(9), Item(10)])] }
+
+    var packets = [Packet("a{1}", [1])]
+    inspect_packets(items: packets)
+    packets.reserve(2)
+    packets[0] = Packet("b{2}", [2])
+    inspect_packets(items: packets)
+    consume_packets(take packets)
+    print("done")
+}

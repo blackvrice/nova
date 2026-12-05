@@ -1,6 +1,23 @@
 # 직접 실행하는 Nova 테스트
 
-명령은 저장소 root의 PowerShell에서 실행한다. Rust/MSVC와 Native용 LLVM 21.1.8이 필요하다.
+Windows 테스트 명령은 저장소 루트의 PowerShell에서 실행한다. Rust/MSVC와 Native용 LLVM 21.1.8이 필요하다.
+
+## Stage C 안전성 수용 검사
+
+| 기준 | 회귀 검사 |
+| --- | --- |
+| T020 | `owned_moves_reject_reads_after_moves_and_allow_reinitialization`, `partial_take_reports_the_owner_without_masking_invalid_accesses` |
+| T021 | `read_only_spans_track_last_use_across_control_flow`, `mutable_spans_exclude_owner_access_until_their_last_use`, `change_arguments_require_exclusive_mutable_places` |
+| T022 | `user_drop_runs_once_in_ownership_and_reverse_field_order`, `arrays_transfer_and_drop_user_owned_elements_with_retained_read_snapshots` |
+| T041 | `array_span_split_supports_disjoint_writes_and_endpoints`, `span_split_keeps_the_parent_suspended_until_both_halves_end`, `span_returns_extend_the_source_loan_and_reject_local_escapes` |
+
+Linux x86-64의 AddressSanitizer 검사는 Windows 네이티브 테스트와 같은 소유권 예제를 실행한다. 생성된 Nova 코드와 Rust 런타임을 각각 계측하고, `-O0`과 `-O2`에서 출력이 일치하고 sanitizer 진단이 없는지 확인한다. Clang과 해당 버전의 AddressSanitizer 런타임, binutils, Rust stable과 nightly를 사용한다. 실행 기록은 `target/stage-c-asan`에 남는다.
+
+```bash
+rustup toolchain install nightly --profile minimal
+cargo +stable build --locked -p nova-cli
+bash tools/tests/stage-c-asan.sh
+```
 P41 float literal 패턴, Copy struct 필드 패턴 축약, 페이로드 없는 변형의 빈 괄호 표기를 지원한다.
 
 ## 배열 이동

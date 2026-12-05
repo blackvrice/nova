@@ -1,0 +1,68 @@
+struct Leaf {
+    var n: int
+    drop { print("leaf{self.n}") }
+}
+
+struct Empty {
+    drop { print("empty") }
+}
+
+struct Parent {
+    var first: Leaf
+    var second: Leaf
+    drop { print("parent"); self.first.n = 9 }
+}
+
+enum Wrapped { Nothing; Held(Leaf) }
+
+func read(value: Parent) -> int { return value.first.n }
+func pass(take value: Parent) -> Parent { return value }
+func fail() -> Result<int, int> { return Result::Error(0) }
+func unwind() -> Result<int, int> {
+    let value = Leaf(5)
+    let unused = try fail()
+    return Result::Success(0)
+}
+func partial() -> Result<Parent, int> {
+    return Result::Success(Parent(first: Leaf(31), second: Leaf(try fail())))
+}
+func early() { let value = Leaf(4); return }
+func release(take value: Leaf) {}
+
+func conditional(flag: bool) {
+    var value = Leaf(20)
+    if flag {
+        release(take value)
+        print("moved")
+    } else {
+        print("kept")
+    }
+}
+
+func main() {
+    var value = Parent(second: Leaf(2), first: Leaf(1))
+    let before = read(value)
+    print("before{before}")
+    value.second = Leaf(3)
+    let moved = pass(take value)
+    print("after{moved.second.n}")
+    early()
+    let result = unwind()
+    for i in 0 through 1 {
+        let first = Leaf(10 + 2 * i)
+        let second = Leaf(11 + 2 * i)
+        if i == 0 { continue }
+        break
+    }
+    let unfinished = partial()
+    match take unfinished {
+        Result::Success(_) => { print("unexpected parent") },
+        Result::Error(_) => {},
+    }
+    conditional(true)
+    conditional(false)
+    if true { let empty = Empty() }
+    var choice = Wrapped::Held(Leaf(6))
+    choice = Wrapped::Nothing
+    if true { let tuple = (Leaf(7), Leaf(8)) }
+}
