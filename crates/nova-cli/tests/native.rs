@@ -1231,6 +1231,23 @@ fn arrays_transfer_and_drop_user_owned_elements_with_retained_read_snapshots() {
 
 #[test]
 #[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn owned_array_views_read_elements_without_running_their_destructors() {
+    let source = include_str!("../../../tools/tests/fixtures/stage-c/owned-views.nova");
+    let expected = include_bytes!("../../../tools/tests/fixtures/stage-c/owned-views.stdout.txt");
+    for profile in ["debug", "release"] {
+        let result = program_profile(source, profile);
+        assert!(
+            result.status.success(),
+            "{profile}: {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert_eq!(result.stdout, expected, "{profile}");
+        assert!(result.stderr.is_empty(), "{result:?}");
+    }
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
 fn integer_range_patterns_run_at_inclusive_bounds() {
     for profile in ["debug", "release"] {
         let result = program_profile(

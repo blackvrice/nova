@@ -95,6 +95,10 @@ pub fn span_pair_element(ty: Type, types: &StructRegistry) -> Option<Type> {
     (left.ty == right.ty && left.ty.span_element().is_some()).then_some(left.ty)
 }
 
+pub fn supports_span_element(ty: Type, mutable: bool, types: &StructRegistry) -> bool {
+    is_copy_value(ty, types) || (!mutable && needs_drop(ty, types))
+}
+
 /// Copy depends on the fields of aggregate values, including every variant of
 /// an enum. The registry stores the flattened fields of enum variants.
 pub fn is_copy_value(ty: Type, types: &StructRegistry) -> bool {

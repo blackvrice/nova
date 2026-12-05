@@ -469,6 +469,16 @@ pub fn validate(module: &Module) -> Vec<ValidationError> {
 }
 
 fn value_type(mut ty: Type, module: &Module) -> bool {
+    if let Some(element) = ty.span_element() {
+        let Some(element) = module.array_element(element) else {
+            return false;
+        };
+        if !nova_types::supports_span_element(element, matches!(ty, Type::Span(_)), &module.structs)
+        {
+            return false;
+        }
+        ty = element;
+    }
     let mut remaining = module.array_elements.len();
     while let Type::Array(element) = ty {
         let Some(element) = module.array_element(element) else {
@@ -482,10 +492,6 @@ fn value_type(mut ty: Type, module: &Module) -> bool {
     }
     ty.numeric()
         || matches!(ty, Type::Unit | Type::Bool | Type::Char | Type::String)
-        || ty
-            .span_element()
-            .and_then(|element| module.array_element(element))
-            .is_some_and(|ty| nova_types::is_copy_value(ty, &module.structs))
         || ty.aggregate().is_some_and(|id| {
             module.aggregate_type(id) == ty
                 && module.structs.get(&id).is_some_and(|s| s.layout.is_some())

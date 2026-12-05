@@ -10,7 +10,7 @@ Windows 테스트 명령은 저장소 루트의 PowerShell에서 실행한다. R
 | T021 | `read_only_spans_track_last_use_across_control_flow`, `mutable_spans_exclude_owner_access_until_their_last_use`, `change_arguments_require_exclusive_mutable_places` |
 | T022 | `user_drop_runs_once_in_ownership_and_reverse_field_order`, `arrays_transfer_and_drop_user_owned_elements_with_retained_read_snapshots` |
 | T029 타입 판정 | `thread_safety_predicates_follow_fields_of_checked_types`, `thread_safety_predicates_preserve_type_recovery` |
-| T041 | `array_span_split_supports_disjoint_writes_and_endpoints`, `span_split_keeps_the_parent_suspended_until_both_halves_end`, `span_returns_extend_the_source_loan_and_reject_local_escapes` |
+| T041 | `array_span_split_supports_disjoint_writes_and_endpoints`, `span_split_keeps_the_parent_suspended_until_both_halves_end`, `span_returns_extend_the_source_loan_and_reject_local_escapes`, `read_only_spans_borrow_owned_elements_without_moving_them`, `owned_array_views_read_elements_without_running_their_destructors` |
 
 Linux x86-64의 AddressSanitizer 검사는 Windows 네이티브 테스트와 같은 소유권 예제를 실행한다. 생성된 Nova 코드와 Rust 런타임을 각각 계측하고, `-O0`과 `-O2`에서 출력이 일치하고 sanitizer 진단이 없는지 확인한다. Clang과 해당 버전의 AddressSanitizer 런타임, binutils, Rust stable과 nightly를 사용한다. 실행 기록은 `target/stage-c-asan`에 남는다.
 
@@ -28,6 +28,15 @@ bash tools/tests/stage-c-asan.sh
 
 ```powershell
 cargo test -p nova-typecheck --offline --test frontend thread_safety_predicates
+```
+
+### 소유형 배열의 읽기 뷰
+
+`asReadOnlySpan()`과 `readAt()`은 `string`, 중첩 배열, 사용자 `drop`이 있는 원소도 읽기 전용으로 빌린다. 뷰를 매개변수로 넘기거나 원본 뷰에서 파생한 뷰를 반환할 수 있다. 필드·인덱스 접근과 문자열 보간에서 원소를 읽어도 원소의 정리 책임은 배열에 남는다. 배열의 변경과 이동은 뷰의 마지막 사용 이후에 가능하다. 가변 `Span<T>`는 Copy 원소에 적용된다.
+
+```powershell
+cargo test -p nova-cli --offline --test cli read_only_spans_borrow_owned_elements_without_moving_them
+cargo test -p nova-cli --offline --test native owned_array_views_read_elements_without_running_their_destructors -- --ignored
 ```
 
 P41 float literal 패턴, Copy struct 필드 패턴 축약, 페이로드 없는 변형의 빈 괄호 표기를 지원한다.

@@ -170,7 +170,12 @@ impl Checker<'_> {
                     && (!mutable || self.resolved.definitions[def.0].mutable));
         match self.ty(self.result.type_table[receiver.0]) {
             Type::Array(element)
-                if local && nova_types::is_copy_value(self.ty(element), &self.result.structs) =>
+                if local
+                    && nova_types::supports_span_element(
+                        self.ty(element),
+                        mutable,
+                        &self.result.structs,
+                    ) =>
             {
                 if mutable {
                     Type::Span(element)
@@ -185,7 +190,7 @@ impl Checker<'_> {
                     if mutable {
                         "mutable array views require a mutable local Array of Copy elements"
                     } else {
-                        "read-only array views require a local Array of Copy elements"
+                        "read-only array views require a local Array"
                     },
                     None,
                 );
@@ -587,11 +592,15 @@ impl Checker<'_> {
         if ty == Type::Error {
             return Some(Type::Error);
         }
-        if !nova_types::is_copy_value(ty, &self.result.structs) {
+        if !nova_types::supports_span_element(ty, mutable, &self.result.structs) {
             self.report(
                 1102,
                 self.module.nodes()[element.0].span,
-                "span element type must be Copy",
+                if mutable {
+                    "mutable span element type must be Copy"
+                } else {
+                    "unsupported read-only span element type"
+                },
                 None,
             );
             return Some(Type::Error);
@@ -725,7 +734,11 @@ impl Checker<'_> {
                     self.report(
                         1102,
                         node.span,
-                        "reading a non-Copy Array element requires a view",
+                        if matches!(base_type, Type::ReadOnlySpan(_)) {
+                            "a non-Copy span element cannot be used as an owned value"
+                        } else {
+                            "reading a non-Copy Array element requires a view"
+                        },
                         None,
                     );
                     Type::Error

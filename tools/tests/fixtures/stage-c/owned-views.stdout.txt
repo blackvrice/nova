@@ -1,0 +1,9 @@
+entry1/10
+entry2/20
+entry2/20
+entry2/20
+poppedentry2
+dropentry2
+word3
+5
+dropentry1

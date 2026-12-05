@@ -1127,6 +1127,7 @@ impl Checker<'_> {
                     | HirKind::Projection { .. }
                     | HirKind::TupleProjection { .. }
                     | HirKind::Exists { .. }
+                    | HirKind::Interpolation
             ) {
                 self.mark_nested_read(node.children[0]);
             }

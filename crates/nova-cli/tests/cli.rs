@@ -1217,10 +1217,7 @@ fn arrays_store_user_drop_values_without_implicit_cloning() {
             "N1102",
         ),
         ("func f(){let xs=[D(1)];let item=xs[0]}", "N1102"),
-        (
-            "func f(){let xs=[D(1)];let span=xs.asReadOnlySpan()}",
-            "N4202",
-        ),
+        ("func f(){var xs=[D(1)];let span=xs.asSpan()}", "N4202"),
         ("func f(xs:Array<D>){let ys=xs}", "N4201"),
     ] {
         let result = invoke(body, "check");
@@ -1442,7 +1439,7 @@ fn array_owned_elements_move_into_slots_and_out_of_pop() {
             "N4103",
         ),
         (
-            "func f(){let rows=[Row(1,[2])];let span=rows.asReadOnlySpan()}",
+            "func f(){var rows=[Row(1,[2])];let span=rows.asSpan()}",
             "N4202",
         ),
     ] {
@@ -1535,6 +1532,43 @@ fn read_only_spans_track_last_use_across_control_flow() {
         assert_eq!(checked.status.code(), Some(1), "{source}: {checked:?}");
         let stderr = String::from_utf8(checked.stderr).unwrap();
         assert!(stderr.contains(code), "{source}: {stderr}");
+    }
+}
+
+#[test]
+fn read_only_spans_borrow_owned_elements_without_moving_them() {
+    let root = directory();
+    let path = root.join("owned-views.nova");
+    let check = |source: &str| {
+        std::fs::write(&path, source).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("check")
+            .arg(&path)
+            .args(["--diagnostic-format", "json"])
+            .output()
+            .unwrap()
+    };
+    let source = include_str!("../../../tools/tests/fixtures/stage-c/owned-views.nova");
+    let result = check(source);
+    assert!(result.status.success(), "{result:?}");
+
+    for (body, code) in [
+        ("func f(){var rows=[Row(1)];let part=rows.asReadOnlySpan();let end=rows.pop();let n=part[0].n}", "N4201"),
+        ("func f(){let rows=[Row(1)];let part=rows.asReadOnlySpan();let moved=take rows;let n=part[0].n}", "N4201"),
+        ("func f(){let rows=[Row(1)];let part=rows.asReadOnlySpan();let moved=take part[0]}", "N1102"),
+        ("func f(){let rows=[Row(1)];let part=rows.asReadOnlySpan();let escaped=part[0]}", "N1102"),
+        ("func f(){let rows=[Row(1)];let part=rows.asReadOnlySpan();part[0].n=2}", "N1102"),
+        ("func f(){let rows=[Row(1)];let part=rows.asReadOnlySpan();part[0].edit()}", "N4202"),
+        ("func f(){let rows=[Row(1)];let part=rows.asReadOnlySpan();part[0].consume()}", "N4103"),
+        ("func f()->ReadOnlySpan<Row>{let rows=[Row(1)];return rows.asReadOnlySpan()}", "N4202"),
+        ("func f(rows:Span<Row>){}", "N1102"),
+    ] {
+        let result = check(&format!(
+            "struct Row{{var n:int;func edit(change self){{self.n=2}};func consume(take self){{}};drop{{}}}} {body}"
+        ));
+        assert_eq!(result.status.code(), Some(1), "{body}: {result:?}");
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(stderr.contains(code), "{body}: {stderr}");
     }
 }
 
