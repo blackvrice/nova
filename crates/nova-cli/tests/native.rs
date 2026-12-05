@@ -1248,6 +1248,23 @@ fn owned_array_views_read_elements_without_running_their_destructors() {
 
 #[test]
 #[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn explicit_initializers_drop_only_completed_fields_on_failure() {
+    let source = include_str!("../../../tools/tests/fixtures/stage-c/initializers.nova");
+    let expected = include_bytes!("../../../tools/tests/fixtures/stage-c/initializers.stdout.txt");
+    for profile in ["debug", "release"] {
+        let result = program_profile(source, profile);
+        assert!(
+            result.status.success(),
+            "{profile}: {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert_eq!(result.stdout, expected, "{profile}");
+        assert!(result.stderr.is_empty(), "{result:?}");
+    }
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
 fn integer_range_patterns_run_at_inclusive_bounds() {
     for profile in ["debug", "release"] {
         let result = program_profile(

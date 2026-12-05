@@ -446,6 +446,8 @@ fn frontend(
                     matches!(
                         e.violation,
                         nova_mir::Violation::MovedRead
+                            | nova_mir::Violation::UninitializedField
+                            | nova_mir::Violation::RepeatedFieldInitialization
                             | nova_mir::Violation::BorrowConflict
                             | nova_mir::Violation::EscapingSpan
                     ) && e.source.is_some()
@@ -466,6 +468,18 @@ fn frontend(
                             "access conflicts with a live span",
                             "conflicting access here",
                             "borrow starts here",
+                        ),
+                        nova_mir::Violation::UninitializedField => (
+                            4101,
+                            "field is not initialized on every path reaching this use or return",
+                            "field must be initialized here",
+                            "field declared here",
+                        ),
+                        nova_mir::Violation::RepeatedFieldInitialization => (
+                            3004,
+                            "let field may already be initialized on an incoming path",
+                            "the field can only be initialized once",
+                            "let field declared here",
                         ),
                         _ => (
                             4101,

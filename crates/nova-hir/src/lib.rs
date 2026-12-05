@@ -10,6 +10,12 @@ use std::fmt::{self, Write};
 pub struct HirId(pub usize);
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub struct SymbolId(pub usize);
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ReceiverRole {
+    Method,
+    Destructor,
+    Initializer,
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SourceOrigin {
@@ -45,7 +51,7 @@ pub enum HirKind {
         visibility: Visibility,
         take: Option<Span>,
         change: Option<Span>,
-        destructor: bool,
+        role: ReceiverRole,
     },
     Parameter {
         name: SymbolId,
@@ -241,7 +247,8 @@ impl HirKind {
                 change: Some(_), ..
             }
             | Self::Receiver {
-                destructor: true, ..
+                role: ReceiverRole::Destructor,
+                ..
             } => PassingMode::Change,
             Self::Parameter { take: Some(_), .. } | Self::Receiver { take: Some(_), .. } => {
                 PassingMode::Take
@@ -335,10 +342,28 @@ impl Module {
             && matches!(
                 self.nodes[node.children[0].0].kind,
                 HirKind::Receiver {
-                    destructor: true,
+                    role: ReceiverRole::Destructor,
                     ..
                 }
             )
+    }
+    pub fn is_initializer(&self, id: HirId) -> bool {
+        let node = &self.nodes[id.0];
+        matches!(node.kind, HirKind::Function { parameters, .. } if parameters > 0)
+            && matches!(
+                self.nodes[node.children[0].0].kind,
+                HirKind::Receiver {
+                    role: ReceiverRole::Initializer,
+                    ..
+                }
+            )
+    }
+    pub fn function_parameters(&self, id: HirId) -> &[HirId] {
+        let node = &self.nodes[id.0];
+        let HirKind::Function { parameters, .. } = node.kind else {
+            return &[];
+        };
+        &node.children[usize::from(self.is_initializer(id))..parameters]
     }
     pub fn owner(&self, id: HirId) -> Option<usize> {
         let node = self.node(id)?;
@@ -347,7 +372,7 @@ impl Module {
             .position(|unit| unit.file == node.span.file())
     }
     pub fn visibility(&self, id: HirId) -> Visibility {
-        if self.method_owner(id).is_some() {
+        if self.method_owner(id).is_some() || self.is_initializer(id) {
             if let Some(receiver) = self.nodes[id.0].children.first() {
                 if let HirKind::Receiver { visibility, .. } = self.nodes[receiver.0].kind {
                     return visibility;
@@ -774,6 +799,9 @@ pub fn lower(
             } else if !gap(right_paren, body, &[""])? {
                 return Err(LoweringError::MalformedAst);
             }
+        }
+        if matches!(node.kind, NodeKind::Initializer { .. }) {
+            validate_initializer(sources, arena, id, node)?;
         }
         if let NodeKind::For {
             keyword,
@@ -1506,35 +1534,51 @@ pub fn lower(
                 name_span: name,
             },
             NodeKind::DefaultValue { equals } => HirKind::DefaultValue { equals },
-            NodeKind::Destructor { keyword } => {
+            NodeKind::Destructor { keyword } | NodeKind::Initializer { keyword, .. } => {
+                let (role, visibility, parameters, has_return_type) = match node.kind {
+                    NodeKind::Initializer {
+                        visibility,
+                        parameters,
+                        has_return_type,
+                        ..
+                    } => (
+                        ReceiverRole::Initializer,
+                        visibility,
+                        parameters,
+                        has_return_type,
+                    ),
+                    _ => (ReceiverRole::Destructor, Visibility::Private, 0, false),
+                };
                 let receiver = HirId(module.nodes.len());
                 let self_name = intern_symbol("self", &mut module, &mut interned);
                 module.nodes.push(HirNode {
                     kind: HirKind::Receiver {
                         name: self_name,
                         name_span: keyword,
-                        visibility: Visibility::Private,
+                        visibility,
                         take: None,
                         change: None,
-                        destructor: true,
+                        role,
                     },
                     span: keyword,
                     origin: SourceOrigin::Source(id),
                     children: vec![],
                 });
-                let unit = HirId(module.nodes.len());
-                module.nodes.push(HirNode {
-                    kind: HirKind::UnitType,
-                    span: Span::new(keyword.file(), keyword.end(), keyword.end())?,
-                    origin: SourceOrigin::ImplicitReturn(id),
-                    children: vec![],
-                });
-                children.insert(0, unit);
+                if !has_return_type {
+                    let unit = HirId(module.nodes.len());
+                    module.nodes.push(HirNode {
+                        kind: HirKind::UnitType,
+                        span: Span::new(keyword.file(), keyword.end(), keyword.end())?,
+                        origin: SourceOrigin::ImplicitReturn(id),
+                        children: vec![],
+                    });
+                    children.insert(parameters, unit);
+                }
                 children.insert(0, receiver);
                 HirKind::Function {
                     name: intern(keyword, &mut module, &mut interned)?,
                     name_span: keyword,
-                    parameters: 1,
+                    parameters: parameters + 1,
                 }
             }
             NodeKind::Receiver { name, take, change } => {
@@ -1555,7 +1599,7 @@ pub fn lower(
                     visibility,
                     take,
                     change,
-                    destructor: false,
+                    role: ReceiverRole::Method,
                 }
             }
             NodeKind::Parameter { name, take, change } => HirKind::Parameter {
@@ -1717,6 +1761,96 @@ pub fn lower(
         file: root_node.span.file(),
     });
     Ok(module)
+}
+
+fn validate_initializer(
+    sources: &SourceDatabase,
+    arena: &Arena,
+    id: AstNodeId,
+    node: &AstNode,
+) -> Result<(), LoweringError> {
+    let NodeKind::Initializer {
+        keyword,
+        visibility,
+        visibility_keyword,
+        left_paren,
+        right_paren,
+        parameters,
+        has_return_type,
+    } = node.kind
+    else {
+        return Err(LoweringError::MalformedAst);
+    };
+    if !valid_shape(arena, node)
+        || arena
+            .iter()
+            .filter(|(_, p)| matches!(p.kind, NodeKind::Struct { .. }) && p.children.contains(&id))
+            .count()
+            != 1
+    {
+        return Err(LoweringError::MalformedAst);
+    }
+    let text = sources.file(node.span.file())?.text();
+    let gap = |a: Span, b: Span, punctuation: &[&str]| -> Result<bool, LoweringError> {
+        Ok(a.file() == b.file()
+            && a.end() <= b.start()
+            && type_punctuation(
+                sources.slice(Span::new(a.file(), a.end(), b.start())?)?,
+                punctuation,
+            ))
+    };
+    for (span, spelling) in [(keyword, "init"), (left_paren, "("), (right_paren, ")")] {
+        if !inside(node.span, span) || sources.slice(span)? != spelling {
+            return Err(LoweringError::MalformedAst);
+        }
+    }
+    if !token_boundary(text, keyword) || !gap(keyword, left_paren, &[""])? {
+        return Err(LoweringError::MalformedAst);
+    }
+    if let Some(modifier) = visibility_keyword {
+        let spelling = match visibility {
+            Visibility::Public => "public",
+            Visibility::Internal => "internal",
+            Visibility::Private => "private",
+        };
+        if !inside(node.span, modifier)
+            || modifier.start() != node.span.start()
+            || sources.slice(modifier)? != spelling
+            || !token_boundary(text, modifier)
+            || !gap(modifier, keyword, &[""])?
+        {
+            return Err(LoweringError::MalformedAst);
+        }
+    } else if visibility != Visibility::Internal || keyword.start() != node.span.start() {
+        return Err(LoweringError::MalformedAst);
+    }
+    let mut previous = left_paren;
+    for (index, parameter) in node.children[..parameters].iter().enumerate() {
+        let span = arena.get(*parameter).unwrap().span;
+        if !gap(previous, span, if index == 0 { &[""] } else { &[","] })? {
+            return Err(LoweringError::MalformedAst);
+        }
+        previous = span;
+    }
+    let body = arena.get(*node.children.last().unwrap()).unwrap().span;
+    if body.end() != node.span.end()
+        || !gap(
+            previous,
+            right_paren,
+            if parameters == 0 { &[""] } else { &["", ","] },
+        )?
+    {
+        return Err(LoweringError::MalformedAst);
+    }
+    if has_return_type {
+        let ty = arena.get(node.children[parameters]).unwrap().span;
+        if !gap(right_paren, ty, &["->"])? || !gap(ty, body, &[""])? {
+            return Err(LoweringError::MalformedAst);
+        }
+    } else if !gap(right_paren, body, &[""])? {
+        return Err(LoweringError::MalformedAst);
+    }
+    Ok(())
 }
 
 fn relative_path(path: &str) -> String {
@@ -2193,6 +2327,11 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
             parameters,
             has_return_type,
             ..
+        }
+        | NodeKind::Initializer {
+            parameters,
+            has_return_type,
+            ..
         } => {
             let Some(expected) = parameters.checked_add(usize::from(has_return_type) + 1) else {
                 return false;
@@ -2322,6 +2461,7 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
                 NodeKind::Field { .. }
                     | NodeKind::Method { .. }
                     | NodeKind::Destructor { .. }
+                    | NodeKind::Initializer { .. }
                     | NodeKind::Error
             )
         }),

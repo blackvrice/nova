@@ -934,12 +934,42 @@ fn p12_struct_fields_projection_paths_and_all_utf8_truncations() {
     }
     for source in [
         "struct P{let x:int=1}",
-        "struct P{init(){}}",
         "func main(){make().x=1}",
         "func main(){(p).x=1}",
     ] {
         assert!(run(source).2.has_errors(), "{source}");
     }
+}
+
+#[test]
+fn initializer_parameters_and_spans() {
+    let (sources, _, parsed) = run("struct P { private init(value: int) -> Result<P, int> {} }");
+    assert!(!parsed.has_errors(), "{:?}", parsed.diagnostics);
+    let member = parsed
+        .arena
+        .iter()
+        .find_map(|(_, node)| match node.kind {
+            NodeKind::Initializer {
+                keyword,
+                left_paren,
+                right_paren,
+                visibility_keyword,
+                parameters: 1,
+                has_return_type: true,
+                ..
+            } => Some((
+                keyword,
+                left_paren,
+                right_paren,
+                visibility_keyword.unwrap(),
+            )),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(
+        [member.0, member.1, member.2, member.3].map(|span| sources.slice(span).unwrap()),
+        ["init", "(", ")", "private"]
+    );
 }
 
 #[test]

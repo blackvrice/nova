@@ -825,6 +825,14 @@ impl<'a> Parser<'a> {
                 }
                 continue;
             }
+            if self.kind() == TokenKind::Keyword(Keyword::Init) {
+                fields.push(self.function_inner(Some((
+                    field_start,
+                    visibility,
+                    visibility_keyword,
+                ))));
+                continue;
+            }
             if self.kind() == TokenKind::Keyword(Keyword::Func) {
                 let receiver = self.tokens.get(self.cursor + 3).copied();
                 if self.diagnostics.last().is_some_and(|d| {
@@ -1141,9 +1149,14 @@ impl<'a> Parser<'a> {
         &mut self,
         method: Option<(usize, Visibility, Option<nova_source::Span>)>,
     ) -> AstNodeId {
+        let initializer = self.kind() == TokenKind::Keyword(Keyword::Init);
         let keyword = self.bump().span;
         let start = method.map_or(keyword.start(), |m| m.0);
-        let name = self.expect(TokenKind::Identifier).span;
+        let name = if initializer {
+            keyword
+        } else {
+            self.expect(TokenKind::Identifier).span
+        };
         if self.kind() == TokenKind::Symbol(Symbol::Less) {
             self.report(
                 1102,
@@ -1157,7 +1170,7 @@ impl<'a> Parser<'a> {
         self.open(TokenKind::LeftParen);
         let mut children = vec![];
         let mut receiver_comma = None;
-        if method.is_some() {
+        if method.is_some() && !initializer {
             let take = (self.kind() == TokenKind::Keyword(Keyword::Take)).then(|| self.bump().span);
             let change = (take.is_none() && self.kind() == TokenKind::Keyword(Keyword::Change))
                 .then(|| self.bump().span);
@@ -1261,16 +1274,28 @@ impl<'a> Parser<'a> {
         children.push(body);
         self.node(
             if let Some((_, visibility, visibility_keyword)) = method {
-                NodeKind::Method {
-                    keyword,
-                    name,
-                    visibility,
-                    visibility_keyword,
-                    left_paren,
-                    right_paren,
-                    receiver_comma,
-                    parameters,
-                    has_return_type,
+                if initializer {
+                    NodeKind::Initializer {
+                        keyword,
+                        visibility,
+                        visibility_keyword,
+                        left_paren,
+                        right_paren,
+                        parameters,
+                        has_return_type,
+                    }
+                } else {
+                    NodeKind::Method {
+                        keyword,
+                        name,
+                        visibility,
+                        visibility_keyword,
+                        left_paren,
+                        right_paren,
+                        receiver_comma,
+                        parameters,
+                        has_return_type,
+                    }
                 }
             } else {
                 NodeKind::Function {

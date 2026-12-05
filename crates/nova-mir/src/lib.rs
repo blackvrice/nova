@@ -326,6 +326,7 @@ struct NamedConstructorCertificate {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Module {
     destructors: std::collections::BTreeMap<StructId, CalleeId>,
+    initializer_slots: std::collections::BTreeMap<usize, (StructId, Vec<Place>)>,
     entry: SourceInfo,
     array_source: Option<SourceInfo>,
     unsupported_array_source: Option<SourceInfo>,

@@ -17,13 +17,14 @@ impl Checker<'_> {
     pub(super) fn check_defaults(&mut self) {
         for function in self.module.semantic_items() {
             let declaration = &self.module.nodes()[function.0];
-            let HirKind::Function { parameters, .. } = declaration.kind else {
+            let HirKind::Function { .. } = declaration.kind else {
                 continue;
             };
             let Some(callee) = self.resolved.declaration_ids[function.0] else {
                 continue;
             };
-            for (index, &parameter) in declaration.children[..parameters].iter().enumerate() {
+            for (index, &parameter) in self.module.function_parameters(function).iter().enumerate()
+            {
                 let node = &self.module.nodes()[parameter.0];
                 let Some(&wrapper) = node.children.get(1) else {
                     continue;

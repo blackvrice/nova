@@ -2337,6 +2337,9 @@ fn p12_documented_negative_fixtures_have_exact_code_and_source_spans() {
     pass(include_str!(
         "../../../docs/development-v0.1/struct-proposal-fixtures/string-field.nova"
     ));
+    pass(include_str!(
+        "../../../docs/development-v0.1/struct-proposal-fixtures/user-init.nova"
+    ));
     for (source,code,start,end) in [
         (include_str!("../../../docs/development-v0.1/struct-proposal-fixtures/recursive-field.nova"),"N2101",24,28),
         (include_str!("../../../docs/development-v0.1/struct-proposal-fixtures/immutable-root.nova"),"N3004",52,53),
@@ -2346,7 +2349,6 @@ fn p12_documented_negative_fixtures_have_exact_code_and_source_spans() {
         (include_str!("../../../docs/development-v0.1/struct-proposal-fixtures/nominal-mismatch.nova"),"N2101",73,77),
         (include_str!("../../../docs/development-v0.1/struct-proposal-fixtures/shadowed-constructor.nova"),"N2101",57,61),
         (include_str!("../../../docs/development-v0.1/struct-proposal-fixtures/aggregate-interpolation.nova"),"N2101",60,61),
-        (include_str!("../../../docs/development-v0.1/struct-proposal-fixtures/user-init.nova"),"N1102",11,15),
     ] {let result=frontend(source);assert!(result.diagnostics().iter().any(|d|d.code.to_string()==code && d.primary.span.start()==start && d.primary.span.end()==end),"{source}: {:?}",result.diagnostics());}
 }
 

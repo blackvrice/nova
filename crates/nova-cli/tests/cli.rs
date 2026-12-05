@@ -1573,6 +1573,149 @@ fn read_only_spans_borrow_owned_elements_without_moving_them() {
 }
 
 #[test]
+fn explicit_initializers_check_field_initialization_and_self_escapes() {
+    let root = directory();
+    let path = root.join("initializers.nova");
+    let check = |source: &str| {
+        std::fs::write(&path, source).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("check")
+            .arg(&path)
+            .args(["--diagnostic-format", "json"])
+            .output()
+            .unwrap()
+    };
+    let source = include_str!("../../../tools/tests/fixtures/stage-c/initializers.nova");
+    let result = check(source);
+    assert!(result.status.success(), "{result:?}");
+    for source in [
+        "struct P{let x:int;init(flag:bool){if flag{self.x=1;return};self.x=2}}func f(){let p=P(true)}",
+        "struct P{var x:int;init(flag:bool){if flag{self.x=1};self.x=2}}func f(){let p=P(false)}",
+        "struct P{let x:int;init(){if true{self.x=1}}}func f(){let p=P()}",
+        "struct P{let x:int;init(){while true{self.x=1;break}}}func f(){let p=P()}",
+        "struct D{drop{}}struct P{let v:D;init(take v:D){self.v=v}}func f(){let d=D();let p=P(take d)}",
+    ] {
+        let result = check(source);
+        assert!(result.status.success(), "{source}: {result:?}");
+    }
+    for (source, code, message) in [
+        (
+            "struct P{let x:int;init(){}}",
+            "N4101",
+            "field declared here",
+        ),
+        (
+            "struct P{let x:int;init(ok:bool){if ok{self.x=1}}}",
+            "N4101",
+            "field declared here",
+        ),
+        (
+            "struct P{let x:int;init(){let n=self.x;self.x=1}}",
+            "N4101",
+            "field declared here",
+        ),
+        (
+            "struct P{let x:int;init(){return}}",
+            "N4101",
+            "field declared here",
+        ),
+        (
+            "struct P{let x:int;init(){self.x=1;self.x=2}}",
+            "N3004",
+            "let field declared here",
+        ),
+        (
+            "struct P{let x:int;init(ok:bool){if ok{self.x=1};self.x=2}}",
+            "N3004",
+            "let field declared here",
+        ),
+        (
+            "struct P{let x:int;init(ok:bool){while ok{self.x=1};self.x=2}}",
+            "N3004",
+            "let field declared here",
+        ),
+        (
+            "struct P{let x:int;init(){see(self);self.x=1}}func see(p:P){}",
+            "N4202",
+            "self cannot escape",
+        ),
+        (
+            "struct P{let x:int;init(){self.see();self.x=1};func see(self){}}",
+            "N4202",
+            "self cannot escape",
+        ),
+        (
+            "struct P{init()->Result<int,int>{}}",
+            "N2101",
+            "enclosing struct",
+        ),
+        (
+            "struct P{init(){return ()}}",
+            "N3002",
+            "use bare return or Result::Error",
+        ),
+        (
+            "struct P{init(){};init(x:int){}}",
+            "N2002",
+            "duplicate struct member",
+        ),
+        (
+            "struct P{let x:int;init(){self.x=1}}func f(){let p=P(9)}",
+            "N2201",
+            "argument count",
+        ),
+    ] {
+        let result = check(source);
+        assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            stderr.contains(code) && stderr.contains(message),
+            "{source}: {stderr}"
+        );
+    }
+}
+
+#[test]
+fn explicit_initializers_preserve_import_aliases_and_visibility() {
+    let root = directory();
+    let main = root.join("main.nova");
+    let library = root.join("library.nova");
+    std::fs::write(
+        &main,
+        "use library::P as Imported;func main(){let value=Imported()}",
+    )
+    .unwrap();
+    let check = || {
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("check")
+            .arg(&main)
+            .arg("--source-root")
+            .arg(&root)
+            .output()
+            .unwrap()
+    };
+    std::fs::write(
+        &library,
+        "public struct P{private let x:int;public init(n:int=1){self.x=n}}",
+    )
+    .unwrap();
+    let result = check();
+    assert!(result.status.success(), "{result:?}");
+    std::fs::write(
+        &library,
+        "public struct P{private let x:int;private init(n:int=1){self.x=n}}",
+    )
+    .unwrap();
+    let result = check();
+    assert_eq!(result.status.code(), Some(1));
+    let diagnostic = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        diagnostic.contains("N2004") && diagnostic.contains("initializer is private"),
+        "{diagnostic}"
+    );
+}
+
+#[test]
 fn mutable_spans_exclude_owner_access_until_their_last_use() {
     let root = directory();
     let path = root.join("mutable-span.nova");

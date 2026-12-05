@@ -49,13 +49,7 @@ impl Checker<'_> {
     pub(super) fn collect_parameter_indices(&mut self) {
         for (index, definition) in self.resolved.definitions.iter().enumerate() {
             let parameters = match definition.kind {
-                DefinitionKind::Function(id) => {
-                    let node = &self.module.nodes()[id.0];
-                    let HirKind::Function { parameters, .. } = node.kind else {
-                        continue;
-                    };
-                    node.children[..parameters].to_vec()
-                }
+                DefinitionKind::Function(id) => self.module.function_parameters(id).to_vec(),
                 DefinitionKind::Struct(_) => {
                     self.result.field_sources[&nova_types::StructId(index)].clone()
                 }
@@ -134,11 +128,7 @@ impl Checker<'_> {
         );
         let (declaration_id, declaration_parameters) = match self.resolved.definitions[def.0].kind {
             DefinitionKind::Function(function) => {
-                let declaration = &self.module.nodes()[function.0];
-                let HirKind::Function { parameters, .. } = declaration.kind else {
-                    return;
-                };
-                (function, declaration.children[..parameters].to_vec())
+                (function, self.module.function_parameters(function).to_vec())
             }
             DefinitionKind::Struct(structure) if named => {
                 // Check every storage field before exposing labels or expected types.
@@ -161,7 +151,7 @@ impl Checker<'_> {
                 return;
             }
         };
-        let offset = usize::from(self.resolved.method_owners.contains_key(&def.0));
+        let offset = usize::from(self.result.method_callees[node.children[0].0].is_some());
         if !named && offset == 0 && !self.default_functions.contains(&def.0) {
             return;
         }
@@ -353,11 +343,7 @@ impl Checker<'_> {
         let DefinitionKind::Function(function) = self.resolved.definitions[def.0].kind else {
             return None;
         };
-        let node = &self.module.nodes()[function.0];
-        let HirKind::Function { parameters, .. } = node.kind else {
-            return None;
-        };
-        node.children[..parameters].get(at).copied()
+        self.module.function_parameters(function).get(at).copied()
     }
 
     pub(super) fn method_receiver_mode(&self, head: HirId) -> PassingMode {
@@ -386,7 +372,7 @@ impl Checker<'_> {
         let target = self.module.ungroup(target);
         matches!(self.resolved.references[target.0], Some(Resolution::Definition(definition))
             if matches!(self.resolved.definitions[definition.0].kind, DefinitionKind::Parameter(parameter)
-                if matches!(self.module.nodes()[parameter.0].kind, HirKind::Receiver { destructor: true, .. })))
+                if matches!(self.module.nodes()[parameter.0].kind, HirKind::Receiver { role: nova_hir::ReceiverRole::Destructor, .. })))
     }
 
     pub(super) fn allow_change_argument(
@@ -504,11 +490,7 @@ impl Checker<'_> {
         let DefinitionKind::Function(function) = self.resolved.definitions[def.0].kind else {
             return false;
         };
-        let declaration = &self.module.nodes()[function.0];
-        let HirKind::Function { parameters, .. } = declaration.kind else {
-            return false;
-        };
-        let parameters = &declaration.children[..parameters];
+        let parameters = self.module.function_parameters(function);
         // A direct Read argument holds its loan through the call. Computed
         // arguments have already produced independent values at this point.
         let mut changes = Vec::<(LoanPlace, Span)>::new();
@@ -615,7 +597,7 @@ impl Checker<'_> {
             self.resolved.definitions[def.0].kind,
             DefinitionKind::Struct(_)
         );
-        let mut wrong = !mapping.valid;
+        let mut wrong = !mapping.valid || !constructor && !self.constructor_visible(def, node.span);
         for (&argument, parameter) in node.children[1..].iter().zip(&parameters) {
             if let Some(at) = parameter {
                 let value = self.argument_value(argument);
@@ -671,9 +653,9 @@ impl Checker<'_> {
                 self.set(id, Type::Error);
                 return;
             };
-            let declaration = &self.module.nodes()[function.0];
+            let declaration_parameters = self.module.function_parameters(function);
             let mut supplied = vec![false; signature.parameters.len()];
-            if self.resolved.method_owners.contains_key(&def.0) {
+            if self.result.method_callees[node.children[0].0].is_some() {
                 supplied[0] = true;
             }
             for at in parameters.iter().flatten() {
@@ -686,7 +668,7 @@ impl Checker<'_> {
                     if supplied {
                         return None;
                     }
-                    let parameter = declaration.children[index];
+                    let parameter = declaration_parameters[index];
                     let wrapper = self.module.nodes()[parameter.0].children[1];
                     Some(DefaultArgument {
                         index,

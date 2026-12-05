@@ -52,6 +52,7 @@ pub struct Resolved {
     /// P22 canonical nominal owner and member namespace; methods never enter root value scopes.
     pub method_owners: BTreeMap<usize, DefId>,
     pub methods: BTreeMap<(usize, String), DefId>,
+    pub initializers: BTreeMap<usize, DefId>,
     pub definitions: Vec<Definition>,
     pub scopes: Vec<Scope>,
     pub node_scopes: Vec<Option<ScopeId>>,
@@ -120,6 +121,7 @@ pub fn resolve(module: &Module) -> Resolved {
         global_const_owners: BTreeMap::new(),
         method_owners: BTreeMap::new(),
         methods: BTreeMap::new(),
+        initializers: BTreeMap::new(),
         definitions: vec![],
         scopes: vec![Scope {
             parent: None,
@@ -326,7 +328,9 @@ pub fn resolve(module: &Module) -> Resolved {
             });
             result.declaration_ids[member.0] = Some(def);
             result.method_owners.insert(def.0, owner_def);
-            if !module.is_destructor(member) {
+            if module.is_initializer(member) {
+                result.initializers.entry(owner_def.0).or_insert(def);
+            } else if !module.is_destructor(member) {
                 result
                     .methods
                     .entry((owner_def.0, name.into()))

@@ -11,6 +11,7 @@ Windows 테스트 명령은 저장소 루트의 PowerShell에서 실행한다. R
 | T022 | `user_drop_runs_once_in_ownership_and_reverse_field_order`, `arrays_transfer_and_drop_user_owned_elements_with_retained_read_snapshots` |
 | T029 타입 판정 | `thread_safety_predicates_follow_fields_of_checked_types`, `thread_safety_predicates_preserve_type_recovery` |
 | T041 | `array_span_split_supports_disjoint_writes_and_endpoints`, `span_split_keeps_the_parent_suspended_until_both_halves_end`, `span_returns_extend_the_source_loan_and_reject_local_escapes`, `read_only_spans_borrow_owned_elements_without_moving_them`, `owned_array_views_read_elements_without_running_their_destructors` |
+| T048 | `explicit_initializers_check_field_initialization_and_self_escapes`, `explicit_initializers_preserve_import_aliases_and_visibility`, `explicit_initializers_drop_only_completed_fields_on_failure` |
 
 Linux x86-64의 AddressSanitizer 검사는 Windows 네이티브 테스트와 같은 소유권 예제를 실행한다. 생성된 Nova 코드와 Rust 런타임을 각각 계측하고, `-O0`과 `-O2`에서 출력이 일치하고 sanitizer 진단이 없는지 확인한다. Clang과 해당 버전의 AddressSanitizer 런타임, binutils, Rust stable과 nightly를 사용한다. 실행 기록은 `target/stage-c-asan`에 남는다.
 
@@ -40,6 +41,17 @@ cargo test -p nova-cli --offline --test native owned_array_views_read_elements_w
 ```
 
 P41 float literal 패턴, Copy struct 필드 패턴 축약, 페이로드 없는 변형의 빈 괄호 표기를 지원한다.
+
+### 명시적 생성자
+
+구조체에 `init(...)`를 정의하면 타입 이름으로 호출할 때 `init`의 매개변수·이름 인수·기본값을 사용한다. `self.field`에 대입해 각 필드를 초기화한다. `let` 필드는 모든 정상 경로에서 정확히 한 번 초기화해야 하고, `var` 필드는 초기화 후에도 다시 대입할 수 있다. 초기화되지 않은 필드 읽기, `self` 전체의 전달과 메서드 호출은 거부한다. 본문 끝이나 인자 없는 `return`은 완성된 값을 반환한다. P12의 `user-init.nova`는 이 기능의 이전 상태를 기록하며 현재는 통과 사례다.
+
+`init(...) -> Result<구조체, E>`에서는 정상 완료 시 `Result::Success`로 값을 반환한다. `try`로 오류를 전파하거나 `return Result::Error(...)`를 실행하면 이미 초기화된 필드만 선언의 역순으로 정리한다. 생성이 완료된 경우에는 구조체의 `drop` 블록이 실행된 뒤 필드가 정리된다. 공용 예제를 Windows와 Linux AddressSanitizer에서 실행한다.
+
+```powershell
+cargo test -p nova-cli --offline --test cli explicit_initializers
+cargo test -p nova-cli --offline --test native explicit_initializers -- --ignored
+```
 
 ## 배열 이동
 

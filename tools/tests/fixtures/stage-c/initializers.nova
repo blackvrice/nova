@@ -1,0 +1,53 @@
+struct Counter {
+    let initial: int
+    var value: int
+    init(start: int, exact: bool = true) {
+        if exact { self.initial = start }
+        else { self.initial = start + 1 }
+        self.value = self.initial
+        self.value = self.value + 2
+        return
+    }
+}
+
+struct Item { let id: int; drop { print("item{self.id}") } }
+
+func fetch(ok: bool, id: int) -> Result<Item, int> {
+    if ok { return Result::Success(Item(id)) }
+    return Result::Error(id)
+}
+
+struct Package {
+    let first: Item
+    let second: Item
+    let last: Item
+    init(ok: bool, start: int = 0, firstOk: bool = true) -> Result<Package, int> {
+        self.second = Item(start + 2)
+        if start == 30 { return Result::Error(start) }
+        self.first = try fetch(firstOk, start + 1)
+        self.last = try fetch(ok, start + 3)
+    }
+    drop { print("package") }
+}
+
+func main() {
+    let a = Counter(start: 5)
+    let b = Counter(5, false)
+    print("counter{a.initial}/{a.value}/{b.initial}/{b.value}")
+    match Package(ok: true, start: 30) {
+        Result::Success(object) => { print("unexpected{object.last.id}") },
+        Result::Error(code) => { print("returned{code}") },
+    }
+    match Package(ok: true, firstOk: false, start: 20) {
+        Result::Success(object) => { print("unexpected{object.last.id}") },
+        Result::Error(code) => { print("early{code}") },
+    }
+    match Package(ok: false) {
+        Result::Success(object) => { print("unexpected{object.last.id}") },
+        Result::Error(code) => { print("failure{code}") },
+    }
+    match Package(start: 10, ok: true) {
+        Result::Success(object) => { print("success{object.last.id}") },
+        Result::Error(code) => { print("unexpected{code}") },
+    }
+}

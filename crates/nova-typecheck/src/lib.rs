@@ -18,6 +18,7 @@ pub use arguments::{NamedCall, NamedConstructor};
 pub use enums::MatchPattern;
 mod const_eval;
 mod global_consts;
+mod initializers;
 pub use const_eval::{ConstEvaluation, CONST_NODE_LIMIT};
 use nova_diagnostics::{Diagnostic, DiagnosticCode, Label, Severity};
 use nova_hir::{HirId, HirKind, Module, PassingMode};
@@ -80,6 +81,7 @@ pub struct Checked {
     pub tuple_origins: std::collections::BTreeMap<nova_types::StructId, HirId>,
     pub field_sources: std::collections::BTreeMap<nova_types::StructId, Vec<HirId>>,
     pub projections: Vec<Option<nova_types::FieldId>>,
+    pub initializer_fields: std::collections::BTreeMap<usize, nova_types::FieldId>,
     pub type_table: Vec<TypeId>,
     pub definition_types: Vec<TypeId>,
     pub signatures: Vec<Option<Signature>>,
@@ -248,6 +250,7 @@ struct Checker<'a> {
     module: &'a Module,
     resolved: &'a Resolved,
     result: Checked,
+    in_initializer: bool,
     flow: Vec<Flow>,
     nested_read_indices: std::collections::BTreeSet<usize>,
     literal_only: Vec<bool>,
@@ -423,6 +426,7 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
         tuple_origins: Default::default(),
         field_sources: Default::default(),
         projections: vec![None; size],
+        initializer_fields: Default::default(),
         type_table: vec![error; size],
         definition_types: vec![error; resolved.definitions.len()],
         signatures: vec![None; resolved.definitions.len()],
@@ -500,6 +504,7 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
         module,
         resolved,
         result,
+        in_initializer: false,
         flow: vec![Flow::Fallthrough; size],
         nested_read_indices: Default::default(),
         float_literal_only,
@@ -548,8 +553,13 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
             loop_depth: 0,
             const_declaration: None,
         };
+        checker.in_initializer = module.is_initializer(item);
         checker.walk(body, context);
+        if checker.in_initializer {
+            checker.check_initializer_self(body);
+        }
         if !checker.result.upstream_errors
+            && !checker.in_initializer
             && checker.ty(return_type) != Type::Unit
             && checker.ty(return_type) != Type::Error
             && !checker.result.always_returns[body.0]
@@ -736,6 +746,9 @@ impl Checker<'_> {
                                 .types
                                 .intern(Type::Struct(nova_types::StructId(owner.0)));
                             self.result.type_table[parameter.0] = ty;
+                            if self.module.is_initializer(id) {
+                                continue;
+                            }
                             parameter_types.push(ty);
                             spans.push(Some(self.module.nodes()[parameter.0].span));
                             continue;
@@ -745,7 +758,11 @@ impl Checker<'_> {
                         spans.push(Some(self.module.nodes()[ty_id.0].span));
                     }
                     let return_id = node.children[parameters];
-                    let return_type = self.type_syntax(return_id);
+                    let return_type = if self.module.is_initializer(id) {
+                        self.initializer_return_type(DefId(index), return_id)
+                    } else {
+                        self.type_syntax(return_id)
+                    };
                     let return_ty = self.ty(return_type);
                     if return_ty.span_element().is_some()
                         && return_ty
@@ -1020,7 +1037,12 @@ impl Checker<'_> {
                 }
                 Work::AssignmentValue(id, cx) => {
                     let n = &self.module.nodes()[id.0];
-                    let expected = if self.assignment_target(n.children[0]) {
+                    let expected = if self
+                        .result
+                        .initializer_fields
+                        .contains_key(&n.children[0].0)
+                        || self.assignment_target(n.children[0])
+                    {
                         self.result.type_table[n.children[0].0]
                     } else {
                         self.result.types.intern(Type::Error)
@@ -1582,7 +1604,13 @@ impl Checker<'_> {
                     | DefinitionKind::BuiltinPrint
                     | DefinitionKind::Struct(_)
             ) {
-                return Some(def);
+                return Some(
+                    self.resolved
+                        .initializers
+                        .get(&def.0)
+                        .copied()
+                        .unwrap_or(def),
+                );
             }
         }
         None
@@ -1948,7 +1976,18 @@ impl Checker<'_> {
             }
             HirKind::Return => {
                 self.flow[id.0] = Flow::Return;
-                if let Some(&value) = node.children.first() {
+                if self.in_initializer {
+                    if node.children.first().is_some_and(|&value| {
+                        !self.is_initializer_error_return(value, self.ty(context.return_type))
+                    }) {
+                        self.report(
+                            3002,
+                            node.span,
+                            "init returns the initialized fields; use bare return or Result::Error",
+                            None,
+                        );
+                    }
+                } else if let Some(&value) = node.children.first() {
                     if !self.mismatch(value, context.return_type, context.return_span) {
                         self.check_read_owned_move(value, true);
                     }

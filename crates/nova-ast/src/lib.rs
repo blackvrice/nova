@@ -68,6 +68,16 @@ pub enum NodeKind {
     Destructor {
         keyword: Span,
     },
+    /// Source parameters, optional Result type, then body. The receiver is implicit.
+    Initializer {
+        keyword: Span,
+        visibility: Visibility,
+        visibility_keyword: Option<Span>,
+        left_paren: Span,
+        right_paren: Span,
+        parameters: usize,
+        has_return_type: bool,
+    },
     /// One type child.
     Parameter {
         name: Span,

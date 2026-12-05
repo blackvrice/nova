@@ -453,6 +453,21 @@ impl Checker<'_> {
         self.set(id, ty);
     }
     pub(super) fn constructor_visible(&mut self, def: DefId, span: Span) -> bool {
+        if let DefinitionKind::Function(id) = self.resolved.definitions[def.0].kind {
+            let declaration = self.module.nodes()[id.0].span;
+            if self.module.is_initializer(id)
+                && self.module.visibility(id) == Visibility::Private
+                && declaration.file() != span.file()
+            {
+                self.report(
+                    2004,
+                    span,
+                    "initializer is private",
+                    self.resolved.definitions[def.0].span,
+                );
+                return false;
+            }
+        }
         let DefinitionKind::Struct(id) = self.resolved.definitions[def.0].kind else {
             return true;
         };
@@ -579,10 +594,14 @@ impl Checker<'_> {
             return;
         }
         let ty = self.result.structs[&sid].fields[index].ty;
-        self.result.projections[id.0] = Some(FieldId {
+        let field = FieldId {
             structure: sid,
             index,
-        });
+        };
+        self.result.projections[id.0] = Some(field);
+        if self.is_initializer_self(recv) {
+            self.result.initializer_fields.insert(id.0, field);
+        }
         self.set(id, ty);
     }
     pub(super) fn assignment_target(&mut self, mut id: HirId) -> bool {

@@ -29,7 +29,10 @@ fn implicit_move(
         HirKind::Binding {
             constant: false, ..
         } => *node.children.last()?,
-        HirKind::Assignment if matches!(hir.nodes()[node.children[0].0].kind, HirKind::Name(_)) => {
+        HirKind::Assignment
+            if matches!(hir.nodes()[node.children[0].0].kind, HirKind::Name(_))
+                || checked.initializer_fields.contains_key(&node.children[0].0) =>
+        {
             node.children[1]
         }
         _ => return None,
@@ -280,10 +283,14 @@ pub fn lower(
         method_owners: resolved
             .method_owners
             .iter()
+            .filter(|&(definition, owner)| {
+                resolved.initializers.get(&owner.0) != Some(&DefId(*definition))
+            })
             .map(|(&d, o)| (d, StructId(o.0)))
             .collect(),
         method_bodies: BTreeMap::new(),
         destructors: BTreeMap::new(),
+        initializer_slots: BTreeMap::new(),
         entry_main: None,
         callees: vec![],
         bodies: vec![],
@@ -310,10 +317,7 @@ pub fn lower(
                     CalleeId(result.callees.len()),
                 );
             }
-            for (index, node) in hir.nodes()[function.0].children[..signature.parameters.len()]
-                .iter()
-                .enumerate()
-            {
+            for (index, node) in hir.function_parameters(function).iter().enumerate() {
                 match hir.nodes()[node.0].kind.passing_mode() {
                     PassingMode::Take => take_parameters.push(index),
                     PassingMode::Change => change_parameters.push(index),
@@ -483,7 +487,7 @@ pub fn lower(
         ) {
             continue;
         }
-        let HirKind::Function { parameters, .. } = hir.nodes()[id.0].kind else {
+        let HirKind::Function { .. } = hir.nodes()[id.0].kind else {
             return Err(LoweringError::InvalidAnalysis);
         };
         let definition = resolved.declaration_ids[id.0].ok_or(LoweringError::InvalidAnalysis)?;
@@ -507,6 +511,8 @@ pub fn lower(
             callees: &callees,
             body,
             declarations: BTreeMap::new(),
+            initializer: None,
+            initializer_returns: vec![],
             values: &mut values,
             current: None,
             loops: vec![],
@@ -522,7 +528,7 @@ pub fn lower(
             nested_sinks: vec![],
         };
         builder.current = Some(builder.block());
-        for &parameter in &hir.nodes()[id.0].children[..parameters] {
+        for &parameter in hir.function_parameters(id) {
             let definition =
                 resolved.declaration_ids[parameter.0].ok_or(LoweringError::InvalidAnalysis)?;
             let local = builder.local(parameter, Some(definition))?;
@@ -534,20 +540,37 @@ pub fn lower(
             builder.declarations.insert(definition.0, local);
             builder.body.parameters.push(local);
         }
-        builder.walk(
-            *hir.nodes()[id.0]
-                .children
-                .last()
-                .ok_or(LoweringError::InvalidAnalysis)?,
-        )?;
+        if hir.is_initializer(id) {
+            let owner = StructId(resolved.method_owners[&definition.0].0);
+            let fields = checked.structs[&owner]
+                .fields
+                .iter()
+                .zip(&checked.field_sources[&owner]);
+            let slots = fields
+                .map(|(field, &source)| builder.temporary(field.ty, source))
+                .collect();
+            builder.initializer = Some(Initializer {
+                owner,
+                slots,
+                return_type: result.callees[callee.0].return_type,
+            });
+        }
+        let body_id = *hir.nodes()[id.0]
+            .children
+            .last()
+            .ok_or(LoweringError::InvalidAnalysis)?;
+        builder.walk(body_id)?;
         if builder.current.is_some() {
-            if result.callees[callee.0].return_type != Type::Unit {
+            if builder.initializer.is_some() {
+                builder.finish_initializer(body_id)?;
+            } else if result.callees[callee.0].return_type != Type::Unit {
                 return Err(LoweringError::InvalidAnalysis);
+            } else {
+                builder.end(
+                    TerminatorKind::Return(Operand::Constant(Constant::Unit)),
+                    id,
+                )?;
             }
-            builder.end(
-                TerminatorKind::Return(Operand::Constant(Constant::Unit)),
-                id,
-            )?;
         }
         if !builder.tries.is_empty() {
             result.try_controls.insert(
@@ -573,7 +596,8 @@ pub fn lower(
         if builder.has_range_loop {
             result.loop_bodies.insert(callee.0, builder.body.clone());
         }
-        if !result.callees[callee.0].change_parameters.is_empty()
+        if builder.initializer.is_some()
+            || !result.callees[callee.0].change_parameters.is_empty()
             || builder
                 .body
                 .locals
@@ -591,6 +615,15 @@ pub fn lower(
             result
                 .ownership_bodies
                 .insert(callee.0, builder.body.clone());
+        }
+        if let Some(Initializer { owner, slots, .. }) = builder.initializer {
+            for (site, variant) in builder.initializer_returns {
+                result.constructor_provenance.insert(site.0, owner);
+                if let Some(variant) = variant {
+                    result.variant_provenance.insert(site.0, variant);
+                }
+            }
+            result.initializer_slots.insert(callee.0, (owner, slots));
         }
         if builder.has_nested_match {
             result.nested_bodies.insert(callee.0, builder.body.clone());
@@ -755,6 +788,12 @@ enum Work {
         join: BlockId,
     },
 }
+struct Initializer {
+    owner: StructId,
+    slots: Vec<Place>,
+    return_type: Type,
+}
+
 struct Builder<'a> {
     hir: &'a HirModule,
     resolved: &'a Resolved,
@@ -764,6 +803,8 @@ struct Builder<'a> {
     callees: &'a BTreeMap<usize, CalleeId>,
     body: Body,
     declarations: BTreeMap<usize, LocalId>,
+    initializer: Option<Initializer>,
+    initializer_returns: Vec<(HirId, Option<nova_types::VariantId>)>,
     values: &'a mut [Option<Operand>],
     current: Option<BlockId>,
     /// Active lexical loops: continue target, break target, and array scope boundary.
@@ -1117,10 +1158,55 @@ impl Builder<'_> {
             .clone()
             .ok_or(LoweringError::InvalidAnalysis)
     }
+    fn initializer_slot(&self, id: HirId) -> Option<Place> {
+        let initializer = self.initializer.as_ref()?;
+        let field = self.checked.initializer_fields.get(&id.0)?;
+        if initializer.owner != field.structure {
+            return None;
+        }
+        initializer.slots.get(field.index).copied()
+    }
+    fn finish_initializer(&mut self, id: HirId) -> Result<(), LoweringError> {
+        let initializer = self
+            .initializer
+            .as_ref()
+            .ok_or(LoweringError::InvalidAnalysis)?;
+        let owner = initializer.owner;
+        let return_type = initializer.return_type;
+        let operands = initializer
+            .slots
+            .iter()
+            .copied()
+            .map(Operand::Place)
+            .collect();
+        let aggregate = self.temporary(Type::Struct(owner), id);
+        self.assign(aggregate, Rvalue::Aggregate(owner, operands), id)?;
+        let (returned, variant) = if let Type::Enum(enumeration) = return_type {
+            let variant = nova_types::VariantId {
+                enumeration,
+                index: 0,
+            };
+            let result = self.temporary(return_type, id);
+            self.assign(
+                result,
+                Rvalue::Enum(variant, vec![Operand::Place(aggregate)]),
+                id,
+            )?;
+            (result, Some(variant))
+        } else {
+            (aggregate, None)
+        };
+        self.initializer_returns.push((id, variant));
+        self.end(TerminatorKind::Return(Operand::Place(returned)), id)
+    }
     fn place_path(&self, mut root: HirId) -> Result<(Place, Vec<PlaceProjection>), LoweringError> {
         let mut path = vec![];
         loop {
             root = self.hir.ungroup(root);
+            if let Some(slot) = self.initializer_slot(root) {
+                path.reverse();
+                return Ok((slot, path));
+            }
             let node = &self.hir.nodes()[root.0];
             let source = self.sources[root.0];
             path.push(match node.kind {
@@ -1628,6 +1714,12 @@ impl Builder<'_> {
                 }
                 Work::Expression(id) => {
                     work.push(Work::Convert(id));
+                    if let Some(slot) = self.initializer_slot(id) {
+                        let snapshot = Place(self.local(id, None)?);
+                        self.assign(snapshot, Rvalue::Use(Operand::Place(slot)), id)?;
+                        self.values[id.0] = Some(Operand::Place(snapshot));
+                        continue;
+                    }
                     let node = &self.hir.nodes()[id.0];
                     if let Some(value) = self.checked.float_literals[id.0] {
                         self.values[id.0] = Some(Operand::Constant(Constant::Float(value)));
@@ -2393,6 +2485,10 @@ impl Builder<'_> {
                     self.declarations.insert(definition.0, local);
                 }
                 Work::Return(id) => {
+                    if self.initializer.is_some() && self.hir.nodes()[id.0].children.is_empty() {
+                        self.finish_initializer(id)?;
+                        continue;
+                    }
                     let value = match self.hir.nodes()[id.0].children.first() {
                         Some(&child) => self.value(child)?,
                         None => Operand::Constant(Constant::Unit),

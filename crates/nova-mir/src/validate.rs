@@ -16,6 +16,8 @@ pub enum Violation {
     TypeMismatch,
     InvalidArguments,
     UninitializedRead,
+    UninitializedField,
+    RepeatedFieldInitialization,
     MovedRead,
     BorrowConflict,
     EscapingSpan,
@@ -223,9 +225,9 @@ pub fn validate(module: &Module) -> Vec<ValidationError> {
                 _ => validator.report(Violation::InvalidLocal),
             }
         }
-        for local in &body.locals {
+        for (index, local) in body.locals.iter().enumerate() {
             validator.source = Some(local.source);
-            validator.check_source(body, local.source);
+            validator.check_local_source(body, LocalId(index), local);
             if !value_type(local.ty, module) {
                 validator.report(Violation::InvalidType);
             }
@@ -269,97 +271,7 @@ pub fn validate(module: &Module) -> Vec<ValidationError> {
         for (block_index, block) in body.blocks.iter().enumerate() {
             validator.block = Some(BlockId(block_index));
             for statement in &block.statements {
-                validator.source = Some(statement.source);
-                validator.check_source(body, statement.source);
-                let StatementKind::Assign(place, value) = &statement.kind;
-                let expected = validator.place_type(body, *place);
-                let mut transferred = BTreeSet::new();
-                for operand in stored_owners(module, body, value) {
-                    if operand == *place
-                        || body.locals[operand.0 .0].definition.is_some()
-                        || !transferred.insert(operand.0)
-                    {
-                        validator.report(Violation::InvalidArguments);
-                    }
-                }
-                if dropped_owner(value).is_some_and(|source| source != *place)
-                    || matches!(value, Rvalue::WriteSpan(source, _, _) if source != place)
-                {
-                    validator.report(Violation::InvalidLocal);
-                }
-                if let Rvalue::Update(Operand::Place(root), _, _)
-                | Rvalue::ArrayUpdate(root, _, _)
-                | Rvalue::ArrayUpdatePath(root, _, _)
-                | Rvalue::UpdatePlace(root, _, _)
-                | Rvalue::ArrayPush(root, _)
-                | Rvalue::ArrayReserve(root, _) = value
-                {
-                    if *root != *place
-                        || !body
-                            .locals
-                            .get(root.0 .0)
-                            .and_then(|l| l.definition)
-                            .is_some_and(|d| module.mutable_definitions.contains(&d.0))
-                    {
-                        validator.report(Violation::InvalidLocal);
-                    }
-                }
-                if let Rvalue::ArrayPop(root, _) = value {
-                    if !body
-                        .locals
-                        .get(root.0 .0)
-                        .and_then(|local| local.definition)
-                        .is_some_and(|def| module.mutable_definitions.contains(&def.0))
-                    {
-                        validator.report(Violation::InvalidLocal);
-                    }
-                }
-                let key = statement.source.hir.0;
-                match value {
-                    Rvalue::Enum(v, _)
-                        if module.variant_provenance.get(&key) != Some(v)
-                            && !try_statement(module, body, statement) =>
-                    {
-                        validator.report(Violation::InvalidSource);
-                    }
-                    Rvalue::EnumPayload(_, v, at)
-                        if module.binder_provenance.get(&key) != Some(&(*v, *at))
-                            && !try_statement(module, body, statement) =>
-                    {
-                        validator.report(Violation::InvalidSource);
-                    }
-                    Rvalue::TakePayload(..)
-                        if module.nested_bodies.get(&body.callee.0) != Some(body)
-                            && !try_statement(module, body, statement) =>
-                    {
-                        validator.report(Violation::InvalidSource);
-                    }
-                    Rvalue::Aggregate(id, _)
-                        if module.constructor_provenance.get(&key) != Some(id) =>
-                    {
-                        validator.report(Violation::InvalidSource)
-                    }
-                    Rvalue::Project(_, field)
-                        if module.projection_provenance.get(&key) != Some(field) =>
-                    {
-                        validator.report(Violation::InvalidSource)
-                    }
-                    Rvalue::Update(Operand::Place(root), path, _)
-                        if !module.mutation_provenance.get(&key).is_some_and(
-                            |(def, original)| {
-                                body.locals
-                                    .get(root.0 .0)
-                                    .is_some_and(|l| l.definition == Some(*def))
-                                    && original == path
-                            },
-                        ) =>
-                    {
-                        validator.report(Violation::InvalidSource);
-                    }
-                    _ => {}
-                }
-                let actual = validator.rvalue_type(body, value);
-                validator.same_type(expected, actual);
+                validator.check_statement(body, statement);
             }
             let Some(terminator) = &block.terminator else {
                 validator.source = Some(body.source);
@@ -613,6 +525,120 @@ impl Validator<'_> {
                     || info.span.end() > body.source.span.end()))
         {
             self.report(Violation::InvalidSource);
+        }
+    }
+    fn check_statement(&mut self, body: &Body, statement: &Statement) {
+        let module = self.module;
+        self.source = Some(statement.source);
+        self.check_source(body, statement.source);
+        let StatementKind::Assign(place, value) = &statement.kind;
+        let expected = self.place_type(body, *place);
+        let mut transferred = BTreeSet::new();
+        for operand in stored_owners(module, body, value) {
+            if operand == *place
+                || body.locals[operand.0 .0].definition.is_some()
+                || !transferred.insert(operand.0)
+            {
+                self.report(Violation::InvalidArguments);
+            }
+        }
+        if dropped_owner(value).is_some_and(|source| source != *place)
+            || matches!(value, Rvalue::WriteSpan(source, _, _) if source != place)
+        {
+            self.report(Violation::InvalidLocal);
+        }
+        if let Rvalue::Update(Operand::Place(root), _, _)
+        | Rvalue::ArrayUpdate(root, _, _)
+        | Rvalue::ArrayUpdatePath(root, _, _)
+        | Rvalue::UpdatePlace(root, _, _)
+        | Rvalue::ArrayPush(root, _)
+        | Rvalue::ArrayReserve(root, _) = value
+        {
+            if *root != *place
+                || !body
+                    .locals
+                    .get(root.0 .0)
+                    .and_then(|l| l.definition)
+                    .is_some_and(|d| module.mutable_definitions.contains(&d.0))
+            {
+                self.report(Violation::InvalidLocal);
+            }
+        }
+        if let Rvalue::ArrayPop(root, _) = value {
+            if !body
+                .locals
+                .get(root.0 .0)
+                .and_then(|local| local.definition)
+                .is_some_and(|def| module.mutable_definitions.contains(&def.0))
+            {
+                self.report(Violation::InvalidLocal);
+            }
+        }
+        let key = statement.source.hir.0;
+        match value {
+            Rvalue::Enum(v, _)
+                if module.variant_provenance.get(&key) != Some(v)
+                    && !try_statement(module, body, statement) =>
+            {
+                self.report(Violation::InvalidSource);
+            }
+            Rvalue::EnumPayload(_, v, at)
+                if module.binder_provenance.get(&key) != Some(&(*v, *at))
+                    && !try_statement(module, body, statement) =>
+            {
+                self.report(Violation::InvalidSource);
+            }
+            Rvalue::TakePayload(..)
+                if module.nested_bodies.get(&body.callee.0) != Some(body)
+                    && !try_statement(module, body, statement) =>
+            {
+                self.report(Violation::InvalidSource);
+            }
+            Rvalue::Aggregate(id, _) if module.constructor_provenance.get(&key) != Some(id) => {
+                self.report(Violation::InvalidSource)
+            }
+            Rvalue::Project(_, field) if module.projection_provenance.get(&key) != Some(field) => {
+                self.report(Violation::InvalidSource)
+            }
+            Rvalue::Update(Operand::Place(root), path, _)
+                if !module
+                    .mutation_provenance
+                    .get(&key)
+                    .is_some_and(|(def, original)| {
+                        body.locals
+                            .get(root.0 .0)
+                            .is_some_and(|l| l.definition == Some(*def))
+                            && original == path
+                    }) =>
+            {
+                self.report(Violation::InvalidSource);
+            }
+            _ => {}
+        }
+        let actual = self.rvalue_type(body, value);
+        self.same_type(expected, actual);
+    }
+
+    fn check_local_source(&mut self, body: &Body, id: LocalId, local: &Local) {
+        let field = self
+            .module
+            .initializer_slots
+            .get(&body.callee.0)
+            .and_then(|(owner, slots)| {
+                let field = slots.binary_search_by_key(&id, |slot| slot.0).ok()?;
+                self.module.structs.get(owner)?.fields.get(field)
+            });
+        if let Some(field) = field {
+            // Initializer slots point at the field declaration outside the function body.
+            if local.definition.is_some()
+                || local.ty != field.ty
+                || self.module.sources.get(local.source.hir.0) != Some(&local.source)
+                || local.source.span.file() != body.source.span.file()
+            {
+                self.report(Violation::InvalidSource);
+            }
+        } else {
+            self.check_source(body, local.source);
         }
     }
     fn place_type(&mut self, body: &Body, place: Place) -> Option<Type> {
@@ -2013,6 +2039,7 @@ impl Validator<'_> {
 
     fn check_initialization(&mut self, body: &Body) {
         let count = body.blocks.len();
+        let initializer = self.module.initializer_slots.get(&body.callee.0);
         if body.entry.0 >= count {
             return;
         }
@@ -2025,7 +2052,7 @@ impl Validator<'_> {
             }
             reachable[block.0] = true;
             if let Some(term) = &body.blocks[block.0].terminator {
-                for target in term.kind.successors() {
+                for target in initialization_successors(term, initializer.is_some()) {
                     if target.0 < count {
                         predecessors[target.0].push(block);
                         pending.push(target);
@@ -2034,6 +2061,11 @@ impl Validator<'_> {
             }
         }
         self.check_array_loans(body, &reachable, &predecessors);
+        let field_locals =
+            initializer.map(|(_, slots)| slots.iter().map(|slot| slot.0).collect::<BTreeSet<_>>());
+        if let Some((owner, slots)) = initializer {
+            self.check_let_field_writes(body, *owner, slots, &reachable);
+        }
         // Must-initialized analysis: intersect incoming edge facts. Parameters
         // are the entry boundary; a Call destination is defined only on its edge.
         // Bitsets avoid a BTreeSet per (block, local) for large flat inputs.
@@ -2099,7 +2131,7 @@ impl Validator<'_> {
             if outgoing[index] != state {
                 outgoing[index] = state;
                 if let Some(term) = &body.blocks[index].terminator {
-                    for target in term.kind.successors() {
+                    for target in initialization_successors(term, initializer.is_some()) {
                         if target.0 < count && !queued[target.0] {
                             queue.push_back(target.0);
                             queued[target.0] = true;
@@ -2123,6 +2155,15 @@ impl Validator<'_> {
                     .get(local.0 / 64)
                     .map_or(true, |word| word & (1 << (local.0 % 64)) == 0)
                 {
+                    if field_locals
+                        .as_ref()
+                        .is_some_and(|fields| fields.contains(local))
+                    {
+                        validator.report(Violation::UninitializedField);
+                        validator.errors.last_mut().unwrap().move_origin =
+                            body.locals.get(local.0).map(|field| field.source);
+                        return;
+                    }
                     match reaching_move(body, &predecessors, *local, index, before) {
                         Some(origin) => {
                             validator.report(Violation::MovedRead);
@@ -2265,6 +2306,97 @@ impl Validator<'_> {
             }
         }
     }
+
+    fn check_let_field_writes(
+        &mut self,
+        body: &Body,
+        owner: StructId,
+        slots: &[Place],
+        reachable: &[bool],
+    ) {
+        let shape = &self.module.structs[&owner];
+        let immutable = slots
+            .iter()
+            .zip(&shape.fields)
+            .enumerate()
+            .filter_map(|(index, (slot, field))| {
+                (!field.mutable).then_some((slot.0, LocalId(index)))
+            })
+            .collect::<std::collections::BTreeMap<_, _>>();
+        if immutable.is_empty() {
+            return;
+        }
+        let initialization = |statement: &Statement| {
+            let StatementKind::Assign(place, value) = &statement.kind;
+            immutable
+                .get(&place.0)
+                .copied()
+                .filter(|_| dropped_owner(value).is_none())
+        };
+        let mut incoming = vec![vec![0; slots.len().div_ceil(64)]; body.blocks.len()];
+        let mut pending = (0..body.blocks.len())
+            .filter(|&index| reachable[index])
+            .collect::<VecDeque<_>>();
+        let mut queued = reachable.to_vec();
+        while let Some(index) = pending.pop_front() {
+            queued[index] = false;
+            let block = &body.blocks[index];
+            let mut outgoing = incoming[index].clone();
+            for field in block.statements.iter().filter_map(&initialization) {
+                set(&mut outgoing, field);
+            }
+            if let Some(term) = &block.terminator {
+                for successor in initialization_successors(term, true) {
+                    let Some(input) = incoming.get_mut(successor.0) else {
+                        continue;
+                    };
+                    let mut changed = false;
+                    for (word, &reaching) in input.iter_mut().zip(&outgoing) {
+                        changed |= reaching & !*word != 0;
+                        *word |= reaching;
+                    }
+                    if changed && !queued[successor.0] {
+                        pending.push_back(successor.0);
+                        queued[successor.0] = true;
+                    }
+                }
+            }
+        }
+        for (index, block) in body
+            .blocks
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| reachable[*index])
+        {
+            self.block = Some(BlockId(index));
+            for statement in &block.statements {
+                if let Some(field) = initialization(statement) {
+                    if incoming[index][field.0 / 64] & (1 << (field.0 % 64)) != 0 {
+                        self.source = Some(statement.source);
+                        self.report(Violation::RepeatedFieldInitialization);
+                        self.errors.last_mut().unwrap().move_origin = body
+                            .locals
+                            .get(slots[field.0].0 .0)
+                            .map(|field| field.source);
+                    }
+                    set(&mut incoming[index], field);
+                }
+            }
+        }
+    }
+}
+fn initialization_successors(term: &Terminator, initializer: bool) -> Vec<BlockId> {
+    if initializer {
+        if let TerminatorKind::Branch {
+            condition: Operand::Constant(Constant::Bool(value)),
+            then_block,
+            else_block,
+        } = term.kind
+        {
+            return vec![if value { then_block } else { else_block }];
+        }
+    }
+    term.kind.successors()
 }
 fn dropped_owner(value: &Rvalue) -> Option<Place> {
     match value {
