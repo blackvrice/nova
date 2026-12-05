@@ -108,6 +108,9 @@ impl Checked {
     pub fn has_user_drop(&self, ty: Type) -> bool {
         nova_types::has_user_drop(ty, &self.structs, |id| self.types.get(id))
     }
+    pub fn thread_safety(&self, ty: TypeId) -> Option<nova_types::ThreadSafety> {
+        self.types.thread_safety(ty, &self.structs)
+    }
     pub fn has_errors(&self) -> bool {
         self.upstream_errors
             || !self.diagnostics.is_empty()

@@ -9,6 +9,7 @@ Windows 테스트 명령은 저장소 루트의 PowerShell에서 실행한다. R
 | T020 | `owned_moves_reject_reads_after_moves_and_allow_reinitialization`, `partial_take_reports_the_owner_without_masking_invalid_accesses` |
 | T021 | `read_only_spans_track_last_use_across_control_flow`, `mutable_spans_exclude_owner_access_until_their_last_use`, `change_arguments_require_exclusive_mutable_places` |
 | T022 | `user_drop_runs_once_in_ownership_and_reverse_field_order`, `arrays_transfer_and_drop_user_owned_elements_with_retained_read_snapshots` |
+| T029 타입 판정 | `thread_safety_predicates_follow_fields_of_checked_types`, `thread_safety_predicates_preserve_type_recovery` |
 | T041 | `array_span_split_supports_disjoint_writes_and_endpoints`, `span_split_keeps_the_parent_suspended_until_both_halves_end`, `span_returns_extend_the_source_loan_and_reject_local_escapes` |
 
 Linux x86-64의 AddressSanitizer 검사는 Windows 네이티브 테스트와 같은 소유권 예제를 실행한다. 생성된 Nova 코드와 Rust 런타임을 각각 계측하고, `-O0`과 `-O2`에서 출력이 일치하고 sanitizer 진단이 없는지 확인한다. Clang과 해당 버전의 AddressSanitizer 런타임, binutils, Rust stable과 nightly를 사용한다. 실행 기록은 `target/stage-c-asan`에 남는다.
@@ -18,6 +19,17 @@ rustup toolchain install nightly --profile minimal
 cargo +stable build --locked -p nova-cli
 bash tools/tests/stage-c-asan.sh
 ```
+
+### 스레드 타입 판정
+
+컴파일러 내부의 `Checked::thread_safety`는 소유권 이전(`Sendable`)과 읽기 빌림의 공유(`Shareable`) 가능성을 각각 계산한다. 스칼라에서 시작해 구조체·튜플의 필드와 열거형의 모든 페이로드를 검사한다. 여기에는 `Option`과 `Result`도 포함된다. `var` 필드의 변경은 독점 접근을 요구하므로 읽기 공유가 가능하다. 사용자 `drop`이 있는 값은 소멸자 실행 위치를 분석하기 전까지 소유권 이전을 거부하고, 필드가 허용하면 읽기 공유를 허용한다.
+
+현재 `Array`와 `String`은 원자적이지 않은 참조 카운트를 쓰므로 두 판정에서 모두 거부한다. 빌린 뷰와 현재의 함수 타입도 두 판정에서 거부한다. 오류 타입은 안전성 거부와 구분된다. 이 테스트는 T029 중 타입 판정을 다루며, 스레드 실행·잠금·원자 연산은 별도 수용 검사가 필요하다.
+
+```powershell
+cargo test -p nova-typecheck --offline --test frontend thread_safety_predicates
+```
+
 P41 float literal 패턴, Copy struct 필드 패턴 축약, 페이로드 없는 변형의 빈 괄호 표기를 지원한다.
 
 ## 배열 이동

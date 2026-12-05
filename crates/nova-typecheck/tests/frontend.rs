@@ -5,7 +5,7 @@ use nova_parser::parse;
 use nova_resolve::{resolve, DefinitionKind, Resolution, Resolved};
 use nova_source::SourceDatabase;
 use nova_typecheck::{check, CheckError, Checked, ConstEvaluation, CONST_NODE_LIMIT};
-use nova_types::{ConstValue, IntKind, Type};
+use nova_types::{ConstValue, IntKind, ThreadSafety, Type};
 
 const INTEGER_CASES: [(&str, Type, i128, i128); 8] = [
     ("int8", Type::Int8, -128, 127),
@@ -648,6 +648,68 @@ fn codes(result: &Frontend) -> Vec<String> {
         .iter()
         .map(|d| d.code.to_string())
         .collect()
+}
+
+#[test]
+fn thread_safety_predicates_follow_fields_of_checked_types() {
+    let (_, resolved, checked) = pass(
+        r#"
+struct Plain { var count: int }
+struct Resource {
+    let count: int
+    drop { print("resource{self.count}") }
+}
+enum Mixed { Empty; Text(string) }
+func f(scalar: bool, plain: Plain, tuple: (Plain, uint8), optional: Plain?,
+       resource: Resource?, pair: (int, Resource?), choice: Mixed,
+       result: Result<int, Resource>, text: string, array: Array<int>,
+       reader: ReadOnlySpan<int>, writable: Span<int>) {}
+"#,
+    )
+    .semantic
+    .unwrap();
+    for (name, sendable, shareable) in [
+        ("scalar", true, true),
+        ("plain", true, true),
+        ("tuple", true, true),
+        ("optional", true, true),
+        ("resource", false, true),
+        ("pair", false, true),
+        ("choice", false, false),
+        ("result", false, true),
+        ("text", false, false),
+        ("array", false, false),
+        ("reader", false, false),
+        ("writable", false, false),
+    ] {
+        let index = resolved
+            .definitions
+            .iter()
+            .position(|definition| definition.name == name)
+            .unwrap();
+        assert_eq!(
+            checked.thread_safety(checked.definition_types[index]),
+            Some(ThreadSafety {
+                sendable,
+                shareable
+            }),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn thread_safety_predicates_preserve_type_recovery() {
+    let (_, resolved, checked) = frontend("func f() { let value: Missing = 7 }")
+        .semantic
+        .unwrap();
+    assert!(checked.has_errors());
+    let index = resolved
+        .definitions
+        .iter()
+        .position(|definition| definition.name == "value")
+        .unwrap();
+    assert_eq!(checked.thread_safety(checked.definition_types[index]), None);
 }
 
 #[test]

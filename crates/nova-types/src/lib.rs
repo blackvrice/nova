@@ -11,10 +11,12 @@ pub use enumeration::{
 };
 mod float;
 mod integer;
+mod thread_safety;
 pub use float::{
     float_host_supported, FloatComparison, FloatError, FloatKind, FloatOp, FloatValue,
 };
 pub use integer::{IntKind, IntegerOp, IntegerValue};
+pub use thread_safety::ThreadSafety;
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum Type {
     Error,
