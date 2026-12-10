@@ -1782,6 +1782,72 @@ fn imported_generics_use_nominal_types_from_the_calling_module() {
 }
 
 #[test]
+fn interfaces_prove_explicit_implementations_and_constrained_calls() {
+    let root = directory();
+    let path = root.join("interfaces.nova");
+    let invoke = |source: &str, command: &str| {
+        std::fs::write(&path, source).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg(command)
+            .arg(&path)
+            .args(["--diagnostic-format", "json"])
+            .output()
+            .unwrap()
+    };
+    let result = invoke(
+        include_str!("../../../tools/tests/fixtures/stage-d/interfaces.nova"),
+        "mir",
+    );
+    assert!(result.status.success(), "{result:?}");
+    let dump = String::from_utf8(result.stdout).unwrap();
+    assert_eq!(dump.matches("name: \"read$mono").count(), 2);
+    assert!(dump.contains("name: \"consume$mono"), "{dump}");
+    for (source, code, message) in [
+        ("interface I{func value(self)->int}struct S implements I{}", "N2101", "implementation is missing method value"),
+        ("interface I{func value(change self)->int}struct S implements I{func value(self)->int{return 1}}", "N2101", "interface receiver mode does not match"),
+        ("interface I{func value(self)->int64}struct S implements I{func value(self)->int{return 1}}", "N2101", "method signature does not match its interface"),
+        ("interface I{func copy(self)->Self}struct S implements I{func copy(self)->int{return 1}}", "N2101", "method signature does not match its interface"),
+        ("interface I{func update(self,x:int)}struct S implements I{func update(self,other:int){}}", "N2101", "method signature does not match its interface"),
+        ("interface I{func update(self,x:int)}struct S implements I{func update(self,x:int=1){}}", "N2101", "method signature does not match its interface"),
+        ("interface I{}struct S implements I,I{}", "N2002", "duplicate interface implementation"),
+        ("interface I{func value(self);func value(self)}", "N2002", "duplicate interface method"),
+        ("interface I{func value(self)->int}struct S{func value(self)->int{return 1}}func f<T>(x:T) where T implements I {}func main(){f(S())}", "N2101", "S does not implement I"),
+        ("interface I{func value(self)->int}func f<T>(pair:(T,int))->int{let local=pair.0;return local.value()}", "N2101", "the type parameter needs an interface constraint"),
+        ("interface I{}func f<T>(x:T) where T implements I+I {}", "N2002", "duplicate interface constraint"),
+        ("interface I{}func f<T>(x:T) where X implements I {}", "N2101", "where must constrain a declared type parameter"),
+        ("interface I{}func f(value:I){}", "N2101", "cannot be used as a value type"),
+        ("interface I{func value(self)}struct S implements I{private func value(self){}}", "N2004", "a private method cannot satisfy an interface"),
+        ("struct I{}struct S implements I{}", "N2101", "expected an interface name"),
+    ] {
+        let result = invoke(source, "check");
+        assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(code) && error.contains(message), "{source}: {error}");
+    }
+}
+
+#[test]
+fn interface_bounds_resolve_through_import_aliases() {
+    let root = directory();
+    let main = root.join("main.nova");
+    std::fs::write(&main, "use contract::Readable as Reader;use library::read;struct Box implements Reader{let n:int;func value(self)->int{return self.n}}func main(){let n=read(Box(2))}").unwrap();
+    std::fs::write(
+        root.join("contract.nova"),
+        "public interface Readable{func value(self)->int}",
+    )
+    .unwrap();
+    std::fs::write(root.join("library.nova"), "use contract::Readable;public func read<T>(value:T)->int where T implements Readable{return value.value()}").unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_nova"))
+        .arg("check")
+        .arg(&main)
+        .arg("--source-root")
+        .arg(&root)
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+}
+
+#[test]
 fn mutable_spans_exclude_owner_access_until_their_last_use() {
     let root = directory();
     let path = root.join("mutable-span.nova");

@@ -67,6 +67,8 @@ impl<'a> Parser<'a> {
                 items.push(self.function());
             } else if self.kind() == TokenKind::Keyword(Keyword::Struct) {
                 items.push(self.structure());
+            } else if self.kind() == TokenKind::Keyword(Keyword::Interface) {
+                items.push(self.interface());
             } else if self.kind() == TokenKind::Keyword(Keyword::Enum) {
                 items.push(self.enum_declaration());
             } else if self.kind() == TokenKind::Keyword(Keyword::Type) {
@@ -145,6 +147,7 @@ impl<'a> Parser<'a> {
             TokenKind::Keyword(Keyword::Func) => self.function(),
             TokenKind::Keyword(Keyword::Const) => self.global_constant(),
             TokenKind::Keyword(Keyword::Struct) => self.structure(),
+            TokenKind::Keyword(Keyword::Interface) => self.interface(),
             TokenKind::Keyword(Keyword::Enum) => self.enum_declaration(),
             TokenKind::Keyword(Keyword::Type) => self.type_alias(),
             _ => {
@@ -770,8 +773,17 @@ impl<'a> Parser<'a> {
     fn structure(&mut self) -> AstNodeId {
         let start = self.bump().span.start();
         let name = self.expect(TokenKind::Identifier).span;
-        self.open(TokenKind::LeftBrace);
         let mut fields = vec![];
+        if self.kind() == TokenKind::Keyword(Keyword::Implements) {
+            let keyword = self.bump().span;
+            let interfaces = self.interface_names(TokenKind::Comma);
+            fields.push(self.node(
+                NodeKind::Implements { keyword },
+                keyword.start(),
+                interfaces,
+            ));
+        }
+        self.open(TokenKind::LeftBrace);
         while !matches!(self.kind(), TokenKind::RightBrace | TokenKind::Eof) {
             if matches!(
                 self.kind(),
@@ -826,11 +838,9 @@ impl<'a> Parser<'a> {
                 continue;
             }
             if self.kind() == TokenKind::Keyword(Keyword::Init) {
-                fields.push(self.function_inner(Some((
-                    field_start,
-                    visibility,
-                    visibility_keyword,
-                ))));
+                fields.push(
+                    self.function_inner(Some((field_start, visibility, visibility_keyword)), false),
+                );
                 continue;
             }
             if self.kind() == TokenKind::Keyword(Keyword::Func) {
@@ -844,11 +854,9 @@ impl<'a> Parser<'a> {
                 }) {
                     break;
                 }
-                fields.push(self.function_inner(Some((
-                    field_start,
-                    visibility,
-                    visibility_keyword,
-                ))));
+                fields.push(
+                    self.function_inner(Some((field_start, visibility, visibility_keyword)), false),
+                );
                 continue;
             }
             if !matches!(self.kind(), TokenKind::Keyword(Keyword::Let | Keyword::Var)) {
@@ -1143,11 +1151,71 @@ impl<'a> Parser<'a> {
     }
 
     fn function(&mut self) -> AstNodeId {
-        self.function_inner(None)
+        self.function_inner(None, false)
     }
+
+    fn interface(&mut self) -> AstNodeId {
+        let start = self.bump().span.start();
+        let name = self.expect(TokenKind::Identifier).span;
+        self.open(TokenKind::LeftBrace);
+        let mut methods = vec![];
+        while !matches!(self.kind(), TokenKind::RightBrace | TokenKind::Eof) {
+            if self.at_end() {
+                self.bump();
+            } else if self.kind() == TokenKind::Keyword(Keyword::Func) {
+                let start = self.current().span.start();
+                methods.push(self.function_inner(Some((start, Visibility::Internal, None)), true));
+            } else {
+                self.report(
+                    1102,
+                    self.current().span,
+                    "expected an interface method signature",
+                );
+                break;
+            }
+        }
+        self.close(TokenKind::RightBrace);
+        self.node(NodeKind::Interface { name }, start, methods)
+    }
+
+    fn interface_names(&mut self, separator: TokenKind) -> Vec<AstNodeId> {
+        let mut names = vec![];
+        loop {
+            let name = self.expect(TokenKind::Identifier).span;
+            names.push(self.node(NodeKind::InterfaceName { name }, name.start(), vec![]));
+            if !self.eat(separator) {
+                break;
+            }
+        }
+        names
+    }
+
+    fn where_clause(&mut self) -> AstNodeId {
+        let keyword = self.bump().span;
+        let mut constraints = vec![];
+        loop {
+            let parameter = self.expect(TokenKind::Identifier).span;
+            let implements = self.expect(TokenKind::Keyword(Keyword::Implements)).span;
+            let names = self.interface_names(TokenKind::Symbol(Symbol::Plus));
+            constraints.push(self.node(
+                NodeKind::Constraint {
+                    parameter,
+                    implements,
+                },
+                parameter.start(),
+                names,
+            ));
+            if !self.eat(TokenKind::Comma) {
+                break;
+            }
+        }
+        self.node(NodeKind::Where { keyword }, keyword.start(), constraints)
+    }
+
     fn function_inner(
         &mut self,
         method: Option<(usize, Visibility, Option<nova_source::Span>)>,
+        requirement: bool,
     ) -> AstNodeId {
         let initializer = self.kind() == TokenKind::Keyword(Keyword::Init);
         let keyword = self.bump().span;
@@ -1245,6 +1313,9 @@ impl<'a> Parser<'a> {
                 let mut parameter_children = vec![ty];
                 if self.kind() == TokenKind::Symbol(Symbol::Equal) {
                     let equals = self.bump().span;
+                    if requirement {
+                        self.report(1102, equals, "interface parameters cannot have defaults");
+                    }
                     let value = self.expression(0);
                     parameter_children.push(self.node(
                         NodeKind::DefaultValue { equals },
@@ -1284,6 +1355,47 @@ impl<'a> Parser<'a> {
         let has_return_type = self.eat(TokenKind::Symbol(Symbol::Arrow));
         if has_return_type {
             children.push(self.type_node());
+        }
+        if requirement {
+            if self.at_end() {
+                self.bump();
+            } else if self.kind() == TokenKind::LeftBrace {
+                self.report(
+                    1102,
+                    self.current().span,
+                    "interface methods declare a signature without a body",
+                );
+                self.block();
+            } else if self.kind() != TokenKind::RightBrace {
+                self.report(
+                    1101,
+                    self.current().span,
+                    "expected interface signature END",
+                );
+            }
+            return self.node(
+                NodeKind::InterfaceMethod {
+                    keyword,
+                    name,
+                    left_paren,
+                    right_paren,
+                    receiver_comma,
+                    parameters,
+                    has_return_type,
+                },
+                start,
+                children,
+            );
+        }
+        if self.kind() == TokenKind::Keyword(Keyword::Where) {
+            if generic_header.is_none() {
+                self.report(
+                    1102,
+                    self.current().span,
+                    "where requires a generic function",
+                );
+            }
+            children.push(self.where_clause());
         }
         let body = self.block();
         children.push(body);

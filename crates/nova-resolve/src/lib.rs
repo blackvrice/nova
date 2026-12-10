@@ -14,6 +14,7 @@ pub enum DefinitionKind {
     BuiltinPrint,
     Function(HirId),
     Struct(HirId),
+    Interface(HirId),
     Enum(HirId),
     TypeAlias(HirId),
     GlobalConst(HirId),
@@ -173,6 +174,7 @@ pub fn resolve(module: &Module) -> Resolved {
                 item,
             );
         } else if let HirKind::Struct { name, name_span }
+        | HirKind::Interface { name, name_span }
         | HirKind::Enum { name, name_span }
         | HirKind::TypeAlias {
             name, name_span, ..
@@ -195,6 +197,8 @@ pub fn resolve(module: &Module) -> Resolved {
                     DefinitionKind::TypeAlias(item)
                 } else if matches!(module.nodes()[item.0].kind, HirKind::Enum { .. }) {
                     DefinitionKind::Enum(item)
+                } else if matches!(module.nodes()[item.0].kind, HirKind::Interface { .. }) {
+                    DefinitionKind::Interface(item)
                 } else {
                     DefinitionKind::Struct(item)
                 },
@@ -381,6 +385,7 @@ pub fn resolve(module: &Module) -> Resolved {
                 let d = &result.definitions[def.0];
                 let id = match d.kind {
                     DefinitionKind::Struct(id)
+                    | DefinitionKind::Interface(id)
                     | DefinitionKind::Enum(id)
                     | DefinitionKind::TypeAlias(id)
                     | DefinitionKind::Function(id) => id,
@@ -801,7 +806,10 @@ fn declare(
     let id = DefId(result.definitions.len());
     let bindings = if matches!(
         kind,
-        DefinitionKind::Struct(_) | DefinitionKind::Enum(_) | DefinitionKind::TypeAlias(_)
+        DefinitionKind::Struct(_)
+            | DefinitionKind::Interface(_)
+            | DefinitionKind::Enum(_)
+            | DefinitionKind::TypeAlias(_)
     ) {
         &mut result.scopes[scope.0].types
     } else {

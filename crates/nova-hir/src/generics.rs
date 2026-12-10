@@ -23,8 +23,10 @@ pub enum SpecializationType {
 pub(super) struct Generics {
     pub(super) templates: BTreeMap<HirId, Vec<(SymbolId, Span)>>,
     pub(super) template_nodes: BTreeSet<HirId>,
+    pub(super) constraints: BTreeMap<HirId, HirId>,
     pub(super) instances: BTreeMap<(HirId, Vec<SpecializationType>), HirId>,
     targets: BTreeMap<HirId, HirId>,
+    sources: BTreeMap<HirId, HirId>,
     instance_ranges: BTreeMap<HirId, (HirId, HirId)>,
 }
 
@@ -98,8 +100,56 @@ impl Module {
         self.generics.templates.get(&declaration).map(Vec::as_slice)
     }
 
+    pub fn generic_where(&self, declaration: HirId) -> Option<HirId> {
+        self.generics.constraints.get(&declaration).copied()
+    }
+
+    pub fn specialization_template(&self, instance: HirId) -> Option<HirId> {
+        self.specialization_source(instance)
+            .filter(|id| self.generics.templates.contains_key(id))
+    }
+
+    pub fn specialization_source(&self, id: HirId) -> Option<HirId> {
+        self.generics.sources.get(&id).copied()
+    }
+
+    pub fn specialization_arguments(&self, instance: HirId) -> Option<&[SpecializationType]> {
+        self.generics
+            .instances
+            .iter()
+            .find_map(|((_, arguments), &body)| (body == instance).then_some(arguments.as_slice()))
+    }
+
     pub fn is_template_node(&self, id: HirId) -> bool {
         self.generics.template_nodes.contains(&id)
+    }
+
+    pub fn is_abstract_node(&self, id: HirId) -> bool {
+        self.is_template_node(id) || self.interface_nodes.contains(&id)
+    }
+
+    pub fn has_interface_declarations(&self) -> bool {
+        !self.interface_nodes.is_empty()
+    }
+
+    pub(super) fn mark_interface_nodes(&mut self) {
+        let mut pending = self
+            .nodes
+            .iter()
+            .enumerate()
+            .filter(|(_, node)| {
+                matches!(
+                    node.kind,
+                    HirKind::Interface { .. } | HirKind::Implements { .. }
+                )
+            })
+            .map(|(index, _)| HirId(index))
+            .collect::<Vec<_>>();
+        while let Some(id) = pending.pop() {
+            if self.interface_nodes.insert(id) {
+                pending.extend(self.nodes[id.0].children.iter().copied());
+            }
+        }
     }
 
     pub fn specialization_count(&self) -> usize {
@@ -135,7 +185,13 @@ impl Module {
     }
 
     pub(super) fn mark_template_nodes(&mut self) {
-        let mut pending = self.generics.templates.keys().copied().collect::<Vec<_>>();
+        let mut pending = self
+            .generics
+            .templates
+            .keys()
+            .chain(self.generics.constraints.values())
+            .copied()
+            .collect::<Vec<_>>();
         while let Some(id) = pending.pop() {
             if self.generics.template_nodes.insert(id) {
                 pending.extend(self.nodes[id.0].children.iter().copied());
@@ -220,6 +276,7 @@ impl Module {
             let fresh = HirId(self.nodes.len());
             self.nodes.push(node);
             mapping.insert(id, fresh);
+            self.generics.sources.insert(fresh, id);
         }
         let instance = mapping[&declaration];
         self.nodes[self.units[unit].root.0].children.push(instance);

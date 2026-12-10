@@ -60,6 +60,31 @@ pub enum NodeKind {
     TypeParameter {
         name: Span,
     },
+    Interface {
+        name: Span,
+    },
+    InterfaceMethod {
+        keyword: Span,
+        name: Span,
+        left_paren: Span,
+        right_paren: Span,
+        receiver_comma: Option<Span>,
+        parameters: usize,
+        has_return_type: bool,
+    },
+    Implements {
+        keyword: Span,
+    },
+    InterfaceName {
+        name: Span,
+    },
+    Where {
+        keyword: Span,
+    },
+    Constraint {
+        parameter: Span,
+        implements: Span,
+    },
     /// P22 source receiver followed by ordinary parameters, optional return and body.
     Method {
         keyword: Span,

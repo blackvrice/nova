@@ -1,0 +1,67 @@
+interface Readable {
+    func read(self) -> int
+}
+
+interface Changeable {
+    func add(change self, amount: int)
+}
+
+interface Duplicated {
+    func duplicate(self) -> Self
+}
+
+interface Consumable {
+    func consume(take self) -> int
+}
+
+struct Counter implements Readable, Changeable, Duplicated {
+    var value: int
+    func read(self) -> int { return self.value }
+    func add(change self, amount: int) { self.value = self.value + amount }
+    func duplicate(self) -> Counter { return self }
+}
+
+struct Constant implements Readable {
+    let value: int
+    func read(self) -> int { return self.value * 2 }
+}
+
+struct OwnedValue implements Consumable {
+    let value: int
+    func consume(take self) -> int { return self.value }
+    drop { print("drop{self.value}") }
+}
+
+func read<T>(value: T) -> int where T implements Readable {
+    return value.read()
+}
+
+func update<T>(change value: T, amount: int) -> int where T implements Readable + Changeable {
+    value.add(amount: amount)
+    return value.read()
+}
+
+func copy<T>(value: T) -> T where T implements Duplicated {
+    return value.duplicate()
+}
+
+func readPair<T>(pair: (T, int)) -> int where T implements Readable {
+    let alias = pair.0
+    return alias.read() + pair.1
+}
+
+func consume<T>(take value: T) -> int where T implements Consumable {
+    return value.consume()
+}
+
+func main() {
+    var value = Counter(2)
+    let changed = update(change value, 5)
+    print("{changed}/{value.value}/{read(Constant(6))}")
+    let copied = copy(value)
+    print("{read(copied)}")
+    print("pair{readPair((copied, 3))}")
+    let owned = OwnedValue(9)
+    let result = consume(take owned)
+    print("owned{result}")
+}

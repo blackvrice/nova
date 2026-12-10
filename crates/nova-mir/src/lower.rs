@@ -174,7 +174,7 @@ pub fn lower(
         })
         .collect();
     for (index, node) in hir.nodes().iter().enumerate() {
-        if hir.is_template_node(HirId(index)) {
+        if hir.is_abstract_node(HirId(index)) {
             continue;
         }
         let id = HirId(index);
@@ -199,7 +199,7 @@ pub fn lower(
     let mut unsupported_array_source = None;
     let mut array_elements = BTreeMap::new();
     for (index, &id) in checked.type_table.iter().enumerate() {
-        if hir.is_template_node(HirId(index)) {
+        if hir.is_abstract_node(HirId(index)) {
             continue;
         }
         let ty = ty(id)?;
@@ -351,7 +351,7 @@ pub fn lower(
     }
     result.callee_provenance = result.callees.clone();
     for (index, node) in hir.nodes().iter().enumerate() {
-        if hir.is_template_node(HirId(index)) {
+        if hir.is_abstract_node(HirId(index)) {
             continue;
         }
         if matches!(node.kind, HirKind::Match { .. }) && !checked.nested_matches.contains(&index) {
@@ -488,7 +488,7 @@ pub fn lower(
     // expression result table once, rather than once per function.
     let mut values = vec![None; hir.nodes().len()];
     for id in hir.semantic_items() {
-        if hir.is_template_node(id) {
+        if hir.is_abstract_node(id) {
             continue;
         }
         if matches!(

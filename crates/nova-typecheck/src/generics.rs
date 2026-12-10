@@ -84,7 +84,7 @@ fn specialization_limit(module: Module, request: Request) -> Result<Specialized,
     })
 }
 
-enum Pattern {
+pub(super) enum Pattern {
     Variable(usize),
     Concrete(TypeId),
     Tuple(Vec<Self>),
@@ -96,6 +96,7 @@ pub(super) struct GenericSignature {
     returned: Pattern,
     variables: usize,
     valid: bool,
+    pub(super) bounds: Vec<crate::interfaces::Bound>,
 }
 
 pub(super) struct Call {
@@ -200,6 +201,7 @@ impl Checker<'_> {
                 })
                 .collect();
             let returned = self.generic_pattern(declaration.children[parameters], variables);
+            let bounds = self.interface_bounds(item, variables);
             self.generic_signatures.insert(
                 item,
                 Rc::new(GenericSignature {
@@ -207,6 +209,7 @@ impl Checker<'_> {
                     returned,
                     variables: variables.len(),
                     valid: self.result.diagnostics.len() == prior_diagnostics,
+                    bounds,
                 }),
             );
         }
@@ -236,7 +239,7 @@ impl Checker<'_> {
         arguments.sort_by_key(|&(argument, _)| self.generic_argument_priority(argument));
         let mut inferred = vec![None; signature.variables];
         if let Some(expected) = context.expected.filter(|&ty| self.ty(ty) != Type::Error) {
-            if !self.unify_generic(&signature.returned, expected, &mut inferred) {
+            if !self.unify_generic(&signature.returned, expected, &mut inferred, true) {
                 inferred.fill(None);
             }
         }
@@ -274,7 +277,9 @@ impl Checker<'_> {
         pending: &mut Vec<Work>,
     ) {
         let Some((argument, slot)) = call.arguments.next() else {
-            if call.valid {
+            if call.valid
+                && self.check_interface_arguments(call.id, &call.signature.bounds, &call.variables)
+            {
                 let mut budget = MAX_TYPE_ARGUMENT_NODES;
                 let types = call
                     .variables
@@ -354,7 +359,12 @@ impl Checker<'_> {
             return;
         }
         if call.signature.valid
-            && !self.unify_generic(&call.signature.parameters[at], actual, &mut call.variables)
+            && !self.unify_generic(
+                &call.signature.parameters[at],
+                actual,
+                &mut call.variables,
+                true,
+            )
         {
             self.report(
                 2101,
@@ -366,7 +376,11 @@ impl Checker<'_> {
         }
     }
 
-    fn generic_pattern(&mut self, id: HirId, variables: &[(nova_hir::SymbolId, Span)]) -> Pattern {
+    pub(super) fn generic_pattern(
+        &mut self,
+        id: HirId,
+        variables: &[(nova_hir::SymbolId, Span)],
+    ) -> Pattern {
         let node = &self.module.nodes()[id.0];
         if let HirKind::TypeName(name) = node.kind {
             if let Some(index) = variables.iter().position(|&(variable, _)| variable == name) {
@@ -416,11 +430,12 @@ impl Checker<'_> {
         Pattern::Concrete(self.type_syntax(id))
     }
 
-    fn unify_generic(
+    pub(super) fn unify_generic(
         &mut self,
         pattern: &Pattern,
         actual: TypeId,
         variables: &mut [Option<TypeId>],
+        allow_widening: bool,
     ) -> bool {
         let ty = self.ty(actual);
         let (patterns, types) = match pattern {
@@ -428,7 +443,7 @@ impl Checker<'_> {
                 return actual == *variables[*index].get_or_insert(actual);
             }
             Pattern::Concrete(expected) => {
-                return *expected == actual || ty.widens_to(self.ty(*expected))
+                return *expected == actual || allow_widening && ty.widens_to(self.ty(*expected))
             }
             Pattern::Tuple(fields) => {
                 let Type::Tuple(id) = ty else { return false };
@@ -451,7 +466,7 @@ impl Checker<'_> {
         patterns.len() == types.len()
             && patterns.iter().zip(types).all(|(child, ty)| {
                 let id = self.result.types.intern(ty);
-                self.unify_generic(child, id, variables)
+                self.unify_generic(child, id, variables, allow_widening)
             })
     }
 

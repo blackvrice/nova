@@ -1282,6 +1282,23 @@ fn generic_functions_use_concrete_abis_and_preserve_owned_arguments() {
 
 #[test]
 #[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn interfaces_statically_dispatch_roots_and_preserve_receiver_modes() {
+    let source = include_str!("../../../tools/tests/fixtures/stage-d/interfaces.nova");
+    let expected = include_bytes!("../../../tools/tests/fixtures/stage-d/interfaces.stdout.txt");
+    for profile in ["debug", "release"] {
+        let result = program_profile(source, profile);
+        assert!(
+            result.status.success(),
+            "{profile}: {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert_eq!(result.stdout, expected, "{profile}");
+        assert!(result.stderr.is_empty(), "{result:?}");
+    }
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
 fn integer_range_patterns_run_at_inclusive_bounds() {
     for profile in ["debug", "release"] {
         let result = program_profile(

@@ -18,6 +18,18 @@ impl Checker<'_> {
         if let Some(def) = self.type_definition(id, name) {
             if matches!(
                 self.resolved.definitions[def.0].kind,
+                DefinitionKind::Interface(_)
+            ) {
+                self.report(
+                    2101,
+                    self.module.nodes()[id.0].span,
+                    "an interface is a constraint and cannot be used as a value type",
+                    self.resolved.definitions[def.0].span,
+                );
+                return Type::Error;
+            }
+            if matches!(
+                self.resolved.definitions[def.0].kind,
                 DefinitionKind::TypeAlias(_)
             ) {
                 return self
@@ -89,7 +101,10 @@ impl Checker<'_> {
             let mut names = BTreeMap::new();
             for &field in &node.children {
                 let f = &self.module.nodes()[field.0];
-                if matches!(f.kind, HirKind::Function { .. }) {
+                if matches!(
+                    f.kind,
+                    HirKind::Function { .. } | HirKind::Implements { .. }
+                ) {
                     continue;
                 }
                 let HirKind::Field {
@@ -162,7 +177,7 @@ impl Checker<'_> {
         self.collect_enums(&mut invalid);
         // Include signature/local annotations before visiting the mixed aggregate graph.
         for (index, node) in self.module.nodes().iter().enumerate() {
-            if !self.module.is_template_node(HirId(index))
+            if !self.module.is_abstract_node(HirId(index))
                 && matches!(
                     node.kind,
                     HirKind::TupleType
@@ -547,6 +562,8 @@ impl Checker<'_> {
                     "struct method is private",
                     self.resolved.definitions[def.0].span,
                 );
+                self.set(id, Type::Error);
+            } else if !self.check_constrained_method(id, recv, name, span, def) {
                 self.set(id, Type::Error);
             } else {
                 let parameter = self.parameter(def, 0).expect("method receiver");

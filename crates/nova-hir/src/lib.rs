@@ -6,11 +6,12 @@ use nova_syntax::Symbol;
 use std::collections::HashMap;
 use std::fmt::{self, Write};
 mod generics;
+mod interface_syntax;
 pub use generics::{BuiltinType, SpecializationType};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
 pub struct HirId(pub usize);
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
 pub struct SymbolId(pub usize);
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ReceiverRole {
@@ -46,6 +47,26 @@ pub enum HirKind {
         name: SymbolId,
         name_span: Span,
         parameters: usize,
+    },
+    Interface {
+        name: SymbolId,
+        name_span: Span,
+    },
+    InterfaceMethod {
+        name: SymbolId,
+        name_span: Span,
+        parameters: usize,
+    },
+    Implements {
+        keyword: Span,
+    },
+    InterfaceName(SymbolId),
+    Where {
+        keyword: Span,
+    },
+    Constraint {
+        parameter: SymbolId,
+        parameter_span: Span,
     },
     Receiver {
         name: SymbolId,
@@ -285,6 +306,7 @@ pub struct MethodSource {
 pub struct Module {
     method_sources: HashMap<usize, MethodSource>,
     generics: generics::Generics,
+    interface_nodes: std::collections::BTreeSet<HirId>,
     nodes: Vec<HirNode>,
     symbols: Vec<String>,
     root: HirId,
@@ -433,6 +455,7 @@ impl Module {
         let mut out = Self {
             method_sources: HashMap::new(),
             generics: Default::default(),
+            interface_nodes: Default::default(),
             nodes: vec![],
             symbols: vec![],
             root: HirId(0),
@@ -488,12 +511,31 @@ impl Module {
                     .into_iter()
                     .map(|id| HirId(id.0 + offset)),
             );
+            out.generics.constraints.extend(
+                module
+                    .generics
+                    .constraints
+                    .into_iter()
+                    .map(|(id, clause)| (HirId(id.0 + offset), HirId(clause.0 + offset))),
+            );
+            out.interface_nodes.extend(
+                module
+                    .interface_nodes
+                    .into_iter()
+                    .map(|id| HirId(id.0 + offset)),
+            );
             for mut node in module.nodes {
                 for child in &mut node.children {
                     child.0 += offset;
                 }
                 match &mut node.kind {
                     HirKind::Function { name, .. }
+                    | HirKind::Interface { name, .. }
+                    | HirKind::InterfaceMethod { name, .. }
+                    | HirKind::InterfaceName(name)
+                    | HirKind::Constraint {
+                        parameter: name, ..
+                    }
                     | HirKind::Struct { name, .. }
                     | HirKind::PatternStruct { name, .. }
                     | HirKind::PatternField { name, .. }
@@ -673,7 +715,10 @@ pub fn lower(
                 || arena
                     .iter()
                     .filter(|(_, p)| {
-                        matches!(p.kind, NodeKind::Method { .. }) && p.children.first() == Some(&id)
+                        matches!(
+                            p.kind,
+                            NodeKind::Method { .. } | NodeKind::InterfaceMethod { .. }
+                        ) && p.children.first() == Some(&id)
                     })
                     .count()
                     != 1
@@ -836,6 +881,15 @@ pub fn lower(
         }
         if matches!(node.kind, NodeKind::GenericFunction { .. }) {
             generics::validate_header(sources, arena, node)?;
+        }
+        if matches!(
+            node.kind,
+            NodeKind::InterfaceMethod { .. }
+                | NodeKind::Implements { .. }
+                | NodeKind::Where { .. }
+                | NodeKind::Constraint { .. }
+        ) {
+            interface_syntax::validate(sources, arena, id, node)?;
         }
         if let NodeKind::For {
             keyword,
@@ -1071,6 +1125,9 @@ pub fn lower(
             }
         }
         if let NodeKind::Struct { name }
+        | NodeKind::Interface { name }
+        | NodeKind::InterfaceName { name }
+        | NodeKind::InterfaceMethod { name, .. }
         | NodeKind::Field { name, .. }
         | NodeKind::Enum { name }
         | NodeKind::Variant { name }
@@ -1384,6 +1441,7 @@ pub fn lower(
     let mut module = Module {
         method_sources: HashMap::new(),
         generics: Default::default(),
+        interface_nodes: Default::default(),
         nodes: vec![],
         symbols: vec![],
         root: HirId(0),
@@ -1490,6 +1548,13 @@ pub fn lower(
                         .generics
                         .templates
                         .insert(function, generic_parameters);
+                    let clause_index = parameters + usize::from(has_return_type);
+                    if children.len() == clause_index + 2 {
+                        module
+                            .generics
+                            .constraints
+                            .insert(function, children.remove(clause_index));
+                    }
                 }
                 if !has_return_type {
                     let unit = HirId(module.nodes.len());
@@ -1574,6 +1639,40 @@ pub fn lower(
                 name: intern(name, &mut module, &mut interned)?,
                 name_span: name,
             },
+            NodeKind::Interface { name } => HirKind::Interface {
+                name: intern(name, &mut module, &mut interned)?,
+                name_span: name,
+            },
+            NodeKind::Implements { keyword } => HirKind::Implements { keyword },
+            NodeKind::Where { keyword } => HirKind::Where { keyword },
+            NodeKind::InterfaceName { name } => {
+                HirKind::InterfaceName(intern(name, &mut module, &mut interned)?)
+            }
+            NodeKind::Constraint { parameter, .. } => HirKind::Constraint {
+                parameter: intern(parameter, &mut module, &mut interned)?,
+                parameter_span: parameter,
+            },
+            NodeKind::InterfaceMethod {
+                name,
+                parameters,
+                has_return_type,
+                ..
+            } => {
+                if !has_return_type {
+                    children.push(HirId(module.nodes.len()));
+                    module.nodes.push(HirNode {
+                        kind: HirKind::UnitType,
+                        span: Span::new(name.file(), name.end(), name.end())?,
+                        origin: SourceOrigin::ImplicitReturn(id),
+                        children: vec![],
+                    });
+                }
+                HirKind::InterfaceMethod {
+                    name: intern(name, &mut module, &mut interned)?,
+                    name_span: name,
+                    parameters,
+                }
+            }
             NodeKind::TypeAlias {
                 keyword,
                 name,
@@ -1650,12 +1749,14 @@ pub fn lower(
                 let visibility = arena
                     .iter()
                     .find_map(|(_, parent)| {
-                        if let NodeKind::Method { visibility, .. } = parent.kind {
-                            if parent.children.first() == Some(&id) {
-                                return Some(visibility);
-                            }
+                        if parent.children.first() != Some(&id) {
+                            return None;
                         }
-                        None
+                        match parent.kind {
+                            NodeKind::Method { visibility, .. } => Some(visibility),
+                            NodeKind::InterfaceMethod { .. } => Some(Visibility::Internal),
+                            _ => None,
+                        }
                     })
                     .ok_or(LoweringError::MalformedAst)?;
                 HirKind::Receiver {
@@ -1822,6 +1923,7 @@ pub fn lower(
     }
     module.root = mapping[root.index()];
     module.mark_template_nodes();
+    module.mark_interface_nodes();
     module.units.push(ModuleUnit {
         path: String::new(),
         root: module.root,
@@ -2373,6 +2475,7 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
                 k,
                 NodeKind::Function { .. }
                     | NodeKind::Struct { .. }
+                    | NodeKind::Interface { .. }
                     | NodeKind::GenericFunction { .. }
                     | NodeKind::TypeAlias { .. }
                     | NodeKind::Enum { .. }
@@ -2431,11 +2534,11 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
             has_return_type,
             ..
         } => {
+            let has_where = matches!(kinds.iter().rev().nth(1), Some(NodeKind::Where { .. }));
             type_parameters > 0
-                && type_parameters
-                    .checked_add(parameters)
-                    .and_then(|count| count.checked_add(usize::from(has_return_type) + 1))
-                    == Some(kinds.len())
+                && type_parameters.checked_add(parameters).and_then(|count| {
+                    count.checked_add(usize::from(has_return_type) + usize::from(has_where) + 1)
+                }) == Some(kinds.len())
                 && kinds[..type_parameters]
                     .iter()
                     .all(|kind| matches!(kind, NodeKind::TypeParameter { .. }))
@@ -2446,6 +2549,35 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
                 && matches!(kinds.last(), Some(NodeKind::Block | NodeKind::Error))
         }
         NodeKind::TypeParameter { .. } => kinds.is_empty(),
+        NodeKind::Interface { .. } => kinds
+            .iter()
+            .all(|kind| matches!(kind, NodeKind::InterfaceMethod { .. })),
+        NodeKind::InterfaceMethod {
+            parameters,
+            has_return_type,
+            ..
+        } => {
+            parameters > 0
+                && parameters.checked_add(usize::from(has_return_type)) == Some(kinds.len())
+                && matches!(kinds.first(), Some(NodeKind::Receiver { .. }))
+                && kinds[1..parameters]
+                    .iter()
+                    .all(|kind| matches!(kind, NodeKind::Parameter { .. }))
+                && (!has_return_type || ty(kinds[parameters]))
+        }
+        NodeKind::Where { .. } => {
+            !kinds.is_empty()
+                && kinds
+                    .iter()
+                    .all(|kind| matches!(kind, NodeKind::Constraint { .. }))
+        }
+        NodeKind::Implements { .. } | NodeKind::Constraint { .. } => {
+            !kinds.is_empty()
+                && kinds
+                    .iter()
+                    .all(|kind| matches!(kind, NodeKind::InterfaceName { .. }))
+        }
+        NodeKind::InterfaceName { .. } => kinds.is_empty(),
         NodeKind::Receiver { .. } => kinds.is_empty(),
         NodeKind::Visible { .. } => {
             kinds.len() == 1
@@ -2454,6 +2586,7 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
                     NodeKind::Function { .. }
                         | NodeKind::GenericFunction { .. }
                         | NodeKind::Struct { .. }
+                        | NodeKind::Interface { .. }
                         | NodeKind::TypeAlias { .. }
                         | NodeKind::Enum { .. }
                         | NodeKind::Binding {
@@ -2545,7 +2678,10 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
                 && (colon.is_none() || ty(kinds[1]))
                 && expr(*kinds.last().expect("binding initializer"))
         }
-        NodeKind::Struct { .. } => kinds.iter().all(|k| {
+        NodeKind::Struct { .. } => kinds.iter().enumerate().all(|(index, k)| {
+            if matches!(k, NodeKind::Implements { .. }) {
+                return index == 0;
+            }
             matches!(
                 k,
                 NodeKind::Field { .. }
@@ -2810,7 +2946,20 @@ fn source_punctuation(mut text: &str) -> Option<String> {
             let c = text.chars().next().expect("nonempty text");
             if !matches!(
                 c,
-                '<' | '>' | ',' | '?' | '-' | '(' | ')' | '[' | ']' | ':' | '=' | '{' | '}' | ';'
+                '<' | '>'
+                    | ','
+                    | '?'
+                    | '-'
+                    | '+'
+                    | '('
+                    | ')'
+                    | '['
+                    | ']'
+                    | ':'
+                    | '='
+                    | '{'
+                    | '}'
+                    | ';'
             ) {
                 return None;
             }

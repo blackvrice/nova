@@ -57,7 +57,9 @@ cargo test -p nova-cli --offline --test native explicit_initializers -- --ignore
 
 `func identity<T>(value: T) -> T { return value }`에서 `T`는 주어진 인수와 결과의 기대 타입으로 추론한다. 배열·뷰·튜플·`Option`·`Result` 안쪽 타입도 추론에 사용하며 이름 인수와 기본값은 기존 호출 규칙을 따른다. 같은 타입을 가리키는 별칭은 한 구체 본문을 공유하며 모듈 경계를 넘어도 명목 타입의 선언이 보존된다. 같은 타입으로 재귀 호출하면 기존 본문을 사용한다.
 
-T023의 추론·단형화 검사는 서로 다른 타입 추론, 타입을 정할 단서가 없는 호출, 끝없이 새 타입을 만드는 재귀를 포함한다. 호출 여부와 관계없이 선언의 서명을 검사하며, 사용하지 않은 제네릭 선언의 본문 생성 여부도 확인한다. 인터페이스 제약은 T023의 후속 범위다. Windows 실행과 Linux AddressSanitizer는 같은 예제 출력 및 소유 인수의 `drop` 순서를 확인한다.
+T023의 추론·단형화 검사는 서로 다른 타입 추론, 타입을 정할 단서가 없는 호출, 끝없이 새 타입을 만드는 재귀를 포함한다. 호출 여부와 관계없이 선언의 서명을 검사하며, 사용하지 않은 제네릭 선언의 본문 생성 여부도 확인한다. 인터페이스 제약은 별도 실행 예제로 검증한다. [인터페이스와 제네릭 제약](#인터페이스와-제네릭-제약)
+
+Windows 실행과 Linux AddressSanitizer는 같은 예제 출력 및 소유 인수의 `drop` 순서를 확인한다.
 
 ```powershell
 cargo test -p nova-cli --offline --test cli generic
@@ -66,6 +68,21 @@ cargo test -p nova-cli --offline --test native generic_functions -- --ignored
 
 ```bash
 bash tools/tests/stage-c-asan.sh tools/tests/fixtures/stage-d/generics.nova
+```
+
+## 인터페이스와 제네릭 제약
+
+`interface`는 메서드 이름, 인수 이름과 타입, 반환 타입, `self`·`change self`·`take self` 수신자 방식을 선언한다. `struct ... implements ...`는 선언한 인터페이스마다 구조체 메서드와 요구 서명을 대조한다. 인터페이스 서명의 `Self`는 구현 구조체의 타입으로 검사한다. 호출할 때 필요한 인수를 명시하며, 구현 메서드는 모듈 경계를 넘어 호출할 수 있어야 한다.
+
+`where T implements Readable + Changeable`은 `T`에 두 구현을 요구한다. 제네릭 매개변수에서 출발한 지역 별칭과 배열·튜플 접근을 따라 인터페이스에 선언된 메서드인지 확인한다. 호출마다 추론된 타입의 구현을 검증하고 구체 메서드를 정적으로 호출한다. 공용 예제는 읽기, 원본 갱신, 소유 수신자의 정리 순서, 모듈별 구현과 별칭을 검사한다. 제네릭 인터페이스와 패키지 소유권 규칙은 후속 범위다.
+
+```powershell
+cargo test -p nova-cli --offline --test cli interface
+cargo test -p nova-cli --offline --test native interfaces_ -- --ignored
+```
+
+```bash
+bash tools/tests/stage-c-asan.sh tools/tests/fixtures/stage-d/interfaces.nova
 ```
 
 ## 배열 이동

@@ -21,6 +21,7 @@ mod generics;
 mod global_consts;
 pub use generics::{specialize, Specialized};
 mod initializers;
+mod interfaces;
 pub use const_eval::{ConstEvaluation, CONST_NODE_LIMIT};
 use nova_diagnostics::{Diagnostic, DiagnosticCode, Label, Severity};
 use nova_hir::{HirId, HirKind, Module, PassingMode};
@@ -84,6 +85,8 @@ pub struct Checked {
     pub field_sources: std::collections::BTreeMap<nova_types::StructId, Vec<HirId>>,
     pub projections: Vec<Option<nova_types::FieldId>>,
     pub initializer_fields: std::collections::BTreeMap<usize, nova_types::FieldId>,
+    pub interface_implementations:
+        std::collections::BTreeMap<(usize, usize), std::collections::BTreeMap<usize, DefId>>,
     pub type_table: Vec<TypeId>,
     pub definition_types: Vec<TypeId>,
     pub signatures: Vec<Option<Signature>>,
@@ -245,6 +248,8 @@ struct Checker<'a> {
     change_arguments: std::collections::BTreeSet<usize>,
     default_functions: std::collections::HashSet<usize>,
     generic_signatures: std::collections::BTreeMap<HirId, std::rc::Rc<generics::GenericSignature>>,
+    interfaces: std::collections::BTreeMap<usize, std::rc::Rc<interfaces::Interface>>,
+    current_specialization: Option<HirId>,
     sum_shapes: std::collections::HashMap<nova_types::SumKey, nova_types::EnumId>,
     sum_sources: std::collections::HashMap<nova_types::SumKey, HirId>,
     attempted_variants: std::collections::BTreeSet<usize>,
@@ -353,6 +358,7 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
             | DefinitionKind::TypeAlias(id)
             | DefinitionKind::Enum(id)
             | DefinitionKind::Struct(id)
+            | DefinitionKind::Interface(id)
             | DefinitionKind::GlobalConst(id)
             | DefinitionKind::Parameter(id)
             | DefinitionKind::Local(id) => id,
@@ -366,6 +372,7 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
             | (DefinitionKind::Local(_), HirKind::Binder { name, .. })
             | (DefinitionKind::GlobalConst(_), HirKind::Binder { name, .. })
             | (DefinitionKind::Struct(_), HirKind::Struct { name, .. })
+            | (DefinitionKind::Interface(_), HirKind::Interface { name, .. })
             | (DefinitionKind::Function(_), HirKind::Function { name, .. })
             | (DefinitionKind::Parameter(_), HirKind::Parameter { name, .. })
             | (DefinitionKind::Parameter(_), HirKind::Receiver { name, .. })
@@ -433,6 +440,7 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
         field_sources: Default::default(),
         projections: vec![None; size],
         initializer_fields: Default::default(),
+        interface_implementations: Default::default(),
         type_table: vec![error; size],
         definition_types: vec![error; resolved.definitions.len()],
         signatures: vec![None; resolved.definitions.len()],
@@ -503,6 +511,8 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
         change_arguments: Default::default(),
         default_functions: Default::default(),
         generic_signatures: Default::default(),
+        interfaces: Default::default(),
+        current_specialization: None,
         sum_shapes: Default::default(),
         sum_sources: Default::default(),
         attempted_variants: Default::default(),
@@ -537,10 +547,10 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
                 flags
             }),
     };
-    if module.has_generic_functions() {
+    if module.has_generic_functions() || module.has_interface_declarations() {
         let unit = checker.result.types.intern(Type::Unit);
         for index in 0..size {
-            if module.is_template_node(HirId(index)) {
+            if module.is_abstract_node(HirId(index)) {
                 checker.result.type_table[index] = unit;
                 checker.result.const_destructuring_values[index] = ConstEvaluation::NotConstant;
             }
@@ -550,7 +560,10 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
     checker.collect_aliases();
     checker.collect_structs();
     checker.collect_signatures();
+    checker.collect_interfaces();
     checker.collect_generic_signatures();
+    checker.check_generic_member_uses();
+    checker.verify_specialized_bounds();
     checker.collect_parameter_indices();
     checker.check_globals();
     checker.check_defaults();
@@ -576,6 +589,7 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
             const_declaration: None,
         };
         checker.in_initializer = module.is_initializer(item);
+        checker.current_specialization = module.specialization_template(item);
         checker.walk(body, context);
         if checker.in_initializer {
             checker.check_initializer_self(body);
@@ -865,7 +879,7 @@ impl Checker<'_> {
                         return_span: Some(self.module.nodes()[id.0].span),
                     });
                 }
-                DefinitionKind::Enum(_) => {
+                DefinitionKind::Enum(_) | DefinitionKind::Interface(_) => {
                     self.result.definition_types[index] = self.result.types.intern(Type::Unit);
                 }
                 DefinitionKind::TypeAlias(_) => {}
@@ -1679,6 +1693,17 @@ impl Checker<'_> {
     }
     fn callee_definition(&self, mut id: HirId) -> Option<DefId> {
         if let Some(instance) = self.module.specialization_target(id) {
+            let head = self.module.ungroup(id);
+            let Some(Resolution::Definition(source)) = self.resolved.references[head.0] else {
+                return None;
+            };
+            let DefinitionKind::Function(template) = self.resolved.definitions[source.0].kind
+            else {
+                return None;
+            };
+            if self.module.specialization_template(instance) != Some(template) {
+                return None;
+            }
             return self.resolved.declaration_ids[instance.0];
         }
         if let Some(def) = self.result.method_callees[id.0] {
