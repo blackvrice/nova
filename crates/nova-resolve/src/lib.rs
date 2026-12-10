@@ -174,7 +174,9 @@ pub fn resolve(module: &Module) -> Resolved {
                 item,
             );
         } else if let HirKind::Struct { name, name_span }
-        | HirKind::Interface { name, name_span }
+        | HirKind::Interface {
+            name, name_span, ..
+        }
         | HirKind::Enum { name, name_span }
         | HirKind::TypeAlias {
             name, name_span, ..

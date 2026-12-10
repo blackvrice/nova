@@ -6,7 +6,7 @@ use std::rc::Rc;
 const MAX_SPECIALIZATIONS: usize = 256;
 const MAX_SPECIALIZATION_ROUNDS: usize = 64;
 const MAX_SPECIALIZATION_NODES: usize = 262_144;
-const MAX_TYPE_ARGUMENT_NODES: usize = 4096;
+pub(super) const MAX_TYPE_ARGUMENT_NODES: usize = 4096;
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(super) struct Request {
@@ -116,57 +116,7 @@ impl Checker<'_> {
             let Some(parameters) = self.module.generic_parameters(item) else {
                 continue;
             };
-            let mut names = std::collections::HashMap::new();
-            for &(name, span) in parameters {
-                if let Some(previous) = names.insert(name, span) {
-                    self.report(
-                        2002,
-                        span,
-                        "duplicate generic type parameter",
-                        Some(previous),
-                    );
-                }
-                if matches!(
-                    self.module.symbol(name),
-                    Some(
-                        "int8"
-                            | "int16"
-                            | "int32"
-                            | "int64"
-                            | "uint8"
-                            | "uint16"
-                            | "uint32"
-                            | "uint64"
-                            | "float32"
-                            | "float64"
-                            | "void"
-                            | "bool"
-                            | "char"
-                            | "string"
-                            | "Array"
-                            | "Span"
-                            | "ReadOnlySpan"
-                            | "Option"
-                            | "Result"
-                            | "never"
-                    )
-                ) {
-                    self.report(
-                        2002,
-                        span,
-                        "a type parameter cannot hide a builtin type",
-                        None,
-                    );
-                }
-            }
-            if parameters.len() > 32 {
-                self.report(
-                    8901,
-                    parameters[32].1,
-                    "a function may declare at most 32 type parameters",
-                    None,
-                );
-            }
+            self.check_type_parameters(parameters, "function");
             let HirKind::Function { name, .. } = self.module.nodes()[item.0].kind else {
                 continue;
             };
@@ -178,6 +128,64 @@ impl Checker<'_> {
                     None,
                 );
             }
+        }
+    }
+
+    pub(super) fn check_type_parameters(
+        &mut self,
+        parameters: &[(nova_hir::SymbolId, Span)],
+        declaration: &str,
+    ) {
+        let mut names = std::collections::HashMap::new();
+        for &(name, span) in parameters {
+            if let Some(previous) = names.insert(name, span) {
+                self.report(
+                    2002,
+                    span,
+                    "duplicate generic type parameter",
+                    Some(previous),
+                );
+            }
+            if matches!(
+                self.module.symbol(name),
+                Some(
+                    "int8"
+                        | "int16"
+                        | "int32"
+                        | "int64"
+                        | "uint8"
+                        | "uint16"
+                        | "uint32"
+                        | "uint64"
+                        | "float32"
+                        | "float64"
+                        | "void"
+                        | "bool"
+                        | "char"
+                        | "string"
+                        | "Array"
+                        | "Span"
+                        | "ReadOnlySpan"
+                        | "Option"
+                        | "Result"
+                        | "never"
+                )
+            ) {
+                self.report(
+                    2002,
+                    span,
+                    "a type parameter cannot hide a builtin type",
+                    None,
+                );
+            }
+        }
+        if parameters.len() > 32 {
+            self.report(
+                8901,
+                parameters[32].1,
+                &format!("{declaration} declarations may have at most 32 type parameters"),
+                None,
+            );
         }
     }
 
@@ -277,9 +285,7 @@ impl Checker<'_> {
         pending: &mut Vec<Work>,
     ) {
         let Some((argument, slot)) = call.arguments.next() else {
-            if call.valid
-                && self.check_interface_arguments(call.id, &call.signature.bounds, &call.variables)
-            {
+            if call.valid {
                 let mut budget = MAX_TYPE_ARGUMENT_NODES;
                 let types = call
                     .variables
@@ -287,11 +293,18 @@ impl Checker<'_> {
                     .map(|&id| self.specialization_type(self.ty(id?), 0, &mut budget))
                     .collect::<Option<Vec<_>>>();
                 if let Some(types) = types {
-                    self.result.specialization_requests.push(Request {
-                        template: call.template,
-                        types,
-                        head: self.module.nodes()[call.id.0].children[0],
-                    });
+                    if self.check_interface_arguments(
+                        call.id,
+                        &call.signature.bounds,
+                        &types,
+                        &call.variables,
+                    ) {
+                        self.result.specialization_requests.push(Request {
+                            template: call.template,
+                            types,
+                            head: self.module.nodes()[call.id.0].children[0],
+                        });
+                    }
                 } else {
                     let span = self.module.nodes()[call.id.0].span;
                     let declaration = self.module.generic_parameters(call.template);
@@ -470,7 +483,7 @@ impl Checker<'_> {
             })
     }
 
-    fn generic_hint(
+    pub(super) fn generic_hint(
         &mut self,
         pattern: &Pattern,
         variables: &[Option<TypeId>],
@@ -552,7 +565,7 @@ impl Checker<'_> {
         }
     }
 
-    fn specialization_type(
+    pub(super) fn specialization_type(
         &self,
         ty: Type,
         depth: usize,

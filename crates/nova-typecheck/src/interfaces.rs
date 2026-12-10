@@ -1,6 +1,6 @@
-use crate::generics::Pattern;
+use crate::generics::{Pattern, MAX_TYPE_ARGUMENT_NODES};
 use crate::{Checker, DefId, DefinitionKind, HirId, HirKind, Resolution, Span, Type, TypeId};
-use nova_hir::{PassingMode, SpecializationType, SymbolId, Visibility};
+use nova_hir::{BuiltinType, PassingMode, SpecializationType, SymbolId, Visibility};
 use nova_types::StructId;
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -13,14 +13,69 @@ struct Requirement {
 }
 
 pub(super) struct Interface {
+    parameters: usize,
     methods: BTreeMap<SymbolId, Requirement>,
     valid: bool,
 }
 
+type Witness = BTreeMap<usize, DefId>;
+type Contracts = BTreeMap<Vec<SpecializationType>, Witness>;
+pub(super) type Implementations = BTreeMap<(usize, usize), Contracts>;
+
 pub(super) struct Bound {
     index: usize,
     interface: DefId,
+    arguments: Vec<Argument>,
     span: Span,
+}
+
+/// Canonical interface arguments retain references to generic function parameters.
+#[derive(Clone, Eq, Ord, PartialEq, PartialOrd)]
+enum Argument {
+    Variable(usize),
+    Concrete(SpecializationType),
+    Tuple(Vec<Self>),
+    Builtin(BuiltinType, Vec<Self>),
+}
+
+impl Argument {
+    fn concrete(ty: SpecializationType) -> Self {
+        match ty {
+            SpecializationType::Tuple(types) => {
+                Self::Tuple(types.into_iter().map(Self::concrete).collect())
+            }
+            SpecializationType::Builtin(kind, types) => {
+                Self::Builtin(kind, types.into_iter().map(Self::concrete).collect())
+            }
+            _ => Self::Concrete(ty),
+        }
+    }
+
+    fn matches(&self, actual: &SpecializationType, variables: &[SpecializationType]) -> bool {
+        match (self, actual) {
+            (Self::Variable(index), _) => &variables[*index] == actual,
+            (Self::Concrete(expected), _) => expected == actual,
+            (Self::Tuple(patterns), SpecializationType::Tuple(types)) => {
+                Self::match_list(patterns, types, variables)
+            }
+            (Self::Builtin(kind, patterns), SpecializationType::Builtin(other, types)) => {
+                kind == other && Self::match_list(patterns, types, variables)
+            }
+            _ => false,
+        }
+    }
+
+    fn match_list(
+        patterns: &[Self],
+        types: &[SpecializationType],
+        variables: &[SpecializationType],
+    ) -> bool {
+        patterns.len() == types.len()
+            && patterns
+                .iter()
+                .zip(types)
+                .all(|(pattern, ty)| pattern.matches(ty, variables))
+    }
 }
 
 enum Component {
@@ -42,10 +97,39 @@ impl Checker<'_> {
                 continue;
             };
             let node = &self.module.nodes()[declaration.0];
-            let self_type = self_symbol.map(|symbol| (symbol, node.span));
+            let HirKind::Interface {
+                type_parameters, ..
+            } = node.kind
+            else {
+                unreachable!();
+            };
             let prior_diagnostics = self.result.diagnostics.len();
+            let mut variables: Vec<_> = node.children[..type_parameters]
+                .iter()
+                .map(|&child| {
+                    let HirKind::TypeParameter { name, name_span } =
+                        self.module.nodes()[child.0].kind
+                    else {
+                        unreachable!();
+                    };
+                    (name, name_span)
+                })
+                .collect();
+            self.check_type_parameters(&variables, "interface");
+            if let Some(&(_, span)) = variables
+                .iter()
+                .find(|&&(name, _)| self.module.symbol(name) == Some("Self"))
+            {
+                self.report(
+                    2002,
+                    span,
+                    "an interface type parameter cannot hide Self",
+                    None,
+                );
+            }
+            variables.extend(self_symbol.map(|symbol| (symbol, node.span)));
             let mut methods = BTreeMap::<SymbolId, Requirement>::new();
-            for &method in &node.children {
+            for &method in &node.children[type_parameters..] {
                 let signature = &self.module.nodes()[method.0];
                 let HirKind::InterfaceMethod {
                     name,
@@ -85,11 +169,10 @@ impl Checker<'_> {
                             Some(previous),
                         );
                     }
-                    let pattern = self.generic_pattern(node.children[0], self_type.as_slice());
+                    let pattern = self.generic_pattern(node.children[0], &variables);
                     arguments.push((name, node.kind.passing_mode(), pattern));
                 }
-                let returned =
-                    self.generic_pattern(signature.children[parameters], self_type.as_slice());
+                let returned = self.generic_pattern(signature.children[parameters], &variables);
                 methods.insert(
                     name,
                     Requirement {
@@ -103,6 +186,7 @@ impl Checker<'_> {
             self.interfaces.insert(
                 index,
                 Rc::new(Interface {
+                    parameters: type_parameters,
                     methods,
                     valid: self.result.diagnostics.len() == prior_diagnostics,
                 }),
@@ -123,11 +207,39 @@ impl Checker<'_> {
             };
             let mut seen = BTreeMap::new();
             for &reference in &self.module.nodes()[clause.0].children {
-                let Some(interface) = self.interface_definition(reference) else {
+                let Some(interface) = self.interface_reference(reference) else {
                     continue;
                 };
                 let span = self.module.nodes()[reference.0].span;
-                if let Some(previous) = seen.insert(interface.0, span) {
+                let mut budget = MAX_TYPE_ARGUMENT_NODES;
+                let args = &self.module.nodes()[reference.0].children;
+                let prior_diagnostics = self.result.diagnostics.len();
+                let types = args
+                    .iter()
+                    .map(|&arg| {
+                        let pattern = self.generic_pattern(arg, &[]);
+                        self.generic_hint(&pattern, &[], arg)
+                    })
+                    .collect::<Option<Vec<_>>>();
+                let Some(types) = types else { continue };
+                let arguments = types
+                    .iter()
+                    .map(|&ty| self.specialization_type(self.ty(ty), 0, &mut budget))
+                    .collect::<Option<Vec<_>>>();
+                let Some(arguments) = arguments else {
+                    if !types.iter().any(|&ty| self.ty(ty) == Type::Error)
+                        && self.result.diagnostics.len() == prior_diagnostics
+                    {
+                        self.report(
+                            8901,
+                            span,
+                            "interface type argument is too deeply nested or too large",
+                            None,
+                        );
+                    }
+                    continue;
+                };
+                if let Some(previous) = seen.insert((interface.0, arguments.clone()), span) {
                     self.report(
                         2002,
                         span,
@@ -138,10 +250,38 @@ impl Checker<'_> {
                 }
                 let contract = self.interfaces[&interface.0].clone();
                 if contract.valid && self.result.structs[&StructId(index)].layout.is_some() {
-                    self.check_implementation(index, interface, &contract, span);
+                    if let Some(witness) = self.check_implementation(index, &contract, types, span)
+                    {
+                        self.result
+                            .interface_implementations
+                            .entry((index, interface.0))
+                            .or_default()
+                            .insert(arguments, witness);
+                    }
                 }
             }
         }
+    }
+
+    fn interface_reference(&mut self, id: HirId) -> Option<DefId> {
+        let interface = self.interface_definition(id)?;
+        let node = &self.module.nodes()[id.0];
+        let expected = self.interfaces[&interface.0].parameters;
+        if node.children.len() == expected {
+            return Some(interface);
+        }
+        let def = &self.resolved.definitions[interface.0];
+        self.report(
+            2101,
+            node.span,
+            &format!(
+                "interface {} expects {expected} type arguments, got {}",
+                def.name,
+                node.children.len()
+            ),
+            def.span,
+        );
+        None
     }
 
     fn interface_definition(&mut self, id: HirId) -> Option<DefId> {
@@ -179,12 +319,17 @@ impl Checker<'_> {
     fn check_implementation(
         &mut self,
         owner: usize,
-        interface: DefId,
         contract: &Interface,
+        arguments: Vec<TypeId>,
         span: Span,
-    ) {
+    ) -> Option<Witness> {
         let mut methods = BTreeMap::new();
         let self_type = self.result.types.intern(Type::Struct(StructId(owner)));
+        let mut variables: Vec<_> = arguments
+            .into_iter()
+            .map(Some)
+            .chain([Some(self_type)])
+            .collect();
         let prior_diagnostics = self.result.diagnostics.len();
         for (&name, required) in &contract.methods {
             let spelling = self.module.symbol(name).unwrap();
@@ -226,16 +371,15 @@ impl Checker<'_> {
             let Some(signature) = self.result.signatures[def.0].clone() else {
                 continue;
             };
-            let mut self_argument = [Some(self_type)];
             let valid = parameters.len() == required.parameters.len() + 1
                 && required.parameters.iter().zip(&parameters[1..]).zip(&signature.parameters[1..]).all(|((&(label, mode, ref pattern), parameter), &actual)| {
                     let actual_parameter = &self.module.nodes()[parameter.0];
                     matches!(actual_parameter.kind, HirKind::Parameter { name, .. } if name == label)
                         && actual_parameter.children.len() == 1
                         && actual_parameter.kind.passing_mode() == mode
-                        && self.unify_generic(pattern, actual, &mut self_argument, false)
+                        && self.unify_generic(pattern, actual, &mut variables, false)
                 })
-                && self.unify_generic(&required.returned, signature.return_type, &mut self_argument, false);
+                && self.unify_generic(&required.returned, signature.return_type, &mut variables, false);
             if !valid {
                 self.report(
                     2101,
@@ -249,11 +393,7 @@ impl Checker<'_> {
             }
             methods.insert(required.declaration.0, def);
         }
-        if self.result.diagnostics.len() == prior_diagnostics {
-            self.result
-                .interface_implementations
-                .insert((owner, interface.0), methods);
-        }
+        (self.result.diagnostics.len() == prior_diagnostics).then_some(methods)
     }
 
     pub(super) fn interface_bounds(
@@ -288,16 +428,38 @@ impl Checker<'_> {
                 continue;
             };
             for &reference in &node.children {
-                let Some(interface) = self.interface_definition(reference) else {
+                let Some(interface) = self.interface_reference(reference) else {
                     continue;
                 };
                 let span = self.module.nodes()[reference.0].span;
-                if let Some(previous) = seen.insert((index, interface.0), span) {
+                let mut budget = MAX_TYPE_ARGUMENT_NODES;
+                let arguments = self.module.nodes()[reference.0]
+                    .children
+                    .iter()
+                    .map(|&arg| {
+                        let prior_diagnostics = self.result.diagnostics.len();
+                        let pattern = self.generic_pattern(arg, variables);
+                        let argument = self.bound_argument(pattern, &mut budget, 0);
+                        if argument.is_none() && self.result.diagnostics.len() == prior_diagnostics
+                        {
+                            self.report(
+                                2101,
+                                self.module.nodes()[arg.0].span,
+                                "cannot resolve interface constraint type argument",
+                                None,
+                            );
+                        }
+                        argument
+                    })
+                    .collect::<Option<Vec<_>>>();
+                let Some(arguments) = arguments else { continue };
+                if let Some(previous) = seen.insert((index, interface.0, arguments.clone()), span) {
                     self.report(2002, span, "duplicate interface constraint", Some(previous));
                 } else {
                     bounds.push(Bound {
                         index,
                         interface,
+                        arguments,
                         span,
                     });
                 }
@@ -306,22 +468,76 @@ impl Checker<'_> {
         bounds
     }
 
+    fn bound_argument(
+        &self,
+        pattern: Pattern,
+        budget: &mut usize,
+        depth: usize,
+    ) -> Option<Argument> {
+        if depth >= 64 || *budget == 0 {
+            return None;
+        }
+        if let Pattern::Concrete(ty) = pattern {
+            return self
+                .specialization_type(self.ty(ty), depth, budget)
+                .map(Argument::concrete);
+        }
+        *budget -= 1;
+        match pattern {
+            Pattern::Variable(index) => Some(Argument::Variable(index)),
+            Pattern::Tuple(fields) => fields
+                .into_iter()
+                .map(|field| self.bound_argument(field, budget, depth + 1))
+                .collect::<Option<_>>()
+                .map(Argument::Tuple),
+            Pattern::Builtin(kind, args) => args
+                .into_iter()
+                .map(|arg| self.bound_argument(arg, budget, depth + 1))
+                .collect::<Option<_>>()
+                .map(|args| Argument::Builtin(kind, args)),
+            Pattern::Concrete(_) => unreachable!(),
+        }
+    }
+
+    fn interface_witness(
+        &self,
+        bound: &Bound,
+        variables: &[SpecializationType],
+    ) -> Option<&Witness> {
+        let SpecializationType::Nominal(declaration) = variables[bound.index] else {
+            return None;
+        };
+        let owner = self
+            .resolved
+            .declaration_ids
+            .get(declaration.0)
+            .copied()
+            .flatten()?;
+        let contracts = self
+            .result
+            .interface_implementations
+            .get(&(owner.0, bound.interface.0))?;
+        if bound.arguments.is_empty() {
+            return contracts.get(&Vec::new());
+        }
+        contracts.iter().find_map(|(args, methods)| {
+            Argument::match_list(&bound.arguments, args, variables).then_some(methods)
+        })
+    }
+
     pub(super) fn check_interface_arguments(
         &mut self,
         call: HirId,
         bounds: &[Bound],
+        types: &[SpecializationType],
         variables: &[Option<TypeId>],
     ) -> bool {
         let mut valid = true;
         for bound in bounds {
-            let Some(argument) = variables[bound.index] else {
-                continue;
-            };
-            let ty = self.ty(argument);
-            if matches!(ty, Type::Struct(owner) if self.result.interface_implementations.contains_key(&(owner.0, bound.interface.0)))
-            {
+            if self.interface_witness(bound, types).is_some() {
                 continue;
             }
+            let ty = self.ty(variables[bound.index].expect("inferred type argument"));
             let name = &self.resolved.definitions[bound.interface.0].name;
             let actual = match ty {
                 Type::Struct(id) => self.result.structs[&id].name.clone(),
@@ -349,17 +565,7 @@ impl Checker<'_> {
             let arguments = self.module.specialization_arguments(instance).unwrap();
             let signature = self.generic_signatures[&template].clone();
             for bound in &signature.bounds {
-                let owner = match arguments.get(bound.index) {
-                    Some(SpecializationType::Nominal(id)) => {
-                        self.resolved.declaration_ids.get(id.0).and_then(|id| *id)
-                    }
-                    _ => None,
-                };
-                if !owner.is_some_and(|owner| {
-                    self.result
-                        .interface_implementations
-                        .contains_key(&(owner.0, bound.interface.0))
-                }) {
+                if self.interface_witness(bound, arguments).is_none() {
                     self.report(
                         2101,
                         self.module.nodes()[instance.0].span,
@@ -485,7 +691,7 @@ impl Checker<'_> {
         span: Span,
         def: DefId,
     ) -> bool {
-        let Some(template) = self.current_specialization else {
+        let Some((instance, template)) = self.current_specialization else {
             return true;
         };
         let Some(original) = self.module.specialization_source(projection) else {
@@ -497,8 +703,10 @@ impl Checker<'_> {
         else {
             return true;
         };
-        let ty = self.ty(self.result.type_table[receiver.0]);
-        let Type::Struct(owner) = ty else { return true };
+        if !matches!(self.ty(self.result.type_table[receiver.0]), Type::Struct(_)) {
+            return true;
+        }
+        let arguments = self.module.specialization_arguments(instance).unwrap();
         let signature = &self.generic_signatures[&template];
         let proven = signature
             .bounds
@@ -509,9 +717,7 @@ impl Checker<'_> {
                 else {
                     return false;
                 };
-                self.result
-                    .interface_implementations
-                    .get(&(owner.0, bound.interface.0))
+                self.interface_witness(bound, arguments)
                     .is_some_and(|methods| methods.get(&requirement.declaration.0) == Some(&def))
             });
         if !proven {

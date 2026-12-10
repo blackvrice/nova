@@ -62,6 +62,8 @@ pub enum NodeKind {
     },
     Interface {
         name: Span,
+        type_parameters: usize,
+        angles: Option<(Span, Span)>,
     },
     InterfaceMethod {
         keyword: Span,
@@ -77,6 +79,7 @@ pub enum NodeKind {
     },
     InterfaceName {
         name: Span,
+        angles: Option<(Span, Span)>,
     },
     Where {
         keyword: Span,

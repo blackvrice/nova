@@ -45,16 +45,37 @@ pub(super) fn validate_header(
     else {
         return Err(LoweringError::MalformedAst);
     };
-    if !valid_shape(arena, node)
-        || !inside(node.span, name)
-        || !inside(node.span, left_angle)
-        || !inside(node.span, right_angle)
+    if !valid_shape(arena, node) {
+        return Err(LoweringError::MalformedAst);
+    }
+    validate_angle_list(
+        sources,
+        arena,
+        node.span,
+        name,
+        (left_angle, right_angle),
+        &node.children[..type_parameters],
+    )
+}
+
+pub(super) fn validate_angle_list(
+    sources: &SourceDatabase,
+    arena: &Arena,
+    span: Span,
+    name: Span,
+    (left_angle, right_angle): (Span, Span),
+    elements: &[AstNodeId],
+) -> Result<(), LoweringError> {
+    if elements.is_empty()
+        || !inside(span, name)
+        || !inside(span, left_angle)
+        || !inside(span, right_angle)
         || sources.slice(left_angle)? != "<"
         || sources.slice(right_angle)? != ">"
     {
         return Err(LoweringError::MalformedAst);
     }
-    let text = sources.file(node.span.file())?.text();
+    let text = sources.file(span.file())?.text();
     let gap = |a: Span, b: Span, expected: &[&str]| -> Result<bool, LoweringError> {
         Ok(a.file() == b.file()
             && a.end() <= b.start()
@@ -70,20 +91,26 @@ pub(super) fn validate_header(
         return Err(LoweringError::MalformedAst);
     }
     let mut previous = left_angle;
-    for (index, &child) in node.children[..type_parameters].iter().enumerate() {
+    for (index, &child) in elements.iter().enumerate() {
         let child = arena.get(child).ok_or(LoweringError::MalformedAst)?;
-        let NodeKind::TypeParameter { name } = child.kind else {
-            return Err(LoweringError::MalformedAst);
-        };
-        if child.span != name
-            || !inside(node.span, name)
-            || !identifier(sources.slice(name)?)
-            || !token_boundary(text, name)
-            || !gap(previous, name, if index == 0 { &[""] } else { &[","] })?
+        if let NodeKind::TypeParameter { name } = child.kind {
+            if child.span != name
+                || !identifier(sources.slice(name)?)
+                || !token_boundary(text, name)
+            {
+                return Err(LoweringError::MalformedAst);
+            }
+        }
+        if !inside(span, child.span)
+            || !gap(
+                previous,
+                child.span,
+                if index == 0 { &[""] } else { &[","] },
+            )?
         {
             return Err(LoweringError::MalformedAst);
         }
-        previous = name;
+        previous = child.span;
     }
     if !gap(previous, right_angle, &["", ","])? {
         return Err(LoweringError::MalformedAst);

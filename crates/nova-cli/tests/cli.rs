@@ -1802,6 +1802,8 @@ fn interfaces_prove_explicit_implementations_and_constrained_calls() {
     let dump = String::from_utf8(result.stdout).unwrap();
     assert_eq!(dump.matches("name: \"read$mono").count(), 2);
     assert!(dump.contains("name: \"consume$mono"), "{dump}");
+    assert_eq!(dump.matches("name: \"decode$mono").count(), 2);
+    assert_eq!(dump.matches("name: \"tagged$mono").count(), 2);
     for (source, code, message) in [
         ("interface I{func value(self)->int}struct S implements I{}", "N2101", "implementation is missing method value"),
         ("interface I{func value(change self)->int}struct S implements I{func value(self)->int{return 1}}", "N2101", "interface receiver mode does not match"),
@@ -1818,6 +1820,16 @@ fn interfaces_prove_explicit_implementations_and_constrained_calls() {
         ("interface I{}func f(value:I){}", "N2101", "cannot be used as a value type"),
         ("interface I{func value(self)}struct S implements I{private func value(self){}}", "N2004", "a private method cannot satisfy an interface"),
         ("struct I{}struct S implements I{}", "N2101", "expected an interface name"),
+        ("interface I<T>{}struct S implements I{}", "N2101", "interface I expects 1 type arguments, got 0"),
+        ("interface I<T>{}func f<S>(v:S) where S implements I<int,bool> {}", "N2101", "interface I expects 1 type arguments, got 2"),
+        ("interface I<T,T>{}", "N2002", "duplicate generic type parameter"),
+        ("interface I<Self>{}", "N2002", "an interface type parameter cannot hide Self"),
+        ("interface I<T>{func value(self)->(Self,T)}struct S implements I<bool>{func value(self)->(S,int){return (self,1)}}", "N2101", "method signature does not match its interface"),
+        ("interface I<T>{func value(self,arg:T)}struct S implements I<bool>{func value(self,arg:int){}}", "N2101", "method signature does not match its interface"),
+        ("interface I<T>{}type Tag=Option<int>;struct S implements I<Tag>, I<int?>{}", "N2002", "duplicate interface implementation"),
+        ("interface I<T>{}type Tag=(int,bool);func f<S>(x:S) where S implements I<Tag> + I<(int,bool)> {}", "N2002", "duplicate interface constraint"),
+        ("interface I<T>{}struct S implements I<int>{}func f<S,T>(x:S,v:T) where S implements I<T> {}func main(){f(S(),true)}", "N2101", "S does not implement I"),
+        ("interface I<T>{func value(self)->T}struct S implements I<int>{func value(self)->int{return 1}}func f<S,T>(x:S)->T where S implements I<T>{return x.value()}func main(){let n=f(S())}", "N2101", "cannot infer type argument T"),
     ] {
         let result = invoke(source, "check");
         assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
@@ -1830,13 +1842,13 @@ fn interfaces_prove_explicit_implementations_and_constrained_calls() {
 fn interface_bounds_resolve_through_import_aliases() {
     let root = directory();
     let main = root.join("main.nova");
-    std::fs::write(&main, "use contract::Readable as Reader;use library::read;struct Box implements Reader{let n:int;func value(self)->int{return self.n}}func main(){let n=read(Box(2))}").unwrap();
+    std::fs::write(&main, "use contract::Readable as Reader;use contract::Count;use library::read;struct Box implements Reader<Count>{let n:int;func value(self)->int{return self.n}}func main(){let n=read(Box(2))}").unwrap();
     std::fs::write(
         root.join("contract.nova"),
-        "public interface Readable{func value(self)->int}",
+        "public type Count=int;public interface Readable<T>{func value(self)->T}",
     )
     .unwrap();
-    std::fs::write(root.join("library.nova"), "use contract::Readable;public func read<T>(value:T)->int where T implements Readable{return value.value()}").unwrap();
+    std::fs::write(root.join("library.nova"), "use contract::Readable;public func read<T>(value:T)->int where T implements Readable<int>{return value.value()}").unwrap();
     let result = Command::new(env!("CARGO_BIN_EXE_nova"))
         .arg("check")
         .arg(&main)

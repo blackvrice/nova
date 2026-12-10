@@ -51,6 +51,11 @@ pub enum HirKind {
     Interface {
         name: SymbolId,
         name_span: Span,
+        type_parameters: usize,
+    },
+    TypeParameter {
+        name: SymbolId,
+        name_span: Span,
     },
     InterfaceMethod {
         name: SymbolId,
@@ -531,6 +536,7 @@ impl Module {
                 match &mut node.kind {
                     HirKind::Function { name, .. }
                     | HirKind::Interface { name, .. }
+                    | HirKind::TypeParameter { name, .. }
                     | HirKind::InterfaceMethod { name, .. }
                     | HirKind::InterfaceName(name)
                     | HirKind::Constraint {
@@ -884,7 +890,11 @@ pub fn lower(
         }
         if matches!(
             node.kind,
-            NodeKind::InterfaceMethod { .. }
+            NodeKind::Interface {
+                angles: Some(_),
+                ..
+            } | NodeKind::InterfaceName { .. }
+                | NodeKind::InterfaceMethod { .. }
                 | NodeKind::Implements { .. }
                 | NodeKind::Where { .. }
                 | NodeKind::Constraint { .. }
@@ -1125,8 +1135,8 @@ pub fn lower(
             }
         }
         if let NodeKind::Struct { name }
-        | NodeKind::Interface { name }
-        | NodeKind::InterfaceName { name }
+        | NodeKind::Interface { name, .. }
+        | NodeKind::InterfaceName { name, .. }
         | NodeKind::InterfaceMethod { name, .. }
         | NodeKind::Field { name, .. }
         | NodeKind::Enum { name }
@@ -1639,13 +1649,18 @@ pub fn lower(
                 name: intern(name, &mut module, &mut interned)?,
                 name_span: name,
             },
-            NodeKind::Interface { name } => HirKind::Interface {
+            NodeKind::Interface {
+                name,
+                type_parameters,
+                ..
+            } => HirKind::Interface {
                 name: intern(name, &mut module, &mut interned)?,
                 name_span: name,
+                type_parameters,
             },
             NodeKind::Implements { keyword } => HirKind::Implements { keyword },
             NodeKind::Where { keyword } => HirKind::Where { keyword },
-            NodeKind::InterfaceName { name } => {
+            NodeKind::InterfaceName { name, .. } => {
                 HirKind::InterfaceName(intern(name, &mut module, &mut interned)?)
             }
             NodeKind::Constraint { parameter, .. } => HirKind::Constraint {
@@ -1775,7 +1790,10 @@ pub fn lower(
                 change,
             },
             NodeKind::NamedType if sources.slice(node.span)? == "void" => HirKind::UnitType,
-            NodeKind::TypeParameter { .. } => HirKind::UnitType,
+            NodeKind::TypeParameter { name } => HirKind::TypeParameter {
+                name: intern(name, &mut module, &mut interned)?,
+                name_span: name,
+            },
             NodeKind::NamedType => {
                 HirKind::TypeName(intern(node.span, &mut module, &mut interned)?)
             }
@@ -2549,9 +2567,20 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
                 && matches!(kinds.last(), Some(NodeKind::Block | NodeKind::Error))
         }
         NodeKind::TypeParameter { .. } => kinds.is_empty(),
-        NodeKind::Interface { .. } => kinds
-            .iter()
-            .all(|kind| matches!(kind, NodeKind::InterfaceMethod { .. })),
+        NodeKind::Interface {
+            type_parameters,
+            angles,
+            ..
+        } => {
+            (type_parameters > 0) == angles.is_some()
+                && type_parameters <= kinds.len()
+                && kinds[..type_parameters]
+                    .iter()
+                    .all(|kind| matches!(kind, NodeKind::TypeParameter { .. }))
+                && kinds[type_parameters..]
+                    .iter()
+                    .all(|kind| matches!(kind, NodeKind::InterfaceMethod { .. }))
+        }
         NodeKind::InterfaceMethod {
             parameters,
             has_return_type,
@@ -2577,7 +2606,9 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
                     .iter()
                     .all(|kind| matches!(kind, NodeKind::InterfaceName { .. }))
         }
-        NodeKind::InterfaceName { .. } => kinds.is_empty(),
+        NodeKind::InterfaceName { angles, .. } => {
+            angles.is_some() != kinds.is_empty() && kinds.into_iter().all(ty)
+        }
         NodeKind::Receiver { .. } => kinds.is_empty(),
         NodeKind::Visible { .. } => {
             kinds.len() == 1

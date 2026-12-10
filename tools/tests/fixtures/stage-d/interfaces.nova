@@ -14,6 +14,17 @@ interface Consumable {
     func consume(take self) -> int
 }
 
+interface Decoder<T> {
+    func decode(self) -> T
+}
+
+interface Tagged<T> {
+    func tag(self) -> int
+}
+
+type Count = int
+type PairTag = Option<(int, bool)>
+
 struct Counter implements Readable, Changeable, Duplicated {
     var value: int
     func read(self) -> int { return self.value }
@@ -30,6 +41,18 @@ struct OwnedValue implements Consumable {
     let value: int
     func consume(take self) -> int { return self.value }
     drop { print("drop{self.value}") }
+}
+
+struct NumberDecoder implements Decoder<Count> {
+    func decode(self) -> int { return 17 }
+}
+
+struct BoolDecoder implements Decoder<bool> {
+    func decode(self) -> bool { return true }
+}
+
+struct Tag implements Tagged<PairTag>, Tagged<Option<(bool, bool)>> {
+    func tag(self) -> int { return 4 }
 }
 
 func read<T>(value: T) -> int where T implements Readable {
@@ -54,6 +77,18 @@ func consume<T>(take value: T) -> int where T implements Consumable {
     return value.consume()
 }
 
+func decode<S, T>(source: S) -> T where S implements Decoder<T> {
+    return source.decode()
+}
+
+func decodeNumber<S>(source: S) -> int where S implements Decoder<int> {
+    return decode(source)
+}
+
+func tagged<S, T>(value: S, marker: T) -> int where S implements Tagged<Option<(T, bool)>> {
+    return value.tag()
+}
+
 func main() {
     var value = Counter(2)
     let changed = update(change value, 5)
@@ -64,4 +99,9 @@ func main() {
     let owned = OwnedValue(9)
     let result = consume(take owned)
     print("owned{result}")
+    let flag: bool = decode(BoolDecoder())
+    if flag {
+        print("decoded{decodeNumber(NumberDecoder())}")
+    }
+    print("tags{tagged(Tag(), 2)}/{tagged(Tag(), true)}")
 }

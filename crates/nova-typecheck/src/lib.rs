@@ -85,8 +85,7 @@ pub struct Checked {
     pub field_sources: std::collections::BTreeMap<nova_types::StructId, Vec<HirId>>,
     pub projections: Vec<Option<nova_types::FieldId>>,
     pub initializer_fields: std::collections::BTreeMap<usize, nova_types::FieldId>,
-    pub interface_implementations:
-        std::collections::BTreeMap<(usize, usize), std::collections::BTreeMap<usize, DefId>>,
+    interface_implementations: interfaces::Implementations,
     pub type_table: Vec<TypeId>,
     pub definition_types: Vec<TypeId>,
     pub signatures: Vec<Option<Signature>>,
@@ -249,7 +248,7 @@ struct Checker<'a> {
     default_functions: std::collections::HashSet<usize>,
     generic_signatures: std::collections::BTreeMap<HirId, std::rc::Rc<generics::GenericSignature>>,
     interfaces: std::collections::BTreeMap<usize, std::rc::Rc<interfaces::Interface>>,
-    current_specialization: Option<HirId>,
+    current_specialization: Option<(HirId, HirId)>,
     sum_shapes: std::collections::HashMap<nova_types::SumKey, nova_types::EnumId>,
     sum_sources: std::collections::HashMap<nova_types::SumKey, HirId>,
     attempted_variants: std::collections::BTreeSet<usize>,
@@ -589,7 +588,9 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
             const_declaration: None,
         };
         checker.in_initializer = module.is_initializer(item);
-        checker.current_specialization = module.specialization_template(item);
+        checker.current_specialization = module
+            .specialization_template(item)
+            .map(|template| (item, template));
         checker.walk(body, context);
         if checker.in_initializer {
             checker.check_initializer_self(body);

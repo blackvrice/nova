@@ -1157,14 +1157,16 @@ impl<'a> Parser<'a> {
     fn interface(&mut self) -> AstNodeId {
         let start = self.bump().span.start();
         let name = self.expect(TokenKind::Identifier).span;
+        let mut children = vec![];
+        let angles = self.type_parameters(&mut children);
+        let type_parameters = children.len();
         self.open(TokenKind::LeftBrace);
-        let mut methods = vec![];
         while !matches!(self.kind(), TokenKind::RightBrace | TokenKind::Eof) {
             if self.at_end() {
                 self.bump();
             } else if self.kind() == TokenKind::Keyword(Keyword::Func) {
                 let start = self.current().span.start();
-                methods.push(self.function_inner(Some((start, Visibility::Internal, None)), true));
+                children.push(self.function_inner(Some((start, Visibility::Internal, None)), true));
             } else {
                 self.report(
                     1102,
@@ -1175,14 +1177,30 @@ impl<'a> Parser<'a> {
             }
         }
         self.close(TokenKind::RightBrace);
-        self.node(NodeKind::Interface { name }, start, methods)
+        self.node(
+            NodeKind::Interface {
+                name,
+                type_parameters,
+                angles,
+            },
+            start,
+            children,
+        )
     }
 
     fn interface_names(&mut self, separator: TokenKind) -> Vec<AstNodeId> {
         let mut names = vec![];
         loop {
             let name = self.expect(TokenKind::Identifier).span;
-            names.push(self.node(NodeKind::InterfaceName { name }, name.start(), vec![]));
+            let mut args = vec![];
+            let angles = if self.kind() == TokenKind::Symbol(Symbol::Less) {
+                let left = self.bump().span;
+                let right = self.type_arguments(&mut args);
+                Some((left, right))
+            } else {
+                None
+            };
+            names.push(self.node(NodeKind::InterfaceName { name, angles }, name.start(), args));
             if !self.eat(separator) {
                 break;
             }
@@ -1212,6 +1230,25 @@ impl<'a> Parser<'a> {
         self.node(NodeKind::Where { keyword }, keyword.start(), constraints)
     }
 
+    fn type_parameters(
+        &mut self,
+        children: &mut Vec<AstNodeId>,
+    ) -> Option<(nova_source::Span, nova_source::Span)> {
+        if self.kind() != TokenKind::Symbol(Symbol::Less) {
+            return None;
+        }
+        let left = self.bump().span;
+        loop {
+            let name = self.expect(TokenKind::Identifier).span;
+            children.push(self.node(NodeKind::TypeParameter { name }, name.start(), vec![]));
+            if !self.eat(TokenKind::Comma) || self.kind() == TokenKind::Symbol(Symbol::Greater) {
+                break;
+            }
+        }
+        let right = self.expect(TokenKind::Symbol(Symbol::Greater)).span;
+        Some((left, right))
+    }
+
     fn function_inner(
         &mut self,
         method: Option<(usize, Visibility, Option<nova_source::Span>)>,
@@ -1226,18 +1263,9 @@ impl<'a> Parser<'a> {
             self.expect(TokenKind::Identifier).span
         };
         let mut children = vec![];
-        let generic_header = if self.kind() == TokenKind::Symbol(Symbol::Less) && method.is_none() {
-            let left = self.bump().span;
-            loop {
-                let name = self.expect(TokenKind::Identifier).span;
-                children.push(self.node(NodeKind::TypeParameter { name }, name.start(), vec![]));
-                if !self.eat(TokenKind::Comma) || self.kind() == TokenKind::Symbol(Symbol::Greater)
-                {
-                    break;
-                }
-            }
-            let right = self.expect(TokenKind::Symbol(Symbol::Greater)).span;
-            Some((left, right, children.len()))
+        let generic_header = if method.is_none() {
+            self.type_parameters(&mut children)
+                .map(|(left, right)| (left, right, children.len()))
         } else {
             None
         };
@@ -1469,6 +1497,35 @@ impl<'a> Parser<'a> {
             self.bump();
         }
     }
+    fn type_arguments(&mut self, children: &mut Vec<AstNodeId>) -> nova_source::Span {
+        loop {
+            let before = self.cursor;
+            children.push(self.type_node());
+            if !self.eat(TokenKind::Comma)
+                || self.cursor == before
+                || matches!(
+                    self.kind(),
+                    TokenKind::Symbol(Symbol::Greater | Symbol::GreaterEqual)
+                )
+            {
+                break;
+            }
+        }
+        // Split >= only in a closing type argument list, preserving both source spans.
+        if self.kind() == TokenKind::Symbol(Symbol::GreaterEqual) {
+            let original = self.bump().span;
+            let close = self.span(original.start(), original.start() + 1);
+            self.pending_assignment = Some(Token {
+                kind: TokenKind::Symbol(Symbol::Equal),
+                span: self.span(original.start() + 1, original.end()),
+            });
+            self.last_end = close.end();
+            close
+        } else {
+            self.expect(TokenKind::Symbol(Symbol::Greater)).span
+        }
+    }
+
     fn type_node(&mut self) -> AstNodeId {
         self.type_node_with_comparison(false)
     }
@@ -1484,38 +1541,9 @@ impl<'a> Parser<'a> {
                 let name = self.bump().span;
                 if !comparison && self.eat(TokenKind::Symbol(Symbol::Less)) {
                     let mut children = vec![];
-                    loop {
-                        let before = self.cursor;
-                        children.push(self.type_node());
-                        if !self.eat(TokenKind::Comma) || self.cursor == before {
-                            break;
-                        }
-                        if matches!(
-                            self.kind(),
-                            TokenKind::Symbol(Symbol::Greater | Symbol::GreaterEqual)
-                        ) {
-                            break;
-                        }
-                    }
-                    // Only a type argument close splits >=. The raw/normalized streams
-                    // remain intact; each parser token has its exact original byte span.
-                    let close = if self.kind() == TokenKind::Symbol(Symbol::GreaterEqual) {
-                        let original = self.bump().span;
-                        let close = Token {
-                            kind: TokenKind::Symbol(Symbol::Greater),
-                            span: self.span(original.start(), original.start() + 1),
-                        };
-                        self.pending_assignment = Some(Token {
-                            kind: TokenKind::Symbol(Symbol::Equal),
-                            span: self.span(original.start() + 1, original.end()),
-                        });
-                        self.last_end = close.span.end();
-                        close
-                    } else {
-                        self.expect(TokenKind::Symbol(Symbol::Greater))
-                    };
+                    let close = self.type_arguments(&mut children);
                     self.node(
-                        if close.span.start() == close.span.end() {
+                        if close.start() == close.end() {
                             NodeKind::Error
                         } else {
                             NodeKind::GenericType { name }

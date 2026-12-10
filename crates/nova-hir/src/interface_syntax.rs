@@ -23,6 +23,46 @@ pub(super) fn validate(
             && sources.slice(span)? == spelling
             && token_boundary(text, span))
     };
+    match node.kind {
+        NodeKind::Interface {
+            name,
+            type_parameters,
+            angles: Some(angles),
+        } => {
+            return generics::validate_angle_list(
+                sources,
+                arena,
+                node.span,
+                name,
+                angles,
+                &node.children[..type_parameters],
+            );
+        }
+        NodeKind::InterfaceName { name, angles } => {
+            let end = if let Some(angles) = angles {
+                generics::validate_angle_list(
+                    sources,
+                    arena,
+                    node.span,
+                    name,
+                    angles,
+                    &node.children,
+                )?;
+                angles.1.end()
+            } else {
+                name.end()
+            };
+            return if name.start() == node.span.start()
+                && end == node.span.end()
+                && token_boundary(text, name)
+            {
+                Ok(())
+            } else {
+                Err(LoweringError::MalformedAst)
+            };
+        }
+        _ => {}
+    }
     if let NodeKind::InterfaceMethod {
         keyword: func,
         name,
