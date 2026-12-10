@@ -57,7 +57,7 @@ cargo test -p nova-cli --offline --test native explicit_initializers -- --ignore
 
 `func identity<T>(value: T) -> T { return value }`에서 `T`는 주어진 인수와 결과의 기대 타입으로 추론한다. 배열·뷰·튜플·`Option`·`Result` 안쪽 타입도 추론에 사용하며 이름 인수와 기본값은 기존 호출 규칙을 따른다. 같은 타입을 가리키는 별칭은 한 구체 본문을 공유하며 모듈 경계를 넘어도 명목 타입의 선언이 보존된다. 같은 타입으로 재귀 호출하면 기존 본문을 사용한다.
 
-T023의 추론·단형화 검사는 서로 다른 타입 추론, 타입을 정할 단서가 없는 호출, 끝없이 새 타입을 만드는 재귀를 포함한다. 사용하지 않은 제네릭 선언의 본문 생성 여부도 검사한다. 인터페이스 제약은 T023의 후속 범위다. Windows 실행과 Linux AddressSanitizer는 같은 예제 출력 및 소유 인수의 `drop` 순서를 확인한다.
+T023의 추론·단형화 검사는 서로 다른 타입 추론, 타입을 정할 단서가 없는 호출, 끝없이 새 타입을 만드는 재귀를 포함한다. 호출 여부와 관계없이 선언의 서명을 검사하며, 사용하지 않은 제네릭 선언의 본문 생성 여부도 확인한다. 인터페이스 제약은 T023의 후속 범위다. Windows 실행과 Linux AddressSanitizer는 같은 예제 출력 및 소유 인수의 `drop` 순서를 확인한다.
 
 ```powershell
 cargo test -p nova-cli --offline --test cli generic

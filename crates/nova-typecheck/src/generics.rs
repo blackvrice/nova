@@ -1,6 +1,7 @@
 use crate::*;
 use nova_hir::{BuiltinType, SpecializationType};
 use nova_types::{EnumId, SumFamily, SumKey};
+use std::rc::Rc;
 
 const MAX_SPECIALIZATIONS: usize = 256;
 const MAX_SPECIALIZATION_ROUNDS: usize = 64;
@@ -90,12 +91,19 @@ enum Pattern {
     Builtin(BuiltinType, Vec<Self>),
 }
 
+pub(super) struct GenericSignature {
+    parameters: Vec<Pattern>,
+    returned: Pattern,
+    variables: usize,
+    valid: bool,
+}
+
 pub(super) struct Call {
     id: HirId,
     template: HirId,
     definition: DefId,
     arguments: std::vec::IntoIter<(HirId, Option<usize>)>,
-    parameters: Vec<Pattern>,
+    signature: Rc<GenericSignature>,
     variables: Vec<Option<TypeId>>,
     context: Context,
     valid: bool,
@@ -172,6 +180,38 @@ impl Checker<'_> {
         }
     }
 
+    pub(super) fn collect_generic_signatures(&mut self) {
+        if !self.module.has_generic_functions() {
+            return;
+        }
+        for item in self.module.items() {
+            let Some(variables) = self.module.generic_parameters(item) else {
+                continue;
+            };
+            let declaration = &self.module.nodes()[item.0];
+            let HirKind::Function { parameters, .. } = declaration.kind else {
+                continue;
+            };
+            let prior_diagnostics = self.result.diagnostics.len();
+            let patterns = declaration.children[..parameters]
+                .iter()
+                .map(|parameter| {
+                    self.generic_pattern(self.module.nodes()[parameter.0].children[0], variables)
+                })
+                .collect();
+            let returned = self.generic_pattern(declaration.children[parameters], variables);
+            self.generic_signatures.insert(
+                item,
+                Rc::new(GenericSignature {
+                    parameters: patterns,
+                    returned,
+                    variables: variables.len(),
+                    valid: self.result.diagnostics.len() == prior_diagnostics,
+                }),
+            );
+        }
+    }
+
     pub(super) fn prepare_generic_call(
         &mut self,
         id: HirId,
@@ -183,10 +223,10 @@ impl Checker<'_> {
         else {
             return None;
         };
-        let variables = self.module.generic_parameters(template)?.to_vec();
+        let signature = self.generic_signatures.get(&template)?.clone();
         self.prepare_named_call(id);
         let mapping = self.argument_mappings[id.0].as_ref()?;
-        let valid = mapping.valid;
+        let valid = mapping.valid && signature.valid;
         let mut arguments = node.children[1..]
             .iter()
             .copied()
@@ -194,18 +234,9 @@ impl Checker<'_> {
             .collect::<Vec<_>>();
         // Check contextual literals after expressions that contribute their own type.
         arguments.sort_by_key(|&(argument, _)| self.generic_argument_priority(argument));
-        let declaration = &self.module.nodes()[template.0];
-        let HirKind::Function { parameters, .. } = declaration.kind else {
-            return None;
-        };
-        let patterns = declaration.children[..parameters]
-            .iter()
-            .map(|p| self.generic_pattern(self.module.nodes()[p.0].children[0], &variables))
-            .collect();
-        let mut inferred = vec![None; variables.len()];
+        let mut inferred = vec![None; signature.variables];
         if let Some(expected) = context.expected.filter(|&ty| self.ty(ty) != Type::Error) {
-            let result = self.generic_pattern(declaration.children[parameters], &variables);
-            if !self.unify_generic(&result, expected, &mut inferred) {
+            if !self.unify_generic(&signature.returned, expected, &mut inferred) {
                 inferred.fill(None);
             }
         }
@@ -214,7 +245,7 @@ impl Checker<'_> {
             template,
             definition,
             arguments: arguments.into_iter(),
-            parameters: patterns,
+            signature,
             variables: inferred,
             context,
             valid,
@@ -294,7 +325,7 @@ impl Checker<'_> {
         let argument_kind =
             &self.module.nodes()[self.module.ungroup(self.argument_value(argument)).0].kind;
         let expected = slot.and_then(|at| {
-            let pattern = &call.parameters[at];
+            let pattern = &call.signature.parameters[at];
             if matches!(argument_kind, HirKind::Name(_)) && !matches!(pattern, Pattern::Concrete(_))
             {
                 return None;
@@ -322,7 +353,9 @@ impl Checker<'_> {
             call.valid = false;
             return;
         }
-        if !self.unify_generic(&call.parameters[at], actual, &mut call.variables) {
+        if call.signature.valid
+            && !self.unify_generic(&call.signature.parameters[at], actual, &mut call.variables)
+        {
             self.report(
                 2101,
                 self.module.nodes()[argument.0].span,
@@ -363,6 +396,15 @@ impl Checker<'_> {
             _ => None,
         };
         if let Some(builtin) = builtin {
+            if node.children.len() != if builtin == BuiltinType::Result { 2 } else { 1 } {
+                self.report(
+                    2101,
+                    node.span,
+                    "type constructor arguments do not match its arity",
+                    None,
+                );
+                return Pattern::Concrete(self.result.types.intern(Type::Error));
+            }
             return Pattern::Builtin(
                 builtin,
                 node.children

@@ -1749,6 +1749,8 @@ fn generic_functions_infer_concrete_types_and_reuse_specializations() {
         ("func choose<T>(a:T,b:T)->T{return a}func f(){let x:int8=1;let y:int16=2;let v=choose(x,y)}", "N2101", "incompatible type argument"),
         ("func empty<T>()->Array<T>{return []}func f(){let xs=empty()}", "N2101", "cannot infer type argument T"),
         ("func bad<T,T>(p:T)->T{return p}func f(){}", "N2002", "duplicate generic type parameter"),
+        ("func unused<T>(value: Missing) -> T { return value }", "N2001", "undefined type name"),
+        ("func unused<T>(value: Array<T,T>) {}", "N2101", "type constructor arguments do not match its arity"),
         ("func grow<T>(value:T){let children:Array<T>=[];grow(children)}func main(){grow(0)}", "N8901", "specialization chain starts here"),
         ("func copy<T>(x:T)->T{return x}func f(){let ignored=copy<int>(1)}", "N1103", "comparison operators cannot be chained"),
     ] {

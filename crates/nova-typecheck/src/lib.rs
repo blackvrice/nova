@@ -244,6 +244,7 @@ struct Checker<'a> {
     argument_mappings: Vec<Option<arguments::ArgumentMapping>>,
     change_arguments: std::collections::BTreeSet<usize>,
     default_functions: std::collections::HashSet<usize>,
+    generic_signatures: std::collections::BTreeMap<HirId, std::rc::Rc<generics::GenericSignature>>,
     sum_shapes: std::collections::HashMap<nova_types::SumKey, nova_types::EnumId>,
     sum_sources: std::collections::HashMap<nova_types::SumKey, HirId>,
     attempted_variants: std::collections::BTreeSet<usize>,
@@ -501,6 +502,7 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
         argument_mappings: (0..size).map(|_| None).collect(),
         change_arguments: Default::default(),
         default_functions: Default::default(),
+        generic_signatures: Default::default(),
         sum_shapes: Default::default(),
         sum_sources: Default::default(),
         attempted_variants: Default::default(),
@@ -548,6 +550,7 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
     checker.collect_aliases();
     checker.collect_structs();
     checker.collect_signatures();
+    checker.collect_generic_signatures();
     checker.collect_parameter_indices();
     checker.check_globals();
     checker.check_defaults();

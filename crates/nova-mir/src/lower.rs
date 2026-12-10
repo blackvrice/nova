@@ -199,6 +199,9 @@ pub fn lower(
     let mut unsupported_array_source = None;
     let mut array_elements = BTreeMap::new();
     for (index, &id) in checked.type_table.iter().enumerate() {
+        if hir.is_template_node(HirId(index)) {
+            continue;
+        }
         let ty = ty(id)?;
         if let Some(element) = ty.span_element() {
             array_elements.insert(
