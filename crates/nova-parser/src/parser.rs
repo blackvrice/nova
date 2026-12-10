@@ -177,11 +177,8 @@ impl<'a> Parser<'a> {
         let diagnostics = self.diagnostics.len();
         let keyword = self.bump().span;
         let name = self.expect(TokenKind::Identifier).span;
-        if self.kind() == TokenKind::Symbol(Symbol::Less) {
-            self.report(1102, self.current().span, "generic aliases are unsupported");
-            self.recover_item_tail();
-            return self.node(NodeKind::Error, keyword.start(), vec![]);
-        }
+        let mut children = vec![];
+        let angles = self.type_parameters(&mut children);
         let equals = self.expect(TokenKind::Symbol(Symbol::Equal)).span;
         let target = self.type_node();
         if !self.at_end() && !matches!(self.kind(), TokenKind::Eof | TokenKind::RightBrace) {
@@ -189,14 +186,16 @@ impl<'a> Parser<'a> {
             self.recover_item_tail();
         }
         let alias = if self.diagnostics.len() == diagnostics {
+            children.push(target);
             self.node(
                 NodeKind::TypeAlias {
                     keyword,
                     name,
                     equals,
+                    angles,
                 },
                 keyword.start(),
-                vec![target],
+                children,
             )
         } else {
             self.node(NodeKind::Error, keyword.start(), vec![target])
@@ -1241,11 +1240,16 @@ impl<'a> Parser<'a> {
         loop {
             let name = self.expect(TokenKind::Identifier).span;
             children.push(self.node(NodeKind::TypeParameter { name }, name.start(), vec![]));
-            if !self.eat(TokenKind::Comma) || self.kind() == TokenKind::Symbol(Symbol::Greater) {
+            if !self.eat(TokenKind::Comma)
+                || matches!(
+                    self.kind(),
+                    TokenKind::Symbol(Symbol::Greater | Symbol::GreaterEqual)
+                )
+            {
                 break;
             }
         }
-        let right = self.expect(TokenKind::Symbol(Symbol::Greater)).span;
+        let right = self.close_type_arguments();
         Some((left, right))
     }
 
@@ -1511,6 +1515,10 @@ impl<'a> Parser<'a> {
                 break;
             }
         }
+        self.close_type_arguments()
+    }
+
+    fn close_type_arguments(&mut self) -> nova_source::Span {
         // Split >= only in a closing type argument list, preserving both source spans.
         if self.kind() == TokenKind::Symbol(Symbol::GreaterEqual) {
             let original = self.bump().span;

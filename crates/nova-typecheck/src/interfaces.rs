@@ -218,7 +218,7 @@ impl Checker<'_> {
                     .iter()
                     .map(|&arg| {
                         let pattern = self.generic_pattern(arg, &[]);
-                        self.generic_hint(&pattern, &[], arg)
+                        self.generic_hint(&pattern, &[], arg, true)
                     })
                     .collect::<Option<Vec<_>>>();
                 let Some(types) = types else { continue };
@@ -609,7 +609,7 @@ impl Checker<'_> {
 
     /// Trace template receivers through parameter annotations, local aliases and projections.
     fn generic_receiver_index(
-        &self,
+        &mut self,
         mut receiver: HirId,
         variables: &[(SymbolId, Span)],
     ) -> Option<usize> {
@@ -661,26 +661,29 @@ impl Checker<'_> {
                 _ => return None,
             }
         };
-        let mut ty = annotation;
+        if !self.generic_receiver_annotations.contains_key(&annotation) {
+            let pattern = self.generic_pattern(annotation, variables);
+            self.generic_receiver_annotations
+                .insert(annotation, pattern);
+        }
+        let mut ty = &self.generic_receiver_annotations[&annotation];
         for component in components.into_iter().rev() {
-            let node = &self.module.nodes()[ty.0];
-            ty = match (component, &node.kind) {
-                (Component::Element, HirKind::GenericType { name, .. })
-                    if matches!(
-                        self.module.symbol(*name),
-                        Some("Array" | "Span" | "ReadOnlySpan")
-                    ) =>
-                {
-                    *node.children.first()?
-                }
-                (Component::Tuple(index), HirKind::TupleType) => *node.children.get(index)?,
+            ty = match (component, ty) {
+                (
+                    Component::Element,
+                    Pattern::Builtin(
+                        BuiltinType::Array | BuiltinType::Span | BuiltinType::ReadOnlySpan,
+                        args,
+                    ),
+                ) => args.first()?,
+                (Component::Tuple(index), Pattern::Tuple(fields)) => fields.get(index)?,
                 _ => return None,
             };
         }
-        let HirKind::TypeName(name) = self.module.nodes()[ty.0].kind else {
-            return None;
-        };
-        variables.iter().position(|&(variable, _)| variable == name)
+        match ty {
+            Pattern::Variable(index) => Some(*index),
+            _ => None,
+        }
     }
 
     pub(super) fn check_constrained_method(

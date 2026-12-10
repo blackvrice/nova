@@ -155,6 +155,10 @@ impl Module {
         self.is_template_node(id) || self.interface_nodes.contains(&id)
     }
 
+    pub fn has_abstract_nodes(&self) -> bool {
+        !self.generics.template_nodes.is_empty() || !self.interface_nodes.is_empty()
+    }
+
     pub fn has_interface_declarations(&self) -> bool {
         !self.interface_nodes.is_empty()
     }
@@ -218,6 +222,16 @@ impl Module {
             .keys()
             .chain(self.generics.constraints.values())
             .copied()
+            .chain(self.nodes.iter().enumerate().filter_map(|(index, node)| {
+                matches!(
+                    node.kind,
+                    HirKind::TypeAlias {
+                        type_parameters: 1..,
+                        ..
+                    }
+                )
+                .then_some(HirId(index))
+            }))
             .collect::<Vec<_>>();
         while let Some(id) = pending.pop() {
             if self.generics.template_nodes.insert(id) {

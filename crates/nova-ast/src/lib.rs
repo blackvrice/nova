@@ -136,6 +136,7 @@ pub enum NodeKind {
         keyword: Span,
         name: Span,
         equals: Span,
+        angles: Option<(Span, Span)>,
     },
     Field {
         name: Span,

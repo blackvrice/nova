@@ -1860,6 +1860,63 @@ fn interface_bounds_resolve_through_import_aliases() {
 }
 
 #[test]
+fn generic_aliases_expand_in_declaration_scope_and_preserve_constraints() {
+    let root = directory();
+    let main = root.join("main.nova");
+    std::fs::write(
+        root.join("library.nova"),
+        "public type Pair<A,B>= (A,B);struct Item{};public type Bundle<T>=Pair<Item,T>;public func item(t:int)->Bundle<int>{return (Item(),t)}",
+    ).unwrap();
+    std::fs::write(
+        &main,
+        "use library::Bundle as Imported;use library::item;struct Item{};func value<T>(p:Imported<T>)->T{return p.1};func main(){let a:int=value(item(6))}",
+    ).unwrap();
+    let check = || {
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("check")
+            .arg(&main)
+            .arg("--source-root")
+            .arg(&root)
+            .output()
+            .unwrap()
+    };
+    let result = check();
+    assert!(result.status.success(), "{result:?}");
+    for (source, diagnostic) in [
+        ("type X<T>=T;func f(a:X){}", "type alias X expects 1 type arguments, got 0"),
+        ("type X<T>=T;func f(a:X<int,bool>){}", "type alias X expects 1 type arguments, got 2"),
+        ("type X<T,T>=T", "duplicate generic type parameter"),
+        ("type X<T>=T<int>", "a type parameter cannot take type arguments"),
+        ("type X<T>=Y<T>;type Y<T>=Option<X<T>>", "cyclic type alias"),
+        ("type X<T>=Y;type Y=X<int>", "cyclic type alias"),
+        ("type T=int;type Identity<T>=T;func f(x:Identity<bool>)->bool{return x}", ""),
+        ("type Id<T>=T;func f<T>(value:Id<T>)->int{return value.read()}", "the type parameter needs an interface constraint"),
+        ("type Pair<T>=(T,int);interface Read{func value(self)->int};struct S implements Read{func value(self)->int{return 7}};func f<T>(p:Pair<T>)->int where T implements Read{return p.0.value()};func main(){let n=f((S(),0))}", ""),
+    ] {
+        std::fs::write(&main, source).unwrap();
+        let result = check();
+        if diagnostic.is_empty() {
+            assert!(result.status.success(), "{source}: {result:?}");
+        } else {
+            assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
+            assert!(String::from_utf8_lossy(&result.stderr).contains(diagnostic), "{source}: {result:?}");
+        }
+    }
+    std::fs::write(
+        &main,
+        "type A<T>=(T,T);type B<T>=A<A<T>>;type C<T>=B<B<T>>;type D<T>=C<C<T>>;type E<T>=D<D<T>>",
+    )
+    .unwrap();
+    let expanded = check();
+    assert_eq!(expanded.status.code(), Some(1), "{expanded:?}");
+    assert!(
+        String::from_utf8_lossy(&expanded.stderr)
+            .contains("expanded type alias is too deeply nested or too large"),
+        "{expanded:?}"
+    );
+}
+
+#[test]
 fn mutable_spans_exclude_owner_access_until_their_last_use() {
     let root = directory();
     let path = root.join("mutable-span.nova");
@@ -3275,7 +3332,7 @@ fn p21_alias_fixture_check_and_invalid_gate_preserve_outputs() {
         .canonicalize()
         .unwrap();
     let dir = directory();
-    for name in ["main.nova", "multiline.nova"] {
+    for name in ["main.nova", "multiline.nova", "generic_alias.nova"] {
         let r = Command::new(env!("CARGO_BIN_EXE_nova"))
             .arg("check")
             .arg(fixtures.join(name))
@@ -3297,7 +3354,6 @@ fn p21_alias_fixture_check_and_invalid_gate_preserve_outputs() {
         "duplicate_alias",
         "duplicate_struct",
         "primitive_name",
-        "generic_alias",
         "local_alias",
         "generic_application",
         "bare_family",

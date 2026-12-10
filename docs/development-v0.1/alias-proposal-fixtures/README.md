@@ -20,7 +20,7 @@ error=-1
 
 각 LF·빈 stderr·exit 0이다. 선언 module scope·forward alias·nominal identity·Tuple/Option/Result·String/Unit·const/default·cast·try/exists를 포함한다.
 부정 사례는 expected.json의 UTF-8 byte Span과 실제 진단을 비교했다. cyclic alias는 RHS 전체 N2103, nominal layout cycle은 기존 N2101이다.
-generic alias의 primary는 첫 <다. alias constructor/variant head는 N1102이며 원 nominal head를 사용한다.
+P21에서 generic alias의 primary는 첫 `<`였다. Stage D 컴파일러는 같은 `generic_alias.nova`를 정상 입력으로 검사한다. alias constructor/variant head는 N1102이며 원 nominal head를 사용한다. [제네릭 별칭 검증](../../../TESTING.md#인터페이스와-제네릭-제약)
 
 ## 직접 실행
 

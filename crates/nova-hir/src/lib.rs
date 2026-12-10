@@ -99,6 +99,7 @@ pub enum HirKind {
         name: SymbolId,
         name_span: Span,
         equals: Span,
+        type_parameters: usize,
     },
     Field {
         name: SymbolId,
@@ -1082,14 +1083,28 @@ pub fn lower(
             keyword,
             name,
             equals,
+            angles,
         } = node.kind
         {
-            if node.children.len() != 1 {
+            if !valid_shape(arena, node) {
                 return Err(LoweringError::MalformedAst);
             }
             let target = arena
-                .get(node.children[0])
+                .get(*node.children.last().unwrap())
                 .ok_or(LoweringError::MalformedAst)?;
+            let header_end = if let Some(angles) = angles {
+                generics::validate_angle_list(
+                    sources,
+                    arena,
+                    node.span,
+                    name,
+                    angles,
+                    &node.children[..node.children.len() - 1],
+                )?;
+                angles.1.end()
+            } else {
+                name.end()
+            };
             let text = sources.file(node.span.file())?.text();
             let boundary = |span: Span| {
                 !text
@@ -1111,7 +1126,7 @@ pub fn lower(
                 || !boundary(name)
                 || keyword.start() != node.span.start()
                 || keyword.end() > name.start()
-                || name.end() > equals.start()
+                || header_end > equals.start()
                 || equals.end() > target.span.start()
                 || target.span.end() != node.span.end()
                 || !type_punctuation(
@@ -1119,7 +1134,7 @@ pub fn lower(
                     &[""],
                 )
                 || !type_punctuation(
-                    sources.slice(Span::new(node.span.file(), name.end(), equals.start())?)?,
+                    sources.slice(Span::new(node.span.file(), header_end, equals.start())?)?,
                     &[""],
                 )
                 || !type_punctuation(
@@ -1692,11 +1707,13 @@ pub fn lower(
                 keyword,
                 name,
                 equals,
+                ..
             } => HirKind::TypeAlias {
                 keyword,
                 name: intern(name, &mut module, &mut interned)?,
                 name_span: name,
                 equals,
+                type_parameters: children.len() - 1,
             },
             NodeKind::Field {
                 name,
@@ -2723,7 +2740,16 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
             )
         }),
         NodeKind::Destructor { .. } => kinds == [NodeKind::Block],
-        NodeKind::Field { .. } | NodeKind::TypeAlias { .. } => kinds.len() == 1 && ty(kinds[0]),
+        NodeKind::Field { .. } => kinds.len() == 1 && ty(kinds[0]),
+        NodeKind::TypeAlias { angles, .. } => {
+            kinds.split_last().is_some_and(|(&target, parameters)| {
+                ty(target)
+                    && angles.is_some() != parameters.is_empty()
+                    && parameters
+                        .iter()
+                        .all(|kind| matches!(kind, NodeKind::TypeParameter { .. }))
+            })
+        }
         NodeKind::Projection { .. } | NodeKind::TupleProjection { .. } => {
             kinds.len() == 1 && expr(kinds[0])
         }

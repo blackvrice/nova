@@ -3853,14 +3853,6 @@ fn p21_alias_fixture_exact_diagnostics_and_cycle_cascade_suppression() {
             37,
         ),
         (
-            include_str!(
-                "../../../docs/development-v0.1/alias-proposal-fixtures/generic_alias.nova"
-            ),
-            "N1102",
-            35,
-            36,
-        ),
-        (
             include_str!("../../../docs/development-v0.1/alias-proposal-fixtures/local_alias.nova"),
             "N1102",
             43,

@@ -247,6 +247,8 @@ struct Checker<'a> {
     change_arguments: std::collections::BTreeSet<usize>,
     default_functions: std::collections::HashSet<usize>,
     generic_signatures: std::collections::BTreeMap<HirId, std::rc::Rc<generics::GenericSignature>>,
+    generic_aliases: std::collections::BTreeMap<usize, std::rc::Rc<generics::Pattern>>,
+    generic_receiver_annotations: std::collections::BTreeMap<HirId, generics::Pattern>,
     interfaces: std::collections::BTreeMap<usize, std::rc::Rc<interfaces::Interface>>,
     current_specialization: Option<(HirId, HirId)>,
     sum_shapes: std::collections::HashMap<nova_types::SumKey, nova_types::EnumId>,
@@ -510,6 +512,8 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
         change_arguments: Default::default(),
         default_functions: Default::default(),
         generic_signatures: Default::default(),
+        generic_aliases: Default::default(),
+        generic_receiver_annotations: Default::default(),
         interfaces: Default::default(),
         current_specialization: None,
         sum_shapes: Default::default(),
@@ -546,7 +550,7 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
                 flags
             }),
     };
-    if module.has_generic_functions() || module.has_interface_declarations() {
+    if module.has_abstract_nodes() {
         let unit = checker.result.types.intern(Type::Unit);
         for index in 0..size {
             if module.is_abstract_node(HirId(index)) {
@@ -702,7 +706,8 @@ impl Checker<'_> {
                 HirKind::NullableType | HirKind::GenericType { .. }
             ) {
                 let ty = self
-                    .array_type_syntax(at)
+                    .generic_alias_type(at)
+                    .or_else(|| self.array_type_syntax(at))
                     .or_else(|| self.span_type_syntax(at))
                     .unwrap_or_else(|| self.sum_type_syntax(at));
                 self.set(at, ty);

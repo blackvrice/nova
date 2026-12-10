@@ -1462,6 +1462,7 @@ fn p21_alias_tokens_target_visibility_recovery_and_utf8_prefixes() {
         keyword,
         name,
         equals,
+        ..
     } = alias.kind
     else {
         unreachable!()
@@ -1475,7 +1476,7 @@ fn p21_alias_tokens_target_visibility_recovery_and_utf8_prefixes() {
         p.arena.get(alias.children[0]).unwrap().span.end()
     );
     for bad in [
-        "type A<T>=T\n",
+        "type A<>=int\n",
         "type A=\n",
         "type A int\n",
         "type =int\n",

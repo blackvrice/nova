@@ -23,7 +23,8 @@ interface Tagged<T> {
 }
 
 type Count = int
-type PairTag = Option<(int, bool)>
+type PairTag<T> = Option<(T, bool)>
+type WithCount<T> = (T, Count)
 
 struct Counter implements Readable, Changeable, Duplicated {
     var value: int
@@ -51,7 +52,7 @@ struct BoolDecoder implements Decoder<bool> {
     func decode(self) -> bool { return true }
 }
 
-struct Tag implements Tagged<PairTag>, Tagged<Option<(bool, bool)>> {
+struct Tag implements Tagged<PairTag<int>>, Tagged<Option<(bool, bool)>> {
     func tag(self) -> int { return 4 }
 }
 
@@ -68,7 +69,7 @@ func copy<T>(value: T) -> T where T implements Duplicated {
     return value.duplicate()
 }
 
-func readPair<T>(pair: (T, int)) -> int where T implements Readable {
+func readPair<T>(pair: WithCount<T>) -> int where T implements Readable {
     let alias = pair.0
     return alias.read() + pair.1
 }
@@ -85,7 +86,7 @@ func decodeNumber<S>(source: S) -> int where S implements Decoder<int> {
     return decode(source)
 }
 
-func tagged<S, T>(value: S, marker: T) -> int where S implements Tagged<Option<(T, bool)>> {
+func tagged<S, T>(value: S, marker: T) -> int where S implements Tagged<PairTag<T>> {
     return value.tag()
 }
 

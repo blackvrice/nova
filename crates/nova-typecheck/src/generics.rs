@@ -91,6 +91,37 @@ pub(super) enum Pattern {
     Builtin(BuiltinType, Vec<Self>),
 }
 
+impl Pattern {
+    pub(super) fn substitute(
+        &self,
+        arguments: Option<&[Self]>,
+        depth: usize,
+        budget: &mut usize,
+    ) -> Option<Self> {
+        if depth >= 64 || *budget == 0 {
+            return None;
+        }
+        if let (Self::Variable(index), Some(arguments)) = (self, arguments) {
+            return arguments[*index].substitute(None, depth, budget);
+        }
+        *budget -= 1;
+        let substitute = |children: &[Self], budget: &mut usize| {
+            children
+                .iter()
+                .map(|child| child.substitute(arguments, depth + 1, budget))
+                .collect::<Option<Vec<_>>>()
+        };
+        match self {
+            Self::Variable(index) => Some(Self::Variable(*index)),
+            Self::Concrete(ty) => Some(Self::Concrete(*ty)),
+            Self::Tuple(fields) => substitute(fields, budget).map(Self::Tuple),
+            Self::Builtin(kind, children) => {
+                substitute(children, budget).map(|args| Self::Builtin(*kind, args))
+            }
+        }
+    }
+}
+
 pub(super) struct GenericSignature {
     parameters: Vec<Pattern>,
     returned: Pattern,
@@ -348,7 +379,7 @@ impl Checker<'_> {
             {
                 return None;
             }
-            self.generic_hint(pattern, &call.variables, argument)
+            self.generic_hint(pattern, &call.variables, argument, true)
         });
         let cx = Context {
             expected,
@@ -407,6 +438,20 @@ impl Checker<'_> {
                     .map(|&child| self.generic_pattern(child, variables))
                     .collect(),
             );
+        }
+        if let HirKind::GenericType { name, .. } = node.kind {
+            if let Some(index) = variables.iter().position(|&(variable, _)| variable == name) {
+                self.report(
+                    2101,
+                    node.span,
+                    "a type parameter cannot take type arguments",
+                    Some(variables[index].1),
+                );
+                return Pattern::Concrete(self.result.types.intern(Type::Error));
+            }
+            if let Some(pattern) = self.generic_alias_pattern(id, name, variables) {
+                return pattern;
+            }
         }
         let builtin = match node.kind {
             HirKind::NullableType => Some(BuiltinType::Option),
@@ -488,6 +533,7 @@ impl Checker<'_> {
         pattern: &Pattern,
         variables: &[Option<TypeId>],
         origin: HirId,
+        ready: bool,
     ) -> Option<TypeId> {
         match pattern {
             Pattern::Variable(index) => variables[*index],
@@ -496,19 +542,19 @@ impl Checker<'_> {
                 let elements = fields
                     .iter()
                     .map(|field| {
-                        self.generic_hint(field, variables, origin)
+                        self.generic_hint(field, variables, origin, ready)
                             .map(|id| self.ty(id))
                     })
                     .collect::<Option<Vec<_>>>()?;
-                let ty = self.intern_tuple(origin, elements, true);
+                let ty = self.intern_tuple(origin, elements, ready);
                 Some(self.result.types.intern(ty))
             }
             Pattern::Builtin(kind, children) => {
                 let args = children
                     .iter()
-                    .map(|child| self.generic_hint(child, variables, origin))
+                    .map(|child| self.generic_hint(child, variables, origin, ready))
                     .collect::<Option<Vec<_>>>()?;
-                Some(self.instantiate_builtin(*kind, &args, origin, true))
+                Some(self.instantiate_builtin(*kind, &args, origin, ready))
             }
         }
     }

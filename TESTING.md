@@ -78,8 +78,11 @@ bash tools/tests/stage-c-asan.sh tools/tests/fixtures/stage-d/generics.nova
 
 `interface Decoder<T>`의 메서드 서명은 `T`를 사용할 수 있다. `implements Decoder<int>`는 `T`를 `int`로 대입해 요구 서명을 검사한다. `where S implements Decoder<T>`는 인수와 결과 타입으로 `S`와 `T`를 정한 뒤 같은 구현을 요구한다. 타입 별칭과 중첩 타입은 정규 타입으로 비교한다. 테스트는 서로 다른 타입 인자의 구현 선택, 타입 인자 개수와 메서드 서명의 불일치, 별칭을 통한 중복 구현 및 제약을 검증한다.
 
+`type WithCount<T> = (T, int)`처럼 타입 매개변수가 있는 별칭은 선언 모듈에서 오른쪽 타입을 해석한다. `WithCount<bool>`은 `(bool, int)`로 정규화된다. 제네릭 함수 서명과 인터페이스 제약에서도 별칭의 오른쪽 타입을 기준으로 추론하고 검사한다. 테스트는 모듈 간 이름 충돌, 별칭 순환, 인자 개수, 전개 한도를 검증한다.
+
 ```powershell
 cargo test -p nova-cli --offline --test cli interface
+cargo test -p nova-cli --offline --test cli generic_aliases
 cargo test -p nova-cli --offline --test native interfaces_ -- --ignored
 ```
 

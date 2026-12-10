@@ -1,9 +1,11 @@
-//! P21 transparent aliases. Both graph passes and type normalization are iterative.
-use crate::Checker;
-use nova_hir::HirKind;
-use nova_resolve::DefinitionKind;
+//! Transparent alias resolution and dependency ordering.
+use crate::generics::{Pattern, MAX_TYPE_ARGUMENT_NODES};
+use crate::{Checker, Span};
+use nova_hir::{HirId, HirKind, SymbolId};
+use nova_resolve::{DefId, DefinitionKind};
 use nova_types::Type;
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
 impl Checker<'_> {
     pub(super) fn collect_aliases(&mut self) {
@@ -43,11 +45,21 @@ impl Checker<'_> {
         let mut graph = vec![vec![]; count];
         let mut reverse = vec![vec![]; count];
         for (from, &(_, id)) in aliases.iter().take(count).enumerate() {
-            let mut pending = self.module.nodes()[id.0].children.clone();
+            let variables = self.alias_parameters(id);
+            let target = *self.module.nodes()[id.0].children.last().unwrap();
+            let mut pending = vec![target];
             let mut seen = BTreeSet::new();
             while let Some(at) = pending.pop() {
                 let node = &self.module.nodes()[at.0];
-                if let HirKind::TypeName(name) = node.kind {
+                let name = match node.kind {
+                    HirKind::TypeName(name) | HirKind::GenericType { name, .. }
+                        if !variables.iter().any(|&(parameter, _)| parameter == name) =>
+                    {
+                        Some(name)
+                    }
+                    _ => None,
+                };
+                if let Some(name) = name {
                     if let Some(def) = self.type_definition(at, name) {
                         if let Some(&to) = positions.get(&def.0) {
                             if seen.insert(to) {
@@ -104,7 +116,7 @@ impl Checker<'_> {
                 for &at in &component {
                     let (def, id) = aliases[at];
                     self.result.aliases.insert(def, error);
-                    let target = self.module.nodes()[id.0].children[0];
+                    let target = *self.module.nodes()[id.0].children.last().unwrap();
                     self.report(
                         2103,
                         self.module.nodes()[target.0].span,
@@ -131,17 +143,139 @@ impl Checker<'_> {
         for at in order {
             let (def, id) = aliases[at];
             if !self.result.aliases.contains_key(&def) {
-                let target = self.module.nodes()[id.0].children[0];
-                let ty = self.type_syntax(target);
-                self.result.aliases.insert(def, ty);
+                let target = *self.module.nodes()[id.0].children.last().unwrap();
+                let variables = self.alias_parameters(id);
+                if variables.is_empty() {
+                    let ty = self.type_syntax(target);
+                    self.result.aliases.insert(def, ty);
+                } else {
+                    let previous = self.result.diagnostics.len();
+                    self.check_type_parameters(&variables, "type alias");
+                    let pattern = self.generic_pattern(target, &variables);
+                    if self.result.diagnostics.len() == previous {
+                        self.generic_aliases.insert(def, Rc::new(pattern));
+                    } else {
+                        self.result.aliases.insert(def, error);
+                    }
+                }
             }
-            self.result.definition_types[def] = self.result.aliases[&def];
         }
         // Visit invalid targets too, keeping source tables complete without
         // reporting another cycle or treating an invalid alias as nominal.
         for &(def, id) in &aliases {
-            self.result.definition_types[def] = self.result.aliases[&def];
-            self.type_syntax(self.module.nodes()[id.0].children[0]);
+            self.result.definition_types[def] = self
+                .result
+                .aliases
+                .get(&def)
+                .copied()
+                .unwrap_or_else(|| self.result.types.intern(Type::Unit));
+            if !self.module.is_template_node(id) {
+                self.type_syntax(self.module.nodes()[id.0].children[0]);
+            }
         }
+    }
+
+    fn alias_parameters(&self, id: HirId) -> Vec<(SymbolId, Span)> {
+        let node = &self.module.nodes()[id.0];
+        node.children[..node.children.len() - 1]
+            .iter()
+            .map(|&child| {
+                let HirKind::TypeParameter { name, name_span } = self.module.nodes()[child.0].kind
+                else {
+                    unreachable!();
+                };
+                (name, name_span)
+            })
+            .collect()
+    }
+
+    fn generic_alias_definition(&self, id: HirId, name: SymbolId) -> Option<(DefId, usize)> {
+        let def = self.type_definition(id, name)?;
+        let DefinitionKind::TypeAlias(declaration) = self.resolved.definitions[def.0].kind else {
+            return None;
+        };
+        let HirKind::TypeAlias {
+            type_parameters, ..
+        } = self.module.nodes()[declaration.0].kind
+        else {
+            unreachable!();
+        };
+        (type_parameters > 0).then_some((def, type_parameters))
+    }
+
+    fn generic_alias_target(&mut self, id: HirId, def: DefId, arity: usize) -> Option<Rc<Pattern>> {
+        let node = &self.module.nodes()[id.0];
+        let target = self.generic_aliases.get(&def.0)?.clone();
+        if node.children.len() == arity {
+            return Some(target);
+        }
+        let declaration = &self.resolved.definitions[def.0];
+        self.report(
+            2101,
+            node.span,
+            &format!(
+                "type alias {} expects {arity} type arguments, got {}",
+                declaration.name,
+                node.children.len()
+            ),
+            declaration.span,
+        );
+        None
+    }
+
+    pub(super) fn generic_alias_pattern(
+        &mut self,
+        id: HirId,
+        name: SymbolId,
+        variables: &[(SymbolId, Span)],
+    ) -> Option<Pattern> {
+        let (def, arity) = self.generic_alias_definition(id, name)?;
+        if let Some(target) = self.generic_alias_target(id, def, arity) {
+            let node = &self.module.nodes()[id.0];
+            let arguments: Vec<_> = node
+                .children
+                .iter()
+                .map(|&child| self.generic_pattern(child, variables))
+                .collect();
+            let mut budget = MAX_TYPE_ARGUMENT_NODES;
+            if let Some(pattern) = target.substitute(Some(&arguments), 0, &mut budget) {
+                return Some(pattern);
+            }
+            self.report(
+                8901,
+                node.span,
+                "expanded type alias is too deeply nested or too large",
+                self.resolved.definitions[def.0].span,
+            );
+        }
+        Some(Pattern::Concrete(self.result.types.intern(Type::Error)))
+    }
+
+    pub(super) fn generic_alias_type(&mut self, id: HirId) -> Option<Type> {
+        let node = &self.module.nodes()[id.0];
+        let HirKind::GenericType { name, .. } = node.kind else {
+            return None;
+        };
+        let (def, arity) = self.generic_alias_definition(id, name)?;
+        let Some(target) = self.generic_alias_target(id, def, arity) else {
+            return Some(Type::Error);
+        };
+        let arguments: Vec<_> = node
+            .children
+            .iter()
+            .map(|child| Some(self.result.type_table[child.0]))
+            .collect();
+        let ty = self
+            .generic_hint(&target, &arguments, id, false)
+            .expect("complete alias type arguments");
+        Some(self.ty(ty))
+    }
+
+    pub(super) fn reject_bare_generic_alias(&mut self, id: HirId, name: SymbolId) -> bool {
+        let Some((def, arity)) = self.generic_alias_definition(id, name) else {
+            return false;
+        };
+        self.generic_alias_target(id, def, arity);
+        true
     }
 }

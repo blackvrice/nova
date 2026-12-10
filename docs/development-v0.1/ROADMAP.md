@@ -28,6 +28,8 @@ Stage D는 `func name<T>(...)` 자유 함수에서 타입 인수를 추론하고
 
 구조체의 `implements`에서 인터페이스 메서드와 수신자 방식의 일치를 검사한다. 제네릭 함수의 `where`는 정규 타입 인자까지 일치하는 구현을 요구하며, 호출을 구체 메서드로 연결한다. T023의 남은 작업에는 조건부 구현과 패키지 소유권 규칙이 포함된다. [인터페이스와 제네릭 제약](../../TESTING.md#인터페이스와-제네릭-제약)
 
+제네릭 타입 별칭을 선언 모듈에서 해석하고 함수 서명과 인터페이스 제약에서 같은 실제 타입으로 정규화한다. 선언 순서에 관계없이 의존성을 해석하며 순환과 과도한 전개를 진단한다. [별칭 검증](../../TESTING.md#인터페이스와-제네릭-제약)
+
 Copy 원소를 담는 배열의 생성·읽기·갱신, 함수 인자·반환, 런타임 경계 검사, `length()`·`capacity()`·`push(value)`·`reserve(additional)`·`pop()`을 Stage B에 구현했다. Move 원소와 사용자 소유권·뷰 규칙은 후속 작업이다. [직접 테스트](../../TESTING.md#배열-구문과-타입-검사)
 
 Stage B는 정수 리터럴 범위 패턴 `low through high`를 지원한다. 두 끝값은 스크루티니의 정수 타입으로 검사하고 포함 범위로 비교한다. 완전성과 도달 가능성은 범위 경계로 나눈 구간에서 검사한다. [직접 테스트](../../TESTING.md#정수-범위-패턴)
@@ -244,7 +246,7 @@ Result exists·flow narrowing·Move/Drop·Array는 후속이다.
 [두 파일·부정 16사례](alias-proposal-fixtures/README.md)는 **Accepted / 구현 완료**다.
 type 위치·forward/import·선언 scope·순환/한도·Source/MIR 검증을 구현했다. P01~P20과 원본을 보존한다.
 [구현 기록](ALIAS_IMPLEMENTATION.md)·[독립 예제/실행 명령](../../TESTING.md)을 제공한다.
-generic alias·newtype·alias constructor/variant head·API leak/export 정책·Array·일반 Move/Drop은 후속이다.
+이 단계에서 후속으로 분류한 generic alias는 Stage D에서 구현했다. newtype·alias constructor/variant head·API leak/export 정책·Array·일반 Move/Drop은 P21 계약의 후속 항목이다.
 
 
 사용자 승인한 [P22 Copy struct Read 메서드](METHOD_STAGE_B_PROPOSAL.md)·[58-production EBNF](GRAMMAR_STAGE_B_METHOD.ebnf)·

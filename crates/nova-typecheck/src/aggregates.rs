@@ -32,6 +32,9 @@ impl Checker<'_> {
                 self.resolved.definitions[def.0].kind,
                 DefinitionKind::TypeAlias(_)
             ) {
+                if self.reject_bare_generic_alias(id, name) {
+                    return Type::Error;
+                }
                 return self
                     .result
                     .aliases
