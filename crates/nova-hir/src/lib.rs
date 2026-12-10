@@ -5,8 +5,10 @@ use nova_source::{FileId, SourceDatabase, SourceError, Span};
 use nova_syntax::Symbol;
 use std::collections::HashMap;
 use std::fmt::{self, Write};
+mod generics;
+pub use generics::{BuiltinType, SpecializationType};
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
 pub struct HirId(pub usize);
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub struct SymbolId(pub usize);
@@ -161,6 +163,8 @@ pub enum HirKind {
     None,
     PatternNone,
     TypeName(SymbolId),
+    BoundType(HirId),
+    BuiltinType(BuiltinType),
     UnitType,
     Block,
     Binding {
@@ -277,9 +281,10 @@ pub struct MethodSource {
     pub right_paren: Span,
     pub receiver_comma: Option<Span>,
 }
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Module {
     method_sources: HashMap<usize, MethodSource>,
+    generics: generics::Generics,
     nodes: Vec<HirNode>,
     symbols: Vec<String>,
     root: HirId,
@@ -427,6 +432,7 @@ impl Module {
         }
         let mut out = Self {
             method_sources: HashMap::new(),
+            generics: Default::default(),
             nodes: vec![],
             symbols: vec![],
             root: HirId(0),
@@ -436,6 +442,7 @@ impl Module {
         let mut symbols = HashMap::new();
         for (path, module) in inputs {
             if module.units.len() != 1
+                || !module.generics.instances.is_empty()
                 || (!out.units.is_empty() && !path.split("::").all(identifier))
                 || (out.units.len() > 1
                     && relative_path(&out.units.last().expect("unit").path) > relative_path(&path))
@@ -457,6 +464,30 @@ impl Module {
                 .iter()
                 .map(|s| intern_symbol(s, &mut out, &mut symbols))
                 .collect::<Vec<_>>();
+            out.generics
+                .templates
+                .extend(
+                    module
+                        .generics
+                        .templates
+                        .into_iter()
+                        .map(|(id, parameters)| {
+                            (
+                                HirId(id.0 + offset),
+                                parameters
+                                    .into_iter()
+                                    .map(|(symbol, span)| (mapping[symbol.0], span))
+                                    .collect(),
+                            )
+                        }),
+                );
+            out.generics.template_nodes.extend(
+                module
+                    .generics
+                    .template_nodes
+                    .into_iter()
+                    .map(|id| HirId(id.0 + offset)),
+            );
             for mut node in module.nodes {
                 for child in &mut node.children {
                     child.0 += offset;
@@ -802,6 +833,9 @@ pub fn lower(
         }
         if matches!(node.kind, NodeKind::Initializer { .. }) {
             validate_initializer(sources, arena, id, node)?;
+        }
+        if matches!(node.kind, NodeKind::GenericFunction { .. }) {
+            generics::validate_header(sources, arena, node)?;
         }
         if let NodeKind::For {
             keyword,
@@ -1349,6 +1383,7 @@ pub fn lower(
     }
     let mut module = Module {
         method_sources: HashMap::new(),
+        generics: Default::default(),
         nodes: vec![],
         symbols: vec![],
         root: HirId(0),
@@ -1407,6 +1442,7 @@ pub fn lower(
             }
             NodeKind::Error => HirKind::Error,
             NodeKind::Function { name, .. }
+            | NodeKind::GenericFunction { name, .. }
             | NodeKind::Method { name, .. }
             | NodeKind::Receiver { name, .. }
             | NodeKind::Parameter { name, .. }
@@ -1425,7 +1461,36 @@ pub fn lower(
                 parameters,
                 has_return_type,
                 ..
+            }
+            | NodeKind::GenericFunction {
+                name,
+                parameters,
+                has_return_type,
+                ..
             } => {
+                if let NodeKind::GenericFunction {
+                    type_parameters, ..
+                } = node.kind
+                {
+                    let mut generic_parameters = Vec::with_capacity(type_parameters);
+                    for &parameter in &node.children[..type_parameters] {
+                        let NodeKind::TypeParameter { name } = arena.get(parameter).unwrap().kind
+                        else {
+                            return Err(LoweringError::MalformedAst);
+                        };
+                        generic_parameters.push((intern(name, &mut module, &mut interned)?, name));
+                    }
+                    module
+                        .generics
+                        .template_nodes
+                        .extend(children.drain(..type_parameters));
+                    // The implicit return node may be inserted before the function itself.
+                    let function = HirId(module.nodes.len() + usize::from(!has_return_type));
+                    module
+                        .generics
+                        .templates
+                        .insert(function, generic_parameters);
+                }
                 if !has_return_type {
                     let unit = HirId(module.nodes.len());
                     let point = Span::new(node.span.file(), name.end(), name.end())
@@ -1609,6 +1674,7 @@ pub fn lower(
                 change,
             },
             NodeKind::NamedType if sources.slice(node.span)? == "void" => HirKind::UnitType,
+            NodeKind::TypeParameter { .. } => HirKind::UnitType,
             NodeKind::NamedType => {
                 HirKind::TypeName(intern(node.span, &mut module, &mut interned)?)
             }
@@ -1755,6 +1821,7 @@ pub fn lower(
         }
     }
     module.root = mapping[root.index()];
+    module.mark_template_nodes();
     module.units.push(ModuleUnit {
         path: String::new(),
         root: module.root,
@@ -2306,6 +2373,7 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
                 k,
                 NodeKind::Function { .. }
                     | NodeKind::Struct { .. }
+                    | NodeKind::GenericFunction { .. }
                     | NodeKind::TypeAlias { .. }
                     | NodeKind::Enum { .. }
                     | NodeKind::Visible { .. }
@@ -2357,12 +2425,34 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
                 && (!has_return_type || ty(kinds[parameters]))
                 && matches!(kinds.last(), Some(NodeKind::Block | NodeKind::Error))
         }
+        NodeKind::GenericFunction {
+            type_parameters,
+            parameters,
+            has_return_type,
+            ..
+        } => {
+            type_parameters > 0
+                && type_parameters
+                    .checked_add(parameters)
+                    .and_then(|count| count.checked_add(usize::from(has_return_type) + 1))
+                    == Some(kinds.len())
+                && kinds[..type_parameters]
+                    .iter()
+                    .all(|kind| matches!(kind, NodeKind::TypeParameter { .. }))
+                && kinds[type_parameters..type_parameters + parameters]
+                    .iter()
+                    .all(|kind| matches!(kind, NodeKind::Parameter { .. }))
+                && (!has_return_type || ty(kinds[type_parameters + parameters]))
+                && matches!(kinds.last(), Some(NodeKind::Block | NodeKind::Error))
+        }
+        NodeKind::TypeParameter { .. } => kinds.is_empty(),
         NodeKind::Receiver { .. } => kinds.is_empty(),
         NodeKind::Visible { .. } => {
             kinds.len() == 1
                 && matches!(
                     kinds[0],
                     NodeKind::Function { .. }
+                        | NodeKind::GenericFunction { .. }
                         | NodeKind::Struct { .. }
                         | NodeKind::TypeAlias { .. }
                         | NodeKind::Enum { .. }

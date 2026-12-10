@@ -162,10 +162,15 @@ impl Checker<'_> {
         self.collect_enums(&mut invalid);
         // Include signature/local annotations before visiting the mixed aggregate graph.
         for (index, node) in self.module.nodes().iter().enumerate() {
-            if matches!(
-                node.kind,
-                HirKind::TupleType | HirKind::NullableType | HirKind::GenericType { .. }
-            ) {
+            if !self.module.is_template_node(HirId(index))
+                && matches!(
+                    node.kind,
+                    HirKind::TupleType
+                        | HirKind::NullableType
+                        | HirKind::GenericType { .. }
+                        | HirKind::BuiltinType(_)
+                )
+            {
                 self.type_syntax(HirId(index));
             }
         }

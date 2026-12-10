@@ -16,6 +16,9 @@ pub struct ParameterDefault {
 impl Checker<'_> {
     pub(super) fn check_defaults(&mut self) {
         for function in self.module.semantic_items() {
+            if self.module.is_template_node(function) {
+                continue;
+            }
             let declaration = &self.module.nodes()[function.0];
             let HirKind::Function { .. } = declaration.kind else {
                 continue;

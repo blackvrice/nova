@@ -1,0 +1,571 @@
+use crate::*;
+use nova_hir::{BuiltinType, SpecializationType};
+use nova_types::{EnumId, SumFamily, SumKey};
+
+const MAX_SPECIALIZATIONS: usize = 256;
+const MAX_SPECIALIZATION_ROUNDS: usize = 64;
+const MAX_SPECIALIZATION_NODES: usize = 262_144;
+const MAX_TYPE_ARGUMENT_NODES: usize = 4096;
+
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub(super) struct Request {
+    template: HirId,
+    types: Vec<SpecializationType>,
+    head: HirId,
+}
+
+pub struct Specialized {
+    pub module: Module,
+    pub resolved: Resolved,
+    pub checked: Checked,
+}
+
+/// Resolve inferred calls and validate the concrete bodies with the ordinary checker.
+pub fn specialize(mut module: Module) -> Result<Specialized, CheckError> {
+    let starting_nodes = module.nodes().len();
+    for round in 0..=MAX_SPECIALIZATION_ROUNDS {
+        let resolved = nova_resolve::resolve(&module);
+        let mut checked = check(&module, &resolved)?;
+        if checked.specialization_requests.is_empty() {
+            return Ok(Specialized {
+                module,
+                resolved,
+                checked,
+            });
+        }
+        let mut requests = std::mem::take(&mut checked.specialization_requests);
+        requests.sort_unstable();
+        for request in requests {
+            let exceeds_size = module.specialization_count() >= MAX_SPECIALIZATIONS
+                || module.nodes().len().saturating_sub(starting_nodes) >= MAX_SPECIALIZATION_NODES;
+            if round == MAX_SPECIALIZATION_ROUNDS
+                || (exceeds_size && !module.has_specialization(request.template, &request.types))
+            {
+                return specialization_limit(module, request);
+            }
+            module
+                .specialize_call(request.head, request.template, request.types)
+                .map_err(|_| CheckError::InvalidResolution)?;
+        }
+    }
+    unreachable!("the last round reports unfinished specialization")
+}
+
+fn specialization_limit(module: Module, request: Request) -> Result<Specialized, CheckError> {
+    // Earlier requests in the batch may already have changed the module's IDs.
+    let resolved = nova_resolve::resolve(&module);
+    let mut checked = check(&module, &resolved)?;
+    let message = "generic specialization exceeds the function, expansion, or code size limit";
+    let trace = module.specialization_trace(request.head);
+    let mut secondary = vec![Label {
+        span: module.nodes()[request.template.0].span,
+        message: "generic function declared here".into(),
+    }];
+    if trace.len() > 1 {
+        secondary.push(Label {
+            span: *trace.last().unwrap(),
+            message: "specialization chain starts here".into(),
+        });
+    }
+    checked.diagnostics.push(Diagnostic {
+        code: DiagnosticCode::new(8901).expect("registered limit code"),
+        severity: Severity::Error,
+        message: message.into(),
+        primary: Label { span: module.nodes()[request.head.0].span, message: message.into() },
+        secondary,
+        notes: vec![format!("expansion chain contains {} requests", trace.len()), format!("limits: {MAX_SPECIALIZATIONS} specializations, {MAX_SPECIALIZATION_ROUNDS} inference rounds, {MAX_SPECIALIZATION_NODES} generated HIR nodes")],
+        suggestions: vec![],
+    });
+    Ok(Specialized {
+        module,
+        resolved,
+        checked,
+    })
+}
+
+enum Pattern {
+    Variable(usize),
+    Concrete(TypeId),
+    Tuple(Vec<Self>),
+    Builtin(BuiltinType, Vec<Self>),
+}
+
+pub(super) struct Call {
+    id: HirId,
+    template: HirId,
+    definition: DefId,
+    arguments: std::vec::IntoIter<(HirId, Option<usize>)>,
+    parameters: Vec<Pattern>,
+    variables: Vec<Option<TypeId>>,
+    context: Context,
+    valid: bool,
+}
+
+impl Checker<'_> {
+    pub(super) fn check_generic_declarations(&mut self) {
+        for item in self.module.items() {
+            let Some(parameters) = self.module.generic_parameters(item) else {
+                continue;
+            };
+            let mut names = std::collections::HashMap::new();
+            for &(name, span) in parameters {
+                if let Some(previous) = names.insert(name, span) {
+                    self.report(
+                        2002,
+                        span,
+                        "duplicate generic type parameter",
+                        Some(previous),
+                    );
+                }
+                if matches!(
+                    self.module.symbol(name),
+                    Some(
+                        "int8"
+                            | "int16"
+                            | "int32"
+                            | "int64"
+                            | "uint8"
+                            | "uint16"
+                            | "uint32"
+                            | "uint64"
+                            | "float32"
+                            | "float64"
+                            | "void"
+                            | "bool"
+                            | "char"
+                            | "string"
+                            | "Array"
+                            | "Span"
+                            | "ReadOnlySpan"
+                            | "Option"
+                            | "Result"
+                            | "never"
+                    )
+                ) {
+                    self.report(
+                        2002,
+                        span,
+                        "a type parameter cannot hide a builtin type",
+                        None,
+                    );
+                }
+            }
+            if parameters.len() > 32 {
+                self.report(
+                    8901,
+                    parameters[32].1,
+                    "a function may declare at most 32 type parameters",
+                    None,
+                );
+            }
+            let HirKind::Function { name, .. } = self.module.nodes()[item.0].kind else {
+                continue;
+            };
+            if self.module.symbol(name) == Some("main") && self.module.owner(item) == Some(0) {
+                self.report(
+                    1102,
+                    self.module.nodes()[item.0].span,
+                    "the entry function cannot be generic",
+                    None,
+                );
+            }
+        }
+    }
+
+    pub(super) fn prepare_generic_call(
+        &mut self,
+        id: HirId,
+        context: Context,
+    ) -> Option<Box<Call>> {
+        let node = &self.module.nodes()[id.0];
+        let definition = self.callee_definition(node.children[0])?;
+        let DefinitionKind::Function(template) = self.resolved.definitions[definition.0].kind
+        else {
+            return None;
+        };
+        let variables = self.module.generic_parameters(template)?.to_vec();
+        self.prepare_named_call(id);
+        let mapping = self.argument_mappings[id.0].as_ref()?;
+        let valid = mapping.valid;
+        let mut arguments = node.children[1..]
+            .iter()
+            .copied()
+            .zip(mapping.parameters.iter().copied())
+            .collect::<Vec<_>>();
+        // Check contextual literals after expressions that contribute their own type.
+        arguments.sort_by_key(|&(argument, _)| self.generic_argument_priority(argument));
+        let declaration = &self.module.nodes()[template.0];
+        let HirKind::Function { parameters, .. } = declaration.kind else {
+            return None;
+        };
+        let patterns = declaration.children[..parameters]
+            .iter()
+            .map(|p| self.generic_pattern(self.module.nodes()[p.0].children[0], &variables))
+            .collect();
+        let mut inferred = vec![None; variables.len()];
+        if let Some(expected) = context.expected.filter(|&ty| self.ty(ty) != Type::Error) {
+            let result = self.generic_pattern(declaration.children[parameters], &variables);
+            if !self.unify_generic(&result, expected, &mut inferred) {
+                inferred.fill(None);
+            }
+        }
+        Some(Box::new(Call {
+            id,
+            template,
+            definition,
+            arguments: arguments.into_iter(),
+            parameters: patterns,
+            variables: inferred,
+            context,
+            valid,
+        }))
+    }
+
+    fn generic_argument_priority(&self, id: HirId) -> u8 {
+        let id = self.module.ungroup(self.argument_value(id));
+        let node = &self.module.nodes()[id.0];
+        match node.kind {
+            HirKind::None => 2,
+            HirKind::Array if node.children.is_empty() => 2,
+            HirKind::VariantPath { owner, .. } if self.module.symbol(owner) == Some("Result") => 2,
+            HirKind::Call if matches!(self.module.nodes()[node.children[0].0].kind, HirKind::VariantPath { owner, .. } if self.module.symbol(owner) == Some("Result")) => 2,
+            HirKind::Call if node.children.len() == 1 && self.callee_definition(node.children[0]).is_some_and(|id| {
+                matches!(self.resolved.definitions[id.0].kind, DefinitionKind::Function(declaration) if self.module.generic_parameters(declaration).is_some())
+            }) => 2,
+            _ if self.literal_only[id.0] || self.float_literal_only[id.0] => 1,
+            _ => 0,
+        }
+    }
+
+    pub(super) fn schedule_generic_argument(
+        &mut self,
+        mut call: Box<Call>,
+        pending: &mut Vec<Work>,
+    ) {
+        let Some((argument, slot)) = call.arguments.next() else {
+            if call.valid {
+                let mut budget = MAX_TYPE_ARGUMENT_NODES;
+                let types = call
+                    .variables
+                    .iter()
+                    .map(|&id| self.specialization_type(self.ty(id?), 0, &mut budget))
+                    .collect::<Option<Vec<_>>>();
+                if let Some(types) = types {
+                    self.result.specialization_requests.push(Request {
+                        template: call.template,
+                        types,
+                        head: self.module.nodes()[call.id.0].children[0],
+                    });
+                } else {
+                    let span = self.module.nodes()[call.id.0].span;
+                    let declaration = self.module.generic_parameters(call.template);
+                    let unresolved = call.variables.iter().position(Option::is_none);
+                    if let Some((symbol, declared)) = unresolved
+                        .and_then(|i| declaration.and_then(|parameters| parameters.get(i)))
+                    {
+                        let name = self.module.symbol(*symbol).unwrap_or("?");
+                        self.report(2101, span, &format!("cannot infer type argument {name}; annotate an argument or the result"), Some(*declared));
+                    } else {
+                        self.report(
+                            8901,
+                            span,
+                            "generic type argument is too deeply nested or too large",
+                            Some(self.module.nodes()[call.template.0].span),
+                        );
+                        let trace = self
+                            .module
+                            .specialization_trace(self.module.nodes()[call.id.0].children[0]);
+                        if trace.len() > 1 {
+                            let diagnostic = self.result.diagnostics.last_mut().unwrap();
+                            diagnostic.secondary.push(Label {
+                                span: *trace.last().unwrap(),
+                                message: "specialization chain starts here".into(),
+                            });
+                            diagnostic
+                                .notes
+                                .push(format!("expansion chain contains {} requests", trace.len()));
+                        }
+                    }
+                }
+            }
+            self.set(call.id, Type::Error);
+            return;
+        };
+        let argument_kind =
+            &self.module.nodes()[self.module.ungroup(self.argument_value(argument)).0].kind;
+        let expected = slot.and_then(|at| {
+            let pattern = &call.parameters[at];
+            if matches!(argument_kind, HirKind::Name(_)) && !matches!(pattern, Pattern::Concrete(_))
+            {
+                return None;
+            }
+            self.generic_hint(pattern, &call.variables, argument)
+        });
+        let cx = Context {
+            expected,
+            expected_span: None,
+            direct_callee: false,
+            ..call.context
+        };
+        self.allow_change_argument(argument, Some(call.definition), slot);
+        if let Some(slot) = slot {
+            pending.push(Work::GenericArgumentResult(call, argument, slot));
+        } else {
+            pending.push(Work::GenericArgument(call));
+        }
+        pending.push(Work::Enter(argument, cx));
+    }
+
+    pub(super) fn infer_generic_argument(&mut self, call: &mut Call, argument: HirId, at: usize) {
+        let actual = self.result.type_table[self.argument_value(argument).0];
+        if self.ty(actual) == Type::Error {
+            call.valid = false;
+            return;
+        }
+        if !self.unify_generic(&call.parameters[at], actual, &mut call.variables) {
+            self.report(
+                2101,
+                self.module.nodes()[argument.0].span,
+                "incompatible type argument inferred from this argument",
+                self.argument_expected_span(call.definition, at, false),
+            );
+            call.valid = false;
+        }
+    }
+
+    fn generic_pattern(&mut self, id: HirId, variables: &[(nova_hir::SymbolId, Span)]) -> Pattern {
+        let node = &self.module.nodes()[id.0];
+        if let HirKind::TypeName(name) = node.kind {
+            if let Some(index) = variables.iter().position(|&(variable, _)| variable == name) {
+                return Pattern::Variable(index);
+            }
+        }
+        if node.kind == HirKind::TupleType {
+            return Pattern::Tuple(
+                node.children
+                    .iter()
+                    .map(|&child| self.generic_pattern(child, variables))
+                    .collect(),
+            );
+        }
+        let builtin = match node.kind {
+            HirKind::NullableType => Some(BuiltinType::Option),
+            HirKind::GenericType { name, .. } if self.type_definition(id, name).is_none() => {
+                match self.module.symbol(name) {
+                    Some("Array") => Some(BuiltinType::Array),
+                    Some("Span") => Some(BuiltinType::Span),
+                    Some("ReadOnlySpan") => Some(BuiltinType::ReadOnlySpan),
+                    Some("Option") => Some(BuiltinType::Option),
+                    Some("Result") => Some(BuiltinType::Result),
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
+        if let Some(builtin) = builtin {
+            return Pattern::Builtin(
+                builtin,
+                node.children
+                    .iter()
+                    .map(|&child| self.generic_pattern(child, variables))
+                    .collect(),
+            );
+        }
+        Pattern::Concrete(self.type_syntax(id))
+    }
+
+    fn unify_generic(
+        &mut self,
+        pattern: &Pattern,
+        actual: TypeId,
+        variables: &mut [Option<TypeId>],
+    ) -> bool {
+        let ty = self.ty(actual);
+        let (patterns, types) = match pattern {
+            Pattern::Variable(index) => {
+                return actual == *variables[*index].get_or_insert(actual);
+            }
+            Pattern::Concrete(expected) => {
+                return *expected == actual || ty.widens_to(self.ty(*expected))
+            }
+            Pattern::Tuple(fields) => {
+                let Type::Tuple(id) = ty else { return false };
+                (
+                    fields,
+                    self.result.structs[&id]
+                        .fields
+                        .iter()
+                        .map(|field| field.ty)
+                        .collect(),
+                )
+            }
+            Pattern::Builtin(kind, children) => {
+                let Some(types) = self.builtin_components(ty, *kind) else {
+                    return false;
+                };
+                (children, types)
+            }
+        };
+        patterns.len() == types.len()
+            && patterns.iter().zip(types).all(|(child, ty)| {
+                let id = self.result.types.intern(ty);
+                self.unify_generic(child, id, variables)
+            })
+    }
+
+    fn generic_hint(
+        &mut self,
+        pattern: &Pattern,
+        variables: &[Option<TypeId>],
+        origin: HirId,
+    ) -> Option<TypeId> {
+        match pattern {
+            Pattern::Variable(index) => variables[*index],
+            Pattern::Concrete(ty) => Some(*ty),
+            Pattern::Tuple(fields) => {
+                let elements = fields
+                    .iter()
+                    .map(|field| {
+                        self.generic_hint(field, variables, origin)
+                            .map(|id| self.ty(id))
+                    })
+                    .collect::<Option<Vec<_>>>()?;
+                let ty = self.intern_tuple(origin, elements, true);
+                Some(self.result.types.intern(ty))
+            }
+            Pattern::Builtin(kind, children) => {
+                let args = children
+                    .iter()
+                    .map(|child| self.generic_hint(child, variables, origin))
+                    .collect::<Option<Vec<_>>>()?;
+                Some(self.instantiate_builtin(*kind, &args, origin, true))
+            }
+        }
+    }
+
+    pub(super) fn instantiate_builtin(
+        &mut self,
+        kind: BuiltinType,
+        arguments: &[TypeId],
+        origin: HirId,
+        ready: bool,
+    ) -> TypeId {
+        let ty = match (kind, arguments) {
+            (BuiltinType::Array, &[element]) => Type::Array(element),
+            (BuiltinType::Span, &[element]) => Type::Span(element),
+            (BuiltinType::ReadOnlySpan, &[element]) => Type::ReadOnlySpan(element),
+            (BuiltinType::Option | BuiltinType::Result, arguments) => self.intern_sum(
+                origin,
+                SumKey {
+                    family: if kind == BuiltinType::Option {
+                        SumFamily::Option
+                    } else {
+                        SumFamily::Result
+                    },
+                    arguments: arguments.iter().map(|&id| self.ty(id)).collect(),
+                },
+                ready,
+            ),
+            _ => {
+                self.report(
+                    2101,
+                    self.module.nodes()[origin.0].span,
+                    "type constructor arguments do not match its arity",
+                    None,
+                );
+                Type::Error
+            }
+        };
+        self.result.types.intern(ty)
+    }
+
+    fn builtin_components(&self, ty: Type, kind: BuiltinType) -> Option<Vec<Type>> {
+        match (ty, kind) {
+            (Type::Array(element), BuiltinType::Array)
+            | (Type::Span(element), BuiltinType::Span)
+            | (Type::ReadOnlySpan(element), BuiltinType::ReadOnlySpan) => {
+                Some(vec![self.ty(element)])
+            }
+            (Type::Enum(id), BuiltinType::Option | BuiltinType::Result) => {
+                let key = self.result.sums.get(&id)?;
+                ((kind == BuiltinType::Option) == (key.family == SumFamily::Option))
+                    .then(|| key.arguments.clone())
+            }
+            _ => None,
+        }
+    }
+
+    fn specialization_type(
+        &self,
+        ty: Type,
+        depth: usize,
+        budget: &mut usize,
+    ) -> Option<SpecializationType> {
+        if depth >= 64 || *budget == 0 {
+            return None;
+        }
+        *budget -= 1;
+        let primitive = match ty {
+            Type::Unit => "void",
+            Type::Bool => "bool",
+            Type::Char => "char",
+            Type::String => "string",
+            Type::Int8 => "int8",
+            Type::Int16 => "int16",
+            Type::Int32 => "int32",
+            Type::Int64 => "int64",
+            Type::UInt8 => "uint8",
+            Type::UInt16 => "uint16",
+            Type::UInt32 => "uint32",
+            Type::UInt64 => "uint64",
+            Type::Float32 => "float32",
+            Type::Float64 => "float64",
+            Type::Struct(_) | Type::Enum(_) => {
+                let id = ty.aggregate()?.0;
+                if let Some(sum) = self.result.sums.get(&EnumId(id)) {
+                    let kind = if sum.family == SumFamily::Option {
+                        BuiltinType::Option
+                    } else {
+                        BuiltinType::Result
+                    };
+                    let children = sum
+                        .arguments
+                        .iter()
+                        .map(|&ty| self.specialization_type(ty, depth + 1, budget))
+                        .collect::<Option<Vec<_>>>()?;
+                    return Some(SpecializationType::Builtin(kind, children));
+                }
+                let (DefinitionKind::Struct(declaration) | DefinitionKind::Enum(declaration)) =
+                    self.resolved.definitions.get(id)?.kind
+                else {
+                    return None;
+                };
+                return Some(SpecializationType::Nominal(declaration));
+            }
+            Type::Tuple(id) => {
+                let fields = self
+                    .result
+                    .structs
+                    .get(&id)?
+                    .fields
+                    .iter()
+                    .map(|field| self.specialization_type(field.ty, depth + 1, budget))
+                    .collect::<Option<Vec<_>>>()?;
+                return Some(SpecializationType::Tuple(fields));
+            }
+            Type::Array(id) | Type::Span(id) | Type::ReadOnlySpan(id) => {
+                let kind = match ty {
+                    Type::Array(_) => BuiltinType::Array,
+                    Type::Span(_) => BuiltinType::Span,
+                    _ => BuiltinType::ReadOnlySpan,
+                };
+                return Some(SpecializationType::Builtin(
+                    kind,
+                    vec![self.specialization_type(self.ty(id), depth + 1, budget)?],
+                ));
+            }
+            Type::Function | Type::Error => return None,
+        };
+        Some(SpecializationType::Primitive(primitive))
+    }
+}

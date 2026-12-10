@@ -27,9 +27,11 @@ assert_instrumented() {
     fi
 }
 
-for source in "$fixtures"/*.nova; do
+sources=("$fixtures"/*.nova)
+sources+=("$@")
+for source in "${sources[@]}"; do
     name=$(basename -- "$source" .nova)
-    expected="$fixtures/$name.stdout.txt"
+    expected="${source%.nova}.stdout.txt"
     "$nova" emit-ir "$source" --executable --target "$target" -o "$out/$name.ll"
     # Clang's ASan pass instruments definitions with this LLVM function attribute.
     sed -E '/^define / s/ \{$/ sanitize_address {/' "$out/$name.ll" >"$out/$name.asan.ll"

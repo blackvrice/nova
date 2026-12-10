@@ -48,6 +48,18 @@ pub enum NodeKind {
         parameters: usize,
         has_return_type: bool,
     },
+    /// Type parameters, value parameters, optional return type, then body.
+    GenericFunction {
+        name: Span,
+        type_parameters: usize,
+        parameters: usize,
+        has_return_type: bool,
+        left_angle: Span,
+        right_angle: Span,
+    },
+    TypeParameter {
+        name: Span,
+    },
     /// P22 source receiver followed by ordinary parameters, optional return and body.
     Method {
         keyword: Span,

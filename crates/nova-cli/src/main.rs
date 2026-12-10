@@ -201,7 +201,12 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
         return Ok(0);
     }
     let executable = ir_executable || matches!(command, "build" | "run");
-    let unit = frontend(&sources, &hir, executable, diagnostic_format)?;
+    let mir_units = if command == "mir" {
+        hir.units().to_vec()
+    } else {
+        vec![]
+    };
+    let unit = frontend(&sources, hir, executable, diagnostic_format)?;
     if command == "check" {
         return Ok(0);
     }
@@ -209,8 +214,7 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
         let mir = unit.mir();
         let selected = if let Some(selector) = mir_function {
             let (file, name) = if let Some((module, name)) = selector.rsplit_once("::") {
-                let module = hir
-                    .units()
+                let module = mir_units
                     .iter()
                     .find(|unit| unit.path == module)
                     .ok_or_else(|| usage_error(format!("no MIR module named {module}")))?;
@@ -252,7 +256,6 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
             diagnostic_format,
         );
     }
-    drop(hir);
     drop(sources);
     if command == "emit-ir" {
         let target = ir_target.unwrap_or(TargetSpec::WindowsX64Msvc);
@@ -422,12 +425,15 @@ fn load_hir(
 
 fn frontend(
     sources: &SourceDatabase,
-    hir: &nova_hir::Module,
+    hir: nova_hir::Module,
     executable: bool,
     diagnostic_format: RenderFormat,
 ) -> Result<CodegenUnit, Failure> {
-    let resolved = nova_resolve::resolve(hir);
-    let checked = nova_typecheck::check(hir, &resolved).map_err(|e| {
+    let nova_typecheck::Specialized {
+        module: hir,
+        resolved,
+        checked,
+    } = nova_typecheck::specialize(hir).map_err(|e| {
         let code = if e == nova_typecheck::CheckError::UnsupportedFloatHost {
             3
         } else {
@@ -438,7 +444,7 @@ fn frontend(
     if checked.has_errors() {
         return Err((1, render(sources, &checked.diagnostics, diagnostic_format)?));
     }
-    let mir = match nova_mir::lower(hir, &resolved, &checked, false) {
+    let mir = match nova_mir::lower(&hir, &resolved, &checked, false) {
         Ok(mir) => mir,
         Err(nova_mir::LoweringError::InvalidMir(errors))
             if !errors.is_empty()

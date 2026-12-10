@@ -447,12 +447,7 @@ fn unsupported_stage_features_are_not_silently_accepted() {
         );
         assert!(parsed.arena.iter().any(|(_, n)| matches!(n.kind, NodeKind::Function { name, .. } if sources.slice(name).unwrap() == "later")), "{body}");
     }
-    for source in [
-        "use std",
-        "let x=1",
-        "func f<T>() {}",
-        "func f(change take x: int) {}",
-    ] {
+    for source in ["use std", "let x=1", "func f(change take x: int) {}"] {
         let (_, _, parsed) = run(source);
         assert!(
             parsed
@@ -462,6 +457,41 @@ fn unsupported_stage_features_are_not_silently_accepted() {
             "{source}"
         );
     }
+}
+
+#[test]
+fn generic_function_parameters_have_original_source_spans() {
+    let (sources, _, parsed) =
+        run("public func choose<T, 상대,>(first: T, second: 상대) -> T { return first }");
+    assert!(!parsed.has_errors(), "{:?}", parsed.diagnostics);
+    let node = parsed
+        .arena
+        .iter()
+        .find_map(|(_, node)| {
+            matches!(
+                node.kind,
+                NodeKind::GenericFunction {
+                    type_parameters: 2,
+                    parameters: 2,
+                    has_return_type: true,
+                    ..
+                }
+            )
+            .then_some(node)
+        })
+        .unwrap();
+    let names = node.children[..2]
+        .iter()
+        .map(|id| {
+            let NodeKind::TypeParameter { name } = parsed.arena.get(*id).unwrap().kind else {
+                panic!("type parameter")
+            };
+            sources.slice(name).unwrap()
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(names, ["T", "상대"]);
+    assert!(run("func invalid<>(){}").2.has_errors());
+    assert!(run("func invalid<T(){}").2.has_errors());
 }
 
 #[test]

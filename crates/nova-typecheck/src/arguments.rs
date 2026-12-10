@@ -152,7 +152,11 @@ impl Checker<'_> {
             }
         };
         let offset = usize::from(self.result.method_callees[node.children[0].0].is_some());
-        if !named && offset == 0 && !self.default_functions.contains(&def.0) {
+        if !named
+            && offset == 0
+            && !self.default_functions.contains(&def.0)
+            && self.module.generic_parameters(declaration_id).is_none()
+        {
             return;
         }
         let declaration = &self.module.nodes()[declaration_id.0];

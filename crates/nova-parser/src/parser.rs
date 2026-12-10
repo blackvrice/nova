@@ -1157,18 +1157,33 @@ impl<'a> Parser<'a> {
         } else {
             self.expect(TokenKind::Identifier).span
         };
+        let mut children = vec![];
+        let generic_header = if self.kind() == TokenKind::Symbol(Symbol::Less) && method.is_none() {
+            let left = self.bump().span;
+            loop {
+                let name = self.expect(TokenKind::Identifier).span;
+                children.push(self.node(NodeKind::TypeParameter { name }, name.start(), vec![]));
+                if !self.eat(TokenKind::Comma) || self.kind() == TokenKind::Symbol(Symbol::Greater)
+                {
+                    break;
+                }
+            }
+            let right = self.expect(TokenKind::Symbol(Symbol::Greater)).span;
+            Some((left, right, children.len()))
+        } else {
+            None
+        };
         if self.kind() == TokenKind::Symbol(Symbol::Less) {
             self.report(
                 1102,
                 self.current().span,
-                "generic functions are outside Stage A",
+                "generic parameters are supported on free functions",
             );
             self.recover_item();
             return self.node(NodeKind::Error, start, vec![]);
         }
         let left_paren = self.current().span;
         self.open(TokenKind::LeftParen);
-        let mut children = vec![];
         let mut receiver_comma = None;
         if method.is_some() && !initializer {
             let take = (self.kind() == TokenKind::Keyword(Keyword::Take)).then(|| self.bump().span);
@@ -1265,7 +1280,7 @@ impl<'a> Parser<'a> {
         }
         let right_paren = self.current().span;
         self.close(TokenKind::RightParen);
-        let parameters = children.len();
+        let parameters = children.len() - generic_header.map_or(0, |(_, _, count)| count);
         let has_return_type = self.eat(TokenKind::Symbol(Symbol::Arrow));
         if has_return_type {
             children.push(self.type_node());
@@ -1296,6 +1311,15 @@ impl<'a> Parser<'a> {
                         parameters,
                         has_return_type,
                     }
+                }
+            } else if let Some((left_angle, right_angle, type_parameters)) = generic_header {
+                NodeKind::GenericFunction {
+                    name,
+                    type_parameters,
+                    parameters,
+                    has_return_type,
+                    left_angle,
+                    right_angle,
                 }
             } else {
                 NodeKind::Function {

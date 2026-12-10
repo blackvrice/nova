@@ -17,7 +17,9 @@ mod sums;
 pub use arguments::{NamedCall, NamedConstructor};
 pub use enums::MatchPattern;
 mod const_eval;
+mod generics;
 mod global_consts;
+pub use generics::{specialize, Specialized};
 mod initializers;
 pub use const_eval::{ConstEvaluation, CONST_NODE_LIMIT};
 use nova_diagnostics::{Diagnostic, DiagnosticCode, Label, Severity};
@@ -104,6 +106,7 @@ pub struct Checked {
     /// P28 one whole initializer evaluation per compound const, including discards.
     pub const_destructuring_values: Vec<ConstEvaluation>,
     pub diagnostics: Vec<Diagnostic>,
+    specialization_requests: Vec<generics::Request>,
     upstream_errors: bool,
 }
 impl Checked {
@@ -273,6 +276,8 @@ struct Context {
     const_declaration: Option<HirId>,
 }
 enum Work {
+    GenericArgument(Box<generics::Call>),
+    GenericArgumentResult(Box<generics::Call>, HirId, usize),
     RangeBody(HirId, Context),
     Enter(HirId, Context),
     Exit(HirId, Context),
@@ -463,6 +468,7 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
             })
             .collect(),
         diagnostics: resolved.diagnostics.clone(),
+        specialization_requests: vec![],
         upstream_errors: module.has_errors(),
     };
     let float_literal_only =
@@ -529,6 +535,16 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
                 flags
             }),
     };
+    if module.has_generic_functions() {
+        let unit = checker.result.types.intern(Type::Unit);
+        for index in 0..size {
+            if module.is_template_node(HirId(index)) {
+                checker.result.type_table[index] = unit;
+                checker.result.const_destructuring_values[index] = ConstEvaluation::NotConstant;
+            }
+        }
+        checker.check_generic_declarations();
+    }
     checker.collect_aliases();
     checker.collect_structs();
     checker.collect_signatures();
@@ -537,6 +553,9 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
     checker.check_defaults();
     let items = module.semantic_items();
     for item in items {
+        if module.is_template_node(item) {
+            continue;
+        }
         let node = &module.nodes()[item.0];
         let HirKind::Function { parameters, .. } = node.kind else {
             continue;
@@ -634,7 +653,10 @@ impl Checker<'_> {
             let node = &self.module.nodes()[at.0];
             if matches!(
                 node.kind,
-                HirKind::TupleType | HirKind::NullableType | HirKind::GenericType { .. }
+                HirKind::TupleType
+                    | HirKind::NullableType
+                    | HirKind::GenericType { .. }
+                    | HirKind::BuiltinType(_)
             ) && !exit
             {
                 work.push((at, true));
@@ -649,6 +671,14 @@ impl Checker<'_> {
                     .collect();
                 let ty = self.intern_tuple(at, fields, false);
                 self.set(at, ty);
+            } else if let HirKind::BuiltinType(constructor) = node.kind {
+                let args = node
+                    .children
+                    .iter()
+                    .map(|child| self.result.type_table[child.0])
+                    .collect::<Vec<_>>();
+                let ty = self.instantiate_builtin(constructor, &args, at, false);
+                self.result.type_table[at.0] = ty;
             } else if matches!(
                 node.kind,
                 HirKind::NullableType | HirKind::GenericType { .. }
@@ -669,6 +699,19 @@ impl Checker<'_> {
         let node = &self.module.nodes()[id.0];
         let ty = match node.kind {
             HirKind::UnitType => Type::Unit,
+            HirKind::BoundType(declaration) => self
+                .resolved
+                .declaration_ids
+                .get(declaration.0)
+                .copied()
+                .flatten()
+                .map_or(Type::Error, |def| {
+                    match self.resolved.definitions[def.0].kind {
+                        DefinitionKind::Struct(_) => Type::Struct(nova_types::StructId(def.0)),
+                        DefinitionKind::Enum(_) => Type::Enum(nova_types::EnumId(def.0)),
+                        _ => Type::Error,
+                    }
+                }),
             HirKind::TypeName(name) => {
                 match self.module.symbol(name).expect("type symbol exists") {
                     "int32" => Type::Int32,
@@ -713,6 +756,23 @@ impl Checker<'_> {
     }
     fn collect_signatures(&mut self) {
         for (index, definition) in self.resolved.definitions.iter().enumerate() {
+            let inactive = match definition.kind {
+                DefinitionKind::Function(id)
+                | DefinitionKind::Parameter(id)
+                | DefinitionKind::Local(id) => self.module.is_template_node(id),
+                _ => false,
+            };
+            if inactive {
+                self.result.const_values[index] = ConstEvaluation::NotConstant;
+                self.result.definition_types[index] = self.result.types.intern(
+                    if matches!(definition.kind, DefinitionKind::Function(_)) {
+                        Type::Function
+                    } else {
+                        Type::Unit
+                    },
+                );
+                continue;
+            }
             match definition.kind {
                 DefinitionKind::BuiltinPrint => {
                     self.result.definition_types[index] = self.result.types.intern(Type::Function);
@@ -920,6 +980,15 @@ impl Checker<'_> {
         let mut pending = vec![Work::Enter(root, context)];
         while let Some(work) = pending.pop() {
             let (id, context, exit) = match work {
+                Work::GenericArgument(call) => {
+                    self.schedule_generic_argument(call, &mut pending);
+                    continue;
+                }
+                Work::GenericArgumentResult(mut call, argument, parameter) => {
+                    self.infer_generic_argument(&mut call, argument, parameter);
+                    pending.push(Work::GenericArgument(call));
+                    continue;
+                }
                 Work::RangeBody(id, cx) => {
                     self.prepare_range(id);
                     pending.push(Work::Enter(
@@ -1119,6 +1188,21 @@ impl Checker<'_> {
                 continue;
             }
             let node = &self.module.nodes()[id.0];
+            if node.kind == HirKind::Call && self.module.has_generic_functions() {
+                if let Some(call) = self.prepare_generic_call(id, context) {
+                    pending.push(Work::GenericArgument(call));
+                    pending.push(Work::Enter(
+                        node.children[0],
+                        Context {
+                            expected: None,
+                            expected_span: None,
+                            direct_callee: true,
+                            ..context
+                        },
+                    ));
+                    continue;
+                }
+            }
             pending.push(Work::Exit(id, context));
             if node.kind == HirKind::Call
                 && matches!(
@@ -1591,6 +1675,9 @@ impl Checker<'_> {
         }
     }
     fn callee_definition(&self, mut id: HirId) -> Option<DefId> {
+        if let Some(instance) = self.module.specialization_target(id) {
+            return self.resolved.declaration_ids[instance.0];
+        }
         if let Some(def) = self.result.method_callees[id.0] {
             return Some(def);
         }

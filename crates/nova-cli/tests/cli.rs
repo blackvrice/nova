@@ -1716,6 +1716,70 @@ fn explicit_initializers_preserve_import_aliases_and_visibility() {
 }
 
 #[test]
+fn generic_functions_infer_concrete_types_and_reuse_specializations() {
+    let root = directory();
+    let path = root.join("generics.nova");
+    let invoke = |source: &str, command: &str| {
+        std::fs::write(&path, source).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg(command)
+            .arg(&path)
+            .args(["--diagnostic-format", "json"])
+            .output()
+            .unwrap()
+    };
+    let fixture = include_str!("../../../tools/tests/fixtures/stage-d/generics.nova");
+    let result = invoke(fixture, "mir");
+    assert!(result.status.success(), "{result:?}");
+    let dump = String::from_utf8(result.stdout).unwrap();
+    assert_eq!(dump.matches("name: \"identity$mono").count(), 4);
+    assert_eq!(dump.matches("name: \"descend$mono").count(), 1);
+    assert!(!dump.contains("name: \"unused"));
+
+    for source in [
+        "func make<T>()->Array<T>{return []}func pick<T>(x:T,take y:T)->T{return y}func f(){let a:Array<int>=[];let b=pick(make(),take a)}",
+        "func pick<T>(x:Option<T>,y:Option<T>)->Option<T>{return y}func f(){let y=pick(none,Option::Some(1))}",
+        "func identity<T>(x:T)->T{return x}func f(){let a:int8=identity(1);let b:float=identity(2.0)}",
+        "func select<A,B>(x:(A,B))->B{return x.1}func f(){let value=select((1,true))}",
+    ] {
+        let result = invoke(source, "check");
+        assert!(result.status.success(), "{source}: {result:?}");
+    }
+    for (source, code, message) in [
+        ("func choose<T>(a:T,b:T)->T{return a}func f(){let x:int8=1;let y:int16=2;let v=choose(x,y)}", "N2101", "incompatible type argument"),
+        ("func empty<T>()->Array<T>{return []}func f(){let xs=empty()}", "N2101", "cannot infer type argument T"),
+        ("func bad<T,T>(p:T)->T{return p}func f(){}", "N2002", "duplicate generic type parameter"),
+        ("func grow<T>(value:T){let children:Array<T>=[];grow(children)}func main(){grow(0)}", "N8901", "specialization chain starts here"),
+        ("func copy<T>(x:T)->T{return x}func f(){let ignored=copy<int>(1)}", "N1103", "comparison operators cannot be chained"),
+    ] {
+        let result = invoke(source, "check");
+        assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
+        let diagnostic = String::from_utf8_lossy(&result.stderr);
+        assert!(diagnostic.contains(code) && diagnostic.contains(message), "{source}: {diagnostic}");
+    }
+}
+
+#[test]
+fn imported_generics_use_nominal_types_from_the_calling_module() {
+    let root = directory();
+    let main = root.join("main.nova");
+    std::fs::write(&main, "use library::identity as echo;struct Hidden{let n:int}func main(){let value=echo(Hidden(2));let n=value.n}").unwrap();
+    std::fs::write(
+        root.join("library.nova"),
+        "public func identity<T>(value:T)->T{return value}",
+    )
+    .unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_nova"))
+        .arg("check")
+        .arg(&main)
+        .arg("--source-root")
+        .arg(&root)
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+}
+
+#[test]
 fn mutable_spans_exclude_owner_access_until_their_last_use() {
     let root = directory();
     let path = root.join("mutable-span.nova");

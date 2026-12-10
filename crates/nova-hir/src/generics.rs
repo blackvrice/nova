@@ -1,0 +1,268 @@
+use super::*;
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum BuiltinType {
+    Array,
+    ReadOnlySpan,
+    Span,
+    Option,
+    Result,
+}
+
+/// Canonical type arguments refer to declaration HIR IDs, not names in the caller's scope.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum SpecializationType {
+    Primitive(&'static str),
+    Nominal(HirId),
+    Tuple(Vec<Self>),
+    Builtin(BuiltinType, Vec<Self>),
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(super) struct Generics {
+    pub(super) templates: BTreeMap<HirId, Vec<(SymbolId, Span)>>,
+    pub(super) template_nodes: BTreeSet<HirId>,
+    pub(super) instances: BTreeMap<(HirId, Vec<SpecializationType>), HirId>,
+    targets: BTreeMap<HirId, HirId>,
+    instance_ranges: BTreeMap<HirId, (HirId, HirId)>,
+}
+
+pub(super) fn validate_header(
+    sources: &SourceDatabase,
+    arena: &Arena,
+    node: &AstNode,
+) -> Result<(), LoweringError> {
+    let NodeKind::GenericFunction {
+        name,
+        left_angle,
+        right_angle,
+        type_parameters,
+        ..
+    } = node.kind
+    else {
+        return Err(LoweringError::MalformedAst);
+    };
+    if !valid_shape(arena, node)
+        || !inside(node.span, name)
+        || !inside(node.span, left_angle)
+        || !inside(node.span, right_angle)
+        || sources.slice(left_angle)? != "<"
+        || sources.slice(right_angle)? != ">"
+    {
+        return Err(LoweringError::MalformedAst);
+    }
+    let text = sources.file(node.span.file())?.text();
+    let gap = |a: Span, b: Span, expected: &[&str]| -> Result<bool, LoweringError> {
+        Ok(a.file() == b.file()
+            && a.end() <= b.start()
+            && type_punctuation(
+                sources.slice(Span::new(a.file(), a.end(), b.start())?)?,
+                expected,
+            ))
+    };
+    if !identifier(sources.slice(name)?)
+        || !token_boundary(text, name)
+        || !gap(name, left_angle, &[""])?
+    {
+        return Err(LoweringError::MalformedAst);
+    }
+    let mut previous = left_angle;
+    for (index, &child) in node.children[..type_parameters].iter().enumerate() {
+        let child = arena.get(child).ok_or(LoweringError::MalformedAst)?;
+        let NodeKind::TypeParameter { name } = child.kind else {
+            return Err(LoweringError::MalformedAst);
+        };
+        if child.span != name
+            || !inside(node.span, name)
+            || !identifier(sources.slice(name)?)
+            || !token_boundary(text, name)
+            || !gap(previous, name, if index == 0 { &[""] } else { &[","] })?
+        {
+            return Err(LoweringError::MalformedAst);
+        }
+        previous = name;
+    }
+    if !gap(previous, right_angle, &["", ","])? {
+        return Err(LoweringError::MalformedAst);
+    }
+    Ok(())
+}
+
+impl Module {
+    pub fn has_generic_functions(&self) -> bool {
+        !self.generics.templates.is_empty()
+    }
+
+    pub fn generic_parameters(&self, declaration: HirId) -> Option<&[(SymbolId, Span)]> {
+        self.generics.templates.get(&declaration).map(Vec::as_slice)
+    }
+
+    pub fn is_template_node(&self, id: HirId) -> bool {
+        self.generics.template_nodes.contains(&id)
+    }
+
+    pub fn specialization_count(&self) -> usize {
+        self.generics.instances.len()
+    }
+
+    pub fn specialization_target(&self, head: HirId) -> Option<HirId> {
+        self.generics.targets.get(&head).copied()
+    }
+
+    pub fn has_specialization(&self, declaration: HirId, arguments: &[SpecializationType]) -> bool {
+        self.generics
+            .instances
+            .keys()
+            .any(|(owner, args)| *owner == declaration && args == arguments)
+    }
+
+    pub fn specialization_trace(&self, mut call: HirId) -> Vec<Span> {
+        let mut trace = vec![];
+        while let Some(node) = self.node(call) {
+            trace.push(node.span);
+            let Some((_, &(end, parent))) =
+                self.generics.instance_ranges.range(..=call).next_back()
+            else {
+                break;
+            };
+            if call > end || parent >= call {
+                break;
+            }
+            call = parent;
+        }
+        trace
+    }
+
+    pub(super) fn mark_template_nodes(&mut self) {
+        let mut pending = self.generics.templates.keys().copied().collect::<Vec<_>>();
+        while let Some(id) = pending.pop() {
+            if self.generics.template_nodes.insert(id) {
+                pending.extend(self.nodes[id.0].children.iter().copied());
+            }
+        }
+    }
+
+    /// Reuse an existing body or clone the template into its original module.
+    pub fn specialize_call(
+        &mut self,
+        head: HirId,
+        declaration: HirId,
+        arguments: Vec<SpecializationType>,
+    ) -> Result<(), LoweringError> {
+        let parameters = self
+            .generic_parameters(declaration)
+            .ok_or(LoweringError::MalformedAst)?;
+        if parameters.len() != arguments.len() || self.node(head).is_none() {
+            return Err(LoweringError::MalformedAst);
+        }
+        let key = (declaration, arguments);
+        let instance = if let Some(&instance) = self.generics.instances.get(&key) {
+            instance
+        } else {
+            let substitutions: Vec<_> = parameters
+                .iter()
+                .zip(&key.1)
+                .map(|(&(name, _), ty)| (name, ty))
+                .collect();
+            let first = HirId(self.nodes.len());
+            let instance = self.instantiate_function(declaration, &substitutions)?;
+            self.generics
+                .instance_ranges
+                .insert(first, (instance, head));
+            self.generics.instances.insert(key, instance);
+            instance
+        };
+        self.generics.targets.insert(head, instance);
+        Ok(())
+    }
+
+    fn instantiate_function(
+        &mut self,
+        declaration: HirId,
+        substitutions: &[(SymbolId, &SpecializationType)],
+    ) -> Result<HirId, LoweringError> {
+        let unit = self.owner(declaration).ok_or(LoweringError::MalformedAst)?;
+        let mut originals = BTreeSet::new();
+        let mut pending = vec![declaration];
+        while let Some(id) = pending.pop() {
+            if originals.insert(id) {
+                pending.extend(self.nodes[id.0].children.iter().copied());
+            }
+        }
+        let mut mapping = BTreeMap::new();
+        for id in originals {
+            let mut node = self.nodes[id.0].clone();
+            for child in &mut node.children {
+                *child = *mapping.get(child).ok_or(LoweringError::MalformedAst)?;
+            }
+            if let HirKind::TypeName(name) = node.kind {
+                if let Some((_, ty)) = substitutions
+                    .iter()
+                    .find(|(parameter, _)| *parameter == name)
+                {
+                    let typed = self.append_specialization_type(ty, node.span, node.origin);
+                    mapping.insert(id, typed);
+                    continue;
+                }
+            }
+            if id == declaration {
+                let HirKind::Function { ref mut name, .. } = node.kind else {
+                    return Err(LoweringError::MalformedAst);
+                };
+                let spelling = format!(
+                    "{}$mono{}",
+                    self.symbol(*name).ok_or(LoweringError::MalformedAst)?,
+                    self.generics.instances.len()
+                );
+                *name = self.append_symbol(&spelling);
+            }
+            let fresh = HirId(self.nodes.len());
+            self.nodes.push(node);
+            mapping.insert(id, fresh);
+        }
+        let instance = mapping[&declaration];
+        self.nodes[self.units[unit].root.0].children.push(instance);
+        Ok(instance)
+    }
+
+    fn append_symbol(&mut self, spelling: &str) -> SymbolId {
+        if let Some(index) = self.symbols.iter().position(|symbol| symbol == spelling) {
+            return SymbolId(index);
+        }
+        let id = SymbolId(self.symbols.len());
+        self.symbols.push(spelling.to_owned());
+        id
+    }
+
+    fn append_specialization_type(
+        &mut self,
+        ty: &SpecializationType,
+        span: Span,
+        origin: SourceOrigin,
+    ) -> HirId {
+        let (kind, elements) = match ty {
+            SpecializationType::Primitive("void") => (HirKind::UnitType, &[][..]),
+            SpecializationType::Primitive(name) => {
+                (HirKind::TypeName(self.append_symbol(name)), &[][..])
+            }
+            SpecializationType::Nominal(declaration) => (HirKind::BoundType(*declaration), &[][..]),
+            SpecializationType::Tuple(elements) => (HirKind::TupleType, elements.as_slice()),
+            SpecializationType::Builtin(constructor, elements) => {
+                (HirKind::BuiltinType(*constructor), elements.as_slice())
+            }
+        };
+        let children = elements
+            .iter()
+            .map(|element| self.append_specialization_type(element, span, origin))
+            .collect();
+        let id = HirId(self.nodes.len());
+        self.nodes.push(HirNode {
+            kind,
+            span,
+            origin,
+            children,
+        });
+        id
+    }
+}

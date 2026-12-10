@@ -1,0 +1,6 @@
+5/6/7/true
+1/2
+0/9/8/11
+pair13/13
+resource12
+drop12

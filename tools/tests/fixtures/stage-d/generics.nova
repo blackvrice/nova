@@ -1,0 +1,41 @@
+type Count = int
+
+struct Point { let x: int }
+struct Resource { let id: int; drop { print("drop{self.id}") } }
+
+func identity<T>(value: T) -> T { return value }
+func select<T>(first: T, second: T, useFirst: bool = true) -> T {
+    if useFirst { return first }
+    return second
+}
+func firstOr<T>(values: Array<T>, fallback: T) -> T {
+    if values.length() > 0 { return values[0] }
+    return fallback
+}
+func empty<T>() -> Array<T> { return [] }
+func collect<T>(value: T) -> Array<T> { return [value] }
+func paired<T>(value: T) -> (T, Option<T>) { return (value, Option::Some(value)) }
+func descend<T>(value: T, depth: int) -> T {
+    if depth == 0 { return value }
+    return descend(value, depth - 1)
+}
+func moveOwner<T>(take value: T) -> T { return value }
+func unused<T>(value: T) -> T { return value }
+
+func main() {
+    let count: Count = 5
+    let another = identity(6)
+    let point = identity(Point(7))
+    print("{identity(count)}/{another}/{point.x}/{identity(true)}")
+    print("{select(second: 2, first: 1)}/{select(first: 1, second: 2, useFirst: false)}")
+    let emptyInts: Array<int> = empty()
+    print("{emptyInts.length()}/{firstOr([], 9)}/{firstOr(collect(8), 9)}/{descend(11, 3)}")
+    let pair = paired(13)
+    match identity(pair.1) {
+        Option::Some(value) => { print("pair{pair.0}/{value}") },
+        Option::None => { print("unexpected") },
+    }
+    let resource = Resource(12)
+    let moved = moveOwner(take resource)
+    print("resource{moved.id}")
+}
