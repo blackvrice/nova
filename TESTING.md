@@ -21,6 +21,19 @@ cargo +stable build --locked -p nova-cli
 bash tools/tests/stage-c-asan.sh
 ```
 
+### 런타임 할당 실패와 중단
+
+[독립 실행 테스트](crates/nova-cli/tests/runtime_faults.rs)는 [테스트용 할당기](crates/nova-cli/tests/support/fault_probe.rs)를 포함한 자식 프로세스에서 지정한 할당 한 건만 실패시킨다. 실제 시스템 메모리를 소진하지 않는다. 일반 Nova 프로그램에는 테스트용 할당기가 들어가지 않는다.
+
+배열 생성·확장·공유 해제용 복사, 클래스와 Shared 생성, 문자열 버퍼와 소유자 할당, 실수 출력 버퍼를 검사한다. 용량 곱셈 오버플로, 인덱스 범위 오류, 오류 보고 중 재진입도 검사한다. 각 경로를 최적화 수준 0과 2에서 실행한다. 첫 오류는 원인과 파일 번호·바이트 범위를 남긴다. 보고 중 재진입하면 두 번째 메시지를 쓰지 않고 즉시 중단한다.
+
+```powershell
+cargo test --offline -p nova-cli --test runtime_faults
+cargo test --offline -p nova-cli --test native runtime_abort -- --ignored
+```
+
+Windows 네이티브 테스트는 두 함수에 정리할 값이 남은 상태로 범위 오류를 발생시킨다. 실패 뒤의 출력과 각 값의 `drop` 출력은 모두 없어야 한다.
+
 ### 외부 예외와 Result
 
 [C++ 어댑터](tools/tests/fixtures/stage-e/bridge.cpp)는 C로 공개한 `noexcept` 함수 안에서 예외를 잡는다. 성공 시 42를 반환하고, 알려진 오류와 그 밖의 예외는 각각 -7과 -9로 변환한다. 이 숫자는 예제의 계약이다. [Nova 래퍼](tools/tests/fixtures/stage-e/bridge.nova)는 음수 상태를 `Result::Error`로 바꾸고 `try`로 호출자에게 전달한다. 외부 예외가 Nova 호출 스택으로 넘어오면 안 된다.

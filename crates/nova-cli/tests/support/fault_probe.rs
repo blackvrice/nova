@@ -1,0 +1,138 @@
+//! Standalone child process. The production runtime never installs this allocator.
+#[allow(dead_code)]
+#[path = "../../runtime/stage_a.rs"]
+mod runtime;
+
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+#[no_mangle]
+pub extern "C" fn nova_stage_a_entry() {}
+
+struct FailOnce;
+#[global_allocator]
+static ALLOCATOR: FailOnce = FailOnce;
+static COUNTDOWN: AtomicUsize = AtomicUsize::new(0);
+
+fn should_fail() -> bool {
+    let mut remaining = COUNTDOWN.load(Ordering::Relaxed);
+    while remaining > 0 {
+        match COUNTDOWN.compare_exchange_weak(
+            remaining,
+            remaining - 1,
+            Ordering::Relaxed,
+            Ordering::Relaxed,
+        ) {
+            Ok(previous) => return previous == 1,
+            Err(current) => remaining = current,
+        }
+    }
+    false
+}
+
+// No allocation, locking, logging or unwinding inside the allocator.
+unsafe impl GlobalAlloc for FailOnce {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        if should_fail() {
+            std::ptr::null_mut()
+        } else {
+            unsafe { System.alloc(layout) }
+        }
+    }
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        if should_fail() {
+            std::ptr::null_mut()
+        } else {
+            unsafe { System.realloc(ptr, layout, new_size) }
+        }
+    }
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        unsafe { System.dealloc(ptr, layout) }
+    }
+}
+
+struct Sentinel;
+impl Drop for Sentinel {
+    fn drop(&mut self) {
+        eprintln!("unexpected cleanup");
+    }
+}
+
+unsafe extern "C" fn unexpected_callback(_: *mut u8) {
+    eprintln!("unexpected element callback");
+    std::process::exit(85);
+}
+
+struct RecursiveFailure;
+impl std::fmt::Display for RecursiveFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("recursive report")?;
+        runtime::nova_panic(2, 99, 100, 101)
+    }
+}
+
+fn main() {
+    use runtime::*;
+    let case = std::env::args().nth(1).unwrap();
+    let _sentinel = Sentinel;
+    let mut out = std::mem::MaybeUninit::<NovaString>::uninit();
+    let fail_next = || COUNTDOWN.store(1, Ordering::Relaxed);
+    unsafe {
+        match case.as_str() {
+            "array" => {
+                fail_next();
+                std::hint::black_box(nova_array_new(3, 8, 7, 11, 19));
+            }
+            "grow" | "detach" => {
+                let original =
+                    nova_array_new_owned(1, 8, unexpected_callback, unexpected_callback, 0, 0, 0);
+                nova_array_data(original).cast::<u64>().write(42);
+                nova_array_set_initialized(original, 1);
+                let capacity = if case == "detach" {
+                    nova_array_retain(original);
+                    1
+                } else {
+                    2
+                };
+                fail_next();
+                std::hint::black_box(nova_array_prepare_write(
+                    original, 1, 1, capacity, 8, None, None, 7, 11, 19,
+                ));
+            }
+            "overflow" => {
+                std::hint::black_box(nova_array_new(1 << 61, 16, 7, 11, 19));
+            }
+            "class" => {
+                fail_next();
+                std::hint::black_box(nova_class_new(8, 8, unexpected_callback, 7, 11, 19));
+            }
+            "shared" => {
+                let value = 42u64;
+                fail_next();
+                std::hint::black_box(nova_shared_new(
+                    (&value as *const u64).cast(),
+                    8,
+                    8,
+                    Some(unexpected_callback),
+                    7,
+                    11,
+                    19,
+                ));
+            }
+            "string" | "owner" => {
+                COUNTDOWN.store(if case == "owner" { 2 } else { 1 }, Ordering::Relaxed);
+                nova_format_int(out.as_mut_ptr(), -123, 7, 11, 19);
+                std::hint::black_box(out.assume_init());
+            }
+            "float" => {
+                fail_next();
+                nova_format_f64(out.as_mut_ptr(), 1.25f64.to_bits(), 7, 11, 19);
+                std::hint::black_box(out.assume_init());
+            }
+            "recursive" => fatal(RecursiveFailure, 7, 11, 19),
+            "bounds" => nova_panic(5, 7, 11, 19),
+            _ => std::process::exit(86),
+        }
+    }
+    eprintln!("continued after fault");
+}

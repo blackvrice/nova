@@ -20,7 +20,14 @@ struct StringAllocation {
 thread_local! {
     static LIVE_STRINGS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
-fn fatal(reason: &str, file: u32, start: u32, end: u32) -> ! {
+// A second fault must not reenter formatting, allocate, or wait for stderr.
+static REPORTING_FATAL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[cold]
+pub(crate) fn fatal(reason: impl std::fmt::Display, file: u32, start: u32, end: u32) -> ! {
+    if REPORTING_FATAL.swap(true, Ordering::Relaxed) {
+        std::process::abort();
+    }
     let _ = writeln!(
         io::stderr().lock(),
         "Nova panic: {reason} at file#{file}:{start}..{end}"

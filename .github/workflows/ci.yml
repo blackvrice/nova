@@ -11,7 +11,7 @@ jobs:
         with:
           components: rustfmt, clippy
       - run: cargo fmt --check
-      - run: rustfmt --check --edition 2021 crates/nova-cli/runtime/stage_a.rs
+      - run: rustfmt --check --edition 2021 crates/nova-cli/runtime/stage_a.rs crates/nova-cli/tests/support/fault_probe.rs
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
       - run: cargo check --workspace --all-features
@@ -57,5 +57,6 @@ jobs:
           $process = Start-Process -FilePath $installer -ArgumentList @('/S', "/D=$installation") -Wait -PassThru -WindowStyle Hidden
           if ($process.ExitCode -ne 0) { throw 'LLVM installation failed' }
           "NOVA_CLANG=$installation\bin\clang.exe" >> $env:GITHUB_ENV
+      - run: cargo test -p nova-cli --test runtime_faults
       - run: cargo test -p nova-codegen-llvm --test emission -- --ignored --test-threads=1
       - run: cargo test -p nova-cli --test native -- --ignored --test-threads=1

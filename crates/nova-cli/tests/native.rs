@@ -2180,6 +2180,36 @@ fn bool_string_unit_mutation_shadowing_and_previous_strings_are_preserved() {
 
 #[test]
 #[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn runtime_abort_does_not_unwind_live_nova_owners() {
+    let source = r#"
+        struct Guard { drop { print("unexpected cleanup") } }
+        func fail(index: int) {
+            let nested = Guard()
+            let array = [1]
+            print("before")
+            let invalid = array[index]
+            print("unexpected continuation")
+        }
+        func main() { let outer = Guard(); fail(1) }
+    "#;
+    let start = source.find("array[index]").unwrap();
+    let end = start + "array[index]".len();
+    for profile in ["debug", "release"] {
+        let result = program_profile(source, profile);
+        assert!(!result.status.success(), "{result:?}");
+        assert_eq!(result.stdout, b"before\n", "{result:?}");
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            stderr.contains(&format!(
+                "Nova panic: Array index out of bounds at file#0:{start}..{end}"
+            )),
+            "{stderr}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
 fn repeated_checked_failure_aborts_before_following_effects() {
     for profile in ["debug", "release"] {
         for source in [
