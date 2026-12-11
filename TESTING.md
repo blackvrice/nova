@@ -2,6 +2,27 @@
 
 Windows 테스트 명령은 저장소 루트의 PowerShell에서 실행한다. Rust/MSVC와 Native용 LLVM 21.1.8이 필요하다.
 
+## UTF-8 문자열 조회와 연결
+
+```powershell
+nova test examples/utf8.nova
+nova test examples/utf8.nova --profile release
+```
+
+[예제](examples/utf8.nova)는 한글·이모지·결합 문자·NUL을 포함한다.
+네 메서드는 모두 읽기 전용이며 `pure` 함수에서도 쓸 수 있다.
+
+| 호출 | 반환값 | 비용 |
+|---|---|---|
+| `s.byteLength()` | UTF-8 바이트 수 `uint64` | O(1) |
+| `s.isEmpty()` | 빈 문자열 여부 `bool` | O(1) |
+| `s.scalarAt(i)` | 0부터 시작하는 `uint64` 위치의 `Option<char>`, 범위 밖은 `none` | O(바이트 수) |
+| `s.concat(t)` | 두 원본을 유지하고 연결한 소유 문자열 | O(두 문자열의 총 바이트 수) |
+
+`"A한🙂é"`는 11바이트, 유니코드 스칼라 5개다. 마지막 `e`와 결합 악센트 U+0301을 각각 3번과 4번에서 읽는다.
+화면에서 한 글자로 보이는 묶음을 조회하는 기능과 바이트 경계 슬라이스는 아직 제공하지 않는다.
+`s[i]` 형식의 문자열 인덱스도 지원하지 않는다.
+
 ## Linux x64 네이티브 검증
 
 Linux x86_64 GNU 환경에서 Rust, 시스템 링커와 Clang 21.1.8로 빌드한다. `NOVA_CLANG`은 실행 파일 경로나 명령 이름이다.

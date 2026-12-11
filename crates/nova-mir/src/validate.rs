@@ -872,6 +872,28 @@ impl Validator<'_> {
 
     fn rvalue_type(&mut self, body: &Body, value: &Rvalue) -> Option<Type> {
         match value {
+            Rvalue::StringByteLength(op) | Rvalue::StringIsEmpty(op) => {
+                if self.operand_type(body, op) != Some(Type::String) {
+                    self.report(Violation::InvalidType);
+                }
+                Some(if matches!(value, Rvalue::StringIsEmpty(_)) {
+                    Type::Bool
+                } else {
+                    Type::UInt64
+                })
+            }
+            Rvalue::StringScalarAt(op, index, option) => {
+                if self.operand_type(body, op) != Some(Type::String)
+                    || self.operand_type(body, index) != Some(Type::UInt64)
+                    || !self.module.sums.get(option).is_some_and(|key| {
+                        key.family == nova_types::SumFamily::Option && key.arguments == [Type::Char]
+                    })
+                {
+                    self.report(Violation::InvalidType);
+                    return None;
+                }
+                Some(Type::Enum(*option))
+            }
             Rvalue::PointerIsNull(op) => {
                 if !matches!(self.operand_type(body, op), Some(Type::RawPointer { .. })) {
                     self.report(Violation::InvalidType);
@@ -2357,6 +2379,8 @@ impl Validator<'_> {
                     | Rvalue::Upgrade(op, _)
                     | Rvalue::SharedGet(op)
                     | Rvalue::PointerIsNull(op)
+                    | Rvalue::StringByteLength(op)
+                    | Rvalue::StringIsEmpty(op)
                     | Rvalue::ArrayLength(op)
                     | Rvalue::ArrayCapacity(op)
                     | Rvalue::Project(op, _)
@@ -2367,7 +2391,9 @@ impl Validator<'_> {
                     Rvalue::TakePayload(root, _) => {
                         read(self, &state, &Operand::Place(*root), before)
                     }
-                    Rvalue::Binary(_, left, right) | Rvalue::CheckedIndex(left, right) => {
+                    Rvalue::StringScalarAt(left, right, _)
+                    | Rvalue::Binary(_, left, right)
+                    | Rvalue::CheckedIndex(left, right) => {
                         read(self, &state, left, before);
                         read(self, &state, right, before);
                     }

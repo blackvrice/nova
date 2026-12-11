@@ -1,0 +1,14 @@
+bytes=11 empty=false
+empty=true bytes=0
+0=A
+1=한
+2=🙂
+3=e
+4=́
+5=none
+18446744073709551615=none
+0=none
+A한!A한🙂é
+old!
+new
+nul=3

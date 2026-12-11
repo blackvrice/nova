@@ -203,6 +203,9 @@ pub enum Rvalue {
     Upgrade(Operand, nova_types::EnumId),
     SharedGet(Operand),
     PointerIsNull(Operand),
+    StringByteLength(Operand),
+    StringIsEmpty(Operand),
+    StringScalarAt(Operand, Operand, nova_types::EnumId),
     Project(Operand, FieldId),
     /// Whole-root reconstruction through a checked mutable field path.
     Update(Operand, Vec<FieldId>, Operand),

@@ -482,6 +482,43 @@ fn doc_includes_local_modules_but_excludes_dependency_exports() {
 }
 
 #[test]
+fn utf8_string_methods_use_unsigned_indices_and_direct_read_calls() {
+    let root = directory();
+    let file = root.join("string.nova");
+    let path = file.to_str().unwrap();
+    std::fs::write(&file, include_str!("../../../examples/utf8.nova")).unwrap();
+    let ir = run(&["emit-ir", path, "--executable"]);
+    assert!(ir.status.success(), "{ir:?}");
+    let text = String::from_utf8(ir.stdout).unwrap();
+    assert!(text.contains("call i32 @nova_string_scalar_at"));
+    let ok = "pure func f(s:string,n:uint8)->Option<char>{return s.scalarAt(n)}";
+    std::fs::write(&file, ok).unwrap();
+    let checked = run(&["check", path]);
+    assert!(checked.status.success(), "{checked:?}");
+    for (body, code) in [
+        ("s.byteLength(1)", "N2201"),
+        ("s.isEmpty(1)", "N2201"),
+        ("s.scalarAt()", "N2201"),
+        ("s.scalarAt(1, 2)", "N2201"),
+        ("s.scalarAt(false)", "N2101"),
+        ("s.scalarAt(index: 1)", "N1102"),
+        ("s.concat(1)", "N2101"),
+        ("s.concat()", "N2201"),
+        ("s.scalarAt", "N1102"),
+        ("s.length()", "N2001"),
+    ] {
+        std::fs::write(&file, format!("func f(s:string) {{ let result = {body} }}")).unwrap();
+        let output = run(&["check", path]);
+        assert_eq!(output.status.code(), Some(1), "{body}: {output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(code),
+            "{body}: {output:?}"
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn test_preflights_all_fixtures_and_never_executes_bins_as_tests() {
     let root = directory();
     let invoke = |args: &[&str]| {

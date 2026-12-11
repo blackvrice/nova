@@ -1,0 +1,38 @@
+pure func join(a: string, b: string) -> string {
+    return a.concat(b)
+}
+func show(text: string, index: uint64) {
+    match text.scalarAt(index) {
+        Option::Some(value) => {
+            print("{index}={value}")
+        }
+        none => {
+            print("{index}=none")
+        }
+    }
+}
+func replace(change text: string) -> string {
+    text = "new"
+    return "!"
+}
+func main() {
+    let empty = ""
+    let prefix = "A한"
+    let text = join(prefix, "🙂é")
+    print("bytes={text.byteLength()} empty={text.isEmpty()}")
+    print("empty={empty.isEmpty()} bytes={empty.byteLength()}")
+    show(text, 0)
+    show(text, 1)
+    show(text, 2)
+    show(text, 3)
+    show(text, 4)
+    show(text, 5)
+    show(text, 18446744073709551615)
+    show(empty, 0)
+    print(prefix.concat("!").concat(text))
+    var original = "old"
+    print(original.concat(replace(change original)))
+    print(original)
+    let size = "a\0b".byteLength()
+    print("nul={size}")
+}

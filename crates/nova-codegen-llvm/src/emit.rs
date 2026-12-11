@@ -66,6 +66,17 @@ pub fn emit_ir(
         "declare void @nova_string_element_retain(ptr)\n",
         "declare void @nova_string_element_release(ptr)\n",
     ));
+    if mir
+        .bodies
+        .iter()
+        .flat_map(|b| &b.blocks)
+        .flat_map(|b| &b.statements)
+        .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::StringScalarAt(..))))
+    {
+        emitter
+            .output
+            .push_str("declare i32 @nova_string_scalar_at(ptr, i64, i64, i32, i32, i32)\n");
+    }
     if mir.structs.values().any(|shape| shape.class) {
         emitter.output.push_str(concat!(
             "declare ptr @nova_class_new(i64, i64, ptr, i32, i32, i32)\n",
@@ -1899,6 +1910,42 @@ impl Emitter<'_> {
                             statement.source,
                         );
                         Some((Type::Shared(*payload), value))
+                    }
+                    Rvalue::StringByteLength(op) | Rvalue::StringIsEmpty(op) => {
+                        let (_, string) = self.operand(body, op);
+                        let len = self.instruction(format!("extractvalue %String {string}, 1"));
+                        if matches!(rvalue, Rvalue::StringByteLength(_)) {
+                            Some((Type::UInt64, len))
+                        } else {
+                            Some((
+                                Type::Bool,
+                                self.instruction(format!("icmp eq i64 {len}, 0")),
+                            ))
+                        }
+                    }
+                    Rvalue::StringScalarAt(op, index, option) => {
+                        let (_, string) = self.operand(body, op);
+                        let (_, index) = self.operand(body, index);
+                        let ptr = self.instruction(format!("extractvalue %String {string}, 0"));
+                        let len = self.instruction(format!("extractvalue %String {string}, 1"));
+                        let scalar = self.instruction(format!("call i32 @nova_string_scalar_at(ptr {ptr}, i64 {len}, i64 {index}, {})", Self::location(statement.source)));
+                        let found = self.instruction(format!("icmp ne i32 {scalar}, -1"));
+                        let value =
+                            self.instruction(format!("select i1 {found}, i32 {scalar}, i32 0"));
+                        let variant = |index| nova_types::VariantId {
+                            enumeration: *option,
+                            index,
+                        };
+                        let some = self.enum_value(variant(0), vec![(Type::Char, value)]);
+                        let none = self.enum_value(variant(1), vec![]);
+                        let result = Type::Enum(*option);
+                        let llvm = ty(result);
+                        Some((
+                            result,
+                            self.instruction(format!(
+                                "select i1 {found}, {llvm} {some}, {llvm} {none}"
+                            )),
+                        ))
                     }
                     Rvalue::PointerIsNull(op) => {
                         let (_, value) = self.operand(body, op);

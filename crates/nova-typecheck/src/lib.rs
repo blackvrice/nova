@@ -17,6 +17,8 @@ mod foreign;
 pub use foreign::{ForeignCallback, ForeignFunction};
 mod shared;
 pub use shared::SharedMethod;
+mod strings;
+pub use strings::StringMethod;
 mod sums;
 pub use arguments::{NamedCall, NamedConstructor};
 pub use enums::MatchPattern;
@@ -69,6 +71,7 @@ pub struct DestructuringBinding {
 pub struct Checked {
     pub array_methods: Vec<Option<ArrayMethod>>,
     pub shared_methods: Vec<Option<SharedMethod>>,
+    pub string_methods: std::collections::BTreeMap<HirId, StringMethod>,
     pub foreign_calls: std::collections::BTreeMap<HirId, ForeignFunction>,
     pub foreign_exports: std::collections::BTreeMap<HirId, String>,
     pub pointer_null_tests: std::collections::BTreeSet<HirId>,
@@ -452,6 +455,7 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
     let result = Checked {
         array_methods: vec![None; size],
         shared_methods: vec![None; size],
+        string_methods: Default::default(),
         foreign_calls: Default::default(),
         foreign_exports: Default::default(),
         pointer_null_tests: Default::default(),
@@ -1302,14 +1306,21 @@ impl Checker<'_> {
                 }
                 Work::MethodArguments(id, cx) => {
                     let node = &self.module.nodes()[id.0];
-                    if let Some(method) = self.result.array_methods[node.children[0].0] {
-                        let receiver = self.module.nodes()[node.children[0].0].children[0];
-                        let expected = match method {
-                            ArrayMethod::Push => {
+                    let head = node.children[0];
+                    let array = self.result.array_methods[head.0];
+                    let string = self.result.string_methods.get(&head).copied();
+                    if array.is_some() || string.is_some() {
+                        let receiver = self.module.nodes()[head.0].children[0];
+                        let expected = match array {
+                            Some(ArrayMethod::Push) => {
                                 self.array_element(Some(self.result.type_table[receiver.0]))
                             }
-                            ArrayMethod::Reserve => Some(self.result.types.intern(Type::UInt64)),
-                            _ => None,
+                            Some(ArrayMethod::Reserve) => {
+                                Some(self.result.types.intern(Type::UInt64))
+                            }
+                            _ => string
+                                .and_then(StringMethod::argument)
+                                .map(|ty| self.result.types.intern(ty)),
                         };
                         for (index, &child) in node.children[1..].iter().enumerate().rev() {
                             pending.push(Work::Enter(
@@ -2187,6 +2198,9 @@ impl Checker<'_> {
             }
             HirKind::Call if self.result.foreign_calls.contains_key(&id) => {
                 self.set(id, self.result.foreign_calls[&id].result);
+            }
+            HirKind::Call if self.result.string_methods.contains_key(&node.children[0]) => {
+                self.finish_string_call(id);
             }
             HirKind::Call if self.result.shared_methods[node.children[0].0].is_some() => {
                 self.finish_shared_call(id);

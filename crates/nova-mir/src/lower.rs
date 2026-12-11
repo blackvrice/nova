@@ -1,7 +1,7 @@
 use crate::*;
 use nova_hir::{HirKind, Module as HirModule, PassingMode};
 use nova_resolve::{DefId, DefinitionKind, Resolution, Resolved};
-use nova_typecheck::{ArrayMethod, Checked, ConstEvaluation, SharedMethod};
+use nova_typecheck::{ArrayMethod, Checked, ConstEvaluation, SharedMethod, StringMethod};
 use std::collections::BTreeMap;
 use std::fmt;
 
@@ -1999,6 +1999,18 @@ impl Builder<'_> {
                                 }
                                 continue;
                             }
+                            if self.checked.string_methods.contains_key(&node.children[0]) {
+                                work.extend(
+                                    node.children[1..]
+                                        .iter()
+                                        .rev()
+                                        .copied()
+                                        .map(Work::Expression),
+                                );
+                                let recv = self.hir.nodes()[node.children[0].0].children[0];
+                                work.push(Work::Expression(recv));
+                                continue;
+                            }
                             if self.checked.pointer_null_tests.contains(&node.children[0]) {
                                 let recv = self.hir.nodes()[node.children[0].0].children[0];
                                 work.push(Work::Expression(recv));
@@ -2420,6 +2432,32 @@ impl Builder<'_> {
                         {
                             let recv = self.hir.nodes()[node.children[0].0].children[0];
                             Rvalue::PointerIsNull(self.value(recv)?)
+                        }
+                        HirKind::Call
+                            if self.checked.string_methods.contains_key(&node.children[0]) =>
+                        {
+                            let head = node.children[0];
+                            let receiver = self.value(self.hir.nodes()[head.0].children[0])?;
+                            match self.checked.string_methods[&head] {
+                                StringMethod::ByteLength => Rvalue::StringByteLength(receiver),
+                                StringMethod::IsEmpty => Rvalue::StringIsEmpty(receiver),
+                                StringMethod::Concat => Rvalue::Interpolate(vec![
+                                    receiver,
+                                    self.value(node.children[1])?,
+                                ]),
+                                StringMethod::ScalarAt => {
+                                    let Some(Type::Enum(option)) =
+                                        self.checked.types.get(self.checked.type_table[id.0])
+                                    else {
+                                        return Err(LoweringError::InvalidAnalysis);
+                                    };
+                                    Rvalue::StringScalarAt(
+                                        receiver,
+                                        self.value(node.children[1])?,
+                                        option,
+                                    )
+                                }
+                            }
                         }
                         HirKind::Call if self.checked.foreign_calls.contains_key(&id) => {
                             let callbacks = &self.checked.foreign_calls[&id].callbacks;

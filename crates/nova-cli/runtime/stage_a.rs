@@ -902,6 +902,39 @@ pub unsafe extern "C" fn nova_string_element_retain(slot: *mut u8) {
 pub unsafe extern "C" fn nova_string_element_release(slot: *mut u8) {
     unsafe { nova_string_release((*slot.cast::<NovaString>()).owner.cast()) };
 }
+/// Return a Unicode scalar, or u32::MAX for an out-of-range index.
+///
+/// # Safety
+/// The caller keeps the immutable string buffer live for this call.
+#[no_mangle]
+pub unsafe extern "C" fn nova_string_scalar_at(
+    ptr: *const u8,
+    len: u64,
+    index: u64,
+    file: u32,
+    start: u32,
+    end: u32,
+) -> u32 {
+    if index >= len {
+        return u32::MAX;
+    }
+    let data = unsafe {
+        bytes(
+            NovaString {
+                ptr,
+                len,
+                owner: std::ptr::null_mut(),
+            },
+            file,
+            start,
+            end,
+        )
+    };
+    let text = std::str::from_utf8(data)
+        .unwrap_or_else(|_| fatal("invalid UTF-8 string", file, start, end));
+    text.chars().nth(index as usize).map_or(u32::MAX, u32::from)
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn nova_print(ptr: *const u8, len: u64, file: u32, start: u32, end: u32) {
     let value = unsafe {

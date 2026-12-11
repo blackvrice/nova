@@ -579,6 +579,10 @@ impl Checker<'_> {
             }
             return;
         }
+        if ty == Type::String {
+            self.string_projection(id, name, span, direct);
+            return;
+        }
         if ty.shared_payload().is_some() {
             self.shared_projection(id, name, span, direct, ty);
             return;

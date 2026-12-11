@@ -1752,6 +1752,15 @@ fn foreign_c_imports_link_and_run_in_both_profiles() {
     );
 }
 
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn utf8_methods_read_scalars_without_consuming_string_owners() {
+    check_stage_d_profiles(
+        include_str!("../../../examples/utf8.nova"),
+        include_bytes!("../../../examples/utf8.stdout.txt"),
+    );
+}
+
 fn check_stage_d_profiles(source: &str, expected: &[u8]) {
     for profile in ["debug", "release"] {
         let result = program_profile(source, profile);
