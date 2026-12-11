@@ -3,6 +3,51 @@ use nova_types::{
     Type,
 };
 #[test]
+fn class_fields_use_pointer_layout_even_before_object_layout_is_known() {
+    use nova_types::{
+        contains_handle, has_user_drop, is_copy_value, needs_drop, requires_move, ThreadSafety,
+        TypeInterner,
+    };
+    let mut registry = StructRegistry::new();
+    let id = StructId(0);
+    let handle = Type::Struct(id);
+    let field = |ty| StructField {
+        name: "value".into(),
+        ty,
+        mutable: false,
+    };
+    registry.insert(
+        id,
+        StructShape {
+            name: "Node".into(),
+            fields: vec![field(handle), field(Type::Int64)],
+            class: true,
+            user_drop: false,
+            layout: None,
+        },
+    );
+    let object = registry[&id].compute_layout(&registry).unwrap();
+    assert_eq!((object.size, object.align), (16, 8));
+    registry.get_mut(&id).unwrap().layout = Some(object);
+    let outer = struct_layout(&[field(handle)], &registry).unwrap();
+    assert_eq!((outer.size, outer.align), (8, 8));
+    assert!(needs_drop(handle, &registry));
+    assert!(!is_copy_value(handle, &registry));
+    assert!(requires_move(handle, &registry, |_| None));
+    assert!(contains_handle(handle, &registry, |_| None));
+    assert!(!has_user_drop(handle, &registry, |_| None));
+    let mut types = TypeInterner::default();
+    let ty = types.intern(handle);
+    assert_eq!(
+        types.thread_safety(ty, &registry),
+        Some(ThreadSafety {
+            sendable: false,
+            shareable: false
+        })
+    );
+}
+
+#[test]
 fn shared_and_weak_are_move_handles_with_payload_thread_requirements() {
     use nova_types::{is_copy_value, needs_drop, ThreadSafety, TypeInterner};
     let mut types = TypeInterner::default();
@@ -10,6 +55,7 @@ fn shared_and_weak_are_move_handles_with_payload_thread_requirements() {
     let mut guarded = StructShape {
         name: "Guard".into(),
         fields: vec![],
+        class: false,
         user_drop: true,
         layout: None,
     };
@@ -60,6 +106,7 @@ fn shared_and_weak_are_move_handles_with_payload_thread_requirements() {
             name: "Mixed".into(),
             layout: Some(struct_layout(&fields, &registry).unwrap()),
             fields,
+            class: false,
             user_drop: false,
         };
         registry.insert(StructId(1), shape);
@@ -83,6 +130,7 @@ fn malformed_child_layout_is_rejected_without_arithmetic_panics() {
             StructShape {
                 name: "bad".into(),
                 fields: vec![],
+                class: false,
                 user_drop: false,
                 layout: Some(StructLayout {
                     size,

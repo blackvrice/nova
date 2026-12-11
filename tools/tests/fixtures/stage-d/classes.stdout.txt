@@ -1,0 +1,15 @@
+indexed12
+pop11
+counter11
+counter12
+before3
+after7
+counter7
+consumed7
+pair8/9
+chain
+link2
+link1
+container
+counter9
+counter8

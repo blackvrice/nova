@@ -77,7 +77,8 @@ pub(crate) fn evaluate(
                 code: 3201,
                 node: id,
                 nodes,
-                message: "values with a user-defined drop block are not constant values",
+                message:
+                    "handles and values with a user-defined drop block are not constant values",
             });
         }
         let allowed = match node.kind {

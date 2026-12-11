@@ -163,7 +163,12 @@ impl Checker<'_> {
                             self.report(4103, p.span, "cannot bind an owned field in a product pattern; move the whole owner instead", annotation);
                             valid = false;
                         } else if !owns_value {
-                            self.report(4103, p.span, "use take on the whole owner before binding a value with a drop block", Some(self.module.nodes()[scrutinee.0].span));
+                            self.report(
+                                4103,
+                                p.span,
+                                "use take on the whole owner before binding an owned payload",
+                                Some(self.module.nodes()[scrutinee.0].span),
+                            );
                             valid = false;
                         }
                     } else if self.needs_drop(expected) {
@@ -1747,6 +1752,7 @@ mod specialization_tests {
             tuple,
             nova_types::StructShape {
                 name: "tuple".into(),
+                class: false,
                 user_drop: false,
                 fields: (0..1024)
                     .map(|i| nova_types::StructField {

@@ -224,6 +224,7 @@ impl Checker<'_> {
                 name,
                 fields,
                 layout,
+                class: false,
                 user_drop: false,
             },
         );

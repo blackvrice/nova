@@ -2032,6 +2032,83 @@ fn lambda_scopes_capture_identity_modes_and_escape_diagnostics() {
 }
 
 #[test]
+fn class_handles_preserve_ownership_and_exclusive_receivers() {
+    let root = directory();
+    let main = root.join("main.nova");
+    let invoke = |source: &str| {
+        std::fs::write(&main, source).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("mir")
+            .arg(&main)
+            .arg("--source-root")
+            .arg(&root)
+            .args(["--diagnostic-format", "json"])
+            .output()
+            .unwrap()
+    };
+    std::fs::write(
+        root.join("lib.nova"),
+        "public class A { public let n:int; public func read(self)->int{return self.n} }",
+    )
+    .unwrap();
+    for source in [
+        include_str!("../../../tools/tests/fixtures/stage-d/classes.nova"),
+        "use lib::A;func f(){let a=A(5);let b=a;let n=b.read()}",
+        "class A{let x:int}func f(){let b=A(1);let g=lambda[take b]()=>b.x;let n=g()}",
+        "class Node{let children:Array<Node>}func f(){let a=Node([])}",
+        "class A{let next:B?} class B{let next:A?} func f(){let b=B(none);let a=A(Option::Some(take b))}",
+    ] {
+        let result = invoke(source);
+        assert!(result.status.success(),"{source}: {result:?}");
+    }
+    for (source, expected) in [
+        (
+            "class A{let x:int}func f(){let a=A(1);let b=a;let y=a.x}",
+            "N4101",
+        ),
+        (
+            "class A{let x:int}func f(){let a=A(1);let b=(a,a)}",
+            "N4101",
+        ),
+        (
+            "class A{let x:int}func f(){let b=A(1);let d=Shared::new(take b);let y=b.x}",
+            "N4101",
+        ),
+        ("class A{let x:int}func f(a:A){let b=a}", "N4201"),
+        ("class A{let x:int;drop{let b=take self}}", "N4201"),
+        ("class A{let x:int;drop{self=A(1)}}", "N4201"),
+        (
+            "class A{let x:int}func g(a:A,change b:A){}func f(){var a=A(1);g(a,change a)}",
+            "N4201",
+        ),
+        ("class A{let x:int}func f(a:A)->A{return a}", "N4202"),
+        ("class A{var x:int;func f(self){self.x=3}}", "N3004"),
+        (
+            "class A{var x:int;func f(change self){self.x=3}}func f(){let a=A(1);a.f()}",
+            "N3004",
+        ),
+        ("class A{let x:int}func f(){const a=A(1)}", "N3201"),
+        ("class A{let x:int}func f(){let a=A(1);let x=a==a}", "N2101"),
+        (
+            "class A{let x:int}func f(){let a=A(1);let b=[a];let c=b.clone()}",
+            "N1102",
+        ),
+        (
+            "class A{let x:int;drop{print(\"d\")}}pure func f(){let b=A(1)}",
+            "N3301",
+        ),
+        ("struct A{let a:A}", "N2101"),
+    ] {
+        let result = invoke(source);
+        assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains(expected),
+            "{source}: {result:?}"
+        );
+    }
+}
+
+#[test]
 fn shared_handles_require_explicit_clones_and_reject_borrowed_payloads() {
     let root = directory();
     let main = root.join("main.nova");

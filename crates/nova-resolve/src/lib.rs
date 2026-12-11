@@ -190,7 +190,9 @@ pub fn resolve(module: &Module) -> Resolved {
                 name_span,
                 item,
             );
-        } else if let HirKind::Struct { name, name_span }
+        } else if let HirKind::Struct {
+            name, name_span, ..
+        }
         | HirKind::Interface {
             name, name_span, ..
         }

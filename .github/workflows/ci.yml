@@ -37,6 +37,7 @@ jobs:
           tools/tests/fixtures/stage-d/pure.nova
           tools/tests/fixtures/stage-d/lambdas.nova
           tools/tests/fixtures/stage-d/shared.nova
+          tools/tests/fixtures/stage-d/classes.nova
         env:
           NOVA_ASAN_CLANG: clang-18
 

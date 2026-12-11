@@ -44,6 +44,26 @@ fn body_named<'a>(module: &'a Module, name: &str) -> &'a Body {
 }
 
 #[test]
+fn class_fields_require_indirection_and_cannot_be_forged_as_inline_values() {
+    let mut module = pass("class Counter{var n:int}func f(){var c=Counter(1);c.n=2}");
+    let mut changed = false;
+    for block in &mut module.bodies[0].blocks {
+        for statement in &mut block.statements {
+            let StatementKind::Assign(_, value) = &mut statement.kind;
+            if let Rvalue::UpdatePlace(root, steps, replacement) = value {
+                let PlaceProjection::Field(field, _) = steps[0] else {
+                    panic!("field")
+                };
+                *value = Rvalue::Update(Operand::Place(*root), vec![field], replacement.clone());
+                changed = true;
+            }
+        }
+    }
+    assert!(changed);
+    assert!(!validate(&module).is_empty());
+}
+
+#[test]
 fn p09_float_mir_conversions_preserve_raw_width_and_reject_illegal_values() {
     let source="func f(a:float,b:float,i:int16,u:uint32)->double{let c:double=a+b;let d:float=a+i;let e:double=b+u;return c+d+e}";
     let module = pass(source);

@@ -77,6 +77,110 @@ struct ArrayAllocation {
 
 type ElementOperation = unsafe extern "C" fn(*mut u8);
 
+// A class has one language-level owner. Compiler-generated read snapshots can
+// keep its address valid until the end of evaluation, on the same thread.
+// The object follows the header, so the handle points directly at field storage.
+#[repr(C, align(8))]
+struct ClassHeader {
+    references: std::cell::Cell<usize>,
+    layout: std::alloc::Layout,
+    finalize: ElementOperation,
+    source: (u32, u32, u32),
+}
+
+#[cfg(test)]
+thread_local! {
+    static LIVE_CLASSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// # Safety
+/// The caller must initialize the returned storage before any read or release.
+/// The finalizer destroys the fields in place and may not unwind or escape self.
+#[no_mangle]
+pub unsafe extern "C" fn nova_class_new(
+    size: u64,
+    alignment: u64,
+    finalize: ElementOperation,
+    file: u32,
+    start: u32,
+    end: u32,
+) -> *mut u8 {
+    use std::alloc::Layout;
+    let header = Layout::new::<ClassHeader>();
+    let layout = usize::try_from(size)
+        .ok()
+        .zip(usize::try_from(alignment).ok())
+        .filter(|&(_, align)| align <= header.align())
+        .and_then(|(size, align)| Layout::from_size_align(size.max(1), align).ok())
+        .and_then(|object| header.extend(object).ok());
+    let Some((layout, offset)) = layout else {
+        fatal("invalid class allocation layout", file, start, end)
+    };
+    debug_assert_eq!(offset, header.size());
+    let base = unsafe { std::alloc::alloc(layout) };
+    if base.is_null() {
+        fatal("class allocation failed", file, start, end);
+    }
+    unsafe {
+        base.cast::<ClassHeader>().write(ClassHeader {
+            references: std::cell::Cell::new(1),
+            layout,
+            finalize,
+            source: (file, start, end),
+        });
+    }
+    #[cfg(test)]
+    LIVE_CLASSES.set(LIVE_CLASSES.get() + 1);
+    unsafe { base.add(offset) }
+}
+
+/// # Safety
+/// The handle is null or references a live class object on this thread.
+#[no_mangle]
+pub unsafe extern "C" fn nova_class_retain(handle: *mut u8) {
+    if handle.is_null() {
+        return;
+    }
+    let header = unsafe { &*handle.cast::<ClassHeader>().sub(1) };
+    let Some(next) = header.references.get().checked_add(1) else {
+        let (file, start, end) = header.source;
+        fatal("class snapshot count overflow", file, start, end);
+    };
+    header.references.set(next);
+}
+
+/// # Safety
+/// A non-null handle transfers one live owner or temporary read reference.
+#[no_mangle]
+pub unsafe extern "C" fn nova_class_release(handle: *mut u8) {
+    if handle.is_null() {
+        return;
+    }
+    let base = unsafe { handle.cast::<ClassHeader>().sub(1) };
+    let header = unsafe { &*base };
+    let count = header.references.get();
+    if count > 1 {
+        header.references.set(count - 1);
+        return;
+    }
+    // Keep the final reference across reads of self during the destructor.
+    let (file, start, end) = header.source;
+    nova_drop_enter(file, start, end);
+    unsafe { (header.finalize)(handle) };
+    nova_drop_exit();
+    if header.references.get() != 1 {
+        fatal("class reference escaped finalization", file, start, end);
+    }
+    let layout = header.layout;
+    unsafe { std::alloc::dealloc(base.cast(), layout) };
+    #[cfg(test)]
+    LIVE_CLASSES.set(LIVE_CLASSES.get() - 1);
+}
+
+#[cfg(test)]
+#[path = "class_tests.rs"]
+mod class_tests;
+
 // One implicit weak reference keeps the control block allocated until the
 // final strong release has finished running user code. Strong zero is terminal.
 // Publication of handles and synchronization of payload data are the caller's

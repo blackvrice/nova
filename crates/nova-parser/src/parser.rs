@@ -67,7 +67,10 @@ impl<'a> Parser<'a> {
                 items.push(self.visible());
             } else if self.at_function() {
                 items.push(self.function());
-            } else if self.kind() == TokenKind::Keyword(Keyword::Struct) {
+            } else if matches!(
+                self.kind(),
+                TokenKind::Keyword(Keyword::Struct | Keyword::Class)
+            ) {
                 items.push(self.structure());
             } else if self.kind() == TokenKind::Keyword(Keyword::Interface) {
                 items.push(self.interface());
@@ -148,7 +151,7 @@ impl<'a> Parser<'a> {
         let child = match self.kind() {
             TokenKind::Keyword(Keyword::Func | Keyword::Pure) => self.function(),
             TokenKind::Keyword(Keyword::Const) => self.global_constant(),
-            TokenKind::Keyword(Keyword::Struct) => self.structure(),
+            TokenKind::Keyword(Keyword::Struct | Keyword::Class) => self.structure(),
             TokenKind::Keyword(Keyword::Interface) => self.interface(),
             TokenKind::Keyword(Keyword::Enum) => self.enum_declaration(),
             TokenKind::Keyword(Keyword::Type) => self.type_alias(),
@@ -220,7 +223,9 @@ impl<'a> Parser<'a> {
             self.kind(),
             TokenKind::RightBrace
                 | TokenKind::Eof
-                | TokenKind::Keyword(Keyword::Func | Keyword::Enum | Keyword::Struct)
+                | TokenKind::Keyword(
+                    Keyword::Func | Keyword::Enum | Keyword::Struct | Keyword::Class
+                )
         ) {
             if self.at_end() {
                 self.bump();
@@ -780,6 +785,7 @@ impl<'a> Parser<'a> {
     }
 
     fn structure(&mut self) -> AstNodeId {
+        let class = self.kind() == TokenKind::Keyword(Keyword::Class);
         let start = self.bump().span.start();
         let name = self.expect(TokenKind::Identifier).span;
         let mut fields = Vec::new();
@@ -802,7 +808,9 @@ impl<'a> Parser<'a> {
         while !matches!(self.kind(), TokenKind::RightBrace | TokenKind::Eof) {
             if matches!(
                 self.kind(),
-                TokenKind::Keyword(Keyword::Struct | Keyword::Use | Keyword::Const)
+                TokenKind::Keyword(
+                    Keyword::Struct | Keyword::Class | Keyword::Use | Keyword::Const
+                )
             ) {
                 self.report(
                     1102,
@@ -916,6 +924,7 @@ impl<'a> Parser<'a> {
         self.close(TokenKind::RightBrace);
         self.node(
             NodeKind::Struct {
+                class,
                 name,
                 type_parameters,
                 angles,
@@ -1125,6 +1134,7 @@ impl<'a> Parser<'a> {
                 | TokenKind::Keyword(
                     Keyword::Func
                         | Keyword::Struct
+                        | Keyword::Class
                         | Keyword::Enum
                         | Keyword::Type
                         | Keyword::Const

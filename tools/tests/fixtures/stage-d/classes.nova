@@ -1,0 +1,70 @@
+interface Readable {
+    func read(self) -> int
+}
+
+class Counter implements Readable {
+    var n: int
+
+    init(start: int) { self.n = start }
+    func read(self) -> int { return self.n }
+    func add(change self, amount: int) { self.n = self.n + amount }
+    func finish(take self) -> int { return self.n }
+    drop { print("counter{self.read()}") }
+}
+
+func inspect<T>(value: T) -> int where T implements Readable {
+    return value.read()
+}
+
+func move(take counter: Counter) -> Counter {
+    return take counter
+}
+
+class Container<T> {
+    let left: T
+    let right: T
+    drop { print("container") }
+}
+
+class Link {
+    let value: int
+    let next: Link?
+    drop { print("link{self.value}") }
+}
+
+func chain() {
+    let first = Link(1, none)
+    let second = Link(2, Option::Some(take first))
+    let sharedLink = Shared::new(take second)
+    let copy = sharedLink.clone()
+    print("chain")
+}
+
+class Empty {}
+
+func stored() {
+    let empty = Empty()
+    var items = [Counter(10), Counter(11)]
+    items[0].n = 12
+    print("indexed{items[0].read()}")
+    let last = items.pop()
+    match take last {
+        Option::Some(value) => { print("pop{value.read()}") },
+        Option::None => { print("unexpected") },
+    }
+}
+
+func main() {
+    stored()
+    var counter = Counter(1)
+    counter.add(2)
+    print("before{inspect(counter)}")
+    var other = move(take counter)
+    other.add(4)
+    print("after{other.read()}")
+    let last = other.finish()
+    print("consumed{last}")
+    let pair = Container(Counter(8), Counter(9))
+    print("pair{pair.left.read()}/{pair.right.read()}")
+    chain()
+}

@@ -104,6 +104,7 @@ mod tests {
             StructShape {
                 name: shape.name,
                 fields,
+                class: false,
                 user_drop: false,
                 layout: Some(layout),
             },
@@ -121,6 +122,7 @@ mod tests {
             StructShape {
                 name: "cached".into(),
                 fields: vec![],
+                class: false,
                 user_drop: false,
                 layout: Some(StructLayout {
                     size: 1_048_568,

@@ -237,6 +237,8 @@ pub fn lower(
             array_elements.insert(element, element_type);
         }
     }
+    let has_handles =
+        !shared_payloads.is_empty() || checked.structs.values().any(|shape| shape.class);
     let mut result = Module {
         entry: sources[hir.root().0],
         array_source,
@@ -547,7 +549,7 @@ pub fn lower(
             current: None,
             loops: vec![],
             scoped_owners: vec![],
-            has_handles: result.has_handles(),
+            has_handles,
             match_falls: Default::default(),
             tries: vec![],
             named_snapshots: BTreeMap::new(),

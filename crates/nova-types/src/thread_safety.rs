@@ -30,8 +30,8 @@ impl TypeInterner {
                 let shape = aggregates.get(&id)?;
                 shape.layout.as_ref()?;
                 // A user destructor has no thread-affinity analysis. A read borrow cannot run it.
-                safety.sendable &= !shape.user_drop;
-                safety.shareable &= !through_handle || !shape.user_drop;
+                safety.sendable &= !shape.user_drop && !shape.class;
+                safety.shareable &= !shape.class && (!through_handle || !shape.user_drop);
                 pending.extend(shape.fields.iter().map(|field| (field.ty, through_handle)));
                 continue;
             }

@@ -33,7 +33,14 @@ pub fn emit_ir(
         "declare void @nova_string_element_retain(ptr)\n",
         "declare void @nova_string_element_release(ptr)\n",
     ));
-    if mir.has_handles() {
+    if mir.structs.values().any(|shape| shape.class) {
+        emitter.output.push_str(concat!(
+            "declare ptr @nova_class_new(i64, i64, ptr, i32, i32, i32)\n",
+            "declare void @nova_class_retain(ptr)\n",
+            "declare void @nova_class_release(ptr)\n",
+        ));
+    }
+    if mir.has_shared_handles() {
         emitter.output.push_str(concat!(
             "declare ptr @nova_shared_new(ptr, i64, i64, ptr, i32, i32, i32)\n",
             "declare ptr @nova_shared_data(ptr)\n",
@@ -117,14 +124,22 @@ pub fn emit_ir(
             .fields
             .iter()
             .map(|f| ty(f.ty))
-            .chain(shape.user_drop.then_some("i1".into()))
+            .chain((shape.user_drop && !shape.class).then_some("i1".into()))
             .collect::<Vec<_>>()
             .join(", ");
-        let _ = writeln!(
-            emitter.output,
-            "%nova_struct_{} = type {{ {fields} }}",
-            id.0
-        );
+        if shape.class {
+            let _ = writeln!(
+                emitter.output,
+                "%nova_struct_{} = type {{ ptr }}\n%nova_object_{} = type {{ {fields} }}",
+                id.0, id.0
+            );
+        } else {
+            let _ = writeln!(
+                emitter.output,
+                "%nova_struct_{} = type {{ {fields} }}",
+                id.0
+            );
+        }
     }
     let expanded = mir.callees.iter().flat_map(|c| c.parameters.iter().copied().chain([c.return_type]))
         .chain(mir.bodies.iter().flat_map(|b| b.locals.iter().map(|l| l.ty)))
@@ -311,7 +326,85 @@ impl Emitter<'_> {
         self.line(format!("call void {callback}(ptr {pointer})"));
     }
 
+    fn class_functions(&mut self, id: nova_types::StructId) {
+        let type_ = Type::Struct(id);
+        let llvm = ty(type_);
+        for operation in ["retain", "release"] {
+            let name = self.owner_function(type_, operation);
+            let _ = writeln!(
+                self.output,
+                "define internal void {name}(ptr %slot) {{\nentry:"
+            );
+            self.line("%object = load ptr, ptr %slot");
+            self.line(format!("call void @nova_class_{operation}(ptr %object)"));
+            self.line("ret void");
+            self.output.push_str("}\n");
+        }
+        let _ = writeln!(
+            self.output,
+            "define internal void @nova_class_finalize_{}(ptr %object) {{\nentry:",
+            id.0
+        );
+        if let Some(destructor) = self.mir.destructor(id) {
+            self.line(format!("%self = alloca {llvm}"));
+            self.line("store ptr %object, ptr %self");
+            self.line(format!(
+                "call fastcc void @nova_fn_{}(ptr %self)",
+                destructor.0
+            ));
+        }
+        for (index, field) in self.mir.structs[&id].fields.iter().enumerate().rev() {
+            if self.mir.needs_drop(field.ty) {
+                let slot = self.instruction(format!(
+                    "getelementptr %nova_object_{}, ptr %object, i32 0, i32 {index}",
+                    id.0
+                ));
+                self.adjust_owner_at(field.ty, &slot, "release");
+            }
+        }
+        self.line("ret void");
+        self.output.push_str("}\n");
+    }
+
+    fn class_value(
+        &mut self,
+        body: &Body,
+        id: nova_types::StructId,
+        fields: &[Operand],
+        source: SourceInfo,
+    ) -> String {
+        let object = format!("%nova_object_{}", id.0);
+        let size = format!("ptrtoint (ptr getelementptr ({object}, ptr null, i64 1) to i64)");
+        let align = format!(
+            "ptrtoint (ptr getelementptr ({{ i8, {object} }}, ptr null, i32 0, i32 1) to i64)"
+        );
+        let address = self.instruction(format!(
+            "call ptr @nova_class_new(i64 {size}, i64 {align}, ptr @nova_class_finalize_{}, {})",
+            id.0,
+            Self::location(source)
+        ));
+        for (index, field) in fields.iter().enumerate() {
+            let (t, value) = self.operand(body, field);
+            let slot = self.instruction(format!(
+                "getelementptr {object}, ptr {address}, i32 0, i32 {index}"
+            ));
+            self.line(format!("store {} {value}, ptr {slot}", ty(t)));
+            if self.mir.needs_drop(t) {
+                self.clear_owner(t, field);
+            }
+        }
+        self.instruction(format!(
+            "insertvalue {} zeroinitializer, ptr {address}, 0",
+            ty(Type::Struct(id))
+        ))
+    }
+
     fn owner_functions(&mut self, type_: Type) {
+        if let Type::Struct(id) = type_ {
+            if self.mir.structs[&id].class {
+                return self.class_functions(id);
+            }
+        }
         let llvm = ty(type_);
         let drop_operations = if self.mir.has_user_drop(type_) {
             &["borrow", "finalize"][..]
@@ -544,6 +637,10 @@ impl Emitter<'_> {
                 let scratch = format!("%enum.tmp.{}", id.0);
                 self.line(format!("store {} {value}, ptr {scratch}", ty(type_)));
                 self.adjust_owner_at(type_, &scratch, "retain");
+            }
+            Type::Struct(id) if self.mir.structs[&id].class => {
+                let address = self.instruction(format!("extractvalue {} {value}, 0", ty(type_)));
+                self.line(format!("call void @nova_class_retain(ptr {address})"));
             }
             Type::Struct(id) | Type::Tuple(id) => {
                 for (index, field) in self.mir.structs[&id].fields.iter().enumerate().rev() {
@@ -790,7 +887,12 @@ impl Emitter<'_> {
         for step in path {
             let (index, source) = match step {
                 PlaceProjection::Field(field, _) => {
-                    let llvm = ty(current_type);
+                    let llvm = if self.mir.structs[&field.structure].class {
+                        pointer = self.instruction(format!("load ptr, ptr {pointer}"));
+                        format!("%nova_object_{}", field.structure.0)
+                    } else {
+                        ty(current_type)
+                    };
                     pointer = self.instruction(format!(
                         "getelementptr {llvm}, ptr {pointer}, i32 0, i32 {}",
                         field.index
@@ -1424,6 +1526,10 @@ impl Emitter<'_> {
                         self.take_payload(*root, path, *destination, body.locals[destination.0].ty);
                         None
                     }
+                    Rvalue::Aggregate(id, fields) if self.mir.structs[id].class => Some((
+                        Type::Struct(*id),
+                        self.class_value(body, *id, fields, statement.source),
+                    )),
                     Rvalue::Aggregate(id, fields) => {
                         let mut v = String::from("zeroinitializer");
                         for (index, field) in fields.iter().enumerate() {
@@ -1445,6 +1551,19 @@ impl Emitter<'_> {
                             ));
                         }
                         Some((self.mir.aggregate_type(*id), v))
+                    }
+                    Rvalue::Project(receiver, field)
+                        if self.mir.structs[&field.structure].class =>
+                    {
+                        let (t, handle) = self.operand(body, receiver);
+                        let object =
+                            self.instruction(format!("extractvalue {} {handle}, 0", ty(t)));
+                        let slot = self.instruction(format!(
+                            "getelementptr %nova_object_{}, ptr {object}, i32 0, i32 {}",
+                            field.structure.0, field.index
+                        ));
+                        let ft = self.mir.structs[&field.structure].fields[field.index].ty;
+                        Some((ft, self.instruction(format!("load {}, ptr {slot}", ty(ft)))))
                     }
                     Rvalue::Project(receiver, field) => {
                         let (t, v) = self.operand(body, receiver);

@@ -28,6 +28,8 @@ pub struct StructShape {
     pub fields: Vec<StructField>,
     pub layout: Option<StructLayout>,
     pub user_drop: bool,
+    /// The fields describe heap storage. A class value holds only the object address.
+    pub class: bool,
 }
 pub type StructRegistry = BTreeMap<StructId, StructShape>;
 
@@ -45,7 +47,7 @@ pub fn needs_drop(ty: Type, types: &StructRegistry) -> bool {
             continue;
         }
         if let Some(shape) = types.get(&id) {
-            if shape.user_drop {
+            if shape.class || shape.user_drop {
                 return true;
             }
             for field in &shape.fields {
@@ -111,6 +113,13 @@ fn contains_owner(
                     .filter(|&id| aggregates.insert(id))
                     .and_then(|id| types.get(&id))
                 {
+                    if shape.class {
+                        if handles {
+                            return true;
+                        }
+                        // The object finalizer owns the fields, never the read snapshot.
+                        continue;
+                    }
                     if destructors && shape.user_drop {
                         return true;
                     }
@@ -149,7 +158,7 @@ pub fn is_copy_value(ty: Type, types: &StructRegistry) -> bool {
         let Some(shape) = types.get(&id) else {
             return false;
         };
-        if shape.user_drop {
+        if shape.class || shape.user_drop {
             return false;
         }
         for field in &shape.fields {
@@ -165,7 +174,7 @@ pub fn is_copy_value(ty: Type, types: &StructRegistry) -> bool {
 
 impl StructShape {
     pub fn compute_layout(&self, types: &StructRegistry) -> Result<StructLayout, usize> {
-        if !self.user_drop {
+        if self.class || !self.user_drop {
             return layout(&self.fields, types);
         }
         // The trailing flag distinguishes a live owner from an empty slot or read snapshot.
@@ -195,6 +204,7 @@ pub fn layout(fields: &[StructField], types: &StructRegistry) -> Result<StructLa
     };
     for (index, field) in fields.iter().enumerate() {
         let (size, align, depth, occurrences) = match field.ty {
+            Type::Struct(id) if types.get(&id).is_some_and(|shape| shape.class) => (8, 8, 0, 0),
             t if t.aggregate().is_some() => {
                 let id = t.aggregate().ok_or(index)?;
                 let l = types

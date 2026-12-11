@@ -1164,7 +1164,12 @@ impl Validator<'_> {
             Rvalue::Update(receiver, path, value) => {
                 let root = self.operand_type(body, receiver);
                 let mut ty = root;
-                if path.is_empty() || path.len() > self.module.sources.len() {
+                // A class field lives behind the handle. LLVM insertvalue may
+                // only reconstruct inline value aggregates.
+                if path.is_empty()
+                    || path.len() > self.module.sources.len()
+                    || root.is_some_and(|ty| self.module.requires_move(ty))
+                {
                     self.report(Violation::InvalidArguments);
                 }
                 for field in path {

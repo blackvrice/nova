@@ -30,14 +30,14 @@ assert_instrumented() {
 # Exercise the runtime protocol independently of generated Nova code. The
 # test harness owns its main function and includes concurrent upgrade/drop.
 for optimization in 0 2; do
-    prefix="$out/shared-runtime-O$optimization"
+    prefix="$out/handle-runtime-O$optimization"
     "${rustc[@]}" --edition 2021 --test --target "$target" -Zsanitizer=address \
         -Ccodegen-units=1 "-Copt-level=$optimization" \
         "--emit=link=$prefix,obj=$prefix.o" "$repo/crates/nova-cli/runtime/stage_a.rs"
     assert_instrumented "$prefix.o"
     ASAN_OPTIONS=halt_on_error=1:detect_leaks=1:detect_stack_use_after_return=1 \
-        timeout --kill-after=5s 40s "$prefix" shared_tests
-    printf 'shared-runtime O%s passed\n' "$optimization"
+        timeout --kill-after=5s 40s "$prefix" shared_tests class_tests
+    printf 'shared-runtime and class-runtime O%s passed\n' "$optimization"
 done
 
 sources=("$fixtures"/*.nova)

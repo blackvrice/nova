@@ -1312,6 +1312,14 @@ fn shared_handles_observe_exact_payload_lifetimes() {
     check_stage_d_profiles(source, expected);
 }
 
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn class_handles_move_mutate_and_finalize_fields_in_reverse() {
+    let source = include_str!("../../../tools/tests/fixtures/stage-d/classes.nova");
+    let expected = include_bytes!("../../../tools/tests/fixtures/stage-d/classes.stdout.txt");
+    check_stage_d_profiles(source, expected);
+}
+
 fn check_stage_d_profiles(source: &str, expected: &[u8]) {
     for profile in ["debug", "release"] {
         let result = program_profile(source, profile);

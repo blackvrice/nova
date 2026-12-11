@@ -422,7 +422,7 @@ impl Module {
         self.shared_payloads.get(&id).copied()
     }
 
-    pub fn has_handles(&self) -> bool {
+    pub fn has_shared_handles(&self) -> bool {
         !self.shared_payloads.is_empty()
     }
 

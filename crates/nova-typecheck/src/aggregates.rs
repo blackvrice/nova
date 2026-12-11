@@ -103,7 +103,12 @@ impl Checker<'_> {
                 }
             }
             let node = &self.module.nodes()[id.0];
-            let HirKind::Struct { name, name_span } = node.kind else {
+            let HirKind::Struct {
+                name,
+                name_span,
+                class,
+            } = node.kind
+            else {
                 continue;
             };
             if position >= 1024
@@ -193,6 +198,7 @@ impl Checker<'_> {
                     name: self.module.symbol(name).expect("struct symbol").into(),
                     fields,
                     layout: None,
+                    class,
                     user_drop: node
                         .children
                         .iter()
@@ -272,6 +278,15 @@ impl Checker<'_> {
                 let Some(dep) = fields[next].ty.aggregate() else {
                     continue;
                 };
+                // Object storage is indirect. Its fields are checked at their own root.
+                if self
+                    .result
+                    .structs
+                    .get(&dep)
+                    .is_some_and(|shape| shape.class)
+                {
+                    continue;
+                }
                 match colors.get(&dep).copied().unwrap_or(0) {
                     0 => {
                         colors.insert(dep, 1);
@@ -450,6 +465,7 @@ impl Checker<'_> {
                 name: format!("tuple#{}", sid.0),
                 fields,
                 layout,
+                class: false,
                 user_drop: false,
             },
         );
@@ -644,7 +660,12 @@ impl Checker<'_> {
                     Some(self.module.nodes()[clause.0].span),
                 );
             } else {
-                self.report(2001, span, "undefined struct field", None);
+                let message = if self.result.structs[&sid].class {
+                    "undefined class field or method"
+                } else {
+                    "undefined struct field"
+                };
+                self.report(2001, span, message, None);
             }
             self.set(id, Type::Error);
             return;

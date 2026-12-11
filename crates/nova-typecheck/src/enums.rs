@@ -138,6 +138,7 @@ impl Checker<'_> {
                     name: self.module.symbol(name).expect("enum name").into(),
                     fields: flat,
                     layout: None,
+                    class: false,
                     user_drop: false,
                 },
             );

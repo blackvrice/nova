@@ -97,6 +97,7 @@ pub enum HirKind {
     Struct {
         name: SymbolId,
         name_span: Span,
+        class: bool,
     },
     TypeAlias {
         keyword: Span,
@@ -781,10 +782,25 @@ pub fn lower(
                 return Err(LoweringError::MalformedAst);
             }
         }
+        if let NodeKind::Struct { class, name, .. } = node.kind {
+            if !inside(node.span, name)
+                || !sources
+                    .slice(Span::new(
+                        node.span.file(),
+                        node.span.start(),
+                        name.start(),
+                    )?)?
+                    .strip_prefix(if class { "class" } else { "struct" })
+                    .is_some_and(|rest| !rest.is_empty() && type_punctuation(rest, &[""]))
+            {
+                return Err(LoweringError::MalformedAst);
+            }
+        }
         if let NodeKind::Struct {
             name,
             type_parameters,
             angles: Some(angles),
+            ..
         }
         | NodeKind::Enum {
             name,
@@ -1888,6 +1904,7 @@ pub fn lower(
             NodeKind::Wildcard => HirKind::Wildcard,
             NodeKind::Struct {
                 name,
+                class,
                 type_parameters,
                 ..
             } => {
@@ -1907,6 +1924,7 @@ pub fn lower(
                 HirKind::Struct {
                     name: intern(name, &mut module, &mut interned)?,
                     name_span: name,
+                    class,
                 }
             }
             NodeKind::Interface {

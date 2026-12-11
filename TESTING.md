@@ -21,6 +21,35 @@ cargo +stable build --locked -p nova-cli
 bash tools/tests/stage-c-asan.sh
 ```
 
+### 클래스의 이동과 정리
+
+`class` 인스턴스는 힙에 저장된다. 지역 변수와 필드에는 객체를 가리키는 핸들이 들어간다. `let b = a`는 핸들을 옮기고, 이후 `a`를 읽으면 `N4101`이 발생한다. 읽기용 `self`는 필드를 수정할 수 없다. `change self`는 호출 동안 독점 접근하며 `take self`는 소유권을 넘겨받는다.
+
+```nova
+class Counter {
+    var n: int
+    func add(change self, amount: int) { self.n = self.n + amount }
+    func read(self) -> int { return self.n }
+    drop { print("drop{self.n}") }
+}
+
+func main() {
+    var first = Counter(3)
+    first.add(4)
+    let second = first
+    print("{second.read()}")
+}
+```
+
+위 예제는 `7`과 `drop7`을 차례로 출력한다. 사용자 `drop`이 끝나면 필드를 선언 역순으로 정리하고 객체 저장소를 해제한다. [클래스 실행 예제](tools/tests/fixtures/stage-d/classes.nova)는 명시적 초기화, 정적 인터페이스 호출, 재귀 연결 구조, 제네릭 필드, 배열 원소 이동과 `Shared::new(take item)`을 함께 검사한다. 구현 상속과 암묵적 복제를 지원하지 않는다. 현재 읽기용 임시 참조는 한 스레드 안에서만 관리한다.
+
+```powershell
+cargo test -p nova-types -p nova-mir -p nova-cli --offline class_
+cargo test -p nova-cli --test native --offline class_handles -- --ignored
+```
+
+Linux의 `bash tools/tests/stage-c-asan.sh tools/tests/fixtures/stage-d/classes.nova`는 런타임 테스트와 실행 예제를 두 최적화 수준에서 검사한다.
+
 ### Shared와 Weak의 수명
 
 `shared T`와 `weak T`는 대입할 때 이동한다. 별도의 참조를 유지하려면 `clone()`을 호출한다. `Shared::new(42)`는 Copy 값을 저장한다. 배열이나 사용자 `drop`이 있는 값은 지역 변수에 바인딩한 뒤 `Shared::new(take item)`으로 넘긴다. `get()`은 Copy 값만 반환하며 공유 저장소를 변경하는 뷰는 제공하지 않는다.
