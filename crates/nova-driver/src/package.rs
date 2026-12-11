@@ -1,4 +1,5 @@
 //! Package discovery is separate from source parsing and tool invocation.
+mod git;
 mod graph;
 mod lock;
 mod parse;
@@ -11,6 +12,19 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 const MAX_MANIFEST: u64 = 1024 * 1024;
+
+fn is_link(meta: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        // Junctions and other reparse points can also redirect directory walks.
+        meta.file_attributes() & 0x400 != 0
+    }
+    #[cfg(not(windows))]
+    {
+        meta.is_symlink()
+    }
+}
 
 pub(super) fn excluded_directory(name: &str) -> bool {
     [".git", "target", ".nova-cache"]
@@ -37,6 +51,15 @@ pub struct Profile {
     pub debug_info: bool,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Dependency {
+    Path(PathBuf),
+    Git {
+        repository: String,
+        revision: String,
+    },
+}
+
 #[derive(Debug)]
 pub struct Manifest {
     pub root: PathBuf,
@@ -44,7 +67,7 @@ pub struct Manifest {
     pub name: String,
     pub version: String,
     pub targets: Vec<Target>,
-    pub dependencies: BTreeMap<String, PathBuf>,
+    pub dependencies: BTreeMap<String, Dependency>,
     pub debug: Profile,
     pub release: Profile,
 }
@@ -106,7 +129,7 @@ impl Manifest {
 
     fn read_inner(path: &Path) -> Result<Self, String> {
         let metadata = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
-        if !metadata.is_file() || metadata.len() > MAX_MANIFEST {
+        if !metadata.is_file() || is_link(&metadata) || metadata.len() > MAX_MANIFEST {
             return Err("expected a regular manifest of at most 1 MiB".into());
         }
         let path = fs::canonicalize(path).map_err(|e| e.to_string())?;
@@ -159,7 +182,7 @@ impl Manifest {
             for segment in path.split('/') {
                 full.push(segment);
                 let meta = fs::symlink_metadata(&full).map_err(|e| format!("{path}: {e}"))?;
-                if meta.is_symlink() {
+                if is_link(&meta) {
                     return Err(format!("symlink in target path {path}"));
                 }
             }
@@ -178,13 +201,7 @@ impl Manifest {
                 path: full,
             });
         }
-        let mut dependencies = BTreeMap::new();
-        for (alias, path) in parsed.dependencies {
-            if !relative(&path, true) {
-                return Err(format!("invalid dependency path {path}"));
-            }
-            dependencies.insert(alias, PathBuf::from(path));
-        }
+        let dependencies = parsed.dependencies;
         let profile = |key: &str, default: bool| -> Result<Profile, String> {
             let fields = parsed.profiles.get(key);
             let optimize = match fields.and_then(|f| f.get("opt-level")).map(String::as_str) {

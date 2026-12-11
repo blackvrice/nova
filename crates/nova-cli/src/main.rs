@@ -222,8 +222,8 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
     if package {
         use nova_driver::package::{Graph, Kind, Manifest};
         let manifest = Manifest::read(&source).map_err(|message| (2, message))?;
-        // All supported sources are local. Never fall back to fetching a missing path.
-        let graph = Graph::resolve(manifest).map_err(|message| (2, message))?;
+        let graph =
+            Graph::resolve_with_offline(manifest, offline).map_err(|message| (2, message))?;
         if command == "lock" || locked {
             graph.lock(locked).map_err(|message| (2, message))?;
         }

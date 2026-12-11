@@ -6,7 +6,7 @@ pub(super) type Fields = BTreeMap<String, String>;
 pub(super) struct Tables {
     pub package: Fields,
     pub targets: Vec<Fields>,
-    pub dependencies: Fields,
+    pub dependencies: BTreeMap<String, super::Dependency>,
     pub profiles: BTreeMap<String, Fields>,
 }
 
@@ -51,6 +51,40 @@ fn finish(text: &str) -> Result<(), String> {
     } else {
         Err("unexpected trailing input".into())
     }
+}
+
+fn dependency(raw: &mut &str) -> Result<super::Dependency, String> {
+    consume(raw, "{")?;
+    let result = if raw.starts_with("path") {
+        consume(raw, "path")?;
+        consume(raw, "=")?;
+        let path = string(raw)?;
+        if !super::relative(&path, true) {
+            return Err(format!("invalid dependency path {path}"));
+        }
+        super::Dependency::Path(path.into())
+    } else {
+        let (first, second) = if raw.starts_with("rev") {
+            ("rev", "git")
+        } else {
+            ("git", "rev")
+        };
+        consume(raw, first)?;
+        consume(raw, "=")?;
+        let a = string(raw)?;
+        consume(raw, ",")?;
+        consume(raw, second)?;
+        consume(raw, "=")?;
+        let b = string(raw)?;
+        let (repository, revision) = if first == "git" { (a, b) } else { (b, a) };
+        super::git::validate(&repository, &revision)?;
+        super::Dependency::Git {
+            repository,
+            revision: revision.to_ascii_lowercase(),
+        }
+    };
+    consume(raw, "}")?;
+    Ok(result)
 }
 
 #[derive(Clone, Copy)]
@@ -130,17 +164,17 @@ pub(super) fn parse(text: &str) -> Result<Tables, String> {
                 Section::Profile(p) if matches!(key, "opt-level" | "debug-info") => {
                     tables.profiles.get_mut(p).unwrap()
                 }
-                Section::Dependencies if super::valid_name(key) => &mut tables.dependencies,
+                Section::Dependencies if super::valid_name(key) => {
+                    let value = dependency(&mut raw)?;
+                    finish(raw)?;
+                    if tables.dependencies.insert(key.into(), value).is_some() {
+                        return Err(format!("duplicate key {key}"));
+                    }
+                    return Ok(());
+                }
                 _ => return Err(format!("unknown or invalid key {key}")),
             };
-            let value = if matches!(section, Section::Dependencies) {
-                consume(&mut raw, "{")?;
-                consume(&mut raw, "path")?;
-                consume(&mut raw, "=")?;
-                let path = string(&mut raw)?;
-                consume(&mut raw, "}")?;
-                path
-            } else if matches!(section, Section::Profile(_)) && key == "debug-info" {
+            let value = if matches!(section, Section::Profile(_)) && key == "debug-info" {
                 let boolean = raw.split('#').next().unwrap().trim_end_matches([' ', '\t']);
                 if !matches!(boolean, "true" | "false") {
                     return Err("expected boolean debug-info".into());

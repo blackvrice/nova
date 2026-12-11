@@ -19,11 +19,30 @@ nova check --manifest-path examples/hello-package/nova.toml --package-target hel
 cargo test --offline -p nova-driver --test lock
 ```
 
-`nova lock`은 매니페스트 옆에 [nova.lock](examples/hello-package/nova.lock)을 만든다. 같은 디렉터리에 임시 파일을 쓰고 디스크에 반영한 뒤 이름을 바꾼다. `--locked`는 누락·손상·변경을 종료 코드 2로 보고하고 잠금 파일을 쓰지 않는다. `--offline`은 로컬 경로만 사용한다. 지원하는 의존성은 `[dependencies]` 아래의 `math = { path = "../math" }` 형태다. 하나의 라이브러리 대상을 가진 패키지만 의존성으로 지정할 수 있다.
+`nova lock`은 매니페스트 옆에 [nova.lock](examples/hello-package/nova.lock)을 만든다. 같은 디렉터리에 임시 파일을 쓰고 디스크에 반영한 뒤 이름을 바꾼다. `--locked`는 누락·손상·변경을 종료 코드 2로 보고하고 잠금 파일을 쓰지 않는다. `--offline`은 로컬 경로와 이미 저장한 Git 소스만 사용한다. 로컬 경로 의존성은 `[dependencies]` 아래의 `math = { path = "../math" }` 형태다. 하나의 라이브러리 대상을 가진 패키지만 의존성으로 지정할 수 있다.
 
 그래프는 같은 패키지를 한 번만 기록한다. 순환, 한 패키지에서 같은 소스를 두 이름으로 참조하는 경우, 한 이름에 서로 다른 출처가 있는 경우를 거부한다. 한 그래프의 한도는 패키지 256개, 의존 관계 4,096개, 깊이 64다.
 
 `sha256-tree-v1`은 매니페스트와 `.nova` 파일을 슬래시로 구분한 상대 경로의 UTF-8 바이트 순으로 정렬한다. 각 파일의 경로 길이, 경로, 내용 길이, 원본 바이트를 차례로 해시한다. 두 길이는 리틀 엔디언 64비트 정수다. `.git`, `target`, `.nova-cache` 디렉터리는 제외한다. 심볼릭 링크와 대소문자만 다른 소스 경로는 거부한다. 체크섬은 파일 변경을 검출하며 배포자의 신원을 인증하지 않는다.
+
+## Git 의존성과 오프라인 캐시
+
+`[dependencies]`에서 로컬 Git 저장소는 `git = "../math"`, 공개 원격 저장소는 `git = "https://example.org/owner/math.git"`으로 가리킨다. `rev`에는 전체 40자리 커밋 ID가 필요하다. 아래 PowerShell은 로컬 라이브러리의 현재 커밋을 고정할 매니페스트 한 줄을 출력한다.
+
+```powershell
+$rev = git -C ../math rev-parse HEAD
+"math = { git = '../math', rev = '$rev' }"
+```
+
+```powershell
+nova lock --manifest-path nova.toml
+nova check --manifest-path nova.toml --locked --offline
+cargo test --offline -p nova-driver --test git
+```
+
+첫 조회에는 Git이 필요하다. 저장소 루트의 `nova.toml`과 `.nova` 파일만 커밋에서 읽는다. 브랜치, 태그, 짧은 ID, 인증 정보가 포함된 URL, 심볼릭 링크와 서브모듈은 허용하지 않는다. 로컬 저장소는 `.git/objects` 디렉터리가 있어야 한다. Git 패키지 안에서는 커밋을 고정한 HTTPS 의존성만 선언할 수 있다. 추출 한도는 패키지당 파일 1,024개, 총 64 MiB, Git 트리 목록 8 MiB다.
+
+`nova.lock`에 출처와 커밋 ID, 소스의 SHA-256 체크섬을 기록한다. `.nova-cache/git-v1`에는 출처와 커밋별로 완성된 소스 디렉터리를 저장한다. 동시 쓰기는 각각 새 디렉터리에서 진행하며 검증과 디스크 쓰기를 마친 뒤 현재 디렉터리를 가리키는 파일을 원자적으로 교체한다. 중단된 쓰기와 이전 디렉터리는 자동으로 삭제하지 않는다. 캐시가 없거나 손상되면 다시 가져온다. `--offline`은 Git을 실행하거나 캐시를 고치지 않고 종료 코드 2를 반환한다. 신뢰할 수 있는 잠금 파일과 `--locked`를 함께 사용하면 캐시와 그 안의 체크섬이 함께 바뀌어도 변경을 검출한다.
 
 ## 패키지 매니페스트
 

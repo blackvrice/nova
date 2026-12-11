@@ -24,7 +24,7 @@ fn portable(path: &Path) -> Result<String, String> {
     Ok(parts.join("/"))
 }
 
-fn source(root: &Path, package: &Path) -> Result<String, String> {
+pub(super) fn source(root: &Path, package: &Path) -> Result<String, String> {
     if root == package {
         return Ok("path:.".into());
     }
@@ -42,6 +42,13 @@ fn source(root: &Path, package: &Path) -> Result<String, String> {
 }
 
 impl Manifest {
+    pub(super) fn source_digest(&self) -> Result<String, String> {
+        self.fingerprint(&mut Budget {
+            entries: 100_000,
+            bytes: 512 * 1024 * 1024,
+        })
+    }
+
     fn fingerprint(&self, budget: &mut Budget) -> Result<String, String> {
         let mut files = BTreeMap::new();
         let mut names = BTreeSet::new();
@@ -54,8 +61,9 @@ impl Manifest {
                     .ok_or("package tree entry limit exceeded")?;
                 let entry = entry.map_err(|e| e.to_string())?;
                 let path = entry.path();
-                let kind = entry.file_type().map_err(|e| e.to_string())?;
-                if kind.is_symlink() {
+                let metadata = fs::symlink_metadata(&path).map_err(|e| e.to_string())?;
+                let kind = metadata.file_type();
+                if super::is_link(&metadata) {
                     return Err(format!("symlink in package tree: {}", path.display()));
                 }
                 if kind.is_dir() {
@@ -130,7 +138,10 @@ impl Graph {
         };
         let root = &self.packages[&self.root].root;
         for (name, package) in &self.packages {
-            let location = source(root, &package.root)?;
+            let location = match self.git_sources.get(name) {
+                Some(origin) => origin.clone(),
+                None => source(root, &package.root)?,
+            };
             let checksum = package.fingerprint(&mut budget)?;
             let deps = self.edges[name]
                 .iter()
@@ -151,7 +162,7 @@ impl Graph {
         let path = root.join("nova.lock");
         let text = self.lock_text()?;
         match fs::symlink_metadata(&path) {
-            Ok(meta) if meta.is_file() && meta.len() <= MAX_LOCK => {
+            Ok(meta) if meta.is_file() && !super::is_link(&meta) && meta.len() <= MAX_LOCK => {
                 let mut old = Vec::new();
                 File::open(&path)
                     .and_then(|file| file.take(MAX_LOCK + 1).read_to_end(&mut old))

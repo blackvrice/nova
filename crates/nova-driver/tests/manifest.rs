@@ -1,4 +1,4 @@
-use nova_driver::package::{Kind, Manifest};
+use nova_driver::package::{Dependency, Kind, Manifest};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -40,7 +40,10 @@ fn manifest_resolves_profiles_targets_and_literal_hashes_relative_to_itself() {
     assert_eq!(p.select(Some("greeting"), false).unwrap().kind, Kind::Lib);
     assert!(p.select(None, false).is_err());
     assert!(p.select(Some("greeting"), true).is_err());
-    assert_eq!(p.dependencies["math"], PathBuf::from("../math"));
+    assert_eq!(
+        p.dependencies["math"],
+        Dependency::Path(PathBuf::from("../math"))
+    );
 }
 
 #[test]

@@ -1,13 +1,14 @@
-use super::{Kind, Manifest};
+use super::{git, Dependency, Kind, Manifest};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 
-/// Each package name has exactly one origin in a resolved path graph.
+/// Each package name has exactly one origin in a resolved graph.
 #[derive(Debug)]
 pub struct Graph {
     pub root: String,
     pub packages: BTreeMap<String, Manifest>,
     pub edges: BTreeMap<String, BTreeMap<String, String>>,
+    pub(super) git_sources: BTreeMap<String, String>,
 }
 
 fn dependency_path(package: &Manifest, relative: &Path) -> Result<PathBuf, String> {
@@ -25,7 +26,7 @@ fn dependency_path(package: &Manifest, relative: &Path) -> Result<PathBuf, Strin
                 let meta = path
                     .symlink_metadata()
                     .map_err(|e| format!("{}: {e}", path.display()))?;
-                if !meta.is_dir() || meta.is_symlink() {
+                if !meta.is_dir() || super::is_link(&meta) {
                     return Err(format!("invalid dependency directory {}", path.display()));
                 }
             }
@@ -47,24 +48,31 @@ impl Graph {
     }
 
     pub fn resolve(entry: Manifest) -> Result<Self, String> {
+        Self::resolve_with_offline(entry, true)
+    }
+
+    pub fn resolve_with_offline(entry: Manifest, offline: bool) -> Result<Self, String> {
         let mut graph = Self {
             root: entry.name.clone(),
             packages: BTreeMap::new(),
             edges: BTreeMap::new(),
+            git_sources: BTreeMap::new(),
         };
-        graph.visit(entry, &mut Vec::new(), &mut 0)?;
+        graph.visit(entry, None, &mut Vec::new(), &mut 0, offline)?;
         Ok(graph)
     }
 
     fn visit(
         &mut self,
         package: Manifest,
+        origin: Option<String>,
         chain: &mut Vec<String>,
         edges: &mut usize,
+        offline: bool,
     ) -> Result<(), String> {
         let name = package.name.clone();
         if let Some(existing) = self.packages.get(&name) {
-            if existing.path != package.path {
+            if existing.path != package.path || self.git_sources.get(&name) != origin.as_ref() {
                 return Err(format!(
                     "conflicting sources for {name} via {}: {} ({}) and {} ({})",
                     chain.join(" -> "),
@@ -86,22 +94,51 @@ impl Graph {
         if self.packages.len() >= 256 || *edges > 4096 || chain.len() >= 64 {
             return Err("package graph limit exceeded".into());
         }
+        if let Some(source) = origin {
+            self.git_sources.insert(name.clone(), source);
+        }
         let deps = package.dependencies.clone();
         self.packages.insert(name.clone(), package);
         chain.push(name.clone());
         let mut outgoing = BTreeMap::new();
         let mut seen = BTreeSet::new();
-        for (alias, path) in deps {
-            let read = || {
-                let path = dependency_path(&self.packages[&name], &path)?;
-                Manifest::read(&path)
+        for (alias, dependency) in deps {
+            let read = || -> Result<_, String> {
+                let owner = &self.packages[&name];
+                match dependency {
+                    Dependency::Path(path) => {
+                        let path = dependency_path(owner, &path)?;
+                        Ok((Manifest::read(&path)?, None))
+                    }
+                    Dependency::Git {
+                        repository,
+                        revision,
+                    } => {
+                        let source = git::Source::new(
+                            &self.packages[&self.root].root,
+                            &owner.root,
+                            &repository,
+                            &revision,
+                        )?;
+                        let existing = self
+                            .git_sources
+                            .iter()
+                            .find(|(_, origin)| **origin == source.identity);
+                        let manifest = match existing {
+                            Some((name, _)) => Manifest::read(&self.packages[name].path)?,
+                            None => source.resolve(offline)?,
+                        };
+                        Ok((manifest, Some(source.identity)))
+                    }
+                }
             };
-            let child = read().map_err(|e| format!("{} -> {alias}: {e}", chain.join(" -> ")))?;
+            let (child, origin) =
+                read().map_err(|e| format!("{} -> {alias}: {e}", chain.join(" -> ")))?;
             if !seen.insert(child.root.clone()) {
                 return Err(format!("{name}: duplicate dependency source for {alias}"));
             }
             let child_name = child.name.clone();
-            self.visit(child, chain, edges)?;
+            self.visit(child, origin, chain, edges, offline)?;
             if self.packages[&child_name]
                 .targets
                 .iter()
