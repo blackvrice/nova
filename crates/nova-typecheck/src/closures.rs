@@ -6,14 +6,22 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(super) fn lift_static_lambdas(
     module: &mut Module,
     resolved: &nova_resolve::Resolved,
-    environments: &BTreeMap<HirId, Vec<nova_hir::ReadCapture>>,
+    environments: &BTreeMap<HirId, Vec<nova_hir::LambdaCapture>>,
 ) -> Result<bool, crate::CheckError> {
     let mut heads = BTreeMap::new();
     let mut bindings = BTreeMap::new();
+    let mut blocks = BTreeMap::new();
     for (i, node) in module.nodes().iter().enumerate() {
         match node.kind {
             HirKind::Call => {
                 heads.insert(module.ungroup(node.children[0]), HirId(i));
+            }
+            HirKind::Block => {
+                for &statement in &node.children {
+                    if matches!(module.nodes()[statement.0].kind, HirKind::Binding { .. }) {
+                        blocks.insert(statement, HirId(i));
+                    }
+                }
             }
             HirKind::Binding {
                 constant: false,
@@ -23,7 +31,7 @@ pub(super) fn lift_static_lambdas(
             } => {
                 if let Some(def) = resolved.declaration_ids[i] {
                     let initializer = module.ungroup(*node.children.last().unwrap());
-                    bindings.insert(initializer, def);
+                    bindings.insert(initializer, (HirId(i), def));
                 }
             }
             _ => {}
@@ -62,9 +70,16 @@ pub(super) fn lift_static_lambdas(
         {
             continue;
         }
+        let mut site = None;
         let calls = if let Some(&call) = heads.get(&literal) {
             vec![(literal, call)]
-        } else if let Some(binding) = bindings.get(&literal) {
+        } else if let Some(&(statement, binding)) = bindings.get(&literal) {
+            if environment.iter().any(|c| c.mode == PassingMode::Take) {
+                let Some(&block) = blocks.get(&statement) else {
+                    continue;
+                };
+                site = Some((block, statement));
+            }
             let calls = uses.remove(&binding.0).unwrap_or_default();
             if !calls.iter().all(|id| heads.contains_key(id)) {
                 continue;
@@ -77,7 +92,7 @@ pub(super) fn lift_static_lambdas(
             continue;
         };
         module
-            .lift_static_lambda(literal, &calls, environment, |id| {
+            .lift_static_lambda(literal, &calls, environment, site, |id| {
                 let Resolution::Definition(def) =
                     resolved.references.get(id.0).copied().flatten()?
                 else {
@@ -97,7 +112,7 @@ pub(super) fn lift_static_lambdas(
 }
 
 impl Checker<'_> {
-    pub(super) fn collect_read_captures(&mut self) {
+    pub(super) fn collect_lambda_captures(&mut self) {
         for (&literal, captures) in &self.resolved.captures {
             if captures.is_empty() || self.module.is_template_node(literal) {
                 continue;
@@ -107,7 +122,9 @@ impl Checker<'_> {
                 .iter()
                 .map(|capture| {
                     let def = &self.resolved.definitions[capture.definition.0];
-                    if capture.mode != PassingMode::Read || def.mutable {
+                    if capture.mode == PassingMode::Change
+                        || (capture.mode == PassingMode::Read && def.mutable)
+                    {
                         return None;
                     }
                     let binding = match def.kind {
@@ -124,16 +141,18 @@ impl Checker<'_> {
                     {
                         return None;
                     }
-                    Some(nova_hir::ReadCapture {
+                    Some(nova_hir::LambdaCapture {
                         binding,
                         name,
                         source: capture.source,
+                        mode: capture.mode,
+                        consumed: capture.consumed,
                         ty: self.specialization_type(ty, 0, &mut budget)?,
                     })
                 })
                 .collect::<Option<Vec<_>>>();
             if let Some(environment) = environment {
-                self.result.read_captures.insert(literal, environment);
+                self.result.lambda_captures.insert(literal, environment);
             }
         }
     }

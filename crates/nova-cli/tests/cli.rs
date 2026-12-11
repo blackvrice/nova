@@ -2048,7 +2048,7 @@ fn lambda_calls_infer_returns_and_preserve_call_rules() {
     ));
     assert!(result.status.success(), "{result:?}");
     let dump = String::from_utf8(result.stdout).unwrap();
-    assert_eq!(dump.matches("name: \"$lambda").count(), 10);
+    assert_eq!(dump.matches("name: \"$lambda").count(), 13);
     std::fs::write(root.join("lib.nova"), "func twice(x:int)->int{return x*2}public func make(x:int)->int{let g=lambda(n:int)=>twice(n);return g(x)}").unwrap();
     for source in [
         "use lib::make;func main(){let n=make(2)}",
@@ -2061,6 +2061,11 @@ fn lambda_calls_infer_returns_and_preserve_call_rules() {
         "func f(x:int){let g=lambda(y:int)=>{let h=lambda[x,y]()=>x+y;return h()};let n=g(4)}",
         "func f(x:int){let n=(lambda [x](y:int)=>x+y)(2)}",
         "func f(){let x=[1];let g=lambda()=>x[0];let n=g();let v=take x}",
+        "func f(){let x=[1];let g=lambda[take x]()=>x[0];let n=g();let m=g()}",
+        "func f(){let x=[1];let g=lambda[take x]()=>take x;if true{let a=g()}else{let b=g()}}",
+        "func f(){let x=[1];let y=(lambda [take x]()=>take x)()}",
+        "func f(){let x=[1];let g=lambda[take x]()=>{let h=lambda[take x]()=>take x;return h()};let a=g()}",
+        "func f(){let x=[1];let g=lambda[take x]()=>x[0];let h=lambda()=>g();let n=h()}",
         "func f(){let a=lambda(x:bool)=>{if x{return 1}else{return 2}};let n:int=a(true)}",
         "func f(){let a=lambda(x:Span<int>)=>x.changeAt(0);var v=[1];let p=a(v.asSpan());p[0]=3}",
     ] {
@@ -2081,6 +2086,12 @@ fn lambda_calls_infer_returns_and_preserve_call_rules() {
         ("func f(x:int){let g=lambda(y:int)=>x+y;let n=g(x:2)}", "known parameter labels: y"),
         ("func f(){let x=[1];let g=lambda()=>x[0];let v=take x;let n=g()}", "N4101"),
         ("func f(){let x=[1];let v=take x;let g=lambda()=>x[0]}", "N4101"),
+        ("func f(){let x=[1];let g=lambda[take x]()=>x[0];let n=x[0]}", "N4101"),
+        ("func f(){let x=[1];let g=lambda[take x]()=>take x;let a=g();let b=g()}", "N4101"),
+        ("func f(){let x=[1];let g=lambda[take x]()=>take x;while true{let a=g()}}", "N4101"),
+        ("func f(x:Array<int>){let g=lambda[take x]()=>x[0]}", "N4201"),
+        ("func f(){let x=[1];let g=lambda[take x]()=>take x;if true{let a=g()};let b=g()}", "N4101"),
+        ("func f(){let x=[1];let g=lambda[take x]()=>take x[0]}", "N4103"),
         ("func f(){var x=[1];let s=x.asSpan();let g=lambda()=>s[0];let n=g()}", "N1102"),
     ] {
         let result = invoke(source);

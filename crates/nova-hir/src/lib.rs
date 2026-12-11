@@ -8,7 +8,7 @@ use std::fmt::{self, Write};
 mod closures;
 mod generics;
 mod interface_syntax;
-pub use closures::ReadCapture;
+pub use closures::LambdaCapture;
 pub use generics::{BuiltinType, SpecializationType};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]

@@ -1,11 +1,13 @@
 use super::*;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ReadCapture {
+pub struct LambdaCapture {
     pub binding: HirId,
     pub source: HirId,
     pub name: SymbolId,
     pub ty: SpecializationType,
+    pub mode: PassingMode,
+    pub consumed: bool,
 }
 
 impl Module {
@@ -24,13 +26,15 @@ impl Module {
         }
     }
 
-    /// Immutable borrows become leading read parameters of the lifted function.
+    /// Captures become leading parameters of the lifted function. Owned fields
+    /// live in locals created at the binding, even if the lambda is never called.
     /// Call arguments retain binding identity even when a nested scope shadows a name.
     pub fn lift_static_lambda(
         &mut self,
         literal: HirId,
         calls: &[(HirId, HirId)],
-        environment: &[ReadCapture],
+        environment: &[LambdaCapture],
+        site: Option<(HirId, HirId)>,
         binding_of: impl Fn(HirId) -> Option<HirId>,
     ) -> Result<(), LoweringError> {
         let unit = self.owner(literal).ok_or(LoweringError::MalformedAst)?;
@@ -77,6 +81,10 @@ impl Module {
                 change,
             };
         }
+        let immediate = calls.iter().any(|&(head, _)| head == literal);
+        // A consuming call takes the whole owned environment, including fields
+        // only read by its body. Ordinary calls borrow those fields repeatedly.
+        let consumes = immediate || environment.iter().any(|capture| capture.consumed);
         let mut hidden = Vec::new();
         for (index, capture) in environment.iter().enumerate() {
             let site = self.nodes[capture.source.0].span;
@@ -85,7 +93,7 @@ impl Module {
                 kind: HirKind::Parameter {
                     name: self.append_symbol(&format!("$capture{}", capture.binding.0)),
                     name_span: site,
-                    take: None,
+                    take: (consumes && capture.mode == PassingMode::Take).then_some(site),
                     change: None,
                 },
                 span: site,
@@ -126,20 +134,57 @@ impl Module {
         let name = self.append_symbol(&format!("$lambda{}", literal.0));
         self.nodes[literal.0].children.clear();
         self.nodes[literal.0].kind = HirKind::Unit;
-        if !environment.is_empty() && !calls.iter().any(|&(head, _)| head == literal) {
-            self.nodes[literal.0].kind = HirKind::ClosureEnvironment;
-            for capture in environment {
-                let site = self.nodes[capture.source.0].span;
-                let argument = self.capture_argument(capture, site, origin);
-                self.nodes[literal.0].children.push(argument);
+        let mut fields = Vec::with_capacity(environment.len());
+        let mut initializers = Vec::new();
+        for capture in environment {
+            let span = self.nodes[capture.source.0].span;
+            let mut field = capture.binding;
+            if !immediate {
+                let argument = self.capture_argument(capture, field, span, origin);
+                if capture.mode == PassingMode::Take {
+                    let value = self.take_capture(argument, span, origin);
+                    field = HirId(self.nodes.len());
+                    let name = self.append_symbol(&format!("$field{}", field.0));
+                    self.nodes.push(HirNode {
+                        kind: HirKind::Binding {
+                            name,
+                            name_span: span,
+                            has_type: false,
+                            mutable: false,
+                            constant: false,
+                        },
+                        span,
+                        origin,
+                        children: vec![value],
+                    });
+                    initializers.push(field);
+                } else {
+                    self.nodes[literal.0].kind = HirKind::ClosureEnvironment;
+                    self.nodes[literal.0].children.push(argument);
+                }
             }
+            fields.push(field);
+        }
+        if !initializers.is_empty() {
+            let (block, statement) = site.ok_or(LoweringError::MalformedAst)?;
+            let statements = &mut self.nodes[block.0].children;
+            let at = statements
+                .iter()
+                .position(|&id| id == statement)
+                .ok_or(LoweringError::MalformedAst)?;
+            statements.splice(at..at, initializers);
         }
         for &(head, call) in calls {
             self.nodes[head.0].kind = HirKind::Name(name);
             let mut arguments = Vec::new();
-            for capture in environment {
+            for (capture, &field) in environment.iter().zip(&fields) {
                 let site = &self.nodes[head.0];
-                arguments.push(self.capture_argument(capture, site.span, site.origin));
+                let (span, origin) = (site.span, site.origin);
+                let mut argument = self.capture_argument(capture, field, span, origin);
+                if consumes && capture.mode == PassingMode::Take {
+                    argument = self.take_capture(argument, span, origin);
+                }
+                arguments.push(argument);
             }
             self.nodes[call.0].children.splice(1..1, arguments);
         }
@@ -176,7 +221,8 @@ impl Module {
 
     fn capture_argument(
         &mut self,
-        capture: &ReadCapture,
+        capture: &LambdaCapture,
+        binding: HirId,
         span: Span,
         origin: SourceOrigin,
     ) -> HirId {
@@ -187,7 +233,18 @@ impl Module {
             origin,
             children: vec![],
         });
-        self.captured_locals.insert(argument, capture.binding);
+        self.captured_locals.insert(argument, binding);
         argument
+    }
+
+    fn take_capture(&mut self, argument: HirId, span: Span, origin: SourceOrigin) -> HirId {
+        let id = HirId(self.nodes.len());
+        self.nodes.push(HirNode {
+            kind: HirKind::Take { keyword: span },
+            span,
+            origin,
+            children: vec![argument],
+        });
+        id
     }
 }

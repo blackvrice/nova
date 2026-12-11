@@ -6,6 +6,8 @@ pub struct Capture {
     pub definition: DefId,
     pub mode: PassingMode,
     pub source: HirId,
+    /// Moving into an environment and moving out on invocation are distinct.
+    pub consumed: bool,
 }
 
 pub(super) fn discover(module: &Module, result: &mut Resolved, id: HirId, inner: ScopeId) {
@@ -75,6 +77,7 @@ pub(super) fn discover(module: &Module, result: &mut Resolved, id: HirId, inner:
             definition,
             mode,
             source,
+            consumed: false,
         });
     }
     let mut rejected = BTreeSet::new();
@@ -92,6 +95,7 @@ pub(super) fn discover(module: &Module, result: &mut Resolved, id: HirId, inner:
         }
         let span = module.nodes()[source.0].span;
         if let Some(&slot) = slots.get(&definition.0) {
+            environment[slot].consumed |= mode == PassingMode::Take;
             let capture = environment[slot];
             if mode != PassingMode::Read && capture.mode != mode && rejected.insert(definition.0) {
                 result.diagnostics.push(diagnostic(
@@ -118,6 +122,7 @@ pub(super) fn discover(module: &Module, result: &mut Resolved, id: HirId, inner:
                 definition,
                 mode,
                 source,
+                consumed: false,
             });
         }
     };

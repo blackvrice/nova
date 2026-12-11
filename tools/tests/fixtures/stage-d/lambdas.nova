@@ -8,6 +8,25 @@ func relay<T>(x: T) -> T {
     return get()
 }
 
+func ownedCaptures() {
+    var source = Resource(5)
+    let inspect = lambda [take source]() => source.id
+    source = Resource(6)
+    print("owned{inspect()}{inspect()}{source.id}")
+
+    let unused = Resource(7)
+    let neverCalled = lambda [take unused]() => take unused
+    let first = Resource(8)
+    let second = Resource(9)
+    let base = 10
+    let consume = lambda [base, take first, take second]() => {
+        print("inside{base + second.id}")
+        return take first
+    }
+    let result = consume()
+    print("after{result.id}")
+}
+
 func main() {
     let add = lambda (x: int, y: int) => x + y
     let first = add(2, 3)
@@ -42,4 +61,5 @@ func main() {
     }
     print("nested{nested(3)}")
     print("again{addBase(1)}")
+    ownedCaptures()
 }

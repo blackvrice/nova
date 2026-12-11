@@ -4,4 +4,12 @@ resource4
 capture16
 nested27
 again15
+owned556
+inside19
+drop9
+after8
+drop8
+drop7
+drop5
+drop6
 drop4

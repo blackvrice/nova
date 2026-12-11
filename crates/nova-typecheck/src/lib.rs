@@ -111,7 +111,7 @@ pub struct Checked {
     pub const_destructuring_values: Vec<ConstEvaluation>,
     pub diagnostics: Vec<Diagnostic>,
     specialization_requests: Vec<generics::Request>,
-    read_captures: std::collections::BTreeMap<HirId, Vec<nova_hir::ReadCapture>>,
+    lambda_captures: std::collections::BTreeMap<HirId, Vec<nova_hir::LambdaCapture>>,
     conditional_methods: std::collections::BTreeSet<HirId>,
     implementation_activations: Vec<HirId>,
     upstream_errors: bool,
@@ -491,7 +491,7 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
             .collect(),
         diagnostics: resolved.diagnostics.clone(),
         specialization_requests: vec![],
-        read_captures: Default::default(),
+        lambda_captures: Default::default(),
         conditional_methods: Default::default(),
         implementation_activations: vec![],
         upstream_errors: module.has_errors(),
@@ -689,7 +689,7 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
             checker.set(HirId(index), Type::Unit);
         }
     }
-    checker.collect_read_captures();
+    checker.collect_lambda_captures();
     checker.check_span_uses();
     checker.check_tuple_limit();
     checker.check_sum_limit();

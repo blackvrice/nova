@@ -31,7 +31,11 @@ pub fn specialize(mut module: Module) -> Result<Specialized, CheckError> {
         let mut checked = check(&module, &resolved)?;
         if !resolved.captures.is_empty()
             && resolved.diagnostics.is_empty()
-            && crate::closures::lift_static_lambdas(&mut module, &resolved, &checked.read_captures)?
+            && crate::closures::lift_static_lambdas(
+                &mut module,
+                &resolved,
+                &checked.lambda_captures,
+            )?
         {
             continue;
         }
