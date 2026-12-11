@@ -1,3 +1,4 @@
+mod artifact;
 use nova_codegen::{
     CodegenBackend, CodegenError, CodegenOptions, CodegenUnit, OptimizationLevel, TargetSpec,
 };
@@ -40,7 +41,12 @@ fn command_usage(command: &str, usage: &str) -> String {
             "<file.nova>",
             "--manifest-path <nova.toml> [--package-target <name>] [--locked] [--offline]",
         );
-        format!("{usage} [--source-root <directory>] {DIAGNOSTIC_USAGE}\n       {package} {DIAGNOSTIC_USAGE}")
+        let cache = if matches!(command, "build" | "run") {
+            " [--no-cache] [-v]"
+        } else {
+            ""
+        };
+        format!("{usage} [--source-root <directory>] {DIAGNOSTIC_USAGE}\n       {package}{cache} {DIAGNOSTIC_USAGE}")
     }
 }
 
@@ -113,6 +119,8 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
     let mut package_target = None;
     let mut locked = false;
     let mut offline = false;
+    let mut no_cache = false;
+    let mut verbose = false;
     let mut remaining = args[if package { 3 } else { 2 }..].iter();
     while let Some(flag) = remaining.next() {
         let option = flag.to_string_lossy();
@@ -121,6 +129,8 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
             ("tokens", "--normalized") => Some(&mut normalized_tokens),
             (_, "--locked") if package => Some(&mut locked),
             (_, "--offline") if package => Some(&mut offline),
+            ("build" | "run", "--no-cache") if package => Some(&mut no_cache),
+            ("build" | "run", "-v") if package => Some(&mut verbose),
             _ => None,
         };
         if let Some(enabled) = toggle {
@@ -216,9 +226,15 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
             profile_seen = true;
         }
     }
+    let profile_name = if optimization == OptimizationLevel::Default {
+        "release"
+    } else {
+        "debug"
+    };
     let mut runtime_debug = false;
     let mut check_binary = false;
     let mut package_graph = None;
+    let mut target_name = String::new();
     if package {
         use nova_driver::package::{Graph, Kind, Manifest};
         let manifest = Manifest::read(&source).map_err(|message| (2, message))?;
@@ -238,6 +254,7 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
             )
             .map_err(|message| (2, message))?;
         source = target.path.clone();
+        target_name.clone_from(&target.name);
         check_binary = command == "check" && target.kind == Kind::Bin;
         let profile = if optimization == OptimizationLevel::Default {
             manifest.release
@@ -361,17 +378,26 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
             std::env::var_os("NOVA_CLANG").unwrap_or_else(|| OsString::from("clang")),
         ),
     };
-    backend
-        .codegen_unit(
-            &unit,
-            &target,
-            &CodegenOptions {
-                object_path: object.clone(),
-                optimization,
-                executable: true,
-            },
-        )
-        .map_err(backend_error)?;
+    let options = CodegenOptions {
+        object_path: object.clone(),
+        optimization,
+        executable: true,
+    };
+    if let Some(graph) = &package_graph {
+        artifact::PackageBuild {
+            graph,
+            name: &target_name,
+            profile: profile_name,
+            runtime_debug,
+            no_cache,
+            verbose,
+        }
+        .compile(&backend, &unit, target, &options, &ir.text)?;
+    } else {
+        backend
+            .codegen_unit(&unit, &target, &options)
+            .map_err(backend_error)?;
+    }
     fs::write(directory.join("module.ll"), ir.text).map_err(|e| (3, e.to_string()))?;
     let runtime = directory.join("runtime.rs");
     fs::write(&runtime, RUNTIME).map_err(|e| (3, e.to_string()))?;

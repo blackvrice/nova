@@ -193,7 +193,8 @@ fn append_label(
     Ok(())
 }
 
-fn json_string(text: &str) -> String {
+/// Encode one JSON string, including its delimiters.
+pub fn json_string(text: &str) -> String {
     let mut output = String::from("\"");
     for character in text.chars() {
         match character {

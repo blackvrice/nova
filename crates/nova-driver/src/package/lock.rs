@@ -129,9 +129,17 @@ struct Budget {
     bytes: u64,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PackageIdentity {
+    pub name: String,
+    pub version: String,
+    pub source: String,
+    pub checksum: String,
+}
+
 impl Graph {
-    pub fn lock_text(&self) -> Result<String, String> {
-        let mut text = HEADER.to_string();
+    pub fn identities(&self) -> Result<Vec<PackageIdentity>, String> {
+        let mut identities = Vec::with_capacity(self.packages.len());
         let mut budget = Budget {
             entries: 100_000,
             bytes: 512 * 1024 * 1024,
@@ -142,13 +150,31 @@ impl Graph {
                 Some(origin) => origin.clone(),
                 None => source(root, &package.root)?,
             };
-            let checksum = package.fingerprint(&mut budget)?;
-            let deps = self.edges[name]
+            identities.push(PackageIdentity {
+                name: name.clone(),
+                version: package.version.clone(),
+                source: location,
+                checksum: package.fingerprint(&mut budget)?,
+            });
+        }
+        Ok(identities)
+    }
+
+    pub fn lock_text(&self) -> Result<String, String> {
+        let mut text = HEADER.to_string();
+        for PackageIdentity {
+            name,
+            version,
+            source: location,
+            checksum,
+        } in self.identities()?
+        {
+            let deps = self.edges[&name]
                 .iter()
                 .map(|(alias, target)| format!("\"{alias}={target}\""))
                 .collect::<Vec<_>>()
                 .join(", ");
-            writeln!(text, "\n[[package]]\nname = \"{name}\"\nversion = \"{}\"\nsource = \"{location}\"\nchecksum-algorithm = \"sha256-tree-v1\"\nchecksum = \"{checksum}\"\ndependencies = [{deps}]",package.version).unwrap();
+            writeln!(text, "\n[[package]]\nname = \"{name}\"\nversion = \"{version}\"\nsource = \"{location}\"\nchecksum-algorithm = \"sha256-tree-v1\"\nchecksum = \"{checksum}\"\ndependencies = [{deps}]").unwrap();
             if text.len() as u64 > MAX_LOCK {
                 return Err("lock file size limit exceeded".into());
             }

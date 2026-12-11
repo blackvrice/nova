@@ -44,6 +44,23 @@ cargo test --offline -p nova-driver --test git
 
 `nova.lock`에 출처와 커밋 ID, 소스의 SHA-256 체크섬을 기록한다. `.nova-cache/git-v1`에는 출처와 커밋별로 완성된 소스 디렉터리를 저장한다. 동시 쓰기는 각각 새 디렉터리에서 진행하며 검증과 디스크 쓰기를 마친 뒤 현재 디렉터리를 가리키는 파일을 원자적으로 교체한다. 중단된 쓰기와 이전 디렉터리는 자동으로 삭제하지 않는다. 캐시가 없거나 손상되면 다시 가져온다. `--offline`은 Git을 실행하거나 캐시를 고치지 않고 종료 코드 2를 반환한다. 신뢰할 수 있는 잠금 파일과 `--locked`를 함께 사용하면 캐시와 그 안의 체크섬이 함께 바뀌어도 변경을 검출한다.
 
+## 패키지 오브젝트 캐시
+
+Windows x64에서 패키지의 `build`와 `run`은 빌드 디렉터리에 `module.obj`와 `module.metadata.json`을 함께 쓴다. 컴파일러·런타임 ABI·대상·프로필·도구 정보와 옵션, 전체 의존성의 소스 지문, LLVM IR, 공개 C 심벌과 ABI 서명, 오브젝트 체크섬이 기록된다. 명시한 `-o` 경로로는 실행 파일만 복사한다.
+
+오브젝트 재사용은 기본적으로 꺼져 있다. `NOVA_OBJECT_CACHE`에 기존 디렉터리의 절대 경로를 지정하면 활성화된다. **본인만 쓸 수 있는 신뢰할 수 있는 디렉터리를 사용한다.** 체크섬은 손상을 감지하지만 오브젝트와 메타데이터를 함께 바꿀 수 있는 작성자를 인증하지 않는다. `--no-cache`는 해당 빌드의 오브젝트 캐시 읽기와 쓰기를 모두 끈다. Git 소스 캐시에는 영향을 주지 않는다.
+
+```powershell
+$env:NOVA_OBJECT_CACHE = (New-Item -ItemType Directory -Force "$env:LOCALAPPDATA/Nova/Cache").FullName
+nova run --manifest-path examples/packages/app/nova.toml --locked --offline -v
+nova run --manifest-path examples/packages/app/nova.toml --locked --offline -v
+nova run --manifest-path examples/packages/app/nova.toml --locked --offline -v --no-cache
+cargo test --offline -p nova-driver --test artifact
+cargo test --offline -p nova-cli --test native -- --ignored manifest_object_cache
+```
+
+`-v`는 표준 오류에 `miss`, `hit`, `disabled`를 표시한다. 적중해도 소스 분석과 IR 생성, Clang 버전 확인, 런타임 링크는 수행한다. 캐시에는 최대 256개 기록을 두고 같은 슬롯의 기록은 원자적으로 교체한다. 메타데이터는 최대 1 MiB, 오브젝트는 최대 16 MiB다. 키 전체와 메타데이터, 체크섬 또는 대상이 일치하지 않으면 다시 컴파일한다. 캐시 쓰기 실패는 빌드의 성공 여부에 영향을 주지 않는다.
+
 ## 패키지 매니페스트
 
 [예제 패키지](examples/hello-package/nova.toml)에는 실행 대상 `hello`와 라이브러리 대상 `greeting`이 있다. 대상이 여러 개면 `--package-target`으로 하나를 선택한다. 실행할 수 있는 대상이 하나면 `run`과 `build`는 해당 대상을 선택한다. `check`는 실행 대상의 진입점까지 검증한다. 각 대상 파일이 있는 디렉터리를 모듈의 기준으로 사용한다.

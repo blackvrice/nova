@@ -1,0 +1,189 @@
+//! A bounded, opt-in object cache. The caller explicitly supplies a trusted
+//! directory. Hashes detect corruption, not a malicious writer with access to it.
+use super::{sha256::Sha256, PackageIdentity};
+use nova_diagnostics::json_string as quote;
+use std::fs::{self, File};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+const MAX_OBJECT: usize = 16 * 1024 * 1024;
+const MAX_METADATA: usize = 1024 * 1024;
+
+pub fn hash(bytes: &[u8]) -> String {
+    let mut digest = Sha256::new();
+    digest.update(bytes);
+    digest.finish()
+}
+
+fn identity(package: &PackageIdentity) -> String {
+    format!(
+        r#"{{"name":{},"version":{},"source":{},"source_fingerprint":{}}}"#,
+        quote(&package.name),
+        quote(&package.version),
+        quote(&package.source),
+        quote(&package.checksum)
+    )
+}
+
+pub struct Inputs<'a> {
+    pub compiler: &'a str,
+    pub runtime_abi: u32,
+    pub runtime: &'a [u8],
+    pub target: &'a str,
+    pub target_name: &'a str,
+    pub profile: &'a str,
+    pub options: &'a str,
+    pub llvm_ir: &'a [u8],
+    pub toolchain: &'a str,
+    pub root: &'a str,
+    pub packages: &'a [PackageIdentity],
+    /// Native symbol and its lowered ABI signature, including parameter extensions.
+    pub exports: Vec<(String, String)>,
+}
+
+pub struct Artifact {
+    prefix: String,
+    key: String,
+}
+
+impl Artifact {
+    pub fn new(mut inputs: Inputs<'_>) -> Option<Self> {
+        let root = inputs.packages.iter().find(|p| p.name == inputs.root)?;
+        let mut dependencies: Vec<_> = inputs
+            .packages
+            .iter()
+            .filter(|p| p.name != inputs.root)
+            .collect();
+        dependencies.sort_by_key(|p| &p.name);
+        let dependencies = dependencies
+            .into_iter()
+            .map(identity)
+            .collect::<Vec<_>>()
+            .join(",");
+        inputs.exports.sort();
+        let exports = inputs.exports.iter().map(|(symbol,signature)| {
+            let layout = hash(format!("{}\0{signature}", inputs.target).as_bytes());
+            format!(r#"{{"symbol":{},"visibility":"public","abi":"C","signature":{},"layout_abi_hash":"{layout}"}}"#,quote(symbol),quote(signature))
+        }).collect::<Vec<_>>().join(",");
+        let prefix = format!(
+            concat!(
+                r#"{{"schema_version":1,"kind":"native-object","compiler_version":{},"language_version":"0.1","#,
+                r#""runtime_abi":{},"runtime_hash":"{}","target":{},"target_name":{},"profile":{},"#,
+                r#""semantic_options_hash":"{}","ir_hash":"{}","toolchain_hash":"{}","#,
+                r#""package_identity":{},"dependencies":[{}],"exports":[{}]"#
+            ),
+            quote(inputs.compiler),
+            inputs.runtime_abi,
+            hash(inputs.runtime),
+            quote(inputs.target),
+            quote(inputs.target_name),
+            quote(inputs.profile),
+            hash(inputs.options.as_bytes()),
+            hash(inputs.llvm_ir),
+            hash(inputs.toolchain.as_bytes()),
+            identity(root),
+            dependencies,
+            exports
+        );
+        if prefix.len() + 256 > MAX_METADATA {
+            return None;
+        }
+        let key = hash(prefix.as_bytes());
+        Some(Self { prefix, key })
+    }
+
+    pub fn metadata(&self, object: &[u8]) -> String {
+        format!(
+            "{},\"cache_key\":\"{}\",\"object_checksum\":\"{}\"}}\n",
+            self.prefix,
+            self.key,
+            hash(object)
+        )
+    }
+
+    pub fn slot(&self, trusted: &Path) -> Option<Slot<'_>> {
+        if !trusted.is_absolute() {
+            return None;
+        }
+        let directory = trusted.join("nova-objects-v1");
+        for dir in [trusted, &directory] {
+            if dir == directory {
+                match fs::create_dir(dir) {
+                    Ok(()) => (),
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => (),
+                    Err(_) => return None,
+                }
+            }
+            let meta = fs::symlink_metadata(dir).ok()?;
+            if !meta.is_dir() || super::is_link(&meta) {
+                return None;
+            }
+        }
+        // Direct-mapped cache. The first byte selects one of 256 bounded
+        // slots, but acceptance always checks the complete key and metadata.
+        let path = directory.join(format!("{}.record", &self.key[..2]));
+        Some(Slot {
+            artifact: self,
+            path,
+        })
+    }
+}
+
+pub struct Slot<'a> {
+    artifact: &'a Artifact,
+    path: PathBuf,
+}
+
+impl Slot<'_> {
+    pub fn read(&self) -> Option<Vec<u8>> {
+        let meta = fs::symlink_metadata(&self.path).ok()?;
+        let limit = (MAX_OBJECT + MAX_METADATA) as u64;
+        if !meta.is_file() || super::is_link(&meta) || meta.len() > limit {
+            return None;
+        }
+        let mut bytes = Vec::new();
+        File::open(&self.path)
+            .ok()?
+            .take(limit + 1)
+            .read_to_end(&mut bytes)
+            .ok()?;
+        let end = bytes.iter().take(MAX_METADATA).position(|&b| b == b'\n')? + 1;
+        let object = &bytes[end..];
+        // Recreate the exact expected schema from known inputs. Never use
+        // cached paths, sizes, identifiers or options to drive the compiler.
+        if object.is_empty()
+            || object.len() > MAX_OBJECT
+            || &bytes[..end] != self.artifact.metadata(object).as_bytes()
+        {
+            return None;
+        }
+        Some(object.to_vec())
+    }
+
+    pub fn publish(&self, object: &[u8]) -> std::io::Result<()> {
+        if object.is_empty() || object.len() > MAX_OBJECT {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "invalid object size",
+            ));
+        }
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let stage = self.path.with_extension(format!(
+            "{}.{}.tmp",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let mut file = File::create_new(&stage)?;
+        let result = file
+            .write_all(self.artifact.metadata(object).as_bytes())
+            .and_then(|_| file.write_all(object))
+            .and_then(|_| file.sync_all());
+        drop(file);
+        if let Err(error) = result.and_then(|_| fs::rename(&stage, &self.path)) {
+            let _ = fs::remove_file(&stage);
+            return Err(error);
+        }
+        Ok(())
+    }
+}

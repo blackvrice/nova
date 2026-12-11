@@ -1,9 +1,11 @@
 //! Package discovery is separate from source parsing and tool invocation.
+pub mod artifact;
 mod git;
 mod graph;
 mod lock;
 mod parse;
 pub use graph::Graph;
+pub use lock::PackageIdentity;
 mod sha256;
 
 use std::collections::{BTreeMap, BTreeSet};

@@ -1345,6 +1345,72 @@ fn manifest_path_dependencies_run_with_aliases_and_transitive_modules() {
 
 #[test]
 #[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn manifest_object_cache_rebuilds_corruption_and_invalidates_transitive_inputs() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/native-object-cache")
+        .join(format!(
+            "{}-{}-{}",
+            std::process::id(),
+            SEQUENCE.fetch_add(1, Ordering::Relaxed),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+    let examples = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/packages");
+    for name in ["app", "arithmetic", "values"] {
+        let package = dir.join(name);
+        std::fs::create_dir_all(package.join("src")).unwrap();
+        let source = examples.join(name);
+        std::fs::copy(source.join("nova.toml"), package.join("nova.toml")).unwrap();
+        for entry in std::fs::read_dir(source.join("src")).unwrap() {
+            let entry = entry.unwrap();
+            std::fs::copy(entry.path(), package.join("src").join(entry.file_name())).unwrap();
+        }
+    }
+    let cache = dir.join("cache");
+    std::fs::create_dir(&cache).unwrap();
+    let run = |flags: &[&str], state: &str, expected: &[u8]| {
+        let result = Command::new(env!("CARGO_BIN_EXE_nova"))
+            .current_dir(&dir)
+            .env("NOVA_OBJECT_CACHE", &cache)
+            .args(["run", "--manifest-path", "app/nova.toml", "--offline", "-v"])
+            .args(flags)
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+        assert_eq!(result.stdout, expected);
+        assert_eq!(
+            String::from_utf8_lossy(&result.stderr).trim(),
+            format!("object cache: {state}")
+        );
+    };
+    run(&[], "miss", b"result42\n");
+    run(&[], "hit", b"result42\n");
+    run(&["--no-cache"], "disabled", b"result42\n");
+    let path = std::fs::read_dir(cache.join("nova-objects-v1"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let mut record = std::fs::read(&path).unwrap();
+    *record.last_mut().unwrap() ^= 1;
+    std::fs::write(&path, record).unwrap();
+    run(&[], "miss", b"result42\n");
+    run(&["--profile", "release"], "miss", b"result42\n");
+    run(&["--profile", "release"], "hit", b"result42\n");
+    std::fs::write(
+        dir.join("values/src/lib.nova"),
+        "public func twenty()->int{return 21}",
+    )
+    .unwrap();
+    run(&["--profile", "release"], "miss", b"result44\n");
+    run(&["--profile", "release"], "hit", b"result44\n");
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
 fn manifest_run_selects_the_only_binary_in_both_profiles() {
     let manifest =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/hello-package/nova.toml");

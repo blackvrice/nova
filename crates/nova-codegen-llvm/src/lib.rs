@@ -1,7 +1,7 @@
 //! P03 Stage A LLVM adapter. LLVM IR and tool invocation stay behind NOVA-093.
 mod emit;
 pub mod toolchain;
-pub use emit::{emit_ir, IrArtifact};
+pub use emit::{c_abi_signature, emit_ir, IrArtifact};
 use nova_codegen::{
     CodegenBackend, CodegenError, CodegenOptions, CodegenUnit, ObjectArtifact, OptimizationLevel,
     TargetSpec,
@@ -15,6 +15,31 @@ pub const LLVM_VERSION: (u32, u32, u32) = (21, 1, 8);
 pub struct LlvmBackend {
     pub clang: ClangTool,
 }
+impl LlvmBackend {
+    pub fn checked_version(&self) -> Result<toolchain::ClangVersion, CodegenError> {
+        let version = self.clang.probe()?;
+        if (version.major, version.minor, version.patch) != LLVM_VERSION {
+            return Err(CodegenError::InvalidToolVersion {
+                tool: self.clang.path().into(),
+                output: version.output,
+            });
+        }
+        Ok(version)
+    }
+}
+
+pub fn object_matches_target(target: TargetSpec, bytes: &[u8]) -> bool {
+    match target {
+        TargetSpec::WindowsX64Msvc => bytes.starts_with(&[0x64, 0x86]),
+        TargetSpec::LinuxX64Gnu => {
+            bytes.starts_with(b"\x7fELF")
+                && bytes.get(4) == Some(&2)
+                && bytes.get(18..20) == Some(&[0x3e, 0][..])
+        }
+        _ => false,
+    }
+}
+
 impl CodegenBackend for LlvmBackend {
     fn codegen_unit(
         &self,
@@ -23,13 +48,7 @@ impl CodegenBackend for LlvmBackend {
         options: &CodegenOptions,
     ) -> Result<ObjectArtifact, CodegenError> {
         let ir = emit_ir(unit, *target, options.executable)?;
-        let version = self.clang.probe()?;
-        if (version.major, version.minor, version.patch) != LLVM_VERSION {
-            return Err(CodegenError::InvalidToolVersion {
-                tool: self.clang.path().into(),
-                output: version.output,
-            });
-        }
+        self.checked_version()?;
         // Parse and verify before object creation. The second invocation only
         // emits the already verified module; object tool failures are toolchain
         // errors rather than being mislabeled as compiler verification bugs.
@@ -96,16 +115,7 @@ impl CodegenBackend for LlvmBackend {
             path: options.object_path.clone(),
             message: e.to_string(),
         })?;
-        let valid = match target {
-            TargetSpec::WindowsX64Msvc => bytes.starts_with(&[0x64, 0x86]),
-            TargetSpec::LinuxX64Gnu => {
-                bytes.starts_with(b"\x7fELF")
-                    && bytes.get(4) == Some(&2)
-                    && bytes.get(18..20) == Some(&[0x3e, 0][..])
-            }
-            _ => false,
-        };
-        if !valid {
+        if !object_matches_target(*target, &bytes) {
             let _ = fs::remove_file(&options.object_path);
             return Err(CodegenError::VerificationFailed {
                 message: "tool produced an invalid object or wrong machine type".into(),

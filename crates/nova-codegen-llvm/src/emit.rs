@@ -308,6 +308,19 @@ fn return_ty(t: Type) -> String {
         ty(t)
     }
 }
+/// Canonical C ABI spelling used by native object metadata. Keep the
+/// parameter and result attributes identical to the generated wrappers.
+pub fn c_abi_signature(signature: &nova_codegen::c_abi::CSignature) -> String {
+    let params = signature
+        .parameters
+        .iter()
+        .copied()
+        .map(c_parameter)
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!("{} ({params})", c_result(signature.result))
+}
+
 fn c_parameter(scalar: CScalar) -> String {
     let llvm = ty(scalar.ty);
     match scalar.extension {
