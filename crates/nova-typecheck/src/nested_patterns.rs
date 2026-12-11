@@ -158,7 +158,7 @@ impl Checker<'_> {
             let mut component_annotations: Option<Vec<Option<HirId>>> = None;
             let kind = match p.kind {
                 HirKind::Binder { name, .. } => {
-                    if self.result.has_user_drop(expected) {
+                    if self.result.requires_move(expected) {
                         if restrict_fields && pattern != whole {
                             self.report(4103, p.span, "cannot bind an owned field in a product pattern; move the whole owner instead", annotation);
                             valid = false;

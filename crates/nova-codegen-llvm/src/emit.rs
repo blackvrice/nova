@@ -33,6 +33,20 @@ pub fn emit_ir(
         "declare void @nova_string_element_retain(ptr)\n",
         "declare void @nova_string_element_release(ptr)\n",
     ));
+    if mir.has_handles() {
+        emitter.output.push_str(concat!(
+            "declare ptr @nova_shared_new(ptr, i64, i64, ptr, i32, i32, i32)\n",
+            "declare ptr @nova_shared_data(ptr)\n",
+            "declare ptr @nova_shared_clone(ptr)\n",
+            "declare ptr @nova_shared_downgrade(ptr)\n",
+            "declare ptr @nova_weak_clone(ptr)\n",
+            "declare ptr @nova_weak_upgrade(ptr)\n",
+            "declare void @nova_shared_element_retain(ptr)\n",
+            "declare void @nova_shared_element_release(ptr)\n",
+            "declare void @nova_weak_element_retain(ptr)\n",
+            "declare void @nova_weak_element_release(ptr)\n",
+        ));
+    }
     if mir.array_source().is_some()
         || mir.bodies.iter().any(|body| {
             body.locals
@@ -228,6 +242,7 @@ fn ty(ty: Type) -> String {
         Type::Float32 => "float".into(),
         Type::Float64 => "double".into(),
         Type::Bool => "i1".into(),
+        Type::Shared(_) | Type::Weak(_) => "ptr".into(),
         Type::String => "%String".into(),
         Type::Array(_) => "%Array".into(),
         Type::ReadOnlySpan(_) | Type::Span(_) => "%Span".into(),
@@ -270,6 +285,8 @@ impl Emitter<'_> {
                 format!("@nova_array_drop_{operation}_{}", id.index())
             }
             Type::Array(_) => format!("@nova_array_element_{operation}"),
+            Type::Shared(_) => format!("@nova_shared_element_{operation}"),
+            Type::Weak(_) => format!("@nova_weak_element_{operation}"),
             Type::String => format!("@nova_string_element_{operation}"),
             Type::Enum(id) => format!("@nova_{operation}_enum_{}", id.0),
             Type::Struct(id) | Type::Tuple(id) => format!("@nova_{operation}_product_{}", id.0),
@@ -517,6 +534,8 @@ impl Emitter<'_> {
     fn retain_owner(&mut self, type_: Type, value: &str) {
         match type_ {
             Type::Array(_) => self.retain_array(value),
+            Type::Shared(_) => self.line(format!("call ptr @nova_shared_clone(ptr {value})")),
+            Type::Weak(_) => self.line(format!("call ptr @nova_weak_clone(ptr {value})")),
             Type::String => {
                 let owner = self.instruction(format!("extractvalue %String {value}, 2"));
                 self.line(format!("call void @nova_string_retain(ptr {owner})"));
@@ -541,6 +560,51 @@ impl Emitter<'_> {
 
     fn release_owner_local(&mut self, type_: Type, local: usize) {
         self.adjust_owner_at(type_, &format!("%p{local}"), "release");
+    }
+
+    fn shared_new(
+        &mut self,
+        body: &Body,
+        operand: &Operand,
+        scratch: &str,
+        source: SourceInfo,
+    ) -> String {
+        let (payload, value) = self.operand(body, operand);
+        let llvm = ty(payload);
+        self.line(format!("store {llvm} {value}, ptr {scratch}"));
+        let drop = if self.mir.needs_drop(payload) {
+            self.clear_owner(payload, operand);
+            self.owner_function(payload, "release")
+        } else {
+            "null".into()
+        };
+        // Use the target ABI for both stride and alignment, including padded aggregates.
+        let size = format!("ptrtoint (ptr getelementptr ({llvm}, ptr null, i64 1) to i64)");
+        let align = format!(
+            "ptrtoint (ptr getelementptr ({{ i8, {llvm} }}, ptr null, i32 0, i32 1) to i64)"
+        );
+        self.instruction(format!(
+            "call ptr @nova_shared_new(ptr {scratch}, i64 {size}, i64 {align}, ptr {drop}, {})",
+            Self::location(source)
+        ))
+    }
+
+    fn upgrade(
+        &mut self,
+        handle: &str,
+        payload: nova_types::TypeId,
+        option: nova_types::EnumId,
+    ) -> String {
+        let strong = self.instruction(format!("call ptr @nova_weak_upgrade(ptr {handle})"));
+        let live = self.instruction(format!("icmp ne ptr {strong}, null"));
+        let variant = |index| nova_types::VariantId {
+            enumeration: option,
+            index,
+        };
+        let some = self.enum_value(variant(0), vec![(Type::Shared(payload), strong)]);
+        let none = self.enum_value(variant(1), vec![]);
+        let llvm = ty(Type::Enum(option));
+        self.instruction(format!("select i1 {live}, {llvm} {some}, {llvm} {none}"))
     }
 
     fn array_value(
@@ -1270,6 +1334,13 @@ impl Emitter<'_> {
         }
         for (bb, block) in body.blocks.iter().enumerate() {
             for (s, statement) in block.statements.iter().enumerate() {
+                if let StatementKind::Assign(_, Rvalue::SharedNew(payload, _)) = &statement.kind {
+                    let payload = self
+                        .mir
+                        .shared_payload(*payload)
+                        .expect("verified shared payload");
+                    self.line(format!("%shared.{bb}.{s} = alloca {}", ty(payload)));
+                }
                 if let StatementKind::Assign(_, Rvalue::Interpolate(parts)) = &statement.kind {
                     self.line(format!(
                         "%parts.{bb}.{s} = alloca [{} x %String]",
@@ -1550,6 +1621,47 @@ impl Emitter<'_> {
                     Rvalue::SpanSlice(span, start, end) => {
                         Some(self.span_slice(body, span, start, end, statement.source))
                     }
+                    Rvalue::SharedNew(payload, operand) => {
+                        let value = self.shared_new(
+                            body,
+                            operand,
+                            &format!("%shared.{bb}.{s}"),
+                            statement.source,
+                        );
+                        Some((Type::Shared(*payload), value))
+                    }
+                    Rvalue::HandleClone(op)
+                    | Rvalue::Downgrade(op)
+                    | Rvalue::Upgrade(op, _)
+                    | Rvalue::SharedGet(op) => {
+                        let (receiver, handle) = self.operand(body, op);
+                        let payload = receiver.shared_payload().expect("verified handle operand");
+                        let result = body.locals[destination.0].ty;
+                        let value = match rvalue {
+                            Rvalue::SharedGet(_) => {
+                                let ptr = self.instruction(format!(
+                                    "call ptr @nova_shared_data(ptr {handle})"
+                                ));
+                                self.instruction(format!("load {}, ptr {ptr}", ty(result)))
+                            }
+                            Rvalue::Upgrade(_, option) => self.upgrade(&handle, payload, *option),
+                            Rvalue::Downgrade(_) => self.instruction(format!(
+                                "call ptr @nova_shared_downgrade(ptr {handle})"
+                            )),
+                            Rvalue::HandleClone(_) => {
+                                let kind = if matches!(receiver, Type::Shared(_)) {
+                                    "shared"
+                                } else {
+                                    "weak"
+                                };
+                                self.instruction(format!(
+                                    "call ptr @nova_{kind}_clone(ptr {handle})"
+                                ))
+                            }
+                            _ => unreachable!(),
+                        };
+                        Some((result, value))
+                    }
                     Rvalue::ArrayLength(array) | Rvalue::ArrayCapacity(array) => {
                         let (receiver, array) = self.operand(body, array);
                         let field = if matches!(rvalue, Rvalue::ArrayLength(_)) {
@@ -1584,6 +1696,7 @@ impl Emitter<'_> {
                     | Rvalue::DropResult(Place(local))
                     | Rvalue::DropProduct(Place(local))
                     | Rvalue::DropEnum(Place(local))
+                    | Rvalue::DropHandle(Place(local))
                     | Rvalue::DropString(Place(local)) => {
                         let type_ = body.locals[local.0].ty;
                         self.release_owner_local(type_, local.0);
@@ -1836,11 +1949,18 @@ impl Emitter<'_> {
                     }
                 };
                 if let Some((type_, value)) = result {
+                    let creates_owner = matches!(
+                        rvalue,
+                        Rvalue::Array(..)
+                            | Rvalue::Enum(..)
+                            | Rvalue::Aggregate(..)
+                            | Rvalue::SharedNew(..)
+                            | Rvalue::HandleClone(_)
+                            | Rvalue::Downgrade(_)
+                            | Rvalue::Upgrade(..)
+                    );
                     if self.mir.needs_drop(type_) {
-                        if !matches!(
-                            rvalue,
-                            Rvalue::Array(..) | Rvalue::Enum(..) | Rvalue::Aggregate(..)
-                        ) {
+                        if !creates_owner {
                             self.retain_owner(type_, &value);
                         }
                         self.release_owner_local(type_, destination.0);
@@ -1850,10 +1970,7 @@ impl Emitter<'_> {
                         ty(type_),
                         destination.0
                     ));
-                    if !matches!(
-                        rvalue,
-                        Rvalue::Array(..) | Rvalue::Enum(..) | Rvalue::Aggregate(..)
-                    ) {
+                    if !creates_owner {
                         self.mark_read_snapshot(type_, destination.0);
                     }
                 }

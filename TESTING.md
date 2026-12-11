@@ -23,15 +23,33 @@ bash tools/tests/stage-c-asan.sh
 
 ### Shared와 Weak의 수명
 
+`shared T`와 `weak T`는 대입할 때 이동한다. 별도의 참조를 유지하려면 `clone()`을 호출한다. `Shared::new(42)`는 Copy 값을 저장한다. 배열이나 사용자 `drop`이 있는 값은 지역 변수에 바인딩한 뒤 `Shared::new(take item)`으로 넘긴다. `get()`은 Copy 값만 반환하며 공유 저장소를 변경하는 뷰는 제공하지 않는다.
+
+```nova
+func main() {
+    let owner: shared int = Shared::new(42)
+    let observer: weak int = owner.downgrade()
+    let result: shared int? = observer.upgrade()
+    match take result {
+        Option::Some(value) => { print("{value.get()}") },
+        Option::None => { print("expired") },
+    }
+}
+```
+
+[실행 예제](tools/tests/fixtures/stage-d/shared.nova)는 마지막 강한 참조를 함수에 넘긴 직후의 승격 실패, 살아 있는 참조의 승격 성공, 제네릭 매개변수, 튜플 읽기와 배열 원소의 역순 정리를 확인한다. 읽기용 임시 참조는 호출이 끝나면 해제한다.
+
 T025의 내부 런타임은 마지막 강한 참조가 사라지면 값을 한 번 정리하고, 명시적인 약한 참조와 소멸 중 유지하는 내부 참조가 모두 사라진 뒤 제어 블록을 해제한다. `Weak` 승격과 마지막 강한 참조 해제를 512회 경쟁시키고, 여덟 스레드에서 강한 참조와 약한 참조를 다른 순서로 해제한다. 카운터 한도 초과는 별도 프로세스에서 소스 위치와 함께 중단되는지 확인한다.
 
 ```powershell
+cargo test -p nova-cli --test cli --offline shared_handles
+cargo test -p nova-cli --test native --offline shared_handles -- --ignored
 cargo test -p nova-cli --test runtime_float --offline shared_tests
 rustc --edition 2021 --test -Copt-level=2 crates/nova-cli/runtime/stage_a.rs -o target/nova-shared-tests.exe
 target/nova-shared-tests.exe shared_tests
 ```
 
-Linux에서는 `tools/tests/stage-c-asan.sh`가 같은 검사를 AddressSanitizer와 함께 `-O0`과 `-O2`에서 실행한다. 참조 횟수의 원자적 갱신은 공유값 자체의 변경을 동기화하지 않는다. Nova 소스의 타입 표기와 호출은 컴파일러 연동 단계에서 검증한다.
+Linux에서는 `bash tools/tests/stage-c-asan.sh tools/tests/fixtures/stage-d/shared.nova`로 런타임 검사와 실행 예제를 AddressSanitizer의 `-O0`과 `-O2`에서 확인한다. 참조 횟수의 원자적 갱신은 공유값 자체의 변경을 동기화하지 않는다. 강한 참조로 만든 순환은 자동으로 수집하지 않는다.
 
 ### 스레드 타입 판정
 

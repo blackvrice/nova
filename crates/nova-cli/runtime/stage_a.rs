@@ -240,6 +240,42 @@ pub unsafe extern "C" fn nova_weak_release(handle: *mut u8) {
     }
 }
 
+// Aggregate and array callbacks receive the address of a slot. A moved slot
+// contains null, including when only part of a variant payload was moved.
+/// # Safety
+/// The slot contains a live shared handle or null.
+#[no_mangle]
+pub unsafe extern "C" fn nova_shared_element_retain(slot: *mut u8) {
+    let handle = unsafe { *slot.cast::<*mut u8>() };
+    if !handle.is_null() {
+        unsafe { nova_shared_clone(handle) };
+    }
+}
+
+/// # Safety
+/// A non-null slot value transfers one shared reference.
+#[no_mangle]
+pub unsafe extern "C" fn nova_shared_element_release(slot: *mut u8) {
+    unsafe { nova_shared_release(*slot.cast::<*mut u8>()) };
+}
+
+/// # Safety
+/// The slot contains a live weak handle or null.
+#[no_mangle]
+pub unsafe extern "C" fn nova_weak_element_retain(slot: *mut u8) {
+    let handle = unsafe { *slot.cast::<*mut u8>() };
+    if !handle.is_null() {
+        unsafe { nova_weak_clone(handle) };
+    }
+}
+
+/// # Safety
+/// A non-null slot value transfers one weak reference.
+#[no_mangle]
+pub unsafe extern "C" fn nova_weak_element_release(slot: *mut u8) {
+    unsafe { nova_weak_release(*slot.cast::<*mut u8>()) };
+}
+
 #[cfg(test)]
 #[path = "shared_tests.rs"]
 mod shared_tests;

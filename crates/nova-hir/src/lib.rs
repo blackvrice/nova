@@ -1370,6 +1370,28 @@ pub fn lower(
                 return Err(LoweringError::MalformedAst);
             }
         }
+        if let NodeKind::SharedType { keyword, weak } = node.kind {
+            let child = arena
+                .get(*node.children.first().ok_or(LoweringError::MalformedAst)?)
+                .ok_or(LoweringError::MalformedAst)?;
+            if !inside(node.span, keyword)
+                || !inside(node.span, child.span)
+                || node.span.start() != keyword.start()
+                || node.span.end() != child.span.end()
+                || keyword.end() > child.span.start()
+                || sources.slice(keyword)? != if weak { "weak" } else { "shared" }
+                || !type_punctuation(
+                    sources.slice(Span::new(
+                        node.span.file(),
+                        keyword.end(),
+                        child.span.start(),
+                    )?)?,
+                    &[""],
+                )
+            {
+                return Err(LoweringError::MalformedAst);
+            }
+        }
         if node.kind == NodeKind::NullableType {
             let child = arena
                 .get(*node.children.first().ok_or(LoweringError::MalformedAst)?)
@@ -2079,6 +2101,11 @@ pub fn lower(
                 name: intern(name, &mut module, &mut interned)?,
                 name_span: name,
             },
+            NodeKind::SharedType { weak, .. } => HirKind::BuiltinType(if weak {
+                BuiltinType::Weak
+            } else {
+                BuiltinType::Shared
+            }),
             NodeKind::NullableType => HirKind::NullableType,
             NodeKind::None => HirKind::None,
             NodeKind::PatternNone => HirKind::PatternNone,
@@ -2724,6 +2751,7 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
                 | NodeKind::TupleType
                 | NodeKind::FunctionType
                 | NodeKind::GenericType { .. }
+                | NodeKind::SharedType { .. }
                 | NodeKind::NullableType
                 | NodeKind::Error
         )
@@ -3072,7 +3100,7 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
         NodeKind::Array => kinds.iter().all(|k| expr(*k)),
         NodeKind::Index => kinds.len() == 2 && kinds.iter().all(|k| expr(*k)),
         NodeKind::GenericType { .. } => !kinds.is_empty() && kinds.iter().all(|k| ty(*k)),
-        NodeKind::NullableType => kinds.len() == 1 && ty(kinds[0]),
+        NodeKind::SharedType { .. } | NodeKind::NullableType => kinds.len() == 1 && ty(kinds[0]),
         NodeKind::TupleType => !kinds.is_empty() && kinds.iter().all(|k| ty(*k)),
         NodeKind::FunctionParameterType { .. } => kinds.len() == 1 && ty(kinds[0]),
         NodeKind::FunctionType => kinds.split_last().is_some_and(|(result, parameters)| {

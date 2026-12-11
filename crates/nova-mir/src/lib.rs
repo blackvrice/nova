@@ -189,6 +189,12 @@ pub enum Rvalue {
     DropProduct(Place),
     DropEnum(Place),
     DropString(Place),
+    DropHandle(Place),
+    SharedNew(nova_types::TypeId, Operand),
+    HandleClone(Operand),
+    Downgrade(Operand),
+    Upgrade(Operand, nova_types::EnumId),
+    SharedGet(Operand),
     Project(Operand, FieldId),
     /// Whole-root reconstruction through a checked mutable field path.
     Update(Operand, Vec<FieldId>, Operand),
@@ -334,6 +340,7 @@ pub struct Module {
     array_source: Option<SourceInfo>,
     unsupported_array_source: Option<SourceInfo>,
     array_elements: std::collections::BTreeMap<nova_types::TypeId, Type>,
+    shared_payloads: std::collections::BTreeMap<nova_types::TypeId, Type>,
     ownership_bodies: std::collections::BTreeMap<usize, Body>,
     capture_accesses: std::collections::BTreeMap<usize, captures::Accesses>,
     pub structs: StructRegistry,
@@ -407,6 +414,18 @@ impl Module {
         nova_types::has_user_drop(ty, &self.structs, |id| self.array_element(id))
     }
 
+    pub fn requires_move(&self, ty: Type) -> bool {
+        nova_types::requires_move(ty, &self.structs, |id| self.array_element(id))
+    }
+
+    pub fn shared_payload(&self, id: nova_types::TypeId) -> Option<Type> {
+        self.shared_payloads.get(&id).copied()
+    }
+
+    pub fn has_handles(&self) -> bool {
+        !self.shared_payloads.is_empty()
+    }
+
     pub fn array_types(&self) -> impl Iterator<Item = Type> + '_ {
         self.array_elements.keys().copied().map(Type::Array)
     }
@@ -463,6 +482,9 @@ impl Module {
             ids
         });
         let mut text = String::from("nova-mir v1 (abstract-runtime)\n");
+        for (id, payload) in &self.shared_payloads {
+            let _ = writeln!(text, "handle {id:?} payload {payload:?}");
+        }
         for (id, element) in &self.array_elements {
             let _ = writeln!(text, "array {id:?} element {element:?}");
         }

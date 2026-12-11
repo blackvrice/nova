@@ -1,0 +1,12 @@
+drop5
+consumed
+gone
+pairtrue/17
+value42
+alive
+leaving
+drop7
+expired
+count2
+drop9
+drop8

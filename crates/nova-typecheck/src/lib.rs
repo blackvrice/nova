@@ -13,6 +13,8 @@ mod nested_patterns;
 pub use nested_patterns::{RecursivePattern, RecursivePatternKind};
 mod arrays;
 pub use arrays::ArrayMethod;
+mod shared;
+pub use shared::SharedMethod;
 mod sums;
 pub use arguments::{NamedCall, NamedConstructor};
 pub use enums::MatchPattern;
@@ -64,6 +66,7 @@ pub struct DestructuringBinding {
 #[derive(Debug, Eq, PartialEq)]
 pub struct Checked {
     pub array_methods: Vec<Option<ArrayMethod>>,
+    pub shared_methods: Vec<Option<SharedMethod>>,
     /// P22 direct method projection identity; no bound function values.
     pub method_callees: Vec<Option<DefId>>,
     /// P21 original alias DefId to canonical TypeId; source target remains in HIR.
@@ -117,6 +120,9 @@ pub struct Checked {
     upstream_errors: bool,
 }
 impl Checked {
+    pub fn requires_move(&self, ty: Type) -> bool {
+        nova_types::requires_move(ty, &self.structs, |id| self.types.get(id))
+    }
     pub fn has_user_drop(&self, ty: Type) -> bool {
         nova_types::has_user_drop(ty, &self.structs, |id| self.types.get(id))
     }
@@ -434,6 +440,7 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
     }
     let result = Checked {
         array_methods: vec![None; size],
+        shared_methods: vec![None; size],
         method_callees: vec![None; size],
         aliases: Default::default(),
         types,
@@ -1171,7 +1178,7 @@ impl Checker<'_> {
                     while let Some(component) = patterns.pop() {
                         if let Some(def) = self.resolved.declaration_ids[component.0] {
                             let ty = self.ty(self.result.definition_types[def.0]);
-                            if self.result.has_user_drop(ty) {
+                            if self.result.requires_move(ty) {
                                 self.guard_read_only.insert(def.0);
                             }
                         }
@@ -1543,6 +1550,25 @@ impl Checker<'_> {
                     ) =>
                 {
                     let head = node.children[0];
+                    if self.is_shared_new(head) {
+                        self.set(head, Type::Function);
+                        self.result.shared_methods[head.0] = Some(SharedMethod::New);
+                        let expected = context.expected.and_then(|ty| match self.ty(ty) {
+                            Type::Shared(payload) => Some(payload),
+                            _ => None,
+                        });
+                        for &child in node.children[1..].iter().rev() {
+                            pending.push(Work::Enter(
+                                child,
+                                Context {
+                                    expected,
+                                    direct_callee: false,
+                                    ..context
+                                },
+                            ));
+                        }
+                        continue;
+                    }
                     let builtin = self.sum_head(head).is_some();
                     let variant = if builtin {
                         self.prepare_sum(head, context.expected)
@@ -1954,7 +1980,7 @@ impl Checker<'_> {
                         self.set(id, Type::Error);
                         return;
                     }
-                    if self.result.has_user_drop(source)
+                    if self.result.requires_move(source)
                         && self.check_read_owned_move(operand, false)
                     {
                         self.set(id, Type::Error);
@@ -2093,6 +2119,9 @@ impl Checker<'_> {
                 context.direct_callee,
                 context.expected.map(|ty| self.ty(ty)),
             ),
+            HirKind::Call if self.result.shared_methods[node.children[0].0].is_some() => {
+                self.finish_shared_call(id);
+            }
             HirKind::Call if self.result.array_methods[node.children[0].0].is_some() => {
                 self.finish_array_method(id);
             }
@@ -2524,6 +2553,7 @@ impl Checker<'_> {
             | HirKind::UnitType
             | HirKind::TupleType
             | HirKind::GenericType { .. }
+            | HirKind::BuiltinType(_)
             | HirKind::NullableType => {
                 self.type_syntax(id);
             }

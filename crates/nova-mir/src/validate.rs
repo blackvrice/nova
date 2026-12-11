@@ -392,9 +392,14 @@ fn value_type(mut ty: Type, module: &Module) -> bool {
         }
         ty = element;
     }
-    let mut remaining = module.array_elements.len();
-    while let Type::Array(element) = ty {
-        let Some(element) = module.array_element(element) else {
+    let mut remaining = module.array_elements.len() + module.shared_payloads.len();
+    while let Type::Array(element) | Type::Shared(element) | Type::Weak(element) = ty {
+        let inner = if matches!(ty, Type::Array(_)) {
+            module.array_element(element)
+        } else {
+            module.shared_payload(element)
+        };
+        let Some(element) = inner else {
             return false;
         };
         if remaining == 0 {
@@ -484,7 +489,7 @@ impl Validator<'_> {
             .is_some_and(|local| local.definition.is_none())
             || path.is_empty()
             || path.len() > 128
-            || !ty.is_some_and(|ty| self.module.has_user_drop(ty))
+            || !ty.is_some_and(|ty| self.module.requires_move(ty))
         {
             self.report(Violation::InvalidArguments);
             return None;
@@ -799,6 +804,42 @@ impl Validator<'_> {
 
     fn rvalue_type(&mut self, body: &Body, value: &Rvalue) -> Option<Type> {
         match value {
+            Rvalue::SharedNew(payload, operand) => {
+                let expected = self.module.shared_payload(*payload);
+                let actual = self.operand_type(body, operand);
+                self.same_type(expected, actual);
+                if expected.is_none() {
+                    self.report(Violation::InvalidType);
+                }
+                Some(Type::Shared(*payload))
+            }
+            Rvalue::HandleClone(op)
+            | Rvalue::Downgrade(op)
+            | Rvalue::SharedGet(op)
+            | Rvalue::Upgrade(op, _) => {
+                let receiver = self.operand_type(body, op);
+                let result = match (value, receiver) {
+                    (Rvalue::HandleClone(_), Some(Type::Shared(_) | Type::Weak(_))) => receiver,
+                    (Rvalue::Downgrade(_), Some(Type::Shared(id))) => Some(Type::Weak(id)),
+                    (Rvalue::SharedGet(_), Some(Type::Shared(id))) => self
+                        .module
+                        .shared_payload(id)
+                        .filter(|&ty| nova_types::is_copy_value(ty, &self.module.structs)),
+                    (Rvalue::Upgrade(_, option), Some(Type::Weak(id)))
+                        if self.module.sums.get(option).is_some_and(|key| {
+                            key.family == nova_types::SumFamily::Option
+                                && key.arguments == [Type::Shared(id)]
+                        }) =>
+                    {
+                        Some(Type::Enum(*option))
+                    }
+                    _ => None,
+                };
+                if result.is_none() {
+                    self.report(Violation::InvalidType);
+                }
+                result
+            }
             Rvalue::Array(element, elements) => {
                 let expected = self.module.array_element(*element);
                 if expected.is_none() {
@@ -844,7 +885,7 @@ impl Validator<'_> {
                 let root = self.place_type(body, *place);
                 let (leaf, indices) = self.projected_place_type(body, root, path);
                 if indices == path.len()
-                    || (indices == 0 && !root.is_some_and(|ty| self.module.has_user_drop(ty)))
+                    || (indices == 0 && !root.is_some_and(|ty| self.module.requires_move(ty)))
                 {
                     self.report(Violation::InvalidArguments);
                 }
@@ -1000,6 +1041,13 @@ impl Validator<'_> {
                 let ty = self.place_type(body, *place);
                 if !matches!(ty, Some(t @ Type::Enum(id)) if !self.module.sums.contains_key(&id) && self.module.needs_drop(t))
                 {
+                    self.report(Violation::InvalidType);
+                }
+                ty
+            }
+            Rvalue::DropHandle(place) => {
+                let ty = self.place_type(body, *place);
+                if !matches!(ty, Some(Type::Shared(_) | Type::Weak(_))) {
                     self.report(Violation::InvalidType);
                 }
                 ty
@@ -2209,6 +2257,11 @@ impl Validator<'_> {
                 match value {
                     Rvalue::EnumPayload(op, _, _)
                     | Rvalue::Use(op)
+                    | Rvalue::SharedNew(_, op)
+                    | Rvalue::HandleClone(op)
+                    | Rvalue::Downgrade(op)
+                    | Rvalue::Upgrade(op, _)
+                    | Rvalue::SharedGet(op)
                     | Rvalue::ArrayLength(op)
                     | Rvalue::ArrayCapacity(op)
                     | Rvalue::Project(op, _)
@@ -2278,6 +2331,7 @@ impl Validator<'_> {
                     | Rvalue::DropResult(_)
                     | Rvalue::DropProduct(_)
                     | Rvalue::DropEnum(_)
+                    | Rvalue::DropHandle(_)
                     | Rvalue::DropString(_) => {}
                     Rvalue::Take(source) => {
                         read(self, &state, &Operand::Place(*source), before);
@@ -2431,6 +2485,7 @@ pub(super) fn dropped_owner(value: &Rvalue) -> Option<Place> {
         | Rvalue::DropResult(place)
         | Rvalue::DropProduct(place)
         | Rvalue::DropEnum(place)
+        | Rvalue::DropHandle(place)
         | Rvalue::DropString(place) => Some(*place),
         _ => None,
     }
@@ -2445,7 +2500,8 @@ pub(super) fn stored_owners<'a>(
         Rvalue::Array(_, elements) | Rvalue::Enum(_, elements) | Rvalue::Aggregate(_, elements) => {
             elements.as_slice()
         }
-        Rvalue::ArrayPush(_, value)
+        Rvalue::SharedNew(_, value)
+        | Rvalue::ArrayPush(_, value)
         | Rvalue::ArrayUpdate(_, _, value)
         | Rvalue::ArrayUpdatePath(_, _, value)
         | Rvalue::UpdatePlace(_, _, value) => std::slice::from_ref(value),

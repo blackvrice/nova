@@ -1,0 +1,58 @@
+struct Resource {
+    let id: int
+    drop { print("drop{self.id}") }
+}
+
+func observe<T>(value: shared T) -> weak T {
+    return value.downgrade()
+}
+
+func expired() -> weak Resource {
+    let resource = Resource(7)
+    let first = Shared::new(take resource)
+    let other = first.clone()
+    let observer = observe(first)
+    let copy = observer.clone()
+    match copy.upgrade() {
+        Option::Some(alive) => { print("alive") },
+        Option::None => { print("unexpected") },
+    }
+    print("leaving")
+    return take observer
+}
+
+func consume(take item: shared Resource) {}
+
+func lastMove() {
+    let resource = Resource(5)
+    let owner = Shared::new(take resource)
+    let watcher = owner.downgrade()
+    consume(take owner)
+    print("consumed")
+    match watcher.upgrade() {
+        Option::Some(alive) => { print("unexpected") },
+        Option::None => { print("gone") },
+    }
+}
+
+func main() {
+    lastMove()
+    let pair = Shared::new((true, 17))
+    print("pair{pair.get().0}/{pair.get().1}")
+    let first: shared int = Shared::new(42)
+    let observer: weak int = observe(first)
+    let result: shared int? = observer.upgrade()
+    match take result {
+        Option::Some(alive) => { print("value{alive.get()}") },
+        Option::None => { print("unexpected") },
+    }
+    let stale = expired()
+    match stale.upgrade() {
+        Option::Some(alive) => { print("unexpected") },
+        Option::None => { print("expired") },
+    }
+    let items = [Resource(8), Resource(9)]
+    let owner = Shared::new(take items)
+    let list = [owner.clone(), owner.clone()]
+    print("count{list.length()}")
+}

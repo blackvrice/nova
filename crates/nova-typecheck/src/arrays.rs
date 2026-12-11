@@ -141,11 +141,15 @@ impl Checker<'_> {
         if !method.mutates() {
             let ty = if method == ArrayMethod::Clone {
                 let receiver_type = self.ty(self.result.type_table[receiver.0]);
-                if self.result.has_user_drop(receiver_type) {
+                if self.result.requires_move(receiver_type) {
                     self.report(
                         1102,
                         node.span,
-                        "cloning an array with user Drop requires an element clone implementation",
+                        if self.result.has_user_drop(receiver_type) {
+                            "cloning an array with user Drop requires an element clone implementation"
+                        } else {
+                            "an array of handles requires explicit element clones"
+                        },
                         None,
                     );
                     Type::Error
@@ -446,7 +450,7 @@ impl Checker<'_> {
             HirKind::Try { .. }
                 if self
                     .result
-                    .has_user_drop(self.ty(self.result.type_table[node.children[0].0])) =>
+                    .requires_move(self.ty(self.result.type_table[node.children[0].0])) =>
             {
                 Some(self.module.ungroup(node.children[0]))
             }

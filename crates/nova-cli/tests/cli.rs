@@ -2032,6 +2032,71 @@ fn lambda_scopes_capture_identity_modes_and_escape_diagnostics() {
 }
 
 #[test]
+fn shared_handles_require_explicit_clones_and_reject_borrowed_payloads() {
+    let root = directory();
+    let main = root.join("main.nova");
+    let invoke = |source: &str| {
+        std::fs::write(&main, source).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("mir")
+            .arg(&main)
+            .arg("--source-root")
+            .arg(&root)
+            .args(["--diagnostic-format", "json"])
+            .output()
+            .unwrap()
+    };
+    let result = invoke(include_str!(
+        "../../../tools/tests/fixtures/stage-d/shared.nova"
+    ));
+    assert!(result.status.success(), "{result:?}");
+    let dump = String::from_utf8(result.stdout).unwrap();
+    for operation in [
+        "SharedNew(",
+        "Downgrade(",
+        "HandleClone(",
+        "Upgrade(",
+        "SharedGet(",
+        "DropHandle(",
+    ] {
+        assert!(dump.contains(operation), "{operation}");
+    }
+    for source in [
+        "func f(i:int){let s:shared /* trivia */ int64=Shared::new(i)}",
+        "func f(a:shared int)->shared int{return a.clone()}",
+        "func f(){let x=Shared::new(1);let y=Shared::new(take x);let z=y.clone()}",
+        "func f(){let x=Shared::new(());let n=x.get()}",
+        "enum Shared{new(int)} func f(){let a:Shared=Shared::new(42)}",
+        "func f(){let a=Shared::new(1);let b:shared int?=a.downgrade().upgrade()}",
+    ] {
+        let result = invoke(source);
+        assert!(result.status.success(), "{source}: {result:?}");
+    }
+    for (source,expected) in [
+        ("func f(a:shared Span<int>){}", "N2101"),
+        ("func f(a:weak Array<ReadOnlySpan<int>>){}", "N2101"),
+        ("func f(){let s=Shared::new(1);let b=s;let x=s.get()}", "N4101"),
+        ("func f(){let a=Shared::new(1);let w=a.downgrade();let b=w;let z=w.upgrade()}", "N4101"),
+        ("func f(){let a=[1];let s=Shared::new(take a);let x=a[0]}", "N4101"),
+        ("func f(){let a=[1];let s=Shared::new(a)}", "N2201"),
+        ("func f(){let a=[1];let s=Shared::new(take a);let x=s.get()}", "N2101"),
+        ("func f(){let s=Shared::new(1);let w=s.downgrade();let x=w.get()}", "N2001"),
+        ("func f(){let s=Shared::new(1);let x=s.upgrade()}", "N2001"),
+        ("func f(){let s=Shared::new(1);let x=s.asSpan()}", "N2001"),
+        ("func f(){let s=Shared::new(1);let x=s.clone(1)}", "N2201"),
+        ("func f(){let s=Shared::new(1);let x=s.clone}", "N1102"),
+        ("func f(){let s=Shared::new(x:1)}", "N2201"),
+        ("func f(){let s=Shared::new()}", "N2201"),
+        ("func f(a:shared int)->shared int{return a}", "N4202"),
+        ("struct R{let x:int;drop{print(\"d\")}} pure func test(){let x=R(1);let s=Shared::new(take x)}", "N3301"),
+    ] {
+        let result = invoke(source);
+        assert_eq!(result.status.code(),Some(1),"{source}: {result:?}");
+        assert!(String::from_utf8_lossy(&result.stderr).contains(expected),"{source}: {result:?}");
+    }
+}
+
+#[test]
 fn lambda_calls_infer_returns_and_preserve_call_rules() {
     let root = directory();
     let main = root.join("main.nova");

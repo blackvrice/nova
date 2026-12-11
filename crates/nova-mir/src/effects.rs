@@ -58,6 +58,8 @@ impl Effects {
                 pending.extend(module.structs[&id].fields.iter().map(|field| field.ty));
             } else if let Type::Array(id) = ty {
                 pending.extend(module.array_element(id));
+            } else if let Type::Shared(id) = ty {
+                pending.extend(module.shared_payload(id));
             }
         }
     }
@@ -74,7 +76,7 @@ impl Effects {
         let tracked = body
             .locals
             .iter()
-            .map(|local| module.has_user_drop(local.ty))
+            .map(|local| module.requires_move(local.ty))
             .collect::<Vec<_>>();
         if !tracked.iter().any(|&owned| owned) {
             return;

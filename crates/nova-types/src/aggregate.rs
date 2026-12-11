@@ -67,14 +67,43 @@ pub fn has_user_drop(
     types: &StructRegistry,
     array_element: impl Fn(TypeId) -> Option<Type>,
 ) -> bool {
+    contains_owner(ty, types, array_element, false, true)
+}
+
+/// Handles and user destructors both require a transfer at a value boundary.
+/// Only user destructors need the extra logical-drop flags in native storage.
+pub fn requires_move(
+    ty: Type,
+    types: &StructRegistry,
+    array_element: impl Fn(TypeId) -> Option<Type>,
+) -> bool {
+    contains_owner(ty, types, array_element, true, true)
+}
+
+pub fn contains_handle(
+    ty: Type,
+    types: &StructRegistry,
+    array_element: impl Fn(TypeId) -> Option<Type>,
+) -> bool {
+    contains_owner(ty, types, array_element, true, false)
+}
+
+fn contains_owner(
+    ty: Type,
+    types: &StructRegistry,
+    array_element: impl Fn(TypeId) -> Option<Type>,
+    handles: bool,
+    destructors: bool,
+) -> bool {
     if ty.aggregate().is_none() && !matches!(ty, Type::Array(_)) {
-        return false;
+        return handles && ty.shared_payload().is_some();
     }
     let mut pending = vec![ty];
     let mut aggregates = std::collections::BTreeSet::new();
     let mut arrays = std::collections::BTreeSet::new();
     while let Some(ty) = pending.pop() {
         match ty {
+            Type::Shared(_) | Type::Weak(_) if handles => return true,
             Type::Array(id) if arrays.insert(id) => pending.extend(array_element(id)),
             ty => {
                 if let Some(shape) = ty
@@ -82,7 +111,7 @@ pub fn has_user_drop(
                     .filter(|&id| aggregates.insert(id))
                     .and_then(|id| types.get(&id))
                 {
-                    if shape.user_drop {
+                    if destructors && shape.user_drop {
                         return true;
                     }
                     pending.extend(shape.fields.iter().map(|field| field.ty));

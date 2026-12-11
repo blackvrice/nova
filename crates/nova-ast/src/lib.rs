@@ -224,6 +224,10 @@ pub enum NodeKind {
     GenericType {
         name: Span,
     },
+    SharedType {
+        keyword: Span,
+        weak: bool,
+    },
     NullableType,
     None,
     PatternNone,

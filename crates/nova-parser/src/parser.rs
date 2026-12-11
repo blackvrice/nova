@@ -1598,6 +1598,18 @@ impl<'a> Parser<'a> {
             self.skip_list_element();
             return self.node(NodeKind::Error, start, vec![]);
         }
+        let wrapper = match self.kind() {
+            TokenKind::Keyword(Keyword::Shared | Keyword::Weak) => {
+                let weak = self.kind() == TokenKind::Keyword(Keyword::Weak);
+                Some(NodeKind::SharedType {
+                    keyword: self.bump().span,
+                    weak,
+                })
+            }
+            _ => None,
+        };
+        let outer_start = start;
+        let start = self.current().span.start();
         let mut value = match self.kind() {
             // A following named declaration is a recovery boundary for a missing type.
             TokenKind::Keyword(Keyword::Func)
@@ -1699,8 +1711,11 @@ impl<'a> Parser<'a> {
                 self.node(NodeKind::Error, start, vec![])
             }
         };
+        if let Some(kind) = wrapper {
+            value = self.node(kind, outer_start, vec![value]);
+        }
         while self.eat(TokenKind::Symbol(Symbol::Question)) {
-            value = self.node(NodeKind::NullableType, start, vec![value]);
+            value = self.node(NodeKind::NullableType, outer_start, vec![value]);
         }
         self.depth -= 1;
         value

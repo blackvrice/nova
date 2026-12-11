@@ -1,7 +1,7 @@
 use crate::*;
 use nova_hir::{HirKind, Module as HirModule, PassingMode};
 use nova_resolve::{DefId, DefinitionKind, Resolution, Resolved};
-use nova_typecheck::{ArrayMethod, Checked, ConstEvaluation};
+use nova_typecheck::{ArrayMethod, Checked, ConstEvaluation, SharedMethod};
 use std::collections::BTreeMap;
 use std::fmt;
 
@@ -149,7 +149,7 @@ pub fn lower(
                     if checked
                         .types
                         .get(checked.type_table[node.children[0].0])
-                        .is_some_and(|ty| checked.has_user_drop(ty)) =>
+                        .is_some_and(|ty| checked.requires_move(ty)) =>
                 {
                     Some(node.children[0])
                 }
@@ -199,11 +199,21 @@ pub fn lower(
     let mut array_source = None;
     let mut unsupported_array_source = None;
     let mut array_elements = BTreeMap::new();
+    let mut shared_payloads = BTreeMap::new();
     for (index, &id) in checked.type_table.iter().enumerate() {
         if hir.is_abstract_node(HirId(index)) {
             continue;
         }
         let ty = ty(id)?;
+        if let Some(payload) = ty.shared_payload() {
+            shared_payloads.insert(
+                payload,
+                checked
+                    .types
+                    .get(payload)
+                    .ok_or(LoweringError::InvalidAnalysis)?,
+            );
+        }
         if let Some(element) = ty.span_element() {
             array_elements.insert(
                 element,
@@ -232,6 +242,7 @@ pub fn lower(
         array_source,
         unsupported_array_source,
         array_elements,
+        shared_payloads,
         ownership_bodies: BTreeMap::new(),
         capture_accesses: BTreeMap::new(),
         structs: checked.structs.clone(),
@@ -536,6 +547,7 @@ pub fn lower(
             current: None,
             loops: vec![],
             scoped_owners: vec![],
+            has_handles: result.has_handles(),
             match_falls: Default::default(),
             tries: vec![],
             named_snapshots: BTreeMap::new(),
@@ -724,6 +736,11 @@ enum Work {
         exit: BlockId,
     },
     Statement(HirId),
+    EndHandleTemps {
+        id: HirId,
+        base: usize,
+        keep_result: bool,
+    },
     ScopeExit {
         id: HirId,
         owner_base: usize,
@@ -837,6 +854,7 @@ struct Builder<'a> {
     /// Active lexical loops: continue target, break target, and array scope boundary.
     loops: Vec<(BlockId, BlockId, usize)>,
     scoped_owners: Vec<Place>,
+    has_handles: bool,
     match_falls: std::collections::BTreeSet<usize>,
     tries: Vec<TryCertificate>,
     named_snapshots: BTreeMap<usize, Vec<(BlockId, usize, Statement)>>,
@@ -1063,7 +1081,7 @@ impl Builder<'_> {
             let local = self.local(binder, Some(def))?;
             let destination = Place(local);
             self.declarations.insert(def.0, local);
-            if self.checked.has_user_drop(self.body.locals[local.0].ty) {
+            if self.checked.requires_move(self.body.locals[local.0].ty) {
                 let mut path = vec![];
                 let mut place = component;
                 while place != snapshot {
@@ -1136,20 +1154,24 @@ impl Builder<'_> {
     fn drop_owners_since(&mut self, base: usize, id: HirId) -> Result<(), LoweringError> {
         for index in (base..self.scoped_owners.len()).rev() {
             let place = self.scoped_owners[index];
-            let drop = match self.body.locals[place.0 .0].ty {
-                Type::Array(_) => Rvalue::DropArray(place),
-                Type::String => Rvalue::DropString(place),
-                Type::Enum(id) => match self.checked.sums.get(&id).map(|sum| sum.family) {
-                    Some(nova_types::SumFamily::Option) => Rvalue::DropOption(place),
-                    Some(nova_types::SumFamily::Result) => Rvalue::DropResult(place),
-                    None => Rvalue::DropEnum(place),
-                },
-                Type::Struct(_) | Type::Tuple(_) => Rvalue::DropProduct(place),
-                _ => return Err(LoweringError::InvalidAnalysis),
-            };
-            self.assign(place, drop, id)?;
+            self.drop_owner(place, id)?;
         }
         Ok(())
+    }
+    fn drop_owner(&mut self, place: Place, id: HirId) -> Result<(), LoweringError> {
+        let drop = match self.body.locals[place.0 .0].ty {
+            Type::Array(_) => Rvalue::DropArray(place),
+            Type::String => Rvalue::DropString(place),
+            Type::Shared(_) | Type::Weak(_) => Rvalue::DropHandle(place),
+            Type::Enum(id) => match self.checked.sums.get(&id).map(|sum| sum.family) {
+                Some(nova_types::SumFamily::Option) => Rvalue::DropOption(place),
+                Some(nova_types::SumFamily::Result) => Rvalue::DropResult(place),
+                None => Rvalue::DropEnum(place),
+            },
+            Type::Struct(_) | Type::Tuple(_) => Rvalue::DropProduct(place),
+            _ => return Err(LoweringError::InvalidAnalysis),
+        };
+        self.assign(place, drop, id)
     }
     fn end(&mut self, mut kind: TerminatorKind, id: HirId) -> Result<(), LoweringError> {
         if let TerminatorKind::Return(value) = &mut kind {
@@ -1323,7 +1345,7 @@ impl Builder<'_> {
     fn storage_value(&self, value: Operand) -> Rvalue {
         match value {
             Operand::Place(place)
-                if self.checked.has_user_drop(self.body.locals[place.0 .0].ty) =>
+                if self.checked.requires_move(self.body.locals[place.0 .0].ty) =>
             {
                 Rvalue::Take(place)
             }
@@ -1334,11 +1356,56 @@ impl Builder<'_> {
         let mut work = vec![Work::Statement(root)];
         while let Some(task) = work.pop() {
             match task {
+                Work::EndHandleTemps {
+                    id,
+                    base,
+                    keep_result,
+                } => {
+                    // A read snapshot pins the allocation only through evaluation.
+                    // Keeping it until block exit would make an expired Weak upgrade succeed.
+                    let result = if keep_result {
+                        self.values[id.0].as_ref().and_then(|v| match v {
+                            Operand::Place(place) => Some(*place),
+                            _ => None,
+                        })
+                    } else {
+                        None
+                    };
+                    let owners = self.scoped_owners.split_off(base);
+                    for place in owners.into_iter().rev() {
+                        let local = &self.body.locals[place.0 .0];
+                        if local.definition.is_none()
+                            && Some(place) != result
+                            && nova_types::contains_handle(local.ty, &self.checked.structs, |id| {
+                                self.checked.types.get(id)
+                            })
+                        {
+                            self.drop_owner(place, id)?;
+                        } else {
+                            self.scoped_owners.push(place);
+                        }
+                    }
+                    self.scoped_owners[base..].reverse();
+                }
                 Work::Statement(id) => {
                     if self.current.is_none() {
                         continue;
                     }
                     let node = &self.hir.nodes()[id.0];
+                    if self.has_handles
+                        && matches!(
+                            node.kind,
+                            HirKind::Binding { .. }
+                                | HirKind::Assignment
+                                | HirKind::ExpressionStatement
+                        )
+                    {
+                        work.push(Work::EndHandleTemps {
+                            id,
+                            base: self.scoped_owners.len(),
+                            keep_result: false,
+                        });
+                    }
                     match node.kind {
                         HirKind::For { .. } => {
                             self.has_range_loop = true;
@@ -1393,7 +1460,7 @@ impl Builder<'_> {
                                     .types
                                     .get(self.checked.type_table[value.0])
                                     .ok_or(LoweringError::InvalidAnalysis)?;
-                                work.push(if self.checked.has_user_drop(ty) {
+                                work.push(if self.checked.requires_move(ty) {
                                     self.owner_expression(value)
                                 } else {
                                     Work::Expression(value)
@@ -1867,8 +1934,24 @@ impl Builder<'_> {
                             self.values[id.0] = Some(Operand::Constant(Constant::Enum(v, vec![])));
                         }
                         HirKind::Call => {
+                            if self.has_handles {
+                                work.push(Work::EndHandleTemps {
+                                    id,
+                                    base: self.scoped_owners.len(),
+                                    keep_result: true,
+                                });
+                            }
                             // Callee identity is statically resolved; it is not a function value.
                             work.push(Work::FinishExpression(id));
+                            if let Some(method) = self.checked.shared_methods[node.children[0].0] {
+                                let operand = if method == SharedMethod::New {
+                                    node.children[1]
+                                } else {
+                                    self.hir.nodes()[node.children[0].0].children[0]
+                                };
+                                work.push(Work::Expression(operand));
+                                continue;
+                            }
                             if let Some(method) = self.checked.array_methods[node.children[0].0] {
                                 work.extend(
                                     node.children[1..]
@@ -1961,7 +2044,7 @@ impl Builder<'_> {
                                 .types
                                 .get(self.checked.type_table[operand.0])
                                 .ok_or(LoweringError::InvalidAnalysis)?;
-                            work.push(if self.checked.has_user_drop(ty) {
+                            work.push(if self.checked.requires_move(ty) {
                                 self.owner_expression(operand)
                             } else {
                                 Work::Expression(operand)
@@ -2045,7 +2128,7 @@ impl Builder<'_> {
                                     if mode == PassingMode::Take
                                         && needs_drop(ty, self.checked)
                                         || self.checked.named_constructors[call.0].is_some()
-                                            && self.checked.has_user_drop(ty) =>
+                                            && self.checked.requires_move(ty) =>
                                 {
                                     Rvalue::Take(place)
                                 }
@@ -2167,7 +2250,7 @@ impl Builder<'_> {
                     self.current = Some(error);
                     let error_value = self.temporary(error_type, id);
                     let payload = |index, ty| {
-                        if self.checked.has_user_drop(from) && needs_drop(ty, self.checked) {
+                        if self.checked.requires_move(from) && needs_drop(ty, self.checked) {
                             Rvalue::TakePayload(snapshot, vec![(variant(index), 0)])
                         } else {
                             Rvalue::EnumPayload(Operand::Place(snapshot), variant(index), 0)
@@ -2271,6 +2354,37 @@ impl Builder<'_> {
                                 .map(|&c| self.value(c))
                                 .collect::<Result<_, _>>()?,
                         ),
+                        HirKind::Call
+                            if self.checked.shared_methods[node.children[0].0].is_some() =>
+                        {
+                            let head = node.children[0];
+                            let method = self.checked.shared_methods[head.0].unwrap();
+                            let output = self
+                                .checked
+                                .types
+                                .get(self.checked.type_table[id.0])
+                                .ok_or(LoweringError::InvalidAnalysis)?;
+                            if method == SharedMethod::New {
+                                let Type::Shared(payload) = output else {
+                                    return Err(LoweringError::InvalidAnalysis);
+                                };
+                                Rvalue::SharedNew(payload, self.value(node.children[1])?)
+                            } else {
+                                let receiver = self.value(self.hir.nodes()[head.0].children[0])?;
+                                match method {
+                                    SharedMethod::Clone => Rvalue::HandleClone(receiver),
+                                    SharedMethod::Downgrade => Rvalue::Downgrade(receiver),
+                                    SharedMethod::Upgrade => {
+                                        let Type::Enum(option) = output else {
+                                            return Err(LoweringError::InvalidAnalysis);
+                                        };
+                                        Rvalue::Upgrade(receiver, option)
+                                    }
+                                    SharedMethod::Get => Rvalue::SharedGet(receiver),
+                                    SharedMethod::New => unreachable!(),
+                                }
+                            }
+                        }
                         HirKind::Call
                             if self.checked.array_methods[node.children[0].0].is_some() =>
                         {
@@ -2603,7 +2717,7 @@ impl Builder<'_> {
                     let value = if path.is_empty() {
                         self.storage_value(rhs)
                     } else if index_count == 0
-                        && !self.checked.has_user_drop(self.body.locals[root.0 .0].ty)
+                        && !self.checked.requires_move(self.body.locals[root.0 .0].ty)
                     {
                         let fields = path
                             .into_iter()

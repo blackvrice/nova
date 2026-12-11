@@ -162,6 +162,8 @@ impl Checker<'_> {
                             | Type::Tuple(_)
                             | Type::Enum(_)
                             | Type::Array(_)
+                            | Type::Shared(_)
+                            | Type::Weak(_)
                             | Type::String
                             | Type::Error
                     )
@@ -346,6 +348,8 @@ impl Checker<'_> {
                         | Type::Tuple(_)
                         | Type::Enum(_)
                         | Type::Array(_)
+                        | Type::Shared(_)
+                        | Type::Weak(_)
                         | Type::String
                 )
             {
@@ -547,6 +551,10 @@ impl Checker<'_> {
         let direct = direct && self.method_heads.contains(&id.0);
         let recv = self.module.nodes()[id.0].children[0];
         let ty = self.ty(self.result.type_table[recv.0]);
+        if ty.shared_payload().is_some() {
+            self.shared_projection(id, name, span, direct, ty);
+            return;
+        }
         if matches!(ty, Type::Array(_)) || ty.span_element().is_some() {
             self.array_method_projection(id, name, span, direct);
             return;

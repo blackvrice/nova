@@ -608,6 +608,7 @@ impl Checker<'_> {
             }
         }
         let builtin = match node.kind {
+            HirKind::BuiltinType(kind) => Some(kind),
             HirKind::NullableType => Some(BuiltinType::Option),
             HirKind::GenericType { name, .. } if self.type_definition(id, name).is_none() => {
                 match self.module.symbol(name) {
@@ -753,8 +754,9 @@ impl Checker<'_> {
     ) -> TypeId {
         let ty = match (kind, arguments) {
             (BuiltinType::Array, &[element]) => Type::Array(element),
-            (BuiltinType::Shared, &[element]) => Type::Shared(element),
-            (BuiltinType::Weak, &[element]) => Type::Weak(element),
+            (BuiltinType::Shared | BuiltinType::Weak, &[element]) => {
+                self.handle_type(origin, element, kind == BuiltinType::Weak)
+            }
             (BuiltinType::Span, &[element]) => Type::Span(element),
             (BuiltinType::ReadOnlySpan, &[element]) => Type::ReadOnlySpan(element),
             (BuiltinType::Option | BuiltinType::Result, arguments) => self.intern_sum(

@@ -71,7 +71,7 @@ pub(crate) fn evaluate(
         if checked
             .types
             .get(checked.type_table[id.0])
-            .is_some_and(|ty| checked.has_user_drop(ty))
+            .is_some_and(|ty| checked.requires_move(ty))
         {
             return Err(Failure {
                 code: 3201,

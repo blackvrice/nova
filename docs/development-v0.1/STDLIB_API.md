@@ -58,7 +58,11 @@ fromUtf8의 오류 payload에는 원 bytes owner를 반환하는 설계를 제�
 | Span.splitAt | take/reborrow span,index → (span,span) | parent suspended while child live | O(1) |
 | Map.insert | change self,take K,take V → Option<V> | old value returned, equal old key Drop | average O(1) |
 | Map.remove | change self,Read K → Option<V> | iterator invalidation | average O(1) |
+| Shared::new | Copy T 또는 take T → shared T | 저장소 할당 후 값 이전 | O(sizeof(T)) |
+| Shared.get | Read self → T | Copy 값만 허용 | O(sizeof(T)) |
 | Shared.clone | Read self → Shared<T> | checked atomic increment | O(1) |
+| Shared.downgrade | Read self → weak T | 약한 참조 횟수 증가 | O(1) |
+| Weak.clone | Read self → weak T | 약한 참조 횟수 증가 | O(1) |
 | Weak.upgrade | Read self → Option<Shared<T>> | strong 0→None | O(1) |
 
 List는 growable Array의 별칭/편의층 제안이다. Map constraint Hash/Equality와 iterable

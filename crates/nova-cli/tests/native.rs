@@ -1304,6 +1304,14 @@ fn lambda_calls_use_typed_parameters_and_transfer_ownership() {
     check_stage_d_profiles(source, expected);
 }
 
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn shared_handles_observe_exact_payload_lifetimes() {
+    let source = include_str!("../../../tools/tests/fixtures/stage-d/shared.nova");
+    let expected = include_bytes!("../../../tools/tests/fixtures/stage-d/shared.stdout.txt");
+    check_stage_d_profiles(source, expected);
+}
+
 fn check_stage_d_profiles(source: &str, expected: &[u8]) {
     for profile in ["debug", "release"] {
         let result = program_profile(source, profile);

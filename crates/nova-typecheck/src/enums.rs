@@ -92,7 +92,13 @@ impl Checker<'_> {
                     } else if !ty.numeric()
                         && !matches!(
                             ty,
-                            Type::Unit | Type::Bool | Type::Char | Type::Array(_) | Type::String
+                            Type::Unit
+                                | Type::Bool
+                                | Type::Char
+                                | Type::Array(_)
+                                | Type::String
+                                | Type::Shared(_)
+                                | Type::Weak(_)
                         )
                         && ty.aggregate().is_none()
                     {
