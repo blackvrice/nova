@@ -228,6 +228,24 @@ pub enum HirKind {
     Break,
     Continue,
     ExpressionStatement,
+    Lambda {
+        keyword: Span,
+        explicit: bool,
+        captures: usize,
+        arrow: Span,
+    },
+    Capture {
+        name: SymbolId,
+        name_span: Span,
+        take: Option<Span>,
+        change: Option<Span>,
+    },
+    LambdaParameter {
+        name: SymbolId,
+        name_span: Span,
+        take: Option<Span>,
+        change: Option<Span>,
+    },
     Name(SymbolId),
     Integer(String),
     Float(String),
@@ -273,7 +291,13 @@ pub enum PassingMode {
 impl HirKind {
     pub fn passing_mode(&self) -> PassingMode {
         match self {
-            Self::Parameter {
+            Self::Capture {
+                change: Some(_), ..
+            }
+            | Self::LambdaParameter {
+                change: Some(_), ..
+            }
+            | Self::Parameter {
                 change: Some(_), ..
             }
             | Self::Receiver {
@@ -283,9 +307,10 @@ impl HirKind {
                 role: ReceiverRole::Destructor,
                 ..
             } => PassingMode::Change,
-            Self::Parameter { take: Some(_), .. } | Self::Receiver { take: Some(_), .. } => {
-                PassingMode::Take
-            }
+            Self::Capture { take: Some(_), .. }
+            | Self::LambdaParameter { take: Some(_), .. }
+            | Self::Parameter { take: Some(_), .. }
+            | Self::Receiver { take: Some(_), .. } => PassingMode::Take,
             _ => PassingMode::Read,
         }
     }
@@ -556,6 +581,8 @@ impl Module {
                     | HirKind::Projection { name, .. }
                     | HirKind::Receiver { name, .. }
                     | HirKind::Parameter { name, .. }
+                    | HirKind::Capture { name, .. }
+                    | HirKind::LambdaParameter { name, .. }
                     | HirKind::NamedArgument { name, .. }
                     | HirKind::Binding { name, .. }
                     | HirKind::Name(name)
@@ -1410,7 +1437,39 @@ pub fn lower(
                 return Err(LoweringError::MalformedAst);
             }
         }
+        if let NodeKind::Lambda { keyword, arrow, .. } = node.kind {
+            if !valid_shape(arena, node)
+                || !inside(node.span, keyword)
+                || !inside(node.span, arrow)
+                || sources.slice(keyword)? != "lambda"
+                || sources.slice(arrow)? != "=>"
+                || keyword.start() != node.span.start()
+                || keyword.end() > arrow.start()
+                || node.children[..node.children.len() - 1].iter().any(|&id| {
+                    let child = arena.get(id).unwrap();
+                    child.span.start() < keyword.end() || child.span.end() > arrow.start()
+                })
+                || arena
+                    .get(*node.children.last().unwrap())
+                    .unwrap()
+                    .span
+                    .start()
+                    < arrow.end()
+            {
+                return Err(LoweringError::MalformedAst);
+            }
+        }
+        if let NodeKind::Capture { name, .. } | NodeKind::LambdaParameter { name, .. } = node.kind {
+            if !inside(node.span, name)
+                || !identifier(sources.slice(name)?)
+                || !token_boundary(sources.file(name.file())?.text(), name)
+            {
+                return Err(LoweringError::MalformedAst);
+            }
+        }
         if let NodeKind::Parameter { name, take, change }
+        | NodeKind::LambdaParameter { name, take, change }
+        | NodeKind::Capture { name, take, change }
         | NodeKind::Receiver { name, take, change } = node.kind
         {
             if take.is_some() && change.is_some() {
@@ -1881,6 +1940,29 @@ pub fn lower(
                     role: ReceiverRole::Method,
                 }
             }
+            NodeKind::Lambda {
+                keyword,
+                explicit,
+                captures,
+                arrow,
+            } => HirKind::Lambda {
+                keyword,
+                explicit,
+                captures,
+                arrow,
+            },
+            NodeKind::Capture { name, take, change } => HirKind::Capture {
+                name: intern(name, &mut module, &mut interned)?,
+                name_span: name,
+                take,
+                change,
+            },
+            NodeKind::LambdaParameter { name, take, change } => HirKind::LambdaParameter {
+                name: intern(name, &mut module, &mut interned)?,
+                name_span: name,
+                take,
+                change,
+            },
             NodeKind::Parameter { name, take, change } => HirKind::Parameter {
                 name: intern(name, &mut module, &mut interned)?,
                 name_span: name,
@@ -2559,6 +2641,7 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
         matches!(
             kind,
             NodeKind::VariantPath { .. }
+                | NodeKind::Lambda { .. }
                 | NodeKind::None
                 | NodeKind::Name
                 | NodeKind::Integer
@@ -2879,6 +2962,21 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
                     .iter()
                     .all(|k| pattern(*k) || *k == NodeKind::PatternRest)
         }
+        NodeKind::Lambda {
+            explicit, captures, ..
+        } => {
+            explicit == (captures > 0)
+                && captures < kinds.len()
+                && kinds[..captures]
+                    .iter()
+                    .all(|kind| matches!(kind, NodeKind::Capture { .. }))
+                && kinds[captures..kinds.len() - 1]
+                    .iter()
+                    .all(|kind| matches!(kind, NodeKind::LambdaParameter { .. }))
+                && (expr(kinds[kinds.len() - 1]) || kinds.last() == Some(&NodeKind::Block))
+        }
+        NodeKind::Capture { .. } => kinds.is_empty(),
+        NodeKind::LambdaParameter { .. } => kinds.is_empty() || (kinds.len() == 1 && ty(kinds[0])),
         NodeKind::Tuple => !kinds.is_empty() && kinds.iter().all(|k| expr(*k)),
         NodeKind::Array => kinds.iter().all(|k| expr(*k)),
         NodeKind::Index => kinds.len() == 2 && kinds.iter().all(|k| expr(*k)),

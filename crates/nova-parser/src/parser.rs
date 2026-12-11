@@ -1,3 +1,5 @@
+mod lambda;
+
 use crate::{Parsed, ParserOptions, SyntheticToken};
 use nova_ast::{Arena, AstNodeId, NodeKind, Visibility};
 use nova_diagnostics::{Diagnostic, DiagnosticCode, Label, Severity};
@@ -2091,6 +2093,7 @@ impl<'a> Parser<'a> {
         let token = self.current();
         let start = token.span.start();
         let kind = match token.kind {
+            TokenKind::Keyword(Keyword::Lambda) => return self.lambda_expression(),
             TokenKind::Keyword(Keyword::Try) => {
                 self.bump();
                 let operand = self.expression(13);

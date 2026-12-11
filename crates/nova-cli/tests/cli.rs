@@ -1925,6 +1925,110 @@ fn generic_structs_infer_nominal_arguments_and_check_unused_declarations() {
 }
 
 #[test]
+fn lambda_scopes_capture_identity_modes_and_escape_diagnostics() {
+    let root = directory();
+    let main = root.join("main.nova");
+    let invoke = |command: &str, source: &str| {
+        std::fs::write(&main, source).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg(command)
+            .arg(&main)
+            .args(["--diagnostic-format", "json"])
+            .output()
+            .unwrap()
+    };
+    let source = "func f(x:int){var y=3;let z=[2];let g=lambda [x,change y,take z](a:int)=>{y=x+a;return take z}}";
+    let output = invoke("resolve", source);
+    assert!(output.status.success(), "{output:?}");
+    let dump = String::from_utf8(output.stdout).unwrap();
+    let captures = dump
+        .lines()
+        .filter(|l| l.contains(" capture "))
+        .collect::<Vec<_>>();
+    assert_eq!(captures.len(), 3);
+    assert!(captures[0].contains("Read \"x\""));
+    assert!(captures[1].contains("Change \"y\""));
+    assert!(captures[2].contains("Take \"z\""));
+    let nested = invoke(
+        "resolve",
+        "func f(x:int){let g=lambda (y:int)=>lambda(z:int)=>x+x+y+z}",
+    );
+    assert!(nested.status.success(), "{nested:?}");
+    let dump = String::from_utf8(nested.stdout).unwrap();
+    assert_eq!(dump.matches("capture Read \"x\"").count(), 2);
+    assert_eq!(dump.matches("capture Read \"y\"").count(), 1);
+    assert!(!dump.contains("capture Read \"z\""));
+    let shadow = invoke(
+        "resolve",
+        "const k=1;func f(x:int){let g=lambda(x:int)=>{let y=x;return y+k}}",
+    );
+    assert!(shadow.status.success(), "{shadow:?}");
+    assert!(!String::from_utf8_lossy(&shadow.stdout).contains(" capture "));
+    for (source, expected) in [
+        (
+            "func f(){let g=lambda [missing]()=>1}",
+            "undefined name missing",
+        ),
+        (
+            "func f(x:int){let g=lambda [x,x]()=>x}",
+            "duplicate lambda capture",
+        ),
+        (
+            "func f(x:int){let g=lambda [x](x:int)=>x}",
+            "shadows an explicit capture",
+        ),
+        (
+            "func f(){let g=lambda (x:int,x:int)=>x}",
+            "duplicate definition",
+        ),
+        (
+            "func f(x:int,y:int){let g=lambda [y]()=>x+y}",
+            "missing from the capture list",
+        ),
+        (
+            "func f(x:int){let g=lambda [change x]()=>x}",
+            "requires a mutable binding",
+        ),
+        (
+            "func f(){var x=1;let g=lambda ()=>{x=2}}",
+            "must be explicit",
+        ),
+        (
+            "func f(){var x=[1];let g=lambda [x]()=>{x[0]=4}}",
+            "different capture mode",
+        ),
+        (
+            "func f(){let x=[1];let g=lambda ()=>take x}",
+            "must be explicit",
+        ),
+        ("func f(){let g=lambda [print]()=>1}", "only local bindings"),
+        ("func f(x:int){return lambda()=>x}", "N4202"),
+        (
+            "func f(x:int){let g=lambda()=>x;let h=g;return (1,h)}",
+            "N4202",
+        ),
+        (
+            "func f(){var x=0;let g=lambda [change x]()=>{x=1};return g}",
+            "N4202",
+        ),
+        ("func f(){let g=lambda (x)=>x}", "N2103"),
+        ("func f(){let g=lambda (x:int)=>x}", "N1102"),
+        (
+            "func f(){let x=[1];return lambda [take x]()=>take x}",
+            "N1102",
+        ),
+    ] {
+        let output = invoke("check", source);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{source}: {output:?}");
+        assert!(stderr.contains(expected), "{source}: {stderr}");
+        if expected == "N1102" {
+            assert!(!stderr.contains("N4202"), "{source}: {stderr}");
+        }
+    }
+}
+
+#[test]
 fn pure_functions_trace_calls_aliases_and_destructors() {
     let root = directory();
     let main = root.join("main.nova");

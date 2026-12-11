@@ -261,6 +261,23 @@ pub enum NodeKind {
     Break,
     Continue,
     ExpressionStatement,
+    /// Captures, parameters, then the expression or block body.
+    Lambda {
+        keyword: Span,
+        explicit: bool,
+        captures: usize,
+        arrow: Span,
+    },
+    Capture {
+        name: Span,
+        take: Option<Span>,
+        change: Option<Span>,
+    },
+    LambdaParameter {
+        name: Span,
+        take: Option<Span>,
+        change: Option<Span>,
+    },
     Name,
     Integer,
     Float,

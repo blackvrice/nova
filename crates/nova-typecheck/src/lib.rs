@@ -16,6 +16,7 @@ pub use arrays::ArrayMethod;
 mod sums;
 pub use arguments::{NamedCall, NamedConstructor};
 pub use enums::MatchPattern;
+mod closures;
 mod const_eval;
 mod generic_structs;
 mod generics;
@@ -379,6 +380,7 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
             | (DefinitionKind::Interface(_), HirKind::Interface { name, .. })
             | (DefinitionKind::Function(_), HirKind::Function { name, .. })
             | (DefinitionKind::Parameter(_), HirKind::Parameter { name, .. })
+            | (DefinitionKind::Parameter(_), HirKind::LambdaParameter { name, .. })
             | (DefinitionKind::Parameter(_), HirKind::Receiver { name, .. })
             | (DefinitionKind::Local(_), HirKind::Binding { name, .. }) => name,
             (
@@ -408,7 +410,12 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
     for (index, reference) in resolved.references.iter().enumerate() {
         // An alias spelling differs from its original definition. Exact
         // resolver recomputation above already verifies the target identity.
-        if reference.is_some() && !matches!(module.nodes()[index].kind, HirKind::Name(_)) {
+        if reference.is_some()
+            && !matches!(
+                module.nodes()[index].kind,
+                HirKind::Name(_) | HirKind::Capture { .. }
+            )
+        {
             return Err(CheckError::InvalidResolution);
         }
     }
@@ -555,6 +562,33 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
                 flags
             }),
     };
+    if !resolved.captures.is_empty() {
+        if !checker.result.upstream_errors && checker.result.diagnostics.is_empty() {
+            checker.check_closure_escapes();
+        }
+        if !checker.result.upstream_errors && checker.result.diagnostics.is_empty() {
+            for &lambda in resolved.captures.keys() {
+                let node = &module.nodes()[lambda.0];
+                let HirKind::Lambda {
+                    keyword, captures, ..
+                } = node.kind
+                else {
+                    unreachable!()
+                };
+                let mut missing = false;
+                for &parameter in &node.children[captures..node.children.len() - 1] {
+                    let param = &module.nodes()[parameter.0];
+                    if param.children.is_empty() {
+                        checker.report(2103, param.span, "lambda parameter requires a type annotation or an expected function signature", Some(keyword));
+                        missing = true;
+                    }
+                }
+                if !missing {
+                    checker.report(1102, keyword, "lambda execution is not supported yet", None);
+                }
+            }
+        }
+    }
     if module.has_abstract_nodes() {
         let unit = checker.result.types.intern(Type::Unit);
         for index in 0..size {
@@ -889,6 +923,12 @@ impl Checker<'_> {
                 }
                 DefinitionKind::TypeAlias(_) => {}
                 DefinitionKind::Parameter(id) => {
+                    if matches!(
+                        self.module.nodes()[id.0].kind,
+                        HirKind::LambdaParameter { .. }
+                    ) {
+                        continue;
+                    }
                     if matches!(self.module.nodes()[id.0].kind, HirKind::Receiver { .. }) {
                         self.result.definition_types[index] = self.result.type_table[id.0];
                         continue;
@@ -1210,6 +1250,11 @@ impl Checker<'_> {
                 continue;
             }
             let node = &self.module.nodes()[id.0];
+            if matches!(node.kind, HirKind::Lambda { .. }) {
+                // Its body belongs to its own control-flow and return context.
+                self.set(id, Type::Error);
+                continue;
+            }
             if node.kind == HirKind::Call && self.module.has_generic_templates() {
                 if let Some(call) = self.prepare_generic_call(id, context) {
                     pending.push(Work::GenericArgument(call));

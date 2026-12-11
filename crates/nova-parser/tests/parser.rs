@@ -428,10 +428,37 @@ fn missing_brace_preserves_the_next_function() {
 }
 
 #[test]
+fn lambda_headers_preserve_capture_and_parameter_modes_and_recover() {
+    let parsed =
+        assert_pass("func f(){let g=lambda [x, change y, take z,](a:int,b,)=>{y=a;return b}}");
+    assert!(parsed.arena.iter().any(|(_, n)| matches!(
+        n.kind,
+        NodeKind::Lambda {
+            captures: 3,
+            explicit: true,
+            ..
+        }
+    ) && n.children.len() == 6));
+    assert_pass("func f(){let g=lambda () => lambda (x:int) => x+1}");
+    for body in [
+        "lambda () -> 1",
+        "lambda []()=>1",
+        "lambda [take]()=>1",
+        "lambda (x:)=>x",
+        "lambda (x=1)=>x",
+        "lambda (x)=>",
+    ] {
+        let source = format!("func f(){{let g={body}}} func later(){{}}");
+        let (sources, _, parsed) = run(&source);
+        assert!(parsed.has_errors(), "{body}");
+        assert!(parsed.arena.iter().any(|(_, n)| matches!(n.kind, NodeKind::Function {name,..} if sources.slice(name).unwrap()=="later")), "{body}");
+    }
+}
+
+#[test]
 fn unsupported_stage_features_are_not_silently_accepted() {
     for body in [
         "struct X {}",
-        "let x=lambda () => 1",
         // Named calls are accepted by P17 and covered below.
         "let x=f<int>(1)",
         "(x)=1",

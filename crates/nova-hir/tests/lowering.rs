@@ -189,6 +189,28 @@ fn p08_malformed_public_character_ast_is_rejected_without_panics() {
 }
 
 #[test]
+fn lambda_headers_keep_source_modes_and_recover_truncation() {
+    let source = "func f(){let g=lambda [take xs,change y](x:int)=>{y=x;return take xs}}";
+    for end in 0..=source.len() {
+        lower_source(&source[..end]);
+    }
+    let module = lower_source(source);
+    let lambda = module
+        .nodes()
+        .iter()
+        .find(|n| matches!(n.kind, nova_hir::HirKind::Lambda { .. }))
+        .unwrap();
+    assert_eq!(
+        module.nodes()[lambda.children[0].0].kind.passing_mode(),
+        nova_hir::PassingMode::Take
+    );
+    assert_eq!(
+        module.nodes()[lambda.children[1].0].kind.passing_mode(),
+        nova_hir::PassingMode::Change
+    );
+}
+
+#[test]
 fn hello_hir_snapshot() {
     let module = lower_source("func main() {\n    print(\"Hello, Nova\")\n}\n");
     assert_eq!(module.dump(), include_str!("snapshots/hello.hir"));

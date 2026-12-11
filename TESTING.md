@@ -85,6 +85,25 @@ cargo test -p nova-cli --offline --test native generic_structs -- --ignored
 bash tools/tests/stage-c-asan.sh tools/tests/fixtures/stage-d/generic-structs.nova
 ```
 
+## 람다와 캡처 분석
+
+`nova ast`와 `nova hir`은 식 본문과 블록 본문을 구분한다. `nova resolve`는 람다별로 캡처 모드, 이름, 바인딩의 정의 번호를 출력한다. 예를 들어 아래 `add`는 `base`를 읽고 `total`을 변경한다.
+
+```nova
+func example(base: int) {
+    var total = 0
+    let add = lambda [base, change total](n: int) => { total = total + base + n }
+}
+```
+
+목록을 생략하면 바깥 지역 변수와 매개변수의 읽기를 추론한다. 변경과 이동은 `change`, `take`로 명시한다. 명시한 목록의 중복·누락과 불변 바인딩의 변경을 검사한다. 중첩 람다는 바깥 람다의 환경을 통해서만 필요한 캡처를 전달받는다.
+
+`nova check`는 빌린 값을 포함한 람다를 직접 반환하거나 불변 별칭·튜플·배열에 담아 반환하면 `N4202`를 보고한다. 매개변수 타입을 추론할 문맥이 없으면 `N2103`을 보고한다. 이 단계는 구문과 이름 해석까지 지원하며 실행 경로에서는 `N1102`로 중단한다. 소유 캡처의 정리, 한 번만 호출할 수 있는 클로저와 함수 타입은 후속 작업이다.
+
+```powershell
+cargo test -p nova-parser -p nova-hir -p nova-cli --test parser --test lowering --test cli --offline lambda_
+```
+
 ## pure 함수와 외부 상태
 
 `pure func`는 자유 함수, 제네릭 함수, 메서드와 인터페이스 요구 사항에 쓸 수 있다. 인터페이스가 `pure`를 요구하면 구현 메서드에도 표시한다. 검사기는 구체화된 함수의 호출을 따라 출력과 쓰기를 전파한다. 호출자가 소유한 `change` 인수, `change self` 또는 `Span`을 수정하거나 직접 또는 간접적으로 출력하면 `N3301`이 발생한다. 진단에는 원인이 된 연산 또는 호출과 `pure` 선언 위치가 함께 나온다.

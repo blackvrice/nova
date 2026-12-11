@@ -4,6 +4,8 @@ use nova_hir::{HirId, HirKind, Module, PassingMode, Visibility};
 use nova_source::Span;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
+mod captures;
+pub use captures::Capture;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DefId(pub usize);
@@ -48,6 +50,7 @@ pub enum Resolution {
 }
 #[derive(Debug, Eq, PartialEq)]
 pub struct Resolved {
+    pub captures: BTreeMap<HirId, Vec<Capture>>,
     /// P29 component definition to its whole global initializer declaration.
     pub global_const_owners: BTreeMap<usize, HirId>,
     /// P22 canonical nominal owner and member namespace; methods never enter root value scopes.
@@ -101,6 +104,18 @@ impl Resolved {
                 let _ = writeln!(output, "const def {index}");
             }
         }
+        for (lambda, captures) in &self.captures {
+            for capture in captures {
+                let _ = writeln!(
+                    output,
+                    "lambda {} capture {:?} {:?} -> def {}",
+                    lambda.0,
+                    capture.mode,
+                    self.definitions[capture.definition.0].name,
+                    capture.definition.0
+                );
+            }
+        }
         for (index, resolution) in self.references.iter().enumerate() {
             if let Some(resolution) = resolution {
                 let _ = writeln!(output, "ref {index} {resolution:?}");
@@ -114,11 +129,13 @@ enum Work {
     Visit(HirId, ScopeId),
     Body(HirId, ScopeId),
     Declare(HirId, ScopeId),
+    FinishLambda(HirId, ScopeId),
 }
 
 pub fn resolve(module: &Module) -> Resolved {
     let size = module.nodes().len();
     let mut result = Resolved {
+        captures: BTreeMap::new(),
         global_const_owners: BTreeMap::new(),
         method_owners: BTreeMap::new(),
         methods: BTreeMap::new(),
@@ -614,6 +631,10 @@ pub fn resolve(module: &Module) -> Resolved {
         }
         while let Some(work) = pending.pop() {
             let (id, scope, body) = match work {
+                Work::FinishLambda(id, scope) => {
+                    captures::discover(module, &mut result, id, scope);
+                    continue;
+                }
                 Work::Declare(id, scope) => {
                     if let HirKind::DestructuringBinding {
                         mutable, constant, ..
@@ -677,6 +698,36 @@ pub fn resolve(module: &Module) -> Resolved {
             };
             result.node_scopes[id.0] = Some(scope);
             match node.kind {
+                HirKind::Lambda { captures, .. } => {
+                    let inner = new_scope(&mut result, scope);
+                    let (&body, header) = node.children.split_last().expect("lambda body");
+                    for &parameter in &header[captures..] {
+                        let param = &module.nodes()[parameter.0];
+                        let HirKind::LambdaParameter {
+                            name, name_span, ..
+                        } = param.kind
+                        else {
+                            unreachable!()
+                        };
+                        declare(
+                            &mut result,
+                            inner,
+                            module.symbol(name).unwrap(),
+                            DefinitionKind::Parameter(parameter),
+                            name_span,
+                            parameter,
+                        );
+                        let def = result.declaration_ids[parameter.0].expect("lambda parameter");
+                        result.definitions[def.0].mutable =
+                            param.kind.passing_mode() == PassingMode::Change;
+                        result.node_scopes[parameter.0] = Some(inner);
+                    }
+                    pending.push(Work::FinishLambda(id, inner));
+                    pending.push(Work::Body(body, inner));
+                    for &capture in header[..captures].iter().rev() {
+                        pending.push(Work::Visit(capture, scope));
+                    }
+                }
                 HirKind::For { .. } => {
                     let body_scope = new_scope(&mut result, scope);
                     let binder = node.children[0];
@@ -722,7 +773,7 @@ pub fn resolve(module: &Module) -> Resolved {
                         pending.push(Work::Visit(node.children[1], arm_scope));
                     }
                 }
-                HirKind::Name(name) => {
+                HirKind::Name(name) | HirKind::Capture { name, .. } => {
                     let spelling = module.symbol(name).expect("reference symbol exists");
                     let mut current = Some(scope);
                     let mut found = None;
