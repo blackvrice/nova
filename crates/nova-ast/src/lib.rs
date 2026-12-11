@@ -215,6 +215,12 @@ pub enum NodeKind {
     Array,
     Index,
     TupleType,
+    /// Parameter type wrappers in order, followed by the return type.
+    FunctionType,
+    FunctionParameterType {
+        take: Option<Span>,
+        change: Option<Span>,
+    },
     GenericType {
         name: Span,
     },

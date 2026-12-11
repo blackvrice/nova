@@ -31,7 +31,7 @@ impl Module {
             return None;
         };
         match self.nodes[node.children[parameters].0].kind {
-            HirKind::InferredReturn(literal) => Some(literal),
+            HirKind::LambdaReturn(literal) => Some(literal),
             _ => None,
         }
     }
@@ -62,6 +62,33 @@ impl Module {
         let mut children = node.children.clone();
         let mut body = children.pop().ok_or(LoweringError::MalformedAst)?;
         let explicit: Vec<_> = children.drain(..captures).collect();
+        // Reuse each expected parameter type and the expected result once.
+        // Keep explicit parameter annotations alongside their expected types so
+        // aliases and generic instances are compared by resolved type identity.
+        let mut declared_result = None;
+        if let Some((_, statement)) = site {
+            let binding = &mut self.nodes[statement.0];
+            let HirKind::Binding { has_type, .. } = &mut binding.kind else {
+                return Err(LoweringError::MalformedAst);
+            };
+            if std::mem::take(has_type) {
+                let signature = binding.children.remove(0);
+                let mut types = std::mem::take(&mut self.nodes[signature.0].children);
+                let result = types.pop().ok_or(LoweringError::MalformedAst)?;
+                if types.len() != children.len() {
+                    return Err(LoweringError::MalformedAst);
+                }
+                for (&parameter, expected) in children.iter().zip(types) {
+                    let written =
+                        std::mem::replace(&mut self.nodes[parameter.0].children, vec![expected]);
+                    self.nodes[expected.0].children.extend(written);
+                }
+                self.nodes[signature.0].kind = HirKind::LambdaReturn(literal);
+                self.nodes[signature.0].span = self.nodes[result.0].span;
+                self.nodes[signature.0].children.push(result);
+                declared_result = Some(signature);
+            }
+        }
         if (!explicit.is_empty() && explicit.len() != environment.len())
             || children.iter().any(|p| {
                 !matches!(self.nodes[p.0].kind, HirKind::LambdaParameter { .. })
@@ -254,7 +281,9 @@ impl Module {
             });
             id
         };
-        children.push(push(HirKind::InferredReturn(literal), arrow, vec![]));
+        children.push(
+            declared_result.unwrap_or_else(|| push(HirKind::LambdaReturn(literal), arrow, vec![])),
+        );
         if expression_body {
             let returned = push(HirKind::Return, span, vec![body]);
             body = push(HirKind::Block, span, vec![returned]);

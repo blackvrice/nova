@@ -428,6 +428,28 @@ fn missing_brace_preserves_the_next_function() {
 }
 
 #[test]
+fn lambda_function_types_preserve_parameter_modes_and_return_types() {
+    let parsed = assert_pass(
+        "func f(){let g:func(int,change int,take Array<int>,)->int=lambda(a,change b,take c)=>a}",
+    );
+    assert!(parsed
+        .arena
+        .iter()
+        .any(|(_, n)| n.kind == NodeKind::FunctionType && n.children.len() == 4));
+    assert_pass("func f(x:func(func(int)->bool)->func()->int){}");
+    for ty in [
+        "func(int)",
+        "func(,)->bool",
+        "func(change)->int",
+        "func(take change int)->int",
+        "func()->",
+    ] {
+        let (_, _, parsed) = run(&format!("func f(){{let g:{ty}=lambda()=>1}}"));
+        assert!(parsed.has_errors(), "{ty}");
+    }
+}
+
+#[test]
 fn lambda_headers_preserve_capture_and_parameter_modes_and_recover() {
     let parsed =
         assert_pass("func f(){let g=lambda [x, change y, take z,](a:int,b,)=>{y=a;return b}}");
@@ -1507,6 +1529,7 @@ fn p21_alias_tokens_target_visibility_recovery_and_utf8_prefixes() {
     for bad in [
         "type A<>=int\n",
         "type A=\n",
+        "type A=func(int)->\n",
         "type A int\n",
         "type =int\n",
         "type A=Option<\n",

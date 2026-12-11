@@ -186,6 +186,11 @@ pub enum HirKind {
     Array,
     Index,
     TupleType,
+    FunctionType,
+    FunctionParameterType {
+        take: Option<Span>,
+        change: Option<Span>,
+    },
     GenericType {
         name: SymbolId,
         name_span: Span,
@@ -197,7 +202,7 @@ pub enum HirKind {
     BoundType(HirId),
     BuiltinType(BuiltinType),
     UnitType,
-    InferredReturn(HirId),
+    LambdaReturn(HirId),
     /// Validate borrowed bindings at closure construction, even for unused closures.
     ClosureEnvironment,
     Block,
@@ -296,7 +301,10 @@ pub enum PassingMode {
 impl HirKind {
     pub fn passing_mode(&self) -> PassingMode {
         match self {
-            Self::Capture {
+            Self::FunctionParameterType {
+                change: Some(_), ..
+            }
+            | Self::Capture {
                 change: Some(_), ..
             }
             | Self::LambdaParameter {
@@ -312,7 +320,8 @@ impl HirKind {
                 role: ReceiverRole::Destructor,
                 ..
             } => PassingMode::Change,
-            Self::Capture { take: Some(_), .. }
+            Self::FunctionParameterType { take: Some(_), .. }
+            | Self::Capture { take: Some(_), .. }
             | Self::LambdaParameter { take: Some(_), .. }
             | Self::Parameter { take: Some(_), .. }
             | Self::Receiver { take: Some(_), .. } => PassingMode::Take,
@@ -1295,6 +1304,72 @@ pub fn lower(
                 return Err(LoweringError::MalformedAst);
             }
         }
+        if let NodeKind::FunctionParameterType { take, change } = node.kind {
+            let parameter = arena
+                .get(*node.children.first().ok_or(LoweringError::MalformedAst)?)
+                .ok_or(LoweringError::MalformedAst)?;
+            if take.is_some() && change.is_some() {
+                return Err(LoweringError::MalformedAst);
+            }
+            if !matches!(parameter.kind, NodeKind::Error) {
+                let expected = if take.is_some() { "take" } else { "change" };
+                let prefix = take.or(change).map_or(node.span.start(), |mode| mode.end());
+                if !inside(node.span, parameter.span)
+                    || parameter.span.end() != node.span.end()
+                    || !type_punctuation(
+                        sources.slice(Span::new(
+                            node.span.file(),
+                            prefix,
+                            parameter.span.start(),
+                        )?)?,
+                        &[""],
+                    )
+                {
+                    return Err(LoweringError::MalformedAst);
+                }
+                if let Some(mode) = take.or(change) {
+                    if mode.start() != node.span.start()
+                        || !inside(node.span, mode)
+                        || sources.slice(mode)? != expected
+                        || !token_boundary(sources.file(mode.file())?.text(), mode)
+                    {
+                        return Err(LoweringError::MalformedAst);
+                    }
+                }
+            }
+        }
+        if node.kind == NodeKind::FunctionType {
+            let mut previous = node
+                .span
+                .start()
+                .checked_add(4)
+                .ok_or(LoweringError::MalformedAst)?;
+            if !sources.slice(node.span)?.starts_with("func") {
+                return Err(LoweringError::MalformedAst);
+            }
+            for (i, &child) in node.children.iter().enumerate() {
+                let span = arena.get(child).ok_or(LoweringError::MalformedAst)?.span;
+                let expected: &[&str] = match (i == 0, i + 1 == node.children.len()) {
+                    (true, true) => &["()->"],
+                    (true, false) => &["("],
+                    (false, true) => &[")->", ",)->"],
+                    (false, false) => &[","],
+                };
+                if !inside(node.span, span)
+                    || span.start() < previous
+                    || !type_punctuation(
+                        sources.slice(Span::new(node.span.file(), previous, span.start())?)?,
+                        expected,
+                    )
+                {
+                    return Err(LoweringError::MalformedAst);
+                }
+                previous = span.end();
+            }
+            if previous != node.span.end() {
+                return Err(LoweringError::MalformedAst);
+            }
+        }
         if node.kind == NodeKind::NullableType {
             let child = arena
                 .get(*node.children.first().ok_or(LoweringError::MalformedAst)?)
@@ -1996,6 +2071,10 @@ pub fn lower(
             NodeKind::Array => HirKind::Array,
             NodeKind::Index => HirKind::Index,
             NodeKind::TupleType => HirKind::TupleType,
+            NodeKind::FunctionType => HirKind::FunctionType,
+            NodeKind::FunctionParameterType { take, change } => {
+                HirKind::FunctionParameterType { take, change }
+            }
             NodeKind::GenericType { name } => HirKind::GenericType {
                 name: intern(name, &mut module, &mut interned)?,
                 name_span: name,
@@ -2643,6 +2722,7 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
             NodeKind::NamedType
                 | NodeKind::UnitType
                 | NodeKind::TupleType
+                | NodeKind::FunctionType
                 | NodeKind::GenericType { .. }
                 | NodeKind::NullableType
                 | NodeKind::Error
@@ -2994,6 +3074,13 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
         NodeKind::GenericType { .. } => !kinds.is_empty() && kinds.iter().all(|k| ty(*k)),
         NodeKind::NullableType => kinds.len() == 1 && ty(kinds[0]),
         NodeKind::TupleType => !kinds.is_empty() && kinds.iter().all(|k| ty(*k)),
+        NodeKind::FunctionParameterType { .. } => kinds.len() == 1 && ty(kinds[0]),
+        NodeKind::FunctionType => kinds.split_last().is_some_and(|(result, parameters)| {
+            ty(*result)
+                && parameters
+                    .iter()
+                    .all(|k| matches!(k, NodeKind::FunctionParameterType { .. }))
+        }),
         NodeKind::Parameter { .. } => {
             (kinds.len() == 1 || kinds.len() == 2)
                 && ty(kinds[0])

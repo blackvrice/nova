@@ -1599,6 +1599,53 @@ impl<'a> Parser<'a> {
             return self.node(NodeKind::Error, start, vec![]);
         }
         let mut value = match self.kind() {
+            // A following named declaration is a recovery boundary for a missing type.
+            TokenKind::Keyword(Keyword::Func)
+                if self
+                    .tokens
+                    .get(self.cursor + 1)
+                    .is_some_and(|token| token.kind == TokenKind::LeftParen) =>
+            {
+                let before_errors = self.diagnostics.len();
+                self.bump();
+                self.open(TokenKind::LeftParen);
+                let mut children = Vec::new();
+                while !matches!(
+                    self.kind(),
+                    TokenKind::RightParen
+                        | TokenKind::Eof
+                        | TokenKind::LeftBrace
+                        | TokenKind::RightBrace
+                        | TokenKind::Symbol(Symbol::Arrow)
+                ) && !self.at_end()
+                {
+                    let before = self.cursor;
+                    let parameter = self.current().span.start();
+                    let take = (self.kind() == TokenKind::Keyword(Keyword::Take))
+                        .then(|| self.bump().span);
+                    let change = (take.is_none()
+                        && self.kind() == TokenKind::Keyword(Keyword::Change))
+                    .then(|| self.bump().span);
+                    let ty = self.type_node();
+                    children.push(self.node(
+                        NodeKind::FunctionParameterType { take, change },
+                        parameter,
+                        vec![ty],
+                    ));
+                    if self.cursor == before || !self.eat(TokenKind::Comma) {
+                        break;
+                    }
+                }
+                self.close(TokenKind::RightParen);
+                self.expect(TokenKind::Symbol(Symbol::Arrow));
+                children.push(self.type_node_with_comparison(comparison));
+                let kind = if self.diagnostics.len() == before_errors {
+                    NodeKind::FunctionType
+                } else {
+                    NodeKind::Error
+                };
+                self.node(kind, start, children)
+            }
             TokenKind::Identifier => {
                 let name = self.bump().span;
                 if !comparison && self.eat(TokenKind::Symbol(Symbol::Less)) {

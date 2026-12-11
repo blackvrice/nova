@@ -2051,7 +2051,7 @@ fn lambda_calls_infer_returns_and_preserve_call_rules() {
     ));
     assert!(result.status.success(), "{result:?}");
     let dump = String::from_utf8(result.stdout).unwrap();
-    assert_eq!(dump.matches("name: \"$lambda").count(), 16);
+    assert_eq!(dump.matches("name: \"$lambda").count(), 18);
     std::fs::write(root.join("lib.nova"), "func twice(x:int)->int{return x*2}public func make(x:int)->int{let g=lambda(n:int)=>twice(n);return g(x)}").unwrap();
     for source in [
         "use lib::make;func main(){let n=make(2)}",
@@ -2059,6 +2059,11 @@ fn lambda_calls_infer_returns_and_preserve_call_rules() {
         "func f(){let a=lambda(x:bool)=>x;let y=a(true);if y{let a=lambda(x:int)=>x;let z=a(4)}}",
         "func id<T>(x:T)->T{return x}func f(){let a=lambda()=>id(5);let n:int=id(a())}",
         "func f(){let a=lambda()=>{return};a()}",
+        "func f(){let id:func(int)->int=lambda(x)=>x;let y=id(5)}",
+        "func f(){let g:func(int, int)->int=lambda(x:int,y)=>x+y;let n=g(y:2,x:1)}",
+        "func f(){let g:func(take Array<int>)->Array<int>=lambda(take x)=>take x;let a=[1];let b=g(take a)}",
+        "func f(){let g:func()->int64=lambda()=>2147483648;let y:int64=g()}",
+        "func id<T>(x:T)->T{let f:func(T)->T=lambda(v)=>v;return f(x)}func main(){let n=id(3)}",
         "func f(x:int){let g=lambda()=>{let x=x+1;return x};let n=g()}",
         "func f(x:int){let g=lambda()=>x;let h=lambda(x:bool)=>{if x{return g()}return 3};let n=h(true)}",
         "func f(x:int){let g=lambda(y:int)=>{let h=lambda[x,y]()=>x+y;return h()};let n=g(4)}",
@@ -2076,6 +2081,13 @@ fn lambda_calls_infer_returns_and_preserve_call_rules() {
         assert!(result.status.success(), "{source}: {result:?}");
     }
     for (source, expected) in [
+        ("func f(){let g:func(int)->int=lambda()=>1}", "lambda parameter count"),
+        ("func f(){let g:func(change int)->int=lambda(x)=>x}", "lambda parameter mode"),
+        ("func f(){let g:func(int)->int=lambda(x:bool)=>1}", "lambda parameter type"),
+        ("func f(){let g:func(int)->bool=lambda(x)=>x}", "N2101"),
+        ("func f(){let g:func(int)->int=lambda(x)=>{if x>0{return x}}}", "N3003"),
+        ("func f(){let g:func(int)->int=lambda(x)=>x;let n=g(false)}", "N2101"),
+        ("func f(g:func(int)->int){}", "N1102"),
         ("func f(){let a=lambda(x:bool)=>{if x{return 1}return false}}", "lambda return types do not agree"),
         ("func f(){let a=lambda(x:bool)=>{if x{return 1}}}", "N3003"),
         ("func f(){let a=lambda(x:bool)=>x;let y=a(1)}", "N2101"),

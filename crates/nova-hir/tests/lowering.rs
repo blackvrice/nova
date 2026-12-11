@@ -189,6 +189,26 @@ fn p08_malformed_public_character_ast_is_rejected_without_panics() {
 }
 
 #[test]
+fn lambda_function_type_modes_and_partial_input() {
+    let source = "func f(){let g:func(int, change int, take Array<int>,) -> int = lambda(x,change y,take z)=>x}";
+    for end in 0..=source.len() {
+        lower_source(&source[..end]);
+    }
+    let module = lower_source(source);
+    let signature = module
+        .nodes()
+        .iter()
+        .find(|n| n.kind == nova_hir::HirKind::FunctionType)
+        .unwrap();
+    let modes: Vec<_> = signature.children[..3]
+        .iter()
+        .map(|id| module.nodes()[id.0].kind.passing_mode())
+        .collect();
+    use nova_hir::PassingMode::*;
+    assert_eq!(modes, [Read, Change, Take]);
+}
+
+#[test]
 fn lambda_headers_keep_source_modes_and_recover_truncation() {
     let source = "func f(){let g=lambda [take xs,change y](x:int)=>{y=x;return take xs}}";
     for end in 0..=source.len() {

@@ -2,12 +2,59 @@ use crate::{Checker, DefinitionKind, HirId, HirKind, Resolution};
 use nova_hir::{Module, PassingMode};
 use std::collections::{BTreeMap, BTreeSet};
 
+/// The signature supplies missing types. Passing modes are part of the source
+/// contract and must agree even when the type itself is omitted.
+pub(super) fn lambda_annotations(module: &Module) -> BTreeMap<HirId, Result<(), &'static str>> {
+    let mut annotations = BTreeMap::new();
+    for node in module.nodes() {
+        if !matches!(
+            node.kind,
+            HirKind::Binding {
+                has_type: true,
+                mutable: false,
+                constant: false,
+                ..
+            }
+        ) {
+            continue;
+        }
+        let signature = node.children[0];
+        let literal = module.ungroup(node.children[1]);
+        let lambda = &module.nodes()[literal.0];
+        let HirKind::Lambda { captures, .. } = lambda.kind else {
+            continue;
+        };
+        let ty = &module.nodes()[signature.0];
+        if ty.kind != HirKind::FunctionType {
+            continue;
+        }
+        let parameters = &lambda.children[captures..lambda.children.len() - 1];
+        let result = if ty.children.len() != parameters.len() + 1 {
+            Err("lambda parameter count does not match its function type")
+        } else if parameters
+            .iter()
+            .zip(&ty.children)
+            .any(|(actual, expected)| {
+                module.nodes()[actual.0].kind.passing_mode()
+                    != module.nodes()[expected.0].kind.passing_mode()
+            })
+        {
+            Err("lambda parameter mode does not match its function type")
+        } else {
+            Ok(())
+        };
+        annotations.insert(literal, result);
+    }
+    annotations
+}
+
 /// Classify by binding identity before changing any names, including shadowed locals.
 pub(super) fn lift_static_lambdas(
     module: &mut Module,
     resolved: &nova_resolve::Resolved,
     environments: &BTreeMap<HirId, Vec<nova_hir::LambdaCapture>>,
 ) -> Result<bool, crate::CheckError> {
+    let annotations = lambda_annotations(module);
     let mut heads = BTreeMap::new();
     let mut bindings = BTreeMap::new();
     let mut blocks = BTreeMap::new();
@@ -26,12 +73,14 @@ pub(super) fn lift_static_lambdas(
             HirKind::Binding {
                 constant: false,
                 mutable: false,
-                has_type: false,
+                has_type,
                 ..
             } => {
                 if let Some(def) = resolved.declaration_ids[i] {
                     let initializer = module.ungroup(*node.children.last().unwrap());
-                    bindings.insert(initializer, (HirId(i), def));
+                    if !has_type || matches!(annotations.get(&initializer), Some(Ok(_))) {
+                        bindings.insert(initializer, (HirId(i), def));
+                    }
                 }
             }
             _ => {}
@@ -64,9 +113,10 @@ pub(super) fn lift_static_lambdas(
             continue;
         };
         if module.is_template_node(literal)
-            || node.children[count..node.children.len() - 1]
-                .iter()
-                .any(|p| module.nodes()[p.0].children.is_empty())
+            || (!annotations.contains_key(&literal)
+                && node.children[count..node.children.len() - 1]
+                    .iter()
+                    .any(|p| module.nodes()[p.0].children.is_empty()))
         {
             continue;
         }
@@ -74,7 +124,9 @@ pub(super) fn lift_static_lambdas(
         let calls = if let Some(&call) = heads.get(&literal) {
             vec![(literal, call)]
         } else if let Some(&(statement, binding)) = bindings.get(&literal) {
-            if environment.iter().any(|c| c.mode == PassingMode::Take) {
+            if annotations.contains_key(&literal)
+                || environment.iter().any(|c| c.mode == PassingMode::Take)
+            {
                 let Some(&block) = blocks.get(&statement) else {
                     continue;
                 };

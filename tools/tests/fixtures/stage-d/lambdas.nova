@@ -78,4 +78,9 @@ func main() {
     update()
     update()
     print("items{items[0]}")
+
+    let combine: func(int, int) -> int = lambda (a, b) => a * base + b
+    let apply: func(change int, int) -> void = lambda (change x, n) => { x = x + n }
+    apply(change total, combine(3, 7))
+    print("typed{total}")
 }

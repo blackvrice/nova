@@ -571,6 +571,7 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
             checker.check_closure_escapes();
         }
         if !checker.result.upstream_errors && checker.result.diagnostics.is_empty() {
+            let annotations = closures::lambda_annotations(module);
             for &lambda in resolved.captures.keys() {
                 if module.is_template_node(lambda) {
                     continue;
@@ -582,10 +583,14 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
                 else {
                     unreachable!()
                 };
+                if let Some(Err(message)) = annotations.get(&lambda) {
+                    checker.report(2101, keyword, message, None);
+                    continue;
+                }
                 let mut missing = false;
                 for &parameter in &node.children[captures..node.children.len() - 1] {
                     let param = &module.nodes()[parameter.0];
-                    if param.children.is_empty() {
+                    if param.children.is_empty() && !annotations.contains_key(&lambda) {
                         checker.report(2103, param.span, "lambda parameter requires a type annotation or an expected function signature", Some(keyword));
                         missing = true;
                     }
@@ -655,7 +660,10 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
         checker.current_specialization = module
             .specialization_template(instance)
             .map(|template| (instance, template));
-        checker.lambda_returns = module.lifted_literal(item).map(|_| Vec::new());
+        checker.lambda_returns = module
+            .lifted_literal(item)
+            .filter(|_| module.nodes()[return_id.0].children.is_empty())
+            .map(|_| Vec::new());
         checker.walk(body, context);
         if let Some(returns) = checker.lambda_returns.take() {
             return_type = checker.infer_lambda_result(item, return_id, returns);
@@ -741,6 +749,8 @@ impl Checker<'_> {
             if matches!(
                 node.kind,
                 HirKind::TupleType
+                    | HirKind::FunctionParameterType { .. }
+                    | HirKind::LambdaReturn(_)
                     | HirKind::NullableType
                     | HirKind::GenericType { .. }
                     | HirKind::BuiltinType(_)
@@ -750,7 +760,28 @@ impl Checker<'_> {
                 work.extend(node.children.iter().rev().map(|&c| (c, false)));
                 continue;
             }
-            if node.kind == HirKind::TupleType {
+            if matches!(
+                node.kind,
+                HirKind::FunctionParameterType { .. } | HirKind::LambdaReturn(_)
+            ) && !node.children.is_empty()
+            {
+                let expected = self.result.type_table[node.children[0].0];
+                if let Some(&explicit) = node.children.get(1) {
+                    let actual = self.result.type_table[explicit.0];
+                    if expected != actual
+                        && self.ty(actual) != Type::Error
+                        && self.ty(expected) != Type::Error
+                    {
+                        self.report(
+                            2101,
+                            self.module.nodes()[explicit.0].span,
+                            "lambda parameter type does not match its function type",
+                            Some(node.span),
+                        );
+                    }
+                }
+                self.result.type_table[at.0] = expected;
+            } else if node.kind == HirKind::TupleType {
                 let fields = node
                     .children
                     .iter()
@@ -787,7 +818,13 @@ impl Checker<'_> {
     fn type_syntax_atom(&mut self, id: HirId) -> TypeId {
         let node = &self.module.nodes()[id.0];
         let ty = match node.kind {
-            HirKind::UnitType | HirKind::InferredReturn(_) => Type::Unit,
+            HirKind::UnitType | HirKind::LambdaReturn(_) => Type::Unit,
+            HirKind::FunctionType => {
+                if self.result.diagnostics.is_empty() {
+                    self.report(1102, node.span, "function types currently require an immutable local lambda binding with direct calls", None);
+                }
+                Type::Error
+            }
             HirKind::BoundType(declaration) => self.nominal_type(declaration),
             HirKind::TypeName(name) => {
                 match self.module.symbol(name).expect("type symbol exists") {
