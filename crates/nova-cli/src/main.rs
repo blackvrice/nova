@@ -15,7 +15,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 static DIRECTORY_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 const RUNTIME: &str = include_str!("../runtime/stage_a.rs");
 const DIAGNOSTIC_USAGE: &str = "[--diagnostic-format plain|json]";
-const COMMAND_USAGE: [(&str, &str); 10] = [
+const COMMAND_USAGE: [(&str, &str); 11] = [
+    ("clean", "nova clean --manifest-path <nova.toml> [--dry-run]"),
     ("lock", "nova lock --manifest-path <nova.toml> [--locked] [--offline]"),
     ("check", "nova check <file.nova>"),
     ("tokens", "nova tokens <file.nova> [--normalized]"),
@@ -32,7 +33,7 @@ const COMMAND_USAGE: [(&str, &str); 10] = [
 ];
 
 fn command_usage(command: &str, usage: &str) -> String {
-    if command == "lock" {
+    if matches!(command, "lock" | "clean") {
         usage.to_owned()
     } else if matches!(command, "tokens" | "ast") {
         format!("{usage} {DIAGNOSTIC_USAGE}")
@@ -79,7 +80,7 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
     }
     let command = args.first().ok_or((
         2,
-        "usage: nova check|tokens|ast|hir|resolve|mir|emit-ir|build|run <file.nova>\n       nova lock --manifest-path <nova.toml>\nSee nova --help for options."
+        "usage: nova check|tokens|ast|hir|resolve|mir|emit-ir|build|run <file.nova>\n       nova lock|clean --manifest-path <nova.toml>\nSee nova --help for options."
             .into(),
     ))?;
     let command = command.to_str().ok_or((2, "invalid command".into()))?;
@@ -97,8 +98,8 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
         .get(1)
         .ok_or_else(|| usage_error("missing input file".into()))?;
     let package = input == "--manifest-path" && !matches!(command, "tokens" | "ast");
-    if command == "lock" && !package {
-        return Err(usage_error("lock requires --manifest-path".into()));
+    if matches!(command, "lock" | "clean") && !package {
+        return Err(usage_error(format!("{command} requires --manifest-path")));
     }
     let mut source = if package {
         PathBuf::from(
@@ -110,6 +111,19 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
     };
     if !package && source.extension() != Some(OsStr::new("nova")) {
         return Err(usage_error("input must be a .nova file".into()));
+    }
+    if command == "clean" {
+        let dry_run = match &args[3..] {
+            [] => false,
+            [arg] if arg == "--dry-run" => true,
+            _ => return Err(usage_error("clean only accepts --dry-run".into())),
+        };
+        let manifest = nova_driver::package::Manifest::read(&source).map_err(|e| (2, e))?;
+        let (count, kept) = manifest.clean(dry_run).map_err(|e| (3, e.to_string()))?;
+        let action = if dry_run { "would remove" } else { "removed" };
+        let builds = if count == 1 { "build" } else { "builds" };
+        println!("{action} {count} package {builds}, skipped {kept}");
+        return Ok(0);
     }
     let mut output = None;
     let mut source_root = None;
@@ -381,7 +395,8 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
     };
     // Entry validation happens before creating any output or invoking tools.
     let ir = emit_ir(&unit, target, true).map_err(backend_error)?;
-    let directory = work_directory()?;
+    let package_manifest = package_graph.as_ref().map(|g| &g.packages[&g.root]);
+    let directory = work_directory(package_manifest)?;
     let object = directory.join("module.obj");
     let backend = LlvmBackend {
         clang: ClangTool::new(
@@ -450,6 +465,11 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
                 String::from_utf8_lossy(&status.stderr)
             ),
         ));
+    }
+    if let Some(manifest) = package_manifest {
+        manifest
+            .finish_build(&directory)
+            .map_err(|e| (3, format!("cannot record package build: {e}")))?;
     }
     if command == "build" {
         let final_path = if let Some(output) = output {
@@ -732,9 +752,14 @@ fn render(
     }
     Ok(result)
 }
-fn work_directory() -> Result<PathBuf, Failure> {
-    let root = PathBuf::from("target/nova-stage-a");
-    fs::create_dir_all(&root).map_err(|e| (3, e.to_string()))?;
+fn work_directory(manifest: Option<&nova_driver::package::Manifest>) -> Result<PathBuf, Failure> {
+    let root = if let Some(package) = manifest {
+        package.build_root().map_err(|e| (3, e.to_string()))?
+    } else {
+        let root = PathBuf::from("target/nova-stage-a");
+        fs::create_dir_all(&root).map_err(|e| (3, e.to_string()))?;
+        root
+    };
     for _ in 0..100 {
         let id = DIRECTORY_SEQUENCE.fetch_add(1, Ordering::Relaxed);
         let stamp = std::time::SystemTime::now()

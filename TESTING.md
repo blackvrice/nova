@@ -2,6 +2,19 @@
 
 Windows 테스트 명령은 저장소 루트의 PowerShell에서 실행한다. Rust/MSVC와 Native용 LLVM 21.1.8이 필요하다.
 
+## 패키지 빌드 정리
+
+패키지의 `build`와 `run`은 매니페스트가 있는 디렉터리 아래 `target/nova-build-v1/`에 실행별 디렉터리를 만든다. 링크가 끝나면 생성 파일 목록과 SHA-256 체크섬을 `.nova-build-v1`에 기록한다.
+
+```powershell
+nova build --manifest-path examples/hello-package/nova.toml --locked --offline
+nova clean --manifest-path examples/hello-package/nova.toml --dry-run
+nova clean --manifest-path examples/hello-package/nova.toml
+cargo test --offline -p nova-driver --test clean
+```
+
+`--dry-run`은 지울 빌드 수와 건너뛸 항목 수만 출력한다. `clean`은 지정한 패키지의 완료 기록과 파일 목록, 체크섬이 일치하는 빌드만 정리한다. 파일이 바뀌었거나 추가된 디렉터리와 미완성 빌드는 보존한다. 심볼릭 링크와 Windows 정션을 따라가지 않는다. 별도 `-o` 출력, 소스, 잠금 파일, Git 소스 캐시와 공유 오브젝트 캐시도 보존한다. 단일 파일로 만든 기존 `target/nova-stage-a` 빌드는 정리 대상에서 제외한다.
+
 ## 프로그램 인수
 
 `nova run`에서 첫 번째 `--` 뒤에 놓인 문자열은 모두 프로그램에 전달된다. `args()`는 실행 파일 이름을 제외한 인수를 순서대로 담은 `Array<string>`을 반환한다. 인수가 없으면 빈 배열이다. [예제](examples/arguments.nova)는 인수의 개수를 출력한 뒤 각 값을 한 줄씩 출력한다.

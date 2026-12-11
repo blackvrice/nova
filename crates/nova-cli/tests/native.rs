@@ -1495,6 +1495,75 @@ func main(){
 
 #[test]
 #[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn manifest_clean_preserves_explicit_outputs_lock_and_modified_builds() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/native-clean")
+        .join(format!(
+            "{}-{}-{}",
+            std::process::id(),
+            SEQUENCE.fetch_add(1, Ordering::Relaxed),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+    let package = root.join("패키지 test");
+    std::fs::create_dir_all(package.join("src")).unwrap();
+    for (path, bytes) in [
+        (
+            "nova.toml",
+            include_str!("../../../examples/hello-package/nova.toml"),
+        ),
+        (
+            "nova.lock",
+            include_str!("../../../examples/hello-package/nova.lock"),
+        ),
+        (
+            "src/main.nova",
+            include_str!("../../../examples/hello-package/src/main.nova"),
+        ),
+        (
+            "src/greeting.nova",
+            include_str!("../../../examples/hello-package/src/greeting.nova"),
+        ),
+    ] {
+        std::fs::write(package.join(path), bytes).unwrap();
+    }
+    let invoke = |command: &str, flags: &[&str]| {
+        let result = Command::new(env!("CARGO_BIN_EXE_nova"))
+            .current_dir(&root)
+            .args([command, "--manifest-path"])
+            .arg(package.join("nova.toml"))
+            .args(flags)
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+        String::from_utf8(result.stdout).unwrap()
+    };
+    let exe = PathBuf::from(invoke("build", &["--locked", "--offline"]).trim());
+    assert!(exe.starts_with(package.canonicalize().unwrap().join("target/nova-build-v1")));
+    let modified = exe.parent().unwrap().join("runtime.rs");
+    std::fs::write(&modified, "my changes").unwrap();
+    invoke("build", &["-o", "keep.exe", "--offline", "--locked"]);
+    let builds = package.join("target/nova-build-v1");
+    assert!(invoke("clean", &["--dry-run"]).contains("would remove 1"));
+    assert_eq!(std::fs::read_dir(&builds).unwrap().count(), 2);
+    assert!(invoke("clean", &[]).contains("removed 1"));
+    assert_eq!(std::fs::read_dir(&builds).unwrap().count(), 1);
+    assert_eq!(std::fs::read_to_string(modified).unwrap(), "my changes");
+    assert!(exe.is_file());
+    assert!(invoke("clean", &[]).contains("removed 0"));
+    let run = Command::new(root.join("keep.exe")).output().unwrap();
+    assert!(run.status.success());
+    assert_eq!(run.stdout, b"Hello from Nova!\n");
+    invoke(
+        "check",
+        &["--locked", "--offline", "--package-target", "hello"],
+    );
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
 fn manifest_run_selects_the_only_binary_in_both_profiles() {
     let manifest =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/hello-package/nova.toml");

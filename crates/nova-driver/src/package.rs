@@ -3,6 +3,7 @@ pub mod artifact;
 mod git;
 mod graph;
 mod lock;
+mod output;
 mod parse;
 pub use graph::Graph;
 pub use lock::PackageIdentity;

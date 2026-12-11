@@ -372,6 +372,56 @@ fn run_arguments_have_a_delimiter_and_an_impure_shadowable_builtin() {
 }
 
 #[test]
+fn clean_does_not_resolve_dependencies_invoke_tools_or_create_outputs() {
+    let root = directory();
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::write(root.join("src/main.nova"), "not valid Nova").unwrap();
+    std::fs::write(
+        root.join("nova.toml"),
+        include_str!("../../../examples/packages/app/nova.toml"),
+    )
+    .unwrap();
+    let invoke = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .current_dir(&root)
+            .env("NOVA_CLANG", "missing")
+            .env("NOVA_RUSTC", "missing")
+            .arg("clean")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    for args in [
+        &["--manifest-path", "nova.toml"][..],
+        &["--manifest-path", "nova.toml", "--dry-run"],
+    ] {
+        let result = invoke(args);
+        assert!(result.status.success(), "{result:?}");
+        assert!(String::from_utf8_lossy(&result.stdout).contains("remove"));
+    }
+    assert!(!root.join("target").exists());
+    assert!(!root.join("nova.lock").exists());
+    assert!(!root.join(".nova-cache").exists());
+    for args in [
+        &["src/main.nova"][..],
+        &["--manifest-path"],
+        &["--manifest-path", "nova.toml", "-o", ".."],
+        &["--manifest-path", "nova.toml", "--dry-run", "--dry-run"],
+    ] {
+        assert_eq!(invoke(args).status.code(), Some(2));
+    }
+    std::fs::write(root.join("target"), "unrelated").unwrap();
+    assert_eq!(
+        invoke(&["--manifest-path", "nova.toml"]).status.code(),
+        Some(3)
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("target")).unwrap(),
+        "unrelated"
+    );
+}
+
+#[test]
 fn usage_options_and_version_are_deterministic() {
     assert_eq!(run(&[]).status.code(), Some(2));
     assert_eq!(run(&["unknown", "a.nova"]).status.code(), Some(2));
