@@ -16,6 +16,8 @@ func root(value: uint16) -> float64 {
 }
 
 func main() {
-    print("abs{absolute(-32768)}")
-    print("root{root(81)}")
+    let magnitudes = [absolute(-32768), absolute(-1)]
+    let roots = [root(0), root(81)]
+    print("abs{magnitudes[0]}")
+    print("root{roots[1]}")
 }
