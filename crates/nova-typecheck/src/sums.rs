@@ -321,7 +321,7 @@ impl Checker<'_> {
         }
         if let Some(v) = self.prepare_sum(id, expected) {
             self.record_sum_origin(v.enumeration, id);
-            self.finish_variant(id, false);
+            self.finish_variant(id, false, expected.map(|ty| self.ty(ty)));
         } else {
             self.sum_error(id, id, expected);
         }

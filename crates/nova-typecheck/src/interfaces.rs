@@ -36,7 +36,7 @@ enum Argument {
     Concrete(SpecializationType),
     Tuple(Vec<Self>),
     Builtin(BuiltinType, Vec<Self>),
-    Struct(HirId, Vec<Self>),
+    Nominal(HirId, Vec<Self>),
 }
 
 impl Argument {
@@ -47,7 +47,7 @@ impl Argument {
             (Self::Concrete(a), Self::Concrete(b)) => return a == b,
             (Self::Tuple(a), Self::Tuple(b)) => (a, b),
             (Self::Builtin(x, a), Self::Builtin(y, b)) if x == y => (a, b),
-            (Self::Struct(x, a), Self::Struct(y, b)) if x == y => (a, b),
+            (Self::Nominal(x, a), Self::Nominal(y, b)) if x == y => (a, b),
             _ => return false,
         };
         left.len() == right.len() && left.iter().zip(right).all(|(a, b)| a.may_overlap(b))
@@ -80,7 +80,7 @@ impl Argument {
             (Self::Builtin(kind, patterns), SpecializationType::Builtin(other, types)) => {
                 kind == other && Self::match_list(module, patterns, types, variables)
             }
-            (Self::Struct(template, patterns), SpecializationType::Nominal(instance)) => {
+            (Self::Nominal(template, patterns), SpecializationType::Nominal(instance)) => {
                 module.specialization_template(*instance) == Some(*template)
                     && module
                         .specialization_arguments(*instance)
@@ -416,7 +416,7 @@ impl Checker<'_> {
             if !contract.valid {
                 continue;
             }
-            args.push(Pattern::Struct(
+            args.push(Pattern::Nominal(
                 template,
                 (0..variables.len()).map(Pattern::Variable).collect(),
             ));
@@ -622,11 +622,11 @@ impl Checker<'_> {
                 .map(|arg| self.bound_argument(arg, budget, depth + 1))
                 .collect::<Option<_>>()
                 .map(|args| Argument::Builtin(kind, args)),
-            Pattern::Struct(template, args) => args
+            Pattern::Nominal(template, args) => args
                 .into_iter()
                 .map(|arg| self.bound_argument(arg, budget, depth + 1))
                 .collect::<Option<_>>()
-                .map(|args| Argument::Struct(template, args)),
+                .map(|args| Argument::Nominal(template, args)),
             Pattern::Concrete(_) => unreachable!(),
         }
     }
@@ -672,13 +672,13 @@ impl Checker<'_> {
             let ty = self.ty(variables[bound.index].expect("inferred type argument"));
             let name = &self.resolved.definitions[bound.interface.0].name;
             let actual = match ty {
-                Type::Struct(id) => {
+                Type::Struct(_) | Type::Enum(_) => {
+                    let id = ty.aggregate().expect("nominal type");
                     let name = &self.result.structs[&id].name;
                     name.split_once("$mono")
                         .map_or(name.as_str(), |(original, _)| original)
                         .to_owned()
                 }
-                Type::Enum(id) => self.result.enums[&id].name.clone(),
                 _ => format!("{ty:?}"),
             };
             self.report(
@@ -701,6 +701,10 @@ impl Checker<'_> {
                 continue;
             };
             let arguments = self.module.specialization_arguments(instance).unwrap();
+            // Enum signatures belong to individual variants. Enums have no where clause.
+            if matches!(self.module.nodes()[template.0].kind, HirKind::Enum { .. }) {
+                continue;
+            }
             let signature = self.generic_signatures[&template].clone();
             if self.module.deferred_implementation(instance).is_some() {
                 if signature.valid
@@ -834,7 +838,7 @@ impl Checker<'_> {
                 self.module.nodes()[annotation.0].kind,
                 HirKind::Receiver { .. }
             ) {
-                Pattern::Struct(
+                Pattern::Nominal(
                     template,
                     (0..variables.len()).map(Pattern::Variable).collect(),
                 )
@@ -857,7 +861,7 @@ impl Checker<'_> {
                 (Component::Tuple(index), Pattern::Tuple(fields)) => {
                     fields.into_iter().nth(index)?
                 }
-                (Component::Field(name), Pattern::Struct(declaration, args)) => {
+                (Component::Field(name), Pattern::Nominal(declaration, args)) => {
                     let field = self.module.nodes()[declaration.0].children.iter().find_map(|id| {
                         let field = &self.module.nodes()[id.0];
                         matches!(field.kind, HirKind::Field { name: field_name, .. } if field_name == name)

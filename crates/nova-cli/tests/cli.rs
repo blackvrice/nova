@@ -1925,6 +1925,107 @@ fn generic_structs_infer_nominal_arguments_and_check_unused_declarations() {
 }
 
 #[test]
+fn generic_enums_infer_variants_and_check_nominal_identity() {
+    let root = directory();
+    let main = root.join("main.nova");
+    let invoke = |source: &str| {
+        std::fs::write(&main, source).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("mir")
+            .arg(&main)
+            .arg("--source-root")
+            .arg(&root)
+            .args(["--diagnostic-format", "json"])
+            .output()
+            .unwrap()
+    };
+    let result = invoke(include_str!(
+        "../../../tools/tests/fixtures/stage-d/generic-enums.nova"
+    ));
+    assert!(result.status.success(), "{result:?}");
+    assert_eq!(
+        String::from_utf8(result.stdout)
+            .unwrap()
+            .matches("name: \"read$mono")
+            .count(),
+        1
+    );
+    std::fs::write(root.join("library.nova"), "public enum Event<T>{Idle;Data(T)} public func wrap<T>(x:T)->Event<T>{return Event::Data(x)}").unwrap();
+    for source in [
+        "use library::Event as E;use library::wrap;struct S{}func main(){let a:E<S>=wrap(S());let b=E::Data(S());match a{E::Idle=>{},E::Data(v)=>{}}}",
+        "enum E<T>{Idle;Value(T)}func f<T>(x:E<T>,y:T){}func main(){f(E::Idle,3);f(E::Idle(),true)}",
+        "enum E<T>{Data(Array<T>)}func main(){let a:E<int64>=E::Data([]);let b=E::Data([true])}",
+        "enum E<A,B>{Left(A);Right(B)}func main(){let a:E<int64,bool>=E::Left(4);let b:E<int64,bool>=E::Right(true)}",
+        "enum E<T>{V(T)}interface Tag<T>{}struct S implements Tag<E<int>>{}func f<A,T>(a:A,b:T) where A implements Tag<E<T>> {}func main(){f(S(),1)}",
+        "enum E<T>{Empty}func main(){let a:E<bool>=E::Empty;let b:E<int>=E::Empty()}",
+    ] {
+        let result = invoke(source);
+        assert!(result.status.success(), "{source}: {result:?}");
+    }
+    for (source, diagnostic) in [
+        (
+            "enum E<T>{V(T)}func f(x:E){}",
+            "generic enum requires type arguments",
+        ),
+        (
+            "enum E<T>{V(T)}func f(x:E<int,bool>){}",
+            "generic enum expects 1 type arguments, got 2",
+        ),
+        ("enum E<T,T>{V(T)}", "duplicate generic type parameter"),
+        ("enum E<T>{V(T);V(int)}", "duplicate variant"),
+        ("enum E<T>{V(Unknown)}", "undefined type name"),
+        (
+            "enum E<T>{Idle}func main(){let a=E::Idle}",
+            "cannot infer type argument T",
+        ),
+        (
+            "enum E<T>{Idle}func main(){let a=E::Idle()}",
+            "cannot infer type argument T",
+        ),
+        (
+            "enum E<A,B>{L(A);R(B)}func main(){let a=E::L(3)}",
+            "cannot infer type argument B",
+        ),
+        (
+            "enum E<T>{V(T)}func main(){let a=E::Bad(1)}",
+            "undefined variant",
+        ),
+        (
+            "enum E<T>{V(T)}func main(){let a=E::V(1,2)}",
+            "variant argument arity does not match",
+        ),
+        (
+            "enum E<T>{V(T)}func main(){let a=E::V(x:1)}",
+            "positional arguments only",
+        ),
+        ("enum E<T>{V(T,T)}func main(){let a=E::V(1,true)}", "N2101"),
+        ("enum E<T>{V(T)}func main(){let a:E<bool>=E::V(3)}", "N2101"),
+        (
+            "enum E<T>{V(T)}enum F<T>{V(T)}func f<T>(x:E<T>){}func main(){f(F::V(3))}",
+            "incompatible type argument",
+        ),
+        (
+            "interface I{func f(self)}enum E<T> implements I{V(T)}",
+            "implementation is missing method f",
+        ),
+        (
+            "interface I<T>{}enum E<T> implements I<T>,I<int>{V(T)}",
+            "overlapping generic interface implementations",
+        ),
+        ("interface Tag<T>{}enum E<T> implements Tag<T>{V(T)} func f<A>(a:A) where A implements Tag<bool> {}func main(){f(E::V(3))}", "E does not implement Tag"),
+        ("enum E<T>{V(E<T>)}func f(x:E<int>){}", "N2101"),
+        ("enum E<T>{V(E<Array<T>>)}func f(x:E<int>){}", "N8901"),
+    ] {
+        let result = invoke(source);
+        assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains(diagnostic),
+            "{source}: {result:?}"
+        );
+    }
+}
+
+#[test]
 fn conditional_implementations_require_a_proven_inner_witness() {
     let root = directory();
     let main = root.join("main.nova");

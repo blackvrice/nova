@@ -1280,6 +1280,14 @@ fn generic_structs_specialize_fields_methods_initializers_and_cleanup() {
     check_stage_d_profiles(source, expected);
 }
 
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn generic_enums_infer_payloads_match_and_clean_up_once() {
+    let source = include_str!("../../../tools/tests/fixtures/stage-d/generic-enums.nova");
+    let expected = include_bytes!("../../../tools/tests/fixtures/stage-d/generic-enums.stdout.txt");
+    check_stage_d_profiles(source, expected);
+}
+
 fn check_stage_d_profiles(source: &str, expected: &[u8]) {
     for profile in ["debug", "release"] {
         let result = program_profile(source, profile);

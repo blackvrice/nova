@@ -581,7 +581,7 @@ impl Checker<'_> {
                             );
                             None
                         } else {
-                            self.resolve_variant(pattern)
+                            self.resolve_variant(pattern, Some(expected))
                         }
                     };
                     if let Some(v) = variant {

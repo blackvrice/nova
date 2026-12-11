@@ -208,7 +208,10 @@ impl<'a> Parser<'a> {
     fn enum_declaration(&mut self) -> AstNodeId {
         let start = self.bump().span.start();
         let name = self.expect(TokenKind::Identifier).span;
-        let mut variants: Vec<_> = self.implements_clause().into_iter().collect();
+        let mut variants = Vec::new();
+        let angles = self.type_parameters(&mut variants);
+        let type_parameters = variants.len();
+        variants.extend(self.implements_clause());
         let first_variant = variants.len();
         self.open(TokenKind::LeftBrace);
         while !matches!(
@@ -305,7 +308,11 @@ impl<'a> Parser<'a> {
             if name.start() == name.end() {
                 NodeKind::Error
             } else {
-                NodeKind::Enum { name }
+                NodeKind::Enum {
+                    name,
+                    type_parameters,
+                    angles,
+                }
             },
             start,
             variants,

@@ -25,7 +25,7 @@ pub(super) struct Generics {
     pub(super) template_nodes: BTreeSet<HirId>,
     pub(super) constraints: BTreeMap<HirId, HirId>,
     pub(super) instances: BTreeMap<(HirId, Vec<SpecializationType>), HirId>,
-    struct_arguments: BTreeMap<HirId, Vec<HirId>>,
+    nominal_arguments: BTreeMap<HirId, Vec<HirId>>,
     deferred_implementations: BTreeMap<HirId, Vec<HirId>>,
     targets: BTreeMap<HirId, HirId>,
     sources: BTreeMap<HirId, HirId>,
@@ -150,8 +150,15 @@ impl Module {
     }
 
     pub fn struct_arguments(&self, instance: HirId) -> Option<&[HirId]> {
+        if !matches!(self.node(instance)?.kind, HirKind::Struct { .. }) {
+            return None;
+        }
+        self.nominal_arguments(instance)
+    }
+
+    pub fn nominal_arguments(&self, instance: HirId) -> Option<&[HirId]> {
         self.generics
-            .struct_arguments
+            .nominal_arguments
             .get(&instance)
             .map(Vec::as_slice)
     }
@@ -168,14 +175,14 @@ impl Module {
     pub fn defer_implementations(&mut self, first: HirId, methods: &BTreeSet<HirId>) {
         let instances = self
             .generics
-            .struct_arguments
+            .nominal_arguments
             .range(first..)
             .map(|(&id, _)| id)
             .collect::<Vec<_>>();
         for instance in instances {
             let template = self
                 .specialization_template(instance)
-                .expect("struct specialization");
+                .expect("nominal specialization");
             if self.generic_where(template).is_none()
                 || self.deferred_implementation(instance).is_some()
             {
@@ -376,7 +383,7 @@ impl Module {
     ) -> Result<(), LoweringError> {
         if !matches!(
             self.node(declaration).map(|node| &node.kind),
-            Some(HirKind::Struct { .. })
+            Some(HirKind::Struct { .. } | HirKind::Enum { .. })
         ) {
             return Err(LoweringError::MalformedAst);
         }
@@ -422,10 +429,10 @@ impl Module {
     ) -> Result<HirId, LoweringError> {
         let unit = self.owner(declaration).ok_or(LoweringError::MalformedAst)?;
         let template = &self.nodes[declaration.0];
-        let structure = matches!(template.kind, HirKind::Struct { .. });
+        let nominal = matches!(template.kind, HirKind::Struct { .. } | HirKind::Enum { .. });
         let (span, origin) = (template.span, template.origin);
         let mut arguments = Vec::new();
-        if structure {
+        if nominal {
             for &(_, ty) in substitutions {
                 arguments.push(self.append_specialization_type(ty, span, origin));
             }
@@ -454,8 +461,9 @@ impl Module {
                 }
             }
             if id == declaration {
-                let (HirKind::Function { ref mut name, .. } | HirKind::Struct { ref mut name, .. }) =
-                    node.kind
+                let (HirKind::Function { ref mut name, .. }
+                | HirKind::Struct { ref mut name, .. }
+                | HirKind::Enum { ref mut name, .. }) = node.kind
                 else {
                     return Err(LoweringError::MalformedAst);
                 };
@@ -472,8 +480,8 @@ impl Module {
             self.generics.sources.insert(fresh, id);
         }
         let instance = mapping[&declaration];
-        if structure {
-            self.generics.struct_arguments.insert(instance, arguments);
+        if nominal {
+            self.generics.nominal_arguments.insert(instance, arguments);
             for &member in &self.nodes[declaration.0].children {
                 if let Some(mut method) = self.method_sources.get(&member.0).cloned() {
                     method.owner = instance;

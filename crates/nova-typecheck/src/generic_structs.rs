@@ -1,19 +1,21 @@
 use crate::generics::{Pattern, Request, MAX_TYPE_ARGUMENT_NODES};
 use crate::{Checker, DefId, DefinitionKind, HirId, HirKind, Span, Type, TypeId};
 use nova_hir::{SourceOrigin, SymbolId};
-use nova_types::StructId;
+use nova_types::{EnumId, StructId};
 use std::collections::BTreeMap;
 
 impl Checker<'_> {
-    pub(super) fn struct_template(&self, id: HirId, name: SymbolId) -> Option<HirId> {
+    pub(super) fn nominal_template(&self, id: HirId, name: SymbolId) -> Option<HirId> {
         let def = self.type_definition(id, name)?;
-        let DefinitionKind::Struct(template) = self.resolved.definitions[def.0].kind else {
+        let (DefinitionKind::Struct(template) | DefinitionKind::Enum(template)) =
+            self.resolved.definitions[def.0].kind
+        else {
             return None;
         };
         self.module.generic_parameters(template).map(|_| template)
     }
 
-    pub(super) fn check_struct_arity(&mut self, id: HirId, template: HirId) -> bool {
+    pub(super) fn check_nominal_arity(&mut self, id: HirId, template: HirId) -> bool {
         let node = &self.module.nodes()[id.0];
         let arity = self.module.generic_parameters(template).unwrap().len();
         if node.children.len() == arity {
@@ -23,7 +25,8 @@ impl Checker<'_> {
             2101,
             node.span,
             &format!(
-                "generic struct expects {arity} type arguments, got {}",
+                "generic {} expects {arity} type arguments, got {}",
+                self.nominal_kind(template),
                 node.children.len()
             ),
             Some(self.module.nodes()[template.0].span),
@@ -31,13 +34,21 @@ impl Checker<'_> {
         false
     }
 
-    pub(super) fn generic_struct_type(&mut self, id: HirId) -> Option<Type> {
+    pub(super) fn nominal_kind(&self, template: HirId) -> &'static str {
+        match self.module.nodes()[template.0].kind {
+            HirKind::Enum { .. } => "enum",
+            HirKind::Struct { .. } => "struct",
+            _ => unreachable!(),
+        }
+    }
+
+    pub(super) fn generic_nominal_type(&mut self, id: HirId) -> Option<Type> {
         let node = &self.module.nodes()[id.0];
         let HirKind::GenericType { name, .. } = node.kind else {
             return None;
         };
-        let template = self.struct_template(id, name)?;
-        if !self.check_struct_arity(id, template) {
+        let template = self.nominal_template(id, name)?;
+        if !self.check_nominal_arity(id, template) {
             return Some(Type::Error);
         }
         let args: Vec<_> = node
@@ -45,10 +56,21 @@ impl Checker<'_> {
             .iter()
             .map(|arg| self.result.type_table[arg.0])
             .collect();
-        Some(self.struct_instance(template, &args, id))
+        Some(self.nominal_instance(template, &args, id))
     }
 
-    pub(super) fn struct_instance(
+    pub(super) fn nominal_type(&self, declaration: HirId) -> Type {
+        let Some(&Some(def)) = self.resolved.declaration_ids.get(declaration.0) else {
+            return Type::Error;
+        };
+        match self.resolved.definitions[def.0].kind {
+            DefinitionKind::Enum(_) => Type::Enum(EnumId(def.0)),
+            DefinitionKind::Struct(_) => Type::Struct(StructId(def.0)),
+            _ => Type::Error,
+        }
+    }
+
+    pub(super) fn nominal_instance(
         &mut self,
         template: HirId,
         args: &[TypeId],
@@ -66,14 +88,16 @@ impl Checker<'_> {
             self.report(
                 8901,
                 self.module.nodes()[origin.0].span,
-                "generic struct type arguments are too deeply nested or too large",
+                &format!(
+                    "generic {} type arguments are too deeply nested or too large",
+                    self.nominal_kind(template)
+                ),
                 Some(self.module.nodes()[template.0].span),
             );
             return Type::Error;
         };
         if let Some(instance) = self.module.specialization_instance(template, &types) {
-            return self.resolved.declaration_ids[instance.0]
-                .map_or(Type::Error, |def| Type::Struct(StructId(def.0)));
+            return self.nominal_type(instance);
         }
         self.result.specialization_requests.push(Request {
             template,
@@ -118,14 +142,14 @@ impl Checker<'_> {
                 return self.generic_pattern(returned, variables);
             }
         }
-        Pattern::Struct(
+        Pattern::Nominal(
             template,
             (0..variables.len()).map(Pattern::Variable).collect(),
         )
     }
 
     /// Check the declaration even when no call ever creates a concrete layout.
-    pub(super) fn check_struct_template(
+    pub(super) fn check_nominal_template(
         &mut self,
         def: DefId,
         template: HirId,
@@ -139,6 +163,12 @@ impl Checker<'_> {
         for &member in members {
             let node = &self.module.nodes()[member.0];
             match node.kind {
+                HirKind::Variant { name, name_span } => {
+                    if let Some(previous) = fields.insert(name, name_span) {
+                        self.report(2002, name_span, "duplicate variant", Some(previous));
+                    }
+                    self.collect_variant_signature(template, member, variables);
+                }
                 HirKind::Field {
                     name, name_span, ..
                 } => {

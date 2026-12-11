@@ -16,12 +16,17 @@ impl Checker<'_> {
     }
     pub(super) fn struct_type_name(&mut self, id: HirId, name: SymbolId) -> Type {
         if let Some(def) = self.type_definition(id, name) {
-            if let DefinitionKind::Struct(declaration) = self.resolved.definitions[def.0].kind {
+            if let DefinitionKind::Struct(declaration) | DefinitionKind::Enum(declaration) =
+                self.resolved.definitions[def.0].kind
+            {
                 if self.module.generic_parameters(declaration).is_some() {
                     self.report(
                         2101,
                         self.module.nodes()[id.0].span,
-                        "generic struct requires type arguments",
+                        &format!(
+                            "generic {} requires type arguments",
+                            self.nominal_kind(declaration)
+                        ),
                         self.resolved.definitions[def.0].span,
                     );
                     return Type::Error;
@@ -92,7 +97,7 @@ impl Checker<'_> {
             .collect::<Vec<_>>();
         let mut invalid = BTreeSet::new();
         for (position, &(sid, id)) in declarations.iter().enumerate() {
-            if let Some(arguments) = self.module.struct_arguments(id) {
+            if let Some(arguments) = self.module.nominal_arguments(id) {
                 for &argument in arguments {
                     self.type_syntax(argument);
                 }

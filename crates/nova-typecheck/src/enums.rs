@@ -31,7 +31,7 @@ impl Checker<'_> {
             .enumerate()
             .filter_map(|(i, d)| {
                 if let DefinitionKind::Enum(id) = d.kind {
-                    Some((EnumId(i), id))
+                    (!self.module.is_template_node(id)).then_some((EnumId(i), id))
                 } else {
                     None
                 }
@@ -42,6 +42,11 @@ impl Checker<'_> {
             let HirKind::Enum { name, name_span } = node.kind else {
                 continue;
             };
+            if let Some(arguments) = self.module.nominal_arguments(id) {
+                for &argument in arguments {
+                    self.type_syntax(argument);
+                }
+            }
             let sid = StructId(eid.0);
             let mut variants = vec![];
             let mut flat = vec![];
@@ -135,7 +140,11 @@ impl Checker<'_> {
         }
     }
 
-    pub(super) fn resolve_variant(&mut self, id: HirId) -> Option<VariantId> {
+    pub(super) fn resolve_variant(
+        &mut self,
+        id: HirId,
+        expected: Option<Type>,
+    ) -> Option<VariantId> {
         if self.result.variants[id.0].is_some() {
             return self.result.variants[id.0];
         }
@@ -181,14 +190,41 @@ impl Checker<'_> {
             );
             return None;
         }
-        if !matches!(
-            self.resolved.definitions[def.0].kind,
-            DefinitionKind::Enum(_)
-        ) {
+        let DefinitionKind::Enum(declaration) = self.resolved.definitions[def.0].kind else {
             self.report(2101, owner_span, "variant owner must be Enum", None);
             return None;
-        }
-        let enumeration = EnumId(def.0);
+        };
+        let enumeration = if let Some(variables) = self.module.generic_parameters(declaration) {
+            let target = self.module.specialization_target(id).or_else(|| {
+                let Type::Enum(expected) = expected? else {
+                    return None;
+                };
+                let DefinitionKind::Enum(instance) =
+                    self.resolved.definitions.get(expected.0)?.kind
+                else {
+                    return None;
+                };
+                (self.module.specialization_template(instance) == Some(declaration))
+                    .then_some(instance)
+            });
+            let Some(instance) = target else {
+                if !self.module.nodes()[declaration.0].children.iter().any(|&child| {
+                    matches!(self.module.nodes()[child.0].kind, HirKind::Variant { name: candidate, .. } if candidate == name)
+                }) {
+                    self.report(2001, name_span, "undefined variant", None);
+                } else if expected.is_some_and(|ty| ty != Type::Error) {
+                    self.report(2101, owner_span, "generic enum differs from expected type", None);
+                } else if expected.is_none() {
+                    let (symbol, declared) = variables[0];
+                    let variable = self.module.symbol(symbol).unwrap_or("?");
+                    self.report(2101, owner_span, &format!("cannot infer type argument {variable}; annotate the result"), Some(declared));
+                }
+                return None;
+            };
+            EnumId(self.resolved.declaration_ids[instance.0]?.0)
+        } else {
+            EnumId(def.0)
+        };
         let shape = &self.result.enums[&enumeration];
         let Some(index) = shape
             .variants
@@ -203,8 +239,8 @@ impl Checker<'_> {
         Some(variant)
     }
 
-    pub(super) fn finish_variant(&mut self, id: HirId, callee: bool) {
-        if let Some(variant) = self.resolve_variant(id) {
+    pub(super) fn finish_variant(&mut self, id: HirId, callee: bool, expected: Option<Type>) {
+        if let Some(variant) = self.resolve_variant(id, expected) {
             if callee {
                 self.set(id, Type::Unit);
             } else if !self.result.enums[&variant.enumeration].variants[variant.index]
@@ -318,7 +354,7 @@ impl Checker<'_> {
                     let variant = if builtin {
                         self.prepare_sum(pattern, Some(expected))
                     } else {
-                        self.resolve_variant(pattern)
+                        self.resolve_variant(pattern, Some(ty))
                     };
                     if builtin && variant.is_none() {
                         self.sum_error(pattern, pattern, Some(expected));

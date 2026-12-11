@@ -707,6 +707,11 @@ pub fn lower(
             name,
             type_parameters,
             angles: Some(angles),
+        }
+        | NodeKind::Enum {
+            name,
+            type_parameters,
+            angles: Some(angles),
         } = node.kind
         {
             if !valid_shape(arena, node) {
@@ -1172,7 +1177,7 @@ pub fn lower(
         | NodeKind::InterfaceName { name, .. }
         | NodeKind::InterfaceMethod { name, .. }
         | NodeKind::Field { name, .. }
-        | NodeKind::Enum { name }
+        | NodeKind::Enum { name, .. }
         | NodeKind::Variant { name }
         | NodeKind::Binder { name }
         | NodeKind::PatternStruct { name }
@@ -1602,10 +1607,20 @@ pub fn lower(
                     parameters,
                 }
             }
-            NodeKind::Enum { name } => HirKind::Enum {
-                name: intern(name, &mut module, &mut interned)?,
-                name_span: name,
-            },
+            NodeKind::Enum {
+                name,
+                type_parameters,
+                ..
+            } => {
+                if type_parameters > 0 {
+                    let declaration = HirId(module.nodes.len());
+                    module.register_template(declaration, children.drain(..type_parameters))?;
+                }
+                HirKind::Enum {
+                    name: intern(name, &mut module, &mut interned)?,
+                    name_span: name,
+                }
+            }
             NodeKind::Variant { name } => HirKind::Variant {
                 name: intern(name, &mut module, &mut interned)?,
                 name_span: name,
@@ -2675,10 +2690,24 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
         NodeKind::Import { .. } => {
             kinds.len() >= 2 && kinds.iter().all(|k| *k == NodeKind::ImportSegment)
         }
-        NodeKind::Enum { .. } => kinds.iter().enumerate().all(|(index, kind)| {
-            matches!(kind, NodeKind::Variant { .. } | NodeKind::Error)
-                || index == 0 && matches!(kind, NodeKind::Implements { .. })
-        }),
+        NodeKind::Enum {
+            type_parameters,
+            angles,
+            ..
+        } => {
+            (type_parameters > 0) == angles.is_some()
+                && type_parameters <= kinds.len()
+                && kinds[..type_parameters]
+                    .iter()
+                    .all(|kind| matches!(kind, NodeKind::TypeParameter { .. }))
+                && kinds[type_parameters..]
+                    .iter()
+                    .enumerate()
+                    .all(|(index, kind)| {
+                        matches!(kind, NodeKind::Variant { .. } | NodeKind::Error)
+                            || index == 0 && matches!(kind, NodeKind::Implements { .. })
+                    })
+        }
         NodeKind::Variant { .. } => kinds.iter().all(|k| ty(*k)),
         NodeKind::VariantPath { .. }
         | NodeKind::Binder { .. }

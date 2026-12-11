@@ -712,7 +712,7 @@ impl Checker<'_> {
                 HirKind::NullableType | HirKind::GenericType { .. }
             ) {
                 let ty = self
-                    .generic_struct_type(at)
+                    .generic_nominal_type(at)
                     .or_else(|| self.generic_alias_type(at))
                     .or_else(|| self.array_type_syntax(at))
                     .or_else(|| self.span_type_syntax(at))
@@ -729,19 +729,7 @@ impl Checker<'_> {
         let node = &self.module.nodes()[id.0];
         let ty = match node.kind {
             HirKind::UnitType => Type::Unit,
-            HirKind::BoundType(declaration) => self
-                .resolved
-                .declaration_ids
-                .get(declaration.0)
-                .copied()
-                .flatten()
-                .map_or(Type::Error, |def| {
-                    match self.resolved.definitions[def.0].kind {
-                        DefinitionKind::Struct(_) => Type::Struct(nova_types::StructId(def.0)),
-                        DefinitionKind::Enum(_) => Type::Enum(nova_types::EnumId(def.0)),
-                        _ => Type::Error,
-                    }
-                }),
+            HirKind::BoundType(declaration) => self.nominal_type(declaration),
             HirKind::TypeName(name) => {
                 match self.module.symbol(name).expect("type symbol exists") {
                     "int32" => Type::Int32,
@@ -1225,6 +1213,13 @@ impl Checker<'_> {
             if node.kind == HirKind::Call && self.module.has_generic_templates() {
                 if let Some(call) = self.prepare_generic_call(id, context) {
                     pending.push(Work::GenericArgument(call));
+                    if matches!(
+                        self.module.nodes()[node.children[0].0].kind,
+                        HirKind::VariantPath { .. }
+                    ) {
+                        self.set(node.children[0], Type::Unit);
+                        continue;
+                    }
                     pending.push(Work::Enter(
                         node.children[0],
                         Context {
@@ -1442,7 +1437,7 @@ impl Checker<'_> {
                     let variant = if builtin {
                         self.prepare_sum(head, context.expected)
                     } else {
-                        self.resolve_variant(head)
+                        self.resolve_variant(head, context.expected.map(|ty| self.ty(ty)))
                     };
                     self.result.variants[id.0] = variant;
                     if self.has_named(id) && (builtin || variant.is_some()) {
@@ -1983,7 +1978,11 @@ impl Checker<'_> {
             {
                 self.finish_sum_value(id, context.expected)
             }
-            HirKind::VariantPath { .. } => self.finish_variant(id, context.direct_callee),
+            HirKind::VariantPath { .. } => self.finish_variant(
+                id,
+                context.direct_callee,
+                context.expected.map(|ty| self.ty(ty)),
+            ),
             HirKind::Call if self.result.array_methods[node.children[0].0].is_some() => {
                 self.finish_array_method(id);
             }

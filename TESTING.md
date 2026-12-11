@@ -85,6 +85,21 @@ cargo test -p nova-cli --offline --test native generic_structs -- --ignored
 bash tools/tests/stage-c-asan.sh tools/tests/fixtures/stage-d/generic-structs.nova
 ```
 
+## 제네릭 열거형
+
+`enum Event<T> { Idle; Data(T) }`에서 `Event::Data(42)`는 값에서 타입을 추론한다. `let e: Event<int64> = Event::Idle`과 같이 값이 없는 경우에는 결과 타입이 필요하다. 함수의 반환 타입이나 다른 인수로 결정한 매개변수 타입도 사용할 수 있다. 두 타입 인자 중 하나만 페이로드에 등장한다면 나머지는 문맥에서 정해야 한다.
+
+회귀 검사는 모듈 별칭, 타입별 인터페이스 제약, 중첩 패턴, 잘못된 인자와 재귀 레이아웃을 다룬다. 네이티브 예제는 같은 타입 조합에 대한 함수 재사용과 `match take` 및 값 교체 시 소유 페이로드의 정리를 확인한다.
+
+```powershell
+cargo test -p nova-cli --offline --test cli generic_enums
+cargo test -p nova-cli --offline --test native generic_enums -- --ignored
+```
+
+```bash
+bash tools/tests/stage-c-asan.sh tools/tests/fixtures/stage-d/generic-enums.nova
+```
+
 ## 인터페이스와 제네릭 제약
 
 `interface`는 메서드 이름, 인수 이름과 타입, 반환 타입, `self`·`change self`·`take self` 수신자 방식을 선언한다. `struct ... implements ...`는 선언한 인터페이스마다 구조체 메서드와 요구 서명을 대조한다. 인터페이스 서명의 `Self`는 구현 구조체의 타입으로 검사한다. 호출할 때 필요한 인수를 명시하며, 구현 메서드는 모듈 경계를 넘어 호출할 수 있어야 한다.

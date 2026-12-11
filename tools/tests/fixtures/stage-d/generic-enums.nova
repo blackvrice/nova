@@ -1,0 +1,49 @@
+interface Tagged<T> {}
+
+enum Event<T> implements Tagged<T> {
+    Idle
+    Data(T)
+}
+
+enum Pair<A, B> {
+    Both(A, B)
+}
+
+type Message<T> = Event<T>
+
+struct Resource {
+    let id: int
+    drop { print("drop{self.id}") }
+}
+
+func wrap<T>(x: T) -> Message<T> { return Event::Data(x) }
+func empty<T>() -> Event<T> { return Event::Idle }
+func accept<S, T>(event: S, value: T) where S implements Tagged<T> {}
+func read<T>(event: Event<T>, fallback: T) -> T {
+    match event {
+        Event::Idle => { return fallback },
+        Event::Data(n) => { return n },
+    }
+}
+
+func main() {
+    let number: Message<int64> = Event::Data(42)
+    let missing: Event<int64> = empty()
+    let n = read(number, 0)
+    let other = read(missing, 7)
+    print("number{n}/{other}")
+    let flag = wrap(true)
+    accept(flag, false)
+    let pair = Pair::Both(flag, 5)
+    match pair {
+        Pair::Both(Event::Data(true), count) => { print("count{count}") },
+        _ => { print("unexpected") },
+    }
+    let held = Event::Data(Resource(8))
+    match take held {
+        Event::Data(item) => { print("held{item.id}") },
+        Event::Idle => {},
+    }
+    var replaced = Event::Data(Resource(9))
+    replaced = Event::Idle
+}

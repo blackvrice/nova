@@ -153,6 +153,8 @@ pub enum NodeKind {
     },
     Enum {
         name: Span,
+        type_parameters: usize,
+        angles: Option<(Span, Span)>,
     },
     Variant {
         name: Span,

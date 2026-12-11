@@ -109,7 +109,7 @@ pub(super) enum Pattern {
     Concrete(TypeId),
     Tuple(Vec<Self>),
     Builtin(BuiltinType, Vec<Self>),
-    Struct(HirId, Vec<Self>),
+    Nominal(HirId, Vec<Self>),
 }
 
 impl Pattern {
@@ -139,8 +139,8 @@ impl Pattern {
             Self::Builtin(kind, children) => {
                 substitute(children, budget).map(|args| Self::Builtin(*kind, args))
             }
-            Self::Struct(template, children) => {
-                substitute(children, budget).map(|args| Self::Struct(*template, args))
+            Self::Nominal(template, children) => {
+                substitute(children, budget).map(|args| Self::Nominal(*template, args))
             }
         }
     }
@@ -171,8 +171,11 @@ impl Checker<'_> {
             let Some(parameters) = self.module.generic_parameters(item) else {
                 continue;
             };
-            if matches!(self.module.nodes()[item.0].kind, HirKind::Struct { .. }) {
-                self.check_type_parameters(parameters, "struct");
+            if matches!(
+                self.module.nodes()[item.0].kind,
+                HirKind::Struct { .. } | HirKind::Enum { .. }
+            ) {
+                self.check_type_parameters(parameters, self.nominal_kind(item));
                 continue;
             }
             self.check_type_parameters(parameters, "function");
@@ -263,11 +266,14 @@ impl Checker<'_> {
                     declaration.children[..parameters].to_vec(),
                     self.generic_pattern(declaration.children[parameters], variables),
                 ),
-                HirKind::Struct { .. } => {
+                HirKind::Struct { .. } | HirKind::Enum { .. } => {
                     let Some(def) = self.resolved.declaration_ids[item.0] else {
                         continue;
                     };
-                    self.check_struct_template(def, item, variables);
+                    self.check_nominal_template(def, item, variables);
+                    if matches!(declaration.kind, HirKind::Enum { .. }) {
+                        continue;
+                    }
                     (
                         self.generic_constructor_parameters(def, item),
                         self.generic_constructor_result(def, item, variables),
@@ -295,26 +301,101 @@ impl Checker<'_> {
         }
     }
 
+    pub(super) fn collect_variant_signature(
+        &mut self,
+        template: HirId,
+        variant: HirId,
+        variables: &[(nova_hir::SymbolId, Span)],
+    ) {
+        let before = self.result.diagnostics.len();
+        let parameters = self.module.nodes()[variant.0]
+            .children
+            .iter()
+            .map(|&ty| self.generic_pattern(ty, variables))
+            .collect();
+        self.generic_signatures.insert(
+            variant,
+            Rc::new(GenericSignature {
+                parameters,
+                returned: Pattern::Nominal(
+                    template,
+                    (0..variables.len()).map(Pattern::Variable).collect(),
+                ),
+                variables: variables.len(),
+                valid: self.result.diagnostics.len() == before,
+                bounds: vec![],
+            }),
+        );
+    }
+
     pub(super) fn prepare_generic_call(
         &mut self,
         id: HirId,
         context: Context,
     ) -> Option<Box<Call>> {
         let node = &self.module.nodes()[id.0];
-        let definition = self.callee_definition(node.children[0])?;
-        let (DefinitionKind::Function(template) | DefinitionKind::Struct(template)) =
-            self.resolved.definitions[definition.0].kind
-        else {
-            return None;
+        let head = node.children[0];
+        let (definition, template, signature, slots, valid) = if let HirKind::VariantPath {
+            owner,
+            name,
+            ..
+        } =
+            self.module.nodes()[head.0].kind
+        {
+            if self.module.specialization_target(head).is_some() {
+                return None;
+            }
+            let definition = self.type_definition(head, owner)?;
+            let DefinitionKind::Enum(template) = self.resolved.definitions[definition.0].kind
+            else {
+                return None;
+            };
+            self.module.generic_parameters(template)?;
+            let variant = self.module.nodes()[template.0].children.iter().find(|&&child| {
+                matches!(self.module.nodes()[child.0].kind, HirKind::Variant { name: candidate, .. } if name == candidate)
+            })?;
+            let signature = self.generic_signatures.get(variant)?.clone();
+            let arity = signature.parameters.len();
+            let valid = node.children.len() == arity + 1;
+            if !valid {
+                self.report(
+                    2201,
+                    node.span,
+                    "variant argument arity does not match",
+                    None,
+                );
+            }
+            let named = self.has_named(id);
+            if named {
+                self.reject_named_constructor(id);
+            }
+            let slots = (0..node.children.len() - 1)
+                .map(|i| (i < arity).then_some(i))
+                .collect();
+            (definition, template, signature, slots, valid && !named)
+        } else {
+            let definition = self.callee_definition(head)?;
+            let (DefinitionKind::Function(template) | DefinitionKind::Struct(template)) =
+                self.resolved.definitions[definition.0].kind
+            else {
+                return None;
+            };
+            let signature = self.generic_signatures.get(&template)?.clone();
+            self.prepare_named_call(id);
+            let mapping = self.argument_mappings[id.0].as_ref()?;
+            (
+                definition,
+                template,
+                signature,
+                mapping.parameters.clone(),
+                mapping.valid,
+            )
         };
-        let signature = self.generic_signatures.get(&template)?.clone();
-        self.prepare_named_call(id);
-        let mapping = self.argument_mappings[id.0].as_ref()?;
-        let valid = mapping.valid && signature.valid;
+        let valid = valid && signature.valid;
         let mut arguments = node.children[1..]
             .iter()
             .copied()
-            .zip(mapping.parameters.iter().copied())
+            .zip(slots)
             .collect::<Vec<_>>();
         // Check contextual literals after expressions that contribute their own type.
         arguments.sort_by_key(|&(argument, _)| self.generic_argument_priority(argument));
@@ -347,8 +428,8 @@ impl Checker<'_> {
         match node.kind {
             HirKind::None => 2,
             HirKind::Array if node.children.is_empty() => 2,
-            HirKind::VariantPath { owner, .. } if self.module.symbol(owner) == Some("Result") => 2,
-            HirKind::Call if matches!(self.module.nodes()[node.children[0].0].kind, HirKind::VariantPath { owner, .. } if self.module.symbol(owner) == Some("Result")) => 2,
+            HirKind::VariantPath { owner, .. } if self.module.symbol(owner) == Some("Result") || self.nominal_template(id, owner).is_some() => 2,
+            HirKind::Call if matches!(self.module.nodes()[node.children[0].0].kind, HirKind::VariantPath { owner, .. } if self.module.symbol(owner) == Some("Result") || node.children.len() == 1 && self.nominal_template(node.children[0], owner).is_some()) => 2,
             HirKind::Call if node.children.len() == 1 && self.callee_definition(node.children[0]).is_some_and(|id| {
                 matches!(self.resolved.definitions[id.0].kind, DefinitionKind::Function(declaration) if self.module.generic_parameters(declaration).is_some())
             }) => 2,
@@ -503,11 +584,11 @@ impl Checker<'_> {
             if let Some(pattern) = self.generic_alias_pattern(id, name, variables) {
                 return pattern;
             }
-            if let Some(template) = self.struct_template(id, name) {
-                if !self.check_struct_arity(id, template) {
+            if let Some(template) = self.nominal_template(id, name) {
+                if !self.check_nominal_arity(id, template) {
                     return Pattern::Concrete(self.result.types.intern(Type::Error));
                 }
-                return Pattern::Struct(
+                return Pattern::Nominal(
                     template,
                     node.children
                         .iter()
@@ -583,9 +664,15 @@ impl Checker<'_> {
                 };
                 (children, types)
             }
-            Pattern::Struct(template, children) => {
-                let Type::Struct(id) = ty else { return false };
-                let DefinitionKind::Struct(instance) = self.resolved.definitions[id.0].kind else {
+            Pattern::Nominal(template, children) => {
+                let index = match ty {
+                    Type::Struct(id) => id.0,
+                    Type::Enum(id) if !self.result.sums.contains_key(&id) => id.0,
+                    _ => return false,
+                };
+                let (DefinitionKind::Struct(instance) | DefinitionKind::Enum(instance)) =
+                    self.resolved.definitions[index].kind
+                else {
                     return false;
                 };
                 if self.module.specialization_template(instance) != Some(*template) {
@@ -593,8 +680,8 @@ impl Checker<'_> {
                 }
                 let arguments = self
                     .module
-                    .struct_arguments(instance)
-                    .expect("concrete struct");
+                    .nominal_arguments(instance)
+                    .expect("concrete nominal type");
                 return arguments.len() == children.len()
                     && children.iter().zip(arguments).all(|(child, arg)| {
                         self.unify_generic(child, self.result.type_table[arg.0], variables, false)
@@ -636,12 +723,12 @@ impl Checker<'_> {
                     .collect::<Option<Vec<_>>>()?;
                 Some(self.instantiate_builtin(*kind, &args, origin, ready))
             }
-            Pattern::Struct(template, children) => {
+            Pattern::Nominal(template, children) => {
                 let args = children
                     .iter()
                     .map(|child| self.generic_hint(child, variables, origin, ready))
                     .collect::<Option<Vec<_>>>()?;
-                let ty = self.struct_instance(*template, &args, origin);
+                let ty = self.nominal_instance(*template, &args, origin);
                 Some(self.result.types.intern(ty))
             }
         }
