@@ -1,6 +1,7 @@
 //! P03 private runtime, compiled with panic=abort and linked to the emitted object.
 //! C symbols are internal compiler/runtime boundaries, not the public Nova FFI ABI.
 use std::io::{self, Write};
+use std::sync::atomic::{fence, AtomicUsize, Ordering};
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -75,6 +76,173 @@ struct ArrayAllocation {
 }
 
 type ElementOperation = unsafe extern "C" fn(*mut u8);
+
+// One implicit weak reference keeps the control block allocated until the
+// final strong release has finished running user code. Strong zero is terminal.
+// Publication of handles and synchronization of payload data are the caller's
+// responsibility. The counters synchronize lifetime only.
+struct SharedControl {
+    strong: AtomicUsize,
+    weak: AtomicUsize,
+    layout: std::alloc::Layout,
+    offset: usize,
+    drop_payload: Option<ElementOperation>,
+    source: (u32, u32, u32),
+}
+
+#[cfg(test)]
+thread_local! {
+    static FREED_CONTROLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// # Safety
+/// The source contains one initialized, movable payload of the specified layout.
+/// On success ownership passes to the returned handle. The caller must not drop
+/// the old bytes. The callback must destroy that type in place without unwinding.
+#[no_mangle]
+pub unsafe extern "C" fn nova_shared_new(
+    payload: *const u8,
+    size: u64,
+    alignment: u64,
+    drop_payload: Option<ElementOperation>,
+    file: u32,
+    start: u32,
+    end: u32,
+) -> *mut u8 {
+    use std::alloc::Layout;
+    let layout = usize::try_from(size)
+        .ok()
+        .zip(usize::try_from(alignment).ok())
+        .and_then(|(size, align)| Layout::from_size_align(size, align).ok())
+        .and_then(|data| Layout::new::<SharedControl>().extend(data).ok());
+    let Some((layout, offset)) = layout else {
+        fatal("invalid Shared allocation layout", file, start, end);
+    };
+    let pointer = unsafe { std::alloc::alloc(layout) };
+    if pointer.is_null() {
+        fatal("Shared allocation failed", file, start, end);
+    }
+    unsafe {
+        pointer.cast::<SharedControl>().write(SharedControl {
+            strong: AtomicUsize::new(1),
+            weak: AtomicUsize::new(1),
+            layout,
+            offset,
+            drop_payload,
+            source: (file, start, end),
+        });
+        if size != 0 {
+            std::ptr::copy_nonoverlapping(payload, pointer.add(offset), size as usize);
+        }
+    }
+    pointer
+}
+
+/// # Safety
+/// The caller must hold a strong reference for the entire duration of the read.
+#[no_mangle]
+pub unsafe extern "C" fn nova_shared_data(handle: *mut u8) -> *const u8 {
+    let block = unsafe { &*handle.cast::<SharedControl>() };
+    unsafe { handle.add(block.offset) }
+}
+
+fn increment_live(block: &SharedControl, counter: &AtomicUsize, order: Ordering) -> bool {
+    let mut current = counter.load(Ordering::Relaxed);
+    loop {
+        if current == 0 {
+            return false;
+        }
+        if current >= isize::MAX as usize {
+            let (file, start, end) = block.source;
+            fatal("Shared reference count overflow", file, start, end);
+        }
+        match counter.compare_exchange_weak(current, current + 1, order, Ordering::Relaxed) {
+            Ok(_) => return true,
+            Err(observed) => current = observed,
+        }
+    }
+}
+
+/// # Safety
+/// The caller holds a live strong reference. The result owns a separate reference.
+#[no_mangle]
+pub unsafe extern "C" fn nova_shared_clone(handle: *mut u8) -> *mut u8 {
+    let block = unsafe { &*handle.cast::<SharedControl>() };
+    if !increment_live(block, &block.strong, Ordering::Relaxed) {
+        std::process::abort();
+    }
+    handle
+}
+
+/// # Safety
+/// The caller holds a live strong reference. The result owns a weak reference.
+#[no_mangle]
+pub unsafe extern "C" fn nova_shared_downgrade(handle: *mut u8) -> *mut u8 {
+    // The strong handle pins the implicit weak reference.
+    unsafe { nova_weak_clone(handle) }
+}
+
+/// # Safety
+/// The caller pins the allocation through a live strong or weak reference.
+#[no_mangle]
+pub unsafe extern "C" fn nova_weak_clone(handle: *mut u8) -> *mut u8 {
+    let block = unsafe { &*handle.cast::<SharedControl>() };
+    if !increment_live(block, &block.weak, Ordering::Relaxed) {
+        std::process::abort();
+    }
+    handle
+}
+
+/// # Safety
+/// The caller holds a weak reference until this returns. Null means the payload
+/// has expired. A successful CAS gives the caller a new owning strong reference.
+#[no_mangle]
+pub unsafe extern "C" fn nova_weak_upgrade(handle: *mut u8) -> *mut u8 {
+    let block = unsafe { &*handle.cast::<SharedControl>() };
+    if increment_live(block, &block.strong, Ordering::Acquire) {
+        handle
+    } else {
+        std::ptr::null_mut()
+    }
+}
+
+/// # Safety
+/// A non-null handle transfers exactly one live strong reference.
+#[no_mangle]
+pub unsafe extern "C" fn nova_shared_release(handle: *mut u8) {
+    if handle.is_null() {
+        return;
+    }
+    let block = unsafe { &*handle.cast::<SharedControl>() };
+    if block.strong.fetch_sub(1, Ordering::Release) == 1 {
+        fence(Ordering::Acquire);
+        if let Some(drop_payload) = block.drop_payload {
+            unsafe { drop_payload(handle.add(block.offset)) }
+        }
+        unsafe { nova_weak_release(handle) }
+    }
+}
+
+/// # Safety
+/// A non-null handle transfers exactly one live weak reference.
+#[no_mangle]
+pub unsafe extern "C" fn nova_weak_release(handle: *mut u8) {
+    if handle.is_null() {
+        return;
+    }
+    let block = unsafe { &*handle.cast::<SharedControl>() };
+    if block.weak.fetch_sub(1, Ordering::Release) == 1 {
+        fence(Ordering::Acquire);
+        let layout = block.layout;
+        unsafe { std::alloc::dealloc(handle, layout) }
+        #[cfg(test)]
+        FREED_CONTROLS.with(|count| count.set(count.get() + 1));
+    }
+}
+
+#[cfg(test)]
+#[path = "shared_tests.rs"]
+mod shared_tests;
 
 struct OwnedElements {
     initialized: usize,

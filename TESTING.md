@@ -21,6 +21,18 @@ cargo +stable build --locked -p nova-cli
 bash tools/tests/stage-c-asan.sh
 ```
 
+### Shared와 Weak의 수명
+
+T025의 내부 런타임은 마지막 강한 참조가 사라지면 값을 한 번 정리하고, 명시적인 약한 참조와 소멸 중 유지하는 내부 참조가 모두 사라진 뒤 제어 블록을 해제한다. `Weak` 승격과 마지막 강한 참조 해제를 512회 경쟁시키고, 여덟 스레드에서 강한 참조와 약한 참조를 다른 순서로 해제한다. 카운터 한도 초과는 별도 프로세스에서 소스 위치와 함께 중단되는지 확인한다.
+
+```powershell
+cargo test -p nova-cli --test runtime_float --offline shared_tests
+rustc --edition 2021 --test -Copt-level=2 crates/nova-cli/runtime/stage_a.rs -o target/nova-shared-tests.exe
+target/nova-shared-tests.exe shared_tests
+```
+
+Linux에서는 `tools/tests/stage-c-asan.sh`가 같은 검사를 AddressSanitizer와 함께 `-O0`과 `-O2`에서 실행한다. 참조 횟수의 원자적 갱신은 공유값 자체의 변경을 동기화하지 않는다. Nova 소스의 타입 표기와 호출은 컴파일러 연동 단계에서 검증한다.
+
 ### 스레드 타입 판정
 
 컴파일러 내부의 `Checked::thread_safety`는 소유권 이전(`Sendable`)과 읽기 빌림의 공유(`Shareable`) 가능성을 각각 계산한다. 스칼라에서 시작해 구조체·튜플의 필드와 열거형의 모든 페이로드를 검사한다. 여기에는 `Option`과 `Result`도 포함된다. `var` 필드의 변경은 독점 접근을 요구하므로 읽기 공유가 가능하다. 사용자 `drop`이 있는 값은 소멸자 실행 위치를 분석하기 전까지 소유권 이전을 거부하고, 필드가 허용하면 읽기 공유를 허용한다.
