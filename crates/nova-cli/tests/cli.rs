@@ -350,6 +350,104 @@ fn command_help_and_usage_errors_identify_supported_options() {
     assert!(stderr.contains("usage: nova run"));
 }
 #[test]
+fn manifest_path_dependencies_enforce_library_boundaries() {
+    let root = directory();
+    for name in ["app", "arithmetic", "values"] {
+        std::fs::create_dir_all(root.join(name).join("src")).unwrap();
+    }
+    for (name, text) in [
+        (
+            "app/nova.toml",
+            include_str!("../../../examples/packages/app/nova.toml"),
+        ),
+        (
+            "arithmetic/nova.toml",
+            include_str!("../../../examples/packages/arithmetic/nova.toml"),
+        ),
+        (
+            "values/nova.toml",
+            include_str!("../../../examples/packages/values/nova.toml"),
+        ),
+        (
+            "values/src/lib.nova",
+            include_str!("../../../examples/packages/values/src/lib.nova"),
+        ),
+        ("app/src/target/ignored.nova", "public func hidden(){}"),
+    ] {
+        let path = root.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let check = |lib: &str, main: &str| {
+        std::fs::write(root.join("arithmetic/src/lib.nova"), lib).unwrap();
+        std::fs::write(root.join("app/src/main.nova"), main).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .current_dir(&root)
+            .args([
+                "check",
+                "--manifest-path",
+                "app/nova.toml",
+                "--offline",
+                "--diagnostic-format",
+                "json",
+            ])
+            .output()
+            .unwrap()
+    };
+    let result = check(
+        "public struct P{public let x:int;public init(n:int){self.x=n}public func read(self)->int{return self.x}}public func identity<T>(x:T)->T{return x}",
+        "use math::P\nuse math::identity\nfunc main(){let p=P(identity(1));let n=p.x+p.read()}",
+    );
+    assert!(result.status.success(), "{result:?}");
+    for (lib, main, code) in [
+        (
+            "internal func hidden(){}",
+            "use math::hidden\nfunc main(){}",
+            "N2004",
+        ),
+        (
+            "private func hidden(){}",
+            "use math::hidden\nfunc main(){}",
+            "N2004",
+        ),
+        ("struct P{let x:int}", "use math::P\nfunc main(){}", "N2004"),
+        (
+            "public struct P{internal let x:int}",
+            "use math::P\nfunc main(){let p=P(1)}",
+            "N2004",
+        ),
+        (
+            "public struct P{internal let x:int}public func make()->P{return P(1)}",
+            "use math::make\nfunc main(){let p=make();let x=p.x}",
+            "N2004",
+        ),
+        (
+            "public struct P{public let x:int;internal init(n:int){self.x=n}}",
+            "use math::P\nfunc main(){let p=P(1)}",
+            "N2004",
+        ),
+        (
+            "public struct P{public let x:int;internal func read(self)->int{return self.x}}",
+            "use math::P\nfunc main(){let p=P(1);let x=p.read()}",
+            "N2004",
+        ),
+        (
+            "use base::twenty\npublic func get()->int{return twenty()}",
+            "use math::get\nuse base::twenty\nfunc main(){}",
+            "N2001",
+        ),
+        ("", "use target::ignored::hidden\nfunc main(){}", "N2001"),
+    ] {
+        let result = check(lib, main);
+        assert_eq!(result.status.code(), Some(1), "{lib} {main} {result:?}");
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains(code),
+            "{lib} {main} {result:?}"
+        );
+    }
+}
+
+#[test]
 fn lock_offline_never_rewrites_a_missing_or_stale_lock_during_check() {
     let root = directory();
     std::fs::create_dir_all(root.join("src")).unwrap();

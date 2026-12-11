@@ -378,6 +378,8 @@ pub struct Module {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ModuleUnit {
     pub path: String,
+    pub package: Option<String>,
+    import_targets: std::collections::BTreeMap<String, String>,
     pub root: HirId,
     pub file: FileId,
 }
@@ -461,7 +463,31 @@ impl Module {
             .iter()
             .position(|unit| unit.file == node.span.file())
     }
+    pub fn visible_from(&self, id: HirId, file: FileId) -> bool {
+        let Some(declaration) = self.owner(id) else {
+            return false;
+        };
+        let unit = &self.units[declaration];
+        if unit.file == file {
+            return true;
+        }
+        match self.visibility(id) {
+            Visibility::Public => true,
+            Visibility::Private => false,
+            Visibility::Internal => self
+                .units
+                .iter()
+                .any(|u| u.file == file && u.package == unit.package),
+        }
+    }
+
     pub fn visibility(&self, id: HirId) -> Visibility {
+        let Some(node) = self.node(id) else {
+            return Visibility::Private;
+        };
+        if let HirKind::Field { visibility, .. } = node.kind {
+            return visibility;
+        }
         if self.method_owner(id).is_some() || self.is_initializer(id) {
             if let Some(receiver) = self.nodes[id.0].children.first() {
                 if let HirKind::Receiver { visibility, .. } = self.nodes[receiver.0].kind {
@@ -496,6 +522,30 @@ impl Module {
             })
             .collect()
     }
+    /// Bind source spellings to canonical graph identities without changing tokens or spans.
+    pub fn with_package(
+        mut self,
+        package: String,
+        targets: std::collections::BTreeMap<String, String>,
+    ) -> Result<Self, LoweringError> {
+        let [unit] = self.units.as_mut_slice() else {
+            return Err(LoweringError::MalformedAst);
+        };
+        unit.package = Some(package);
+        unit.import_targets = targets;
+        Ok(self)
+    }
+
+    pub fn import_target(&self, owner: usize, spelling: &str) -> Option<usize> {
+        let importing = self.units.get(owner)?;
+        let target = if importing.package.is_some() {
+            importing.import_targets.get(spelling)?.as_str()
+        } else {
+            spelling
+        };
+        self.units.iter().position(|unit| unit.path == target)
+    }
+
     pub fn edges(&self) -> Vec<ImportEdge> {
         self.items()
             .filter_map(|id| {
@@ -503,7 +553,7 @@ impl Module {
                 let to_path = path[..path.len().checked_sub(1)?].join("::");
                 Some(ImportEdge {
                     from: self.owner(id)?,
-                    to: self.units.iter().position(|u| u.path == to_path)?,
+                    to: self.import_target(self.owner(id)?, &to_path)?,
                     source: id,
                 })
             })
@@ -531,7 +581,13 @@ impl Module {
         for (path, module) in inputs {
             if module.units.len() != 1
                 || !module.generics.instances.is_empty()
-                || (!out.units.is_empty() && !path.split("::").all(identifier))
+                || (!out.units.is_empty()
+                    && !path.split("::").enumerate().all(|(index, part)| {
+                        identifier(part)
+                            || (index == 0
+                                && part.starts_with('@')
+                                && module.units[0].package.as_deref() == part.strip_prefix('@'))
+                    }))
                 || (out.units.len() > 1
                     && relative_path(&out.units.last().expect("unit").path) > relative_path(&path))
                 || out
@@ -650,6 +706,8 @@ impl Module {
                 out.root = root;
             }
             out.units.push(ModuleUnit {
+                package: module.units[0].package.clone(),
+                import_targets: module.units[0].import_targets.clone(),
                 path,
                 root,
                 file: module.units[0].file,
@@ -2376,6 +2434,8 @@ pub fn lower(
     module.mark_template_nodes();
     module.mark_interface_nodes();
     module.units.push(ModuleUnit {
+        package: None,
+        import_targets: Default::default(),
         path: String::new(),
         root: module.root,
         file: root_node.span.file(),

@@ -1322,6 +1322,29 @@ fn class_handles_move_mutate_and_finalize_fields_in_reverse() {
 
 #[test]
 #[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn manifest_path_dependencies_run_with_aliases_and_transitive_modules() {
+    for profile in ["debug", "release"] {
+        let result = Command::new(env!("CARGO_BIN_EXE_nova"))
+            .current_dir(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."))
+            .args([
+                "run",
+                "--manifest-path",
+                "examples/packages/app/nova.toml",
+                "--locked",
+                "--offline",
+                "--profile",
+                profile,
+            ])
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+        assert_eq!(result.stdout, b"result42\n");
+        assert!(result.stderr.is_empty(), "{result:?}");
+    }
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
 fn manifest_run_selects_the_only_binary_in_both_profiles() {
     let manifest =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/hello-package/nova.toml");

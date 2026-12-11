@@ -391,10 +391,7 @@ pub fn resolve(module: &Module) -> Resolved {
         let binding_span =
             alias_span.unwrap_or(module.nodes()[node.children.last().expect("path").0].span);
         let target_path = path[..path.len() - 1].join("::");
-        let target = module
-            .units()
-            .iter()
-            .position(|unit| unit.path == target_path);
+        let target = module.import_target(owner, &target_path);
         let definition =
             target.and_then(|target| direct[target].get(path[path.len() - 1]).copied());
         let type_definition =
@@ -446,11 +443,15 @@ pub fn resolve(module: &Module) -> Resolved {
                         d.span,
                     ));
                 }
-                if target != Some(owner) && module.visibility(id) == Visibility::Private {
+                if !module.visible_from(id, node.span.file()) {
                     failures.push(diagnostic(
                         2004,
                         node.span,
-                        "import target is private",
+                        if module.visibility(id) == Visibility::Private {
+                            "import target is private"
+                        } else {
+                            "import target is internal to another package"
+                        },
                         d.span,
                     ));
                 }
@@ -528,11 +529,15 @@ pub fn resolve(module: &Module) -> Resolved {
                 DefinitionKind::GlobalConst(_) => result.global_const_owners[&def.0],
                 _ => unreachable!("direct declaration"),
             };
-            if target != Some(owner) && module.visibility(id) == Visibility::Private {
+            if !module.visible_from(id, node.span.file()) {
                 Some(diagnostic(
                     2004,
                     node.span,
-                    "import target is private",
+                    if module.visibility(id) == Visibility::Private {
+                        "import target is private"
+                    } else {
+                        "import target is internal to another package"
+                    },
                     declaration.span,
                 ))
             } else if name == "print" && declaration.constant {

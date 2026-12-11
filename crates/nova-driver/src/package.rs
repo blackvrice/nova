@@ -12,6 +12,12 @@ use std::path::{Path, PathBuf};
 
 const MAX_MANIFEST: u64 = 1024 * 1024;
 
+pub(super) fn excluded_directory(name: &str) -> bool {
+    [".git", "target", ".nova-cache"]
+        .iter()
+        .any(|excluded| name.eq_ignore_ascii_case(excluded))
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Kind {
     Bin,

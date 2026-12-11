@@ -1,0 +1,14 @@
+schema-version = 1
+
+[package]
+name = "app"
+version = "0.1.0"
+edition = "0.1"
+
+[[target]]
+name = "app"
+kind = "bin"
+path = "src/main.nova"
+
+[dependencies]
+math = { path = "../arithmetic" }

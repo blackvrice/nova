@@ -59,10 +59,11 @@ impl Manifest {
                     return Err(format!("symlink in package tree: {}", path.display()));
                 }
                 if kind.is_dir() {
-                    if !matches!(
-                        entry.file_name().to_str(),
-                        Some(".git" | "target" | ".nova-cache")
-                    ) {
+                    if !entry
+                        .file_name()
+                        .to_str()
+                        .is_some_and(super::excluded_directory)
+                    {
                         pending.push(path);
                     }
                 } else if path == self.path || path.extension() == Some("nova".as_ref()) {

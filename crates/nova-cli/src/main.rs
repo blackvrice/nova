@@ -218,6 +218,7 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
     }
     let mut runtime_debug = false;
     let mut check_binary = false;
+    let mut package_graph = None;
     if package {
         use nova_driver::package::{Graph, Kind, Manifest};
         let manifest = Manifest::read(&source).map_err(|message| (2, message))?;
@@ -230,12 +231,6 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
             return Ok(0);
         }
         let manifest = &graph.packages[&graph.root];
-        if !manifest.dependencies.is_empty() {
-            return Err((
-                2,
-                "path dependencies require package graph resolution".into(),
-            ));
-        }
         let target = manifest
             .select(
                 package_target,
@@ -255,12 +250,18 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
             OptimizationLevel::None
         };
         runtime_debug = profile.debug_info;
+        package_graph = Some(graph);
     }
     let diagnostic_format = diagnostic_format.unwrap_or(RenderFormat::Plain);
     if matches!(command, "tokens" | "ast") {
         return inspect_source(&source, command, normalized_tokens, diagnostic_format);
     }
-    let (sources, hir) = load_hir(&source, source_root.as_deref(), diagnostic_format)?;
+    let (sources, hir) = load_hir(
+        &source,
+        source_root.as_deref(),
+        package_graph.as_ref(),
+        diagnostic_format,
+    )?;
     if command == "hir" {
         write_stdout(&format!("root {}\n{}", hir.root().0, hir.dump()), "HIR")?;
         return Ok(0);
@@ -495,10 +496,14 @@ fn backend_error(error: CodegenError) -> Failure {
 fn load_hir(
     path: &Path,
     source_root: Option<&Path>,
+    graph: Option<&nova_driver::package::Graph>,
     diagnostic_format: RenderFormat,
 ) -> Result<(SourceDatabase, nova_hir::Module), Failure> {
-    let loaded = nova_driver::load(path, source_root)
-        .map_err(|e| (if e.code == 101 { 101 } else { 1 }, e.to_string()))?;
+    let loaded = match graph {
+        Some(graph) => nova_driver::load_package(path, graph),
+        None => nova_driver::load(path, source_root),
+    }
+    .map_err(|e| (if e.code == 101 { 101 } else { 1 }, e.to_string()))?;
     let sources = loaded.sources;
     let Some(hir) = loaded.module else {
         return Err((1, render(&sources, &loaded.diagnostics, diagnostic_format)?));

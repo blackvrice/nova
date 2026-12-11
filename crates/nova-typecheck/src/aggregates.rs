@@ -1,6 +1,6 @@
 //! P12 declarations, nominal fields and finite by-value layouts.
 use crate::Checker;
-use nova_hir::{HirId, HirKind, PassingMode, SymbolId, Visibility};
+use nova_hir::{HirId, HirKind, PassingMode, SymbolId};
 use nova_resolve::{DefId, DefinitionKind, Resolution};
 use nova_source::Span;
 use nova_types::{struct_layout, FieldId, StructField, StructId, StructShape, Type};
@@ -522,15 +522,15 @@ impl Checker<'_> {
     }
     pub(super) fn constructor_visible(&mut self, def: DefId, span: Span) -> bool {
         if let DefinitionKind::Function(id) = self.resolved.definitions[def.0].kind {
-            let declaration = self.module.nodes()[id.0].span;
-            if self.module.is_initializer(id)
-                && self.module.visibility(id) == Visibility::Private
-                && declaration.file() != span.file()
-            {
+            if self.module.is_initializer(id) && !self.module.visible_from(id, span.file()) {
                 self.report(
                     2004,
                     span,
-                    "initializer is private",
+                    if self.module.visibility(id) == nova_hir::Visibility::Private {
+                        "initializer is private"
+                    } else {
+                        "initializer is internal to another package"
+                    },
                     self.resolved.definitions[def.0].span,
                 );
                 return false;
@@ -546,13 +546,8 @@ impl Checker<'_> {
         }
         let mut valid = true;
         for &field in &self.module.nodes()[id.0].children {
-            if matches!(
-                self.module.nodes()[field.0].kind,
-                HirKind::Field {
-                    visibility: Visibility::Private,
-                    ..
-                }
-            ) && self.module.nodes()[field.0].span.file() != span.file()
+            if matches!(self.module.nodes()[field.0].kind, HirKind::Field { .. })
+                && !self.module.visible_from(field, span.file())
             {
                 self.report(
                     2004,
@@ -621,13 +616,15 @@ impl Checker<'_> {
                     None,
                 );
                 self.set(id, Type::Error);
-            } else if self.module.visibility(method) == Visibility::Private
-                && self.module.owner(id) != self.module.owner(method)
-            {
+            } else if !self.module.visible_from(method, span.file()) {
                 self.report(
                     2004,
                     span,
-                    "struct method is private",
+                    if self.module.visibility(method) == nova_hir::Visibility::Private {
+                        "struct method is private"
+                    } else {
+                        "struct method is internal to another package"
+                    },
                     self.resolved.definitions[def.0].span,
                 );
                 self.set(id, Type::Error);
@@ -688,18 +685,15 @@ impl Checker<'_> {
             return;
         };
         let field = self.result.field_sources[&sid][index];
-        if matches!(
-            self.module.nodes()[field.0].kind,
-            HirKind::Field {
-                visibility: Visibility::Private,
-                ..
-            }
-        ) && self.module.nodes()[field.0].span.file() != span.file()
-        {
+        if !self.module.visible_from(field, span.file()) {
             self.report(
                 2004,
                 span,
-                "struct field is private",
+                if self.module.visibility(field) == nova_hir::Visibility::Private {
+                    "struct field is private"
+                } else {
+                    "struct field is internal to another package"
+                },
                 Some(self.module.nodes()[field.0].span),
             );
             self.set(id, Type::Error);

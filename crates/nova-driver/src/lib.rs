@@ -38,6 +38,8 @@ fn internal(message: impl std::fmt::Display) -> InputError {
     }
 }
 struct File {
+    package: Option<String>,
+    import_targets: BTreeMap<String, String>,
     path: PathBuf,
     text: String,
     discovery_id: FileId,
@@ -193,6 +195,25 @@ fn exact_path(root: &Path, logical: &str) -> Result<PathBuf, InputError> {
 /// Read only modules reached by direct item imports. Entry is FileId 0; other
 /// files are assigned IDs in root-relative UTF-8 byte order after discovery.
 pub fn load(entry: &Path, source_root: Option<&Path>) -> Result<Loaded, InputError> {
+    discover(entry, source_root, None)
+}
+
+pub fn load_package(entry: &Path, graph: &package::Graph) -> Result<Loaded, InputError> {
+    if !graph
+        .packages
+        .get(&graph.root)
+        .is_some_and(|root| root.targets.iter().any(|target| target.path == entry))
+    {
+        return Err(input("entry is not a root package target"));
+    }
+    discover(entry, None, Some(graph))
+}
+
+fn discover(
+    entry: &Path,
+    source_root: Option<&Path>,
+    graph: Option<&package::Graph>,
+) -> Result<Loaded, InputError> {
     if entry.extension() != Some(std::ffi::OsStr::new("nova")) {
         return Err(input("input must be a .nova file"));
     }
@@ -239,6 +260,8 @@ pub fn load(entry: &Path, source_root: Option<&Path>) -> Result<Loaded, InputErr
     let mut files = BTreeMap::from([(
         logical.clone(),
         File {
+            package: graph.map(|g| g.root.clone()),
+            import_targets: BTreeMap::new(),
             path: entry.to_path_buf(),
             text,
             discovery_id,
@@ -264,7 +287,38 @@ pub fn load(entry: &Path, source_root: Option<&Path>) -> Result<Loaded, InputErr
                 .map(|&id| discovery.slice(parsed.arena.get(id).expect("parsed child").span))
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(internal)?;
-            let target = segments[..segments.len() - 1].join("::");
+            let spelling = segments[..segments.len() - 1].join("::");
+            let mut target = spelling.clone();
+            let mut package = files[&current].package.clone();
+            let mut library = None;
+            let mut base = root.as_path();
+            if let (Some(graph), Some(owner)) = (graph, package.as_ref()) {
+                let edges = graph
+                    .edges
+                    .get(owner)
+                    .ok_or_else(|| input("missing dependency edges"))?;
+                if let Some(dependency) = edges.get(&spelling) {
+                    let module = graph.library_entry(dependency).map_err(input)?;
+                    target = format!("@{dependency}");
+                    package = Some(dependency.clone());
+                    library = Some(module);
+                } else if owner != &graph.root {
+                    let entry = graph.library_entry(owner).map_err(input)?;
+                    base = entry
+                        .parent()
+                        .ok_or_else(|| input("missing library directory"))?;
+                    target = if entry.file_stem() == Some(spelling.as_ref()) {
+                        format!("@{owner}")
+                    } else {
+                        format!("@{owner}::{spelling}")
+                    };
+                }
+                files
+                    .get_mut(&current)
+                    .unwrap()
+                    .import_targets
+                    .insert(spelling.clone(), target.clone());
+            }
             if files.contains_key(&target) {
                 continue;
             }
@@ -280,7 +334,23 @@ pub fn load(entry: &Path, source_root: Option<&Path>) -> Result<Loaded, InputErr
                 ));
                 continue;
             }
-            let path = match exact_path(&root, &target) {
+            let lookup = match library {
+                Some(path) => Ok(path.to_owned()),
+                None if graph.is_some()
+                    && segments[..segments.len() - 2]
+                        .iter()
+                        .any(|name| package::excluded_directory(name)) =>
+                {
+                    Err(InputError {
+                        code: 2001,
+                        message: format!(
+                            "module {spelling} is excluded from the package source tree"
+                        ),
+                    })
+                }
+                None => exact_path(base, &spelling),
+            };
+            let path = match lookup {
                 Ok(path) => path,
                 Err(error) => {
                     diagnostics.push(diagnostic(error.code, node.span, error.message, None));
@@ -324,6 +394,8 @@ pub fn load(entry: &Path, source_root: Option<&Path>) -> Result<Loaded, InputErr
             files.insert(
                 target.clone(),
                 File {
+                    package,
+                    import_targets: BTreeMap::new(),
                     path,
                     text,
                     discovery_id,
@@ -370,10 +442,14 @@ pub fn load(entry: &Path, source_root: Option<&Path>) -> Result<Loaded, InputErr
         diagnostics.extend(lexed.diagnostics.iter().cloned());
         diagnostics.extend(parsed.diagnostics.iter().cloned());
         if !lexed.has_errors() && !parsed.has_errors() {
-            inputs.push((
-                path,
-                nova_hir::lower(&sources, &parsed.arena, parsed.root).map_err(internal)?,
-            ));
+            let mut module =
+                nova_hir::lower(&sources, &parsed.arena, parsed.root).map_err(internal)?;
+            if let Some(package) = files[&path].package.as_ref() {
+                module = module
+                    .with_package(package.clone(), files[&path].import_targets.clone())
+                    .map_err(internal)?;
+            }
+            inputs.push((path, module));
         }
     }
     diagnostics.sort_by_key(|d| {

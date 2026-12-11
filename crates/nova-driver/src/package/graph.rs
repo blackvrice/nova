@@ -36,6 +36,16 @@ fn dependency_path(package: &Manifest, relative: &Path) -> Result<PathBuf, Strin
 }
 
 impl Graph {
+    pub(crate) fn library_entry(&self, package: &str) -> Result<&Path, String> {
+        let manifest = self.packages.get(package).ok_or("unknown dependency")?;
+        manifest
+            .targets
+            .iter()
+            .find(|target| target.kind == Kind::Lib)
+            .map(|target| target.path.as_path())
+            .ok_or_else(|| format!("no library target for {package}"))
+    }
+
     pub fn resolve(entry: Manifest) -> Result<Self, String> {
         let mut graph = Self {
             root: entry.name.clone(),

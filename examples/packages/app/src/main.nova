@@ -1,0 +1,7 @@
+use math::answer
+use helper::offset
+
+func main() {
+    let result = answer() + offset()
+    print("result{result}")
+}

@@ -1,0 +1,14 @@
+schema-version = 1
+
+[package]
+name = "arithmetic"
+version = "0.1.0"
+edition = "0.1"
+
+[[target]]
+name = "arithmetic"
+kind = "lib"
+path = "src/lib.nova"
+
+[dependencies]
+base = { path = "../values" }

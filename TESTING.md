@@ -4,6 +4,15 @@ Windows 테스트 명령은 저장소 루트의 PowerShell에서 실행한다. R
 
 ## 로컬 패키지 잠금
 
+[세 패키지 예제](examples/packages/app/nova.toml)에서 앱은 `use math::answer`로 `arithmetic` 라이브러리의 공개 함수를 가져온다. `math`는 앱이 선언한 별칭이다. 라이브러리가 선언한 `base`는 앱에서 직접 사용할 수 없다. 각 패키지의 `helper` 모듈은 독립적이다. 같은 이름의 로컬 모듈과 의존성이 있으면 직접 가져오기에서 의존성 별칭이 우선한다.
+
+`public` 항목만 다른 패키지에 공개된다. `internal`과 접근 지정자를 생략한 항목은 같은 패키지에서, `private` 항목은 해당 파일에서만 사용할 수 있다. 필드, 생성자, 메서드에도 이 규칙이 적용된다.
+
+```powershell
+nova run --manifest-path examples/packages/app/nova.toml --locked --offline
+# result42
+```
+
 ```powershell
 nova lock --manifest-path examples/hello-package/nova.toml --offline
 nova check --manifest-path examples/hello-package/nova.toml --package-target hello --locked --offline
@@ -28,7 +37,7 @@ cargo test --offline -p nova-driver --test manifest
 
 지원하는 TOML 범위는 한 줄에 하나의 키와 값, 작은따옴표나 큰따옴표로 감싼 문자열, 주석, 예제의 테이블과 불리언이다. 큰따옴표 안에서는 따옴표와 역슬래시 이스케이프를 허용한다. 매니페스트는 최대 1 MiB, 대상은 최대 1,024개다. `schema-version = 1`, 소문자로 시작하는 패키지와 대상 이름, 의미적 버전, `edition = "0.1"`을 요구한다. 대상 경로에는 슬래시를 사용한다. 절대 경로, 상위 디렉터리, 심볼릭 링크, 대소문자만 다른 중복 대상 경로는 거부한다.
 
-`opt-level`은 Nova 코드 최적화 수준 `"0"` 또는 `"2"`를 선택한다. `debug-info`는 현재 Rust 런타임의 디버그 정보에 적용한다. 알 수 없는 키와 중복 키는 종료 코드 2로 거부한다. 의존성 그래프와 잠금은 검증할 수 있으며 의존 패키지의 항목을 가져오는 컴파일은 후속 범위다. 단일 `.nova` 파일에는 매니페스트가 필요하지 않다.
+`opt-level`은 Nova 코드 최적화 수준 `"0"` 또는 `"2"`를 선택한다. `debug-info`는 현재 Rust 런타임의 디버그 정보에 적용한다. 알 수 없는 키와 중복 키는 종료 코드 2로 거부한다. 단일 `.nova` 파일에는 매니페스트가 필요하지 않다.
 
 ## Stage C 안전성 수용 검사
 

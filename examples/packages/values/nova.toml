@@ -1,0 +1,11 @@
+schema-version = 1
+
+[package]
+name = "values"
+version = "0.1.0"
+edition = "0.1"
+
+[[target]]
+name = "values"
+kind = "lib"
+path = "src/lib.nova"

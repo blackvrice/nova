@@ -1,0 +1,4 @@
+use base::twenty
+use helper::twice
+
+public func answer() -> int { return twice(twenty()) }
