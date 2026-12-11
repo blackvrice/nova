@@ -30,7 +30,7 @@ opt-level = "2"
 debug-info = false
 ```
 
-package name는 ASCII [a-z][a-z0-9_-]* 후보, version는 semver, edition=0.1이다. kind=bin/lib,
+package name는 ASCII [a-z][a-z0-9_-]* 후보, version는 semver, edition=0.1이다. kind=bin/lib/test이며 test는 [테스트 실행](../../TESTING.md#테스트-실행)에 사용한다.
 target name 중복 금지, target path는 package 내부 .nova다. path dependency의 ..는 명시 참조
 가능하지만 package source/archive extraction/output paths가 의도된 경계를 벗어나면 오류다.
 manifest-relative resolution, case-collision 검사, duplicate key/unknown schema 거부.

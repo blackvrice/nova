@@ -1,0 +1,6 @@
+use math::answer
+
+func main() {
+    let n = answer()
+    print("answer={n}")
+}

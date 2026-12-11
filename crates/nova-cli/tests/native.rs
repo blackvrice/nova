@@ -31,6 +31,81 @@ fn module_program(main: &str, lib: &str, profile: &str) -> std::process::Output 
 
 #[test]
 #[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn manifest_test_runs_fixtures_with_separate_streams_exit_codes_and_deadlines() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/native-test-suite")
+        .join(format!(
+            "{}-{}",
+            std::process::id(),
+            SEQUENCE.fetch_add(1, Ordering::Relaxed)
+        ));
+    std::fs::create_dir_all(&root).unwrap();
+    let mut manifest =
+        "schema-version = 1\n[package]\nname = \"suite\"\nversion = \"0.1.0\"\nedition = \"0.1\"\n"
+            .to_owned();
+    for (name, source) in [
+        ("timeout", "func main() { while true {} }"),
+        ("first", "func main() { print(\"안녕\") }"),
+        ("second", "func main() { print(\"second\") }"),
+    ] {
+        std::fs::write(root.join(format!("{name}.nova")), source).unwrap();
+        manifest.push_str(&format!(
+            "[[target]]\nname = \"{name}\"\nkind = \"test\"\npath = \"{name}.nova\"\n"
+        ));
+    }
+    std::fs::write(root.join("nova.toml"), manifest).unwrap();
+    std::fs::write(root.join("first.stdout.txt"), "안녕\n").unwrap();
+    std::fs::write(root.join("first.exit.txt"), "0\n").unwrap();
+    std::fs::write(root.join("second.stdout.txt"), "second\n").unwrap();
+    let test = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .current_dir(&root)
+            .arg("test")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let suite = test(&[
+        "--manifest-path",
+        "nova.toml",
+        "--timeout-ms",
+        "1500",
+        "--jobs",
+        "2",
+    ]);
+    assert_eq!(suite.status.code(), Some(1), "{suite:?}");
+    let report = String::from_utf8_lossy(&suite.stdout);
+    assert!(
+        report.starts_with("FAILED timeout")
+            && report.contains("ok first")
+            && report.contains("ok second")
+            && report.contains("timeout after 1500 ms")
+            && report.contains("2 passed, 1 failed"),
+        "{suite:?}"
+    );
+    let direct = test(&["first.nova", "second.nova", "--profile", "release"]);
+    assert!(
+        direct.status.success() && direct.stderr.is_empty(),
+        "{direct:?}"
+    );
+    std::fs::write(root.join("first.stderr.txt"), "안녕\n").unwrap();
+    std::fs::write(root.join("first.stdout.txt"), "안녕!\n").unwrap();
+    std::fs::write(root.join("first.exit.txt"), "7").unwrap();
+    let failed = test(&["--manifest-path", "nova.toml", "--package-target", "first"]);
+    assert_eq!(failed.status.code(), Some(1), "{failed:?}");
+    let report = String::from_utf8_lossy(&failed.stdout);
+    assert!(
+        report.contains("stdout differs")
+            && report.contains("stderr differs")
+            && report.contains("exit expected 7")
+            && report.contains("0 passed, 1 failed"),
+        "{failed:?}"
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
 fn array_native_values_and_bounds_in_both_profiles() {
     for profile in ["debug", "release"] {
         let result = program_profile(include_str!("../../../examples/arrays.nova"), profile);

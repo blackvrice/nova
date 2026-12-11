@@ -482,6 +482,87 @@ fn doc_includes_local_modules_but_excludes_dependency_exports() {
 }
 
 #[test]
+fn test_preflights_all_fixtures_and_never_executes_bins_as_tests() {
+    let root = directory();
+    let invoke = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("test")
+            .args(args)
+            .current_dir(&root)
+            .env("NOVA_CLANG", "missing")
+            .env("NOVA_RUSTC", "missing")
+            .output()
+            .unwrap()
+    };
+    for name in ["bin", "first", "second"] {
+        std::fs::write(root.join(format!("{name}.nova")), "func main() {}").unwrap();
+    }
+    for flags in [
+        &["first.nova", "--timeout-ms", "0"][..],
+        &["first.nova", "--timeout-ms", "abc"],
+        &["first.nova", "--jobs", "0"],
+        &["first.nova", "--jobs", "65"],
+        &["first.nova", "--jobs", "2", "--jobs", "3"],
+        &["first.nova", "--check", "--check"],
+        &["first.nova", "file.txt"],
+        &["first.nova", "--", "other.nova"],
+    ] {
+        assert_eq!(invoke(flags).status.code(), Some(2), "{flags:?}");
+    }
+    let checked = invoke(&["first.nova", "second.nova", "--check"]);
+    assert!(checked.status.success(), "{checked:?}");
+    assert!(String::from_utf8_lossy(&checked.stdout).contains("checked 2 tests"));
+    std::fs::write(root.join("second.exit.txt"), "256").unwrap();
+    assert_eq!(
+        invoke(&["first.nova", "second.nova"]).status.code(),
+        Some(2)
+    );
+    std::fs::write(root.join("second.exit.txt"), "99").unwrap();
+    std::fs::write(root.join("second.nova"), "func main(){ unknown() }").unwrap();
+    let invalid = invoke(&["first.nova", "second.nova", "--diagnostic-format", "json"]);
+    assert_eq!(invalid.status.code(), Some(1), "{invalid:?}");
+    assert!(invalid.stdout.is_empty() && invalid.stderr.starts_with(b"{"));
+    assert!(!root.join("target").exists());
+
+    let manifest = "schema-version = 1\n[package]\nname = \"suite\"\nversion = \"0.1.0\"\nedition = \"0.1\"\n[[target]]\nname = \"app\"\nkind = \"bin\"\npath = \"bin.nova\"\n";
+    std::fs::write(root.join("nova.toml"), manifest).unwrap();
+    assert_eq!(
+        invoke(&["--manifest-path", "nova.toml", "--check"])
+            .status
+            .code(),
+        Some(2)
+    );
+    let mut contents = manifest.to_owned();
+    for name in ["first", "second"] {
+        contents.push_str(&format!(
+            "[[target]]\nname = \"{name}\"\nkind = \"test\"\npath = \"{name}.nova\"\n"
+        ));
+    }
+    std::fs::write(root.join("nova.toml"), contents).unwrap();
+    let select = |name| {
+        invoke(&[
+            "--manifest-path",
+            "nova.toml",
+            "--package-target",
+            name,
+            "--check",
+            "--offline",
+        ])
+    };
+    assert_eq!(select("app").status.code(), Some(2));
+    assert_eq!(select("first").status.code(), Some(0));
+    assert_eq!(select("second").status.code(), Some(1));
+    assert_eq!(
+        invoke(&["--manifest-path", "nova.toml", "--check"])
+            .status
+            .code(),
+        Some(1)
+    );
+    assert!(!root.join("target").exists());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn run_arguments_have_a_delimiter_and_an_impure_shadowable_builtin() {
     let root = directory();
     let source = root.join("args.nova");

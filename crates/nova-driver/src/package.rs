@@ -39,6 +39,7 @@ pub(super) fn excluded_directory(name: &str) -> bool {
 pub enum Kind {
     Bin,
     Lib,
+    Test,
 }
 
 #[derive(Clone, Debug)]
@@ -172,6 +173,7 @@ impl Manifest {
             let kind = match field(target, "kind")? {
                 "bin" => Kind::Bin,
                 "lib" => Kind::Lib,
+                "test" => Kind::Test,
                 other => return Err(format!("unsupported target kind {other}")),
             };
             let path = field(target, "path")?;
@@ -234,7 +236,8 @@ impl Manifest {
 
     pub fn select(&self, name: Option<&str>, binary: bool) -> Result<&Target, String> {
         let mut matching = self.targets.iter().filter(|t| {
-            name.map_or(true, |name| name == t.name) && (!binary || t.kind == Kind::Bin)
+            name.map_or(t.kind != Kind::Test, |name| name == t.name)
+                && (!binary || t.kind == Kind::Bin)
         });
         let target = matching.next().ok_or_else(|| {
             format!(

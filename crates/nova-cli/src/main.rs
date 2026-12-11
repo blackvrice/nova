@@ -1,6 +1,7 @@
 mod artifact;
 mod doc;
 mod format;
+mod testing;
 use nova_codegen::{
     CodegenBackend, CodegenError, CodegenOptions, CodegenUnit, OptimizationLevel, TargetSpec,
 };
@@ -17,7 +18,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 static DIRECTORY_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 const RUNTIME: &str = include_str!("../runtime/stage_a.rs");
 const DIAGNOSTIC_USAGE: &str = "[--diagnostic-format plain|json]";
-const COMMAND_USAGE: [(&str, &str); 13] = [
+const COMMAND_USAGE: [(&str, &str); 14] = [
+    ("test", "nova test <file.nova>... [--check] [--profile debug|release] [--timeout-ms <n>] [--jobs <n>]"),
     ("doc", "nova doc <file.nova> [--format html|json] [-o <new-path>]"),
     ("fmt", "nova fmt <file.nova>... [--check]\n       nova fmt - [--check]"),
     ("clean", "nova clean --manifest-path <nova.toml> [--dry-run]"),
@@ -43,10 +45,14 @@ fn command_usage(command: &str, usage: &str) -> String {
         format!("{usage} {DIAGNOSTIC_USAGE}")
     } else {
         let package = usage.replace(
-            "<file.nova>",
+            if command == "test" {
+                "<file.nova>..."
+            } else {
+                "<file.nova>"
+            },
             "--manifest-path <nova.toml> [--package-target <name>] [--locked] [--offline]",
         );
-        let cache = if matches!(command, "build" | "run") {
+        let cache = if matches!(command, "build" | "run" | "test") {
             " [--no-cache] [-v]"
         } else {
             ""
@@ -84,7 +90,7 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
     }
     let command = args.first().ok_or((
         2,
-        "usage: nova check|tokens|ast|hir|resolve|mir|emit-ir|build|run|doc <file.nova>\n       nova fmt <file.nova>...\n       nova lock|clean --manifest-path <nova.toml>\nSee nova --help for options."
+        "usage: nova check|tokens|ast|hir|resolve|mir|emit-ir|build|run|test|doc <file.nova>\n       nova fmt <file.nova>...\n       nova lock|clean --manifest-path <nova.toml>\nSee nova --help for options."
             .into(),
     ))?;
     let command = command.to_str().ok_or((2, "invalid command".into()))?;
@@ -150,6 +156,24 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
     let mut verbose = false;
     let mut remaining = args[if package { 3 } else { 2 }..].iter();
     let mut child_args = &[][..];
+    let mut check_tests = false;
+    let mut timeout_ms = None;
+    let mut jobs = None;
+    let mut fixtures = Vec::new();
+    if command == "test" && !package {
+        fixtures.push(source.clone());
+        while let Some(next) = remaining.as_slice().first() {
+            if next.to_string_lossy().starts_with('-') {
+                break;
+            }
+            let path = PathBuf::from(next);
+            if path.extension() != Some(OsStr::new("nova")) {
+                return Err(usage_error("test inputs must be .nova files".into()));
+            }
+            fixtures.push(path);
+            remaining.next();
+        }
+    }
     while let Some(flag) = remaining.next() {
         if command == "run" && flag == "--" {
             child_args = remaining.as_slice();
@@ -161,8 +185,9 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
             ("tokens", "--normalized") => Some(&mut normalized_tokens),
             (_, "--locked") if package => Some(&mut locked),
             (_, "--offline") if package => Some(&mut offline),
-            ("build" | "run", "--no-cache") if package => Some(&mut no_cache),
-            ("build" | "run", "-v") if package => Some(&mut verbose),
+            ("test", "--check") => Some(&mut check_tests),
+            ("build" | "run" | "test", "--no-cache") if package => Some(&mut no_cache),
+            ("build" | "run" | "test", "-v") if package => Some(&mut verbose),
             _ => None,
         };
         if let Some(enabled) = toggle {
@@ -181,7 +206,9 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
                 source_root.is_some()
             }
             "--package-target" if package => package_target.is_some(),
-            "--profile" if matches!(command, "build" | "run") => profile_seen,
+            "--profile" if matches!(command, "build" | "run" | "test") => profile_seen,
+            "--timeout-ms" if command == "test" => timeout_ms.is_some(),
+            "--jobs" if command == "test" => jobs.is_some(),
             "--target" if command == "emit-ir" => ir_target.is_some(),
             "--format" if command == "mir" => mir_dot.is_some(),
             "--format" if command == "doc" => doc_json.is_some(),
@@ -203,6 +230,24 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
                     .to_str()
                     .filter(|s| !s.is_empty())
                     .ok_or_else(|| usage_error("invalid package target".into()))?,
+            );
+        } else if flag == "--jobs" {
+            jobs = Some(
+                value
+                    .to_str()
+                    .and_then(|s| s.parse::<usize>().ok())
+                    .filter(|n| (1..=64).contains(n))
+                    .ok_or_else(|| usage_error("expected --jobs from 1 to 64".into()))?,
+            );
+        } else if flag == "--timeout-ms" {
+            timeout_ms = Some(
+                value
+                    .to_str()
+                    .and_then(|s| s.parse::<u64>().ok())
+                    .filter(|&n| n > 0)
+                    .ok_or_else(|| {
+                        usage_error("expected a positive timeout in milliseconds".into())
+                    })?,
             );
         } else if flag == "--source-root" {
             source_root = Some(PathBuf::from(value));
@@ -290,15 +335,17 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
             return Ok(0);
         }
         let manifest = &graph.packages[&graph.root];
-        let target = manifest
-            .select(
-                package_target,
-                ir_executable || matches!(command, "build" | "run"),
-            )
-            .map_err(|message| (2, message))?;
-        source = target.path.clone();
-        target_name.clone_from(&target.name);
-        check_binary = command == "check" && target.kind == Kind::Bin;
+        if command != "test" {
+            let target = manifest
+                .select(
+                    package_target,
+                    ir_executable || matches!(command, "build" | "run"),
+                )
+                .map_err(|message| (2, message))?;
+            source = target.path.clone();
+            target_name.clone_from(&target.name);
+            check_binary = command == "check" && matches!(target.kind, Kind::Bin | Kind::Test);
+        }
         let profile = if optimization == OptimizationLevel::Default {
             manifest.release
         } else {
@@ -313,6 +360,25 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
         package_graph = Some(graph);
     }
     let diagnostic_format = diagnostic_format.unwrap_or(RenderFormat::Plain);
+    let build = NativeBuild {
+        graph: package_graph.as_ref(),
+        profile_name,
+        optimization,
+        runtime_debug,
+        no_cache,
+        verbose,
+    };
+    if command == "test" {
+        return testing::Suite {
+            build,
+            source_root: source_root.as_deref(),
+            diagnostics: diagnostic_format,
+            check: check_tests,
+            jobs: jobs.unwrap_or(1),
+            timeout: std::time::Duration::from_millis(timeout_ms.unwrap_or(30_000)),
+        }
+        .run(fixtures, package_target);
+    }
     if matches!(command, "tokens" | "ast") {
         return inspect_source(&source, command, normalized_tokens, diagnostic_format);
     }
@@ -395,15 +461,7 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
         write_stdout(&dump, "MIR")?;
         return Ok(0);
     }
-    if let Some(source) = unit.mir().unsupported_native_array() {
-        return source_failure(
-            &sources,
-            source.span,
-            1102,
-            "Array element type is unsupported in native execution".into(),
-            diagnostic_format,
-        );
-    }
+    validate_native(&sources, &unit, diagnostic_format)?;
     drop(sources);
     if command == "emit-ir" {
         let target = ir_target.unwrap_or(TargetSpec::WindowsX64Msvc);
@@ -415,92 +473,7 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
         write_stdout(&ir.text, "LLVM IR")?;
         return Ok(0);
     }
-    let target = if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
-        TargetSpec::WindowsX64Msvc
-    } else {
-        return Err((
-            3,
-            "Native run/link is currently verified only for Windows x64 MSVC".into(),
-        ));
-    };
-    // Entry validation happens before creating any output or invoking tools.
-    let ir = emit_ir(&unit, target, true).map_err(backend_error)?;
-    let package_manifest = package_graph.as_ref().map(|g| &g.packages[&g.root]);
-    let directory = work_directory(package_manifest)?;
-    let object = directory.join("module.obj");
-    let backend = LlvmBackend {
-        clang: ClangTool::new(
-            std::env::var_os("NOVA_CLANG").unwrap_or_else(|| OsString::from("clang")),
-        ),
-    };
-    let options = CodegenOptions {
-        object_path: object.clone(),
-        optimization,
-        executable: true,
-    };
-    if let Some(graph) = &package_graph {
-        artifact::PackageBuild {
-            graph,
-            name: &target_name,
-            profile: profile_name,
-            runtime_debug,
-            no_cache,
-            verbose,
-        }
-        .compile(&backend, &unit, target, &options, &ir.text)?;
-    } else {
-        backend
-            .codegen_unit(&unit, &target, &options)
-            .map_err(backend_error)?;
-    }
-    fs::write(directory.join("module.ll"), ir.text).map_err(|e| (3, e.to_string()))?;
-    let runtime = directory.join("runtime.rs");
-    fs::write(&runtime, RUNTIME).map_err(|e| (3, e.to_string()))?;
-    let executable = directory.join("nova-program.exe");
-    let rustc = std::env::var_os("NOVA_RUSTC").unwrap_or_else(|| OsString::from("rustc"));
-    let object = fs::canonicalize(&object).map_err(|e| (3, e.to_string()))?;
-    let libraries = unit
-        .mir()
-        .foreign_functions()
-        .map(|function| function.library.as_str())
-        .collect::<std::collections::BTreeSet<_>>();
-    let status = Command::new(rustc)
-        .arg(&runtime)
-        .args(runtime_debug.then_some("-Cdebuginfo=1"))
-        .args(libraries.into_iter().map(|name| format!("-l{name}")))
-        .args([
-            "--edition=2021",
-            "--crate-name=nova_stage_a_runtime",
-            "--target",
-            target.triple(),
-            "-Cpanic=abort",
-            "-Copt-level=0",
-            "-C",
-        ])
-        .arg(format!("link-arg={}", object.display()))
-        .args(["-C", "link-arg=/Brepro"])
-        .arg(format!(
-            "--remap-path-prefix={}=/nova-stage-a",
-            directory.display()
-        ))
-        .arg("-o")
-        .arg(&executable)
-        .output()
-        .map_err(|e| (3, format!("could not invoke Rust runtime linker: {e}")))?;
-    if !status.status.success() {
-        return Err((
-            3,
-            format!(
-                "Runtime compile/link failed: {}",
-                String::from_utf8_lossy(&status.stderr)
-            ),
-        ));
-    }
-    if let Some(manifest) = package_manifest {
-        manifest
-            .finish_build(&directory)
-            .map_err(|e| (3, format!("cannot record package build: {e}")))?;
-    }
+    let executable = build.compile(&unit, &target_name)?;
     if command == "build" {
         let final_path = if let Some(output) = output {
             publish(&output, |file| file.write_all(&fs::read(&executable)?))?;
@@ -525,6 +498,133 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
         }
     }
 }
+fn validate_native(
+    sources: &SourceDatabase,
+    unit: &CodegenUnit,
+    diagnostic_format: RenderFormat,
+) -> Result<(), Failure> {
+    if let Some(source) = unit.mir().unsupported_native_array() {
+        return source_failure(
+            sources,
+            source.span,
+            1102,
+            "Array element type is unsupported in native execution".into(),
+            diagnostic_format,
+        );
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy)]
+struct NativeBuild<'a> {
+    graph: Option<&'a nova_driver::package::Graph>,
+    profile_name: &'a str,
+    optimization: OptimizationLevel,
+    runtime_debug: bool,
+    no_cache: bool,
+    verbose: bool,
+}
+
+impl NativeBuild<'_> {
+    fn compile(self, unit: &CodegenUnit, target_name: &str) -> Result<PathBuf, Failure> {
+        let Self {
+            graph: package_graph,
+            profile_name,
+            optimization,
+            runtime_debug,
+            no_cache,
+            verbose,
+        } = self;
+        let target = if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
+            TargetSpec::WindowsX64Msvc
+        } else {
+            return Err((
+                3,
+                "Native run/link is currently verified only for Windows x64 MSVC".into(),
+            ));
+        };
+        // Entry validation happens before creating any output or invoking tools.
+        let ir = emit_ir(unit, target, true).map_err(backend_error)?;
+        let package_manifest = package_graph.map(|g| &g.packages[&g.root]);
+        let directory = work_directory(package_manifest)?;
+        let object = directory.join("module.obj");
+        let backend = LlvmBackend {
+            clang: ClangTool::new(
+                std::env::var_os("NOVA_CLANG").unwrap_or_else(|| OsString::from("clang")),
+            ),
+        };
+        let options = CodegenOptions {
+            object_path: object.clone(),
+            optimization,
+            executable: true,
+        };
+        if let Some(graph) = package_graph {
+            artifact::PackageBuild {
+                graph,
+                name: target_name,
+                profile: profile_name,
+                runtime_debug,
+                no_cache,
+                verbose,
+            }
+            .compile(&backend, unit, target, &options, &ir.text)?;
+        } else {
+            backend
+                .codegen_unit(unit, &target, &options)
+                .map_err(backend_error)?;
+        }
+        fs::write(directory.join("module.ll"), ir.text).map_err(|e| (3, e.to_string()))?;
+        let runtime = directory.join("runtime.rs");
+        fs::write(&runtime, RUNTIME).map_err(|e| (3, e.to_string()))?;
+        let executable = directory.join("nova-program.exe");
+        let rustc = std::env::var_os("NOVA_RUSTC").unwrap_or_else(|| OsString::from("rustc"));
+        let object = fs::canonicalize(&object).map_err(|e| (3, e.to_string()))?;
+        let libraries = unit
+            .mir()
+            .foreign_functions()
+            .map(|function| function.library.as_str())
+            .collect::<std::collections::BTreeSet<_>>();
+        let status = Command::new(rustc)
+            .arg(&runtime)
+            .args(runtime_debug.then_some("-Cdebuginfo=1"))
+            .args(libraries.into_iter().map(|name| format!("-l{name}")))
+            .args([
+                "--edition=2021",
+                "--crate-name=nova_stage_a_runtime",
+                "--target",
+                target.triple(),
+                "-Cpanic=abort",
+                "-Copt-level=0",
+                "-C",
+            ])
+            .arg(format!("link-arg={}", object.display()))
+            .args(["-C", "link-arg=/Brepro"])
+            .arg(format!(
+                "--remap-path-prefix={}=/nova-stage-a",
+                directory.display()
+            ))
+            .arg("-o")
+            .arg(&executable)
+            .output()
+            .map_err(|e| (3, format!("could not invoke Rust runtime linker: {e}")))?;
+        if !status.status.success() {
+            return Err((
+                3,
+                format!(
+                    "Runtime compile/link failed: {}",
+                    String::from_utf8_lossy(&status.stderr)
+                ),
+            ));
+        }
+        if let Some(manifest) = package_manifest {
+            manifest
+                .finish_build(&directory)
+                .map_err(|e| (3, format!("cannot record package build: {e}")))?;
+        }
+        Ok(executable)
+    }
+}
+
 fn write_stdout(text: &str, description: &str) -> Result<(), Failure> {
     let mut stdout = std::io::stdout().lock();
     stdout

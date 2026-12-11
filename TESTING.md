@@ -2,6 +2,29 @@
 
 Windows 테스트 명령은 저장소 루트의 PowerShell에서 실행한다. Rust/MSVC와 Native용 LLVM 21.1.8이 필요하다.
 
+## 테스트 실행
+
+```powershell
+nova test tools/tests/fixtures/stage-d/generics.nova tools/tests/fixtures/stage-d/interfaces.nova --check
+nova test --manifest-path examples/packages/verify/nova.toml --offline --jobs 2
+nova test --manifest-path examples/packages/verify/nova.toml --package-target arithmetic --profile release --timeout-ms 5000
+```
+
+파일을 여러 개 주거나 [예제](examples/packages/verify/nova.toml)처럼 `kind = "test"`인 실행 대상을 선언한다.
+패키지에서 `nova test`는 테스트 대상만 선택한다. `run`과 `build`는 계속 `bin`을 사용한다.
+모든 대상의 기대 결과와 소스, `main()` 진입점을 먼저 검사한다. `--check`는 여기에서 종료한다.
+
+`name.nova` 옆의 `name.stdout.txt`와 `name.stderr.txt`는 줄바꿈을 포함한 바이트 단위로 비교한다.
+파일이 없으면 표준 출력은 비교하지 않으며 표준 오류는 빈 값으로 기대한다.
+`name.exit.txt`에는 0~255의 종료 코드를 적는다. 기본값은 0이다.
+잘못된 기대 파일은 종료 코드 2로 거부한다. 소스 오류나 테스트 실패는 1, 도구·링크 실패는 3이다.
+
+실행은 Windows x64 MSVC와 LLVM 21.1.8이 필요하다. 모든 프로그램을 빌드한 뒤 각 빌드 디렉터리에서 별도 프로세스를 시작한다.
+테스트에는 표준 입력을 연결하지 않는다. 각 출력 스트림과 기대 파일은 최대 8 MiB다.
+기본 실행 제한은 대상마다 30초이며 빌드 시간은 포함하지 않는다. `--jobs`로 동시에 실행할 수를 1~64 사이에서 정한다.
+기본값은 1이다. 시간 초과 시 직접 실행한 프로그램을 종료하고, 나머지 결과도 입력 순서로 보고한다.
+별도 프로세스는 파일 접근이나 네트워크 권한을 제한하지 않으므로 신뢰하는 소스만 실행한다.
+
 ## 공개 API 문서
 
 ```powershell

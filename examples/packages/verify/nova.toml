@@ -1,0 +1,19 @@
+schema-version = 1
+
+[package]
+name = "verify"
+version = "0.1.0"
+edition = "0.1"
+
+[[target]]
+name = "arithmetic"
+kind = "test"
+path = "tests/arithmetic.nova"
+
+[[target]]
+name = "unicode"
+kind = "test"
+path = "tests/unicode.nova"
+
+[dependencies]
+math = { path = "../arithmetic" }
