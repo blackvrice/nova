@@ -70,6 +70,7 @@ pub struct Checked {
     pub array_methods: Vec<Option<ArrayMethod>>,
     pub shared_methods: Vec<Option<SharedMethod>>,
     pub foreign_calls: std::collections::BTreeMap<HirId, ForeignFunction>,
+    pub foreign_exports: std::collections::BTreeMap<HirId, String>,
     /// P22 direct method projection identity; no bound function values.
     pub method_callees: Vec<Option<DefId>>,
     /// P21 original alias DefId to canonical TypeId; source target remains in HIR.
@@ -451,6 +452,7 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
         array_methods: vec![None; size],
         shared_methods: vec![None; size],
         foreign_calls: Default::default(),
+        foreign_exports: Default::default(),
         method_callees: vec![None; size],
         aliases: Default::default(),
         types,

@@ -21,6 +21,22 @@ cargo +stable build --locked -p nova-cli
 bash tools/tests/stage-c-asan.sh
 ```
 
+### C 함수 내보내기
+
+공개 함수에 `@symbol`을 지정하면 해당 이름의 C 호출 진입점을 생성한다. 내부 호출은 Nova의 호출 규약을 유지한다. 외부 심벌은 전체 컴파일 단위에서 유일해야 하며 가져온 C 함수나 런타임 심벌과 충돌할 수 없다.
+
+```nova
+@symbol("bridge_i8")
+public func signedByte(value: int8) -> int8 { return value }
+```
+
+[호스트 C 코드](tools/tests/fixtures/stage-e/bridge.c)는 [Nova 함수](tools/tests/fixtures/stage-e/bridge.nova)를 호출해 부호 있는 8비트 최솟값, 부호 없는 16비트 최댓값, 실수와 인자 순서를 확인한다. 반환값이 없는 Nova 함수는 다시 C 함수에 값을 전달한다. Windows와 Linux에서 각각 최적화를 끄고 켠 상태로 실행한다.
+
+```powershell
+cargo test --offline -p nova-cli --test native foreign_c_round_trip -- --ignored
+cargo test --offline -p nova-codegen-llvm --test emission foreign_exports
+```
+
 ### C 함수 가져오기
 
 `foreign c` 블록 안에서 라이브러리와 함수 서명을 지정한다. `@symbol`을 생략하면 Nova에서 선언한 함수 이름이 C 심벌이 된다. [Windows 실행 예제](tools/tests/fixtures/stage-e/foreign-math.nova)는 `ucrt`의 `abs`와 `sqrt`를 호출한다. 다음 래퍼는 입력을 `int16`으로 제한하므로 C의 `abs`에 `INT_MIN`이 전달되지 않는다.

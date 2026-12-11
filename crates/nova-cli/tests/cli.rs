@@ -2032,6 +2032,59 @@ fn lambda_scopes_capture_identity_modes_and_escape_diagnostics() {
 }
 
 #[test]
+fn foreign_exports_reject_incompatible_signatures_and_symbol_collisions() {
+    let root = directory();
+    let main = root.join("main.nova");
+    let invoke = |source: &str| {
+        std::fs::write(&main, source).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("mir")
+            .arg(&main)
+            .arg("--source-root")
+            .arg(&root)
+            .args(["--diagnostic-format", "json"])
+            .output()
+            .unwrap()
+    };
+    let result = invoke(include_str!(
+        "../../../tools/tests/fixtures/stage-e/bridge.nova"
+    ));
+    assert!(result.status.success(), "{result:?}");
+    for source in [
+        r#"@symbol("main") public func f(){}"#,
+        r#"@symbol("") public func f(){}"#,
+        r#"@symbol("f") public func f(take a:int32){}"#,
+        r#"@symbol("nova_fn_0") public func f(){}"#,
+        r#"@symbol("bad/name") public func f(){}"#,
+        r#"@symbol("f") public func f(a:bool){}"#,
+        r#"@symbol("f") public func f(change a:int){}"#,
+        r#"@symbol("f") public func f()->string{return "x"}"#,
+        r#"@symbol("f") public func f<T>(x:T)->T{return x}"#,
+        r#"@symbol("f") public func f(){} @symbol("f") public func g(){}"#,
+        r#"foreign c M{library "m";func f()} @symbol("f") public func g(){}"#,
+    ] {
+        let result = invoke(source);
+        assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains("N5101"),
+            "{source}: {result:?}"
+        );
+    }
+    for (source, code) in [
+        (r#"@symbol("f") func f(){}"#, "N1101"),
+        (r#"@symbol("f") public struct Foo {}"#, "N1102"),
+        (r#"@other("f") public func f(){}"#, "N1102"),
+    ] {
+        let result = invoke(source);
+        assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains(code),
+            "{source}: {result:?}"
+        );
+    }
+}
+
+#[test]
 fn foreign_calls_check_abi_capabilities_and_effects_before_codegen() {
     let root = directory();
     let main = root.join("main.nova");

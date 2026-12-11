@@ -243,6 +243,9 @@ pub fn emit_ir(
     for body in &mir.bodies {
         emitter.body(body);
     }
+    for (symbol, callee) in mir.foreign_exports() {
+        emitter.export_function(symbol, callee);
+    }
     if let Some(entry) = entry {
         let _=writeln!(emitter.output,"define void @nova_stage_a_entry() {{\nentry:\n  call fastcc void @nova_fn_{entry}()\n  ret void\n}}");
     }
@@ -322,6 +325,43 @@ struct Emitter<'a> {
     sequence: usize,
 }
 impl Emitter<'_> {
+    fn export_function(&mut self, symbol: &str, callee: CalleeId) {
+        let function = &self.mir.callees[callee.0];
+        let signature = self
+            .target
+            .c_signature(&function.parameters, function.return_type)
+            .expect("verified C export");
+        let params = signature
+            .parameters
+            .iter()
+            .enumerate()
+            .map(|(index, &arg)| format!("{} %arg{index}", c_parameter(arg)))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let args = function
+            .parameters
+            .iter()
+            .enumerate()
+            .map(|(index, &arg)| format!("{} %arg{index}", ty(arg)))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let _ = writeln!(
+            self.output,
+            "define {} @{symbol}({params}) {{\nentry:",
+            c_result(signature.result)
+        );
+        let llvm = return_ty(function.return_type);
+        let call = format!("call fastcc {llvm} @nova_fn_{}({args})", callee.0);
+        if signature.result.is_none() {
+            self.line(call);
+            self.line("ret void");
+        } else {
+            let value = self.instruction(call);
+            self.line(format!("ret {llvm} {value}"));
+        }
+        self.output.push_str("}\n");
+    }
+
     fn retain_array(&mut self, value: &str) {
         let handle = self.instruction(format!("extractvalue %Array {value}, 0"));
         self.line(format!("call void @nova_array_retain(ptr {handle})"));

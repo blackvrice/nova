@@ -40,6 +40,19 @@ for optimization in 0 2; do
     printf 'shared-runtime and class-runtime O%s passed\n' "$optimization"
 done
 
+# C calls the exported Nova ABI, which calls back into the host.
+bridge="$repo/tools/tests/fixtures/stage-e/bridge"
+"$nova" emit-ir "$bridge.nova" --target "$target" -o "$out/bridge.ll"
+sed -E '/^define / s/ \{$/ sanitize_address {/' "$out/bridge.ll" >"$out/bridge.asan.ll"
+for optimization in 0 2; do
+    prefix="$out/bridge-O$optimization"
+    "$clang" --target="$target" "-O$optimization" -fsanitize=address -Werror \
+        -DBRIDGE_STANDALONE "$bridge.c" "$out/bridge.asan.ll" -o "$prefix"
+    ASAN_OPTIONS=halt_on_error=1:detect_leaks=1:detect_stack_use_after_return=1 \
+        timeout --kill-after=5s 40s "$prefix"
+    printf 'C bridge O%s passed\n' "$optimization"
+done
+
 sources=("$fixtures"/*.nova)
 sources+=("$@")
 for source in "${sources[@]}"; do

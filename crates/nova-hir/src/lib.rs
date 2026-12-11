@@ -36,6 +36,7 @@ pub enum HirKind {
     Visible {
         visibility: Visibility,
         keyword: Span,
+        c_symbol: Option<String>,
     },
     Import {
         alias: Option<SymbolId>,
@@ -1566,8 +1567,24 @@ pub fn lower(
         if let NodeKind::Visible {
             visibility,
             keyword,
+            c_symbol,
         } = node.kind
         {
+            if let Some(symbol) = c_symbol {
+                if !inside(node.span, symbol)
+                    || symbol.end() > keyword.start()
+                    || visibility != Visibility::Public
+                    || !matches!(
+                        node.children
+                            .first()
+                            .and_then(|child| arena.get(*child))
+                            .map(|n| n.kind),
+                        Some(NodeKind::Function { .. } | NodeKind::GenericFunction { .. })
+                    )
+                {
+                    return Err(LoweringError::MalformedAst);
+                }
+            }
             let spelling = match visibility {
                 Visibility::Public => "public",
                 Visibility::Internal => "internal",
@@ -1787,9 +1804,13 @@ pub fn lower(
             NodeKind::Visible {
                 visibility,
                 keyword,
+                c_symbol,
             } => HirKind::Visible {
                 visibility,
                 keyword,
+                c_symbol: c_symbol
+                    .map(|s| decode_string(sources.slice(s)?))
+                    .transpose()?,
             },
             NodeKind::Import { alias, keyword } => HirKind::Import {
                 alias: alias

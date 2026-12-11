@@ -344,6 +344,7 @@ pub struct Module {
     shared_payloads: std::collections::BTreeMap<nova_types::TypeId, Type>,
     foreign_calls: std::collections::BTreeMap<HirId, nova_typecheck::ForeignFunction>,
     foreign_bodies: std::collections::BTreeMap<usize, Body>,
+    foreign_exports: std::collections::BTreeMap<String, CalleeId>,
     ownership_bodies: std::collections::BTreeMap<usize, Body>,
     capture_accesses: std::collections::BTreeMap<usize, captures::Accesses>,
     pub structs: StructRegistry,
@@ -430,6 +431,12 @@ impl Module {
     }
     pub fn foreign_functions(&self) -> impl Iterator<Item = &nova_typecheck::ForeignFunction> {
         self.foreign_calls.values()
+    }
+
+    pub fn foreign_exports(&self) -> impl Iterator<Item = (&str, CalleeId)> {
+        self.foreign_exports
+            .iter()
+            .map(|(name, &callee)| (name.as_str(), callee))
     }
 
     pub fn has_shared_handles(&self) -> bool {

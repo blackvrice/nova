@@ -246,7 +246,8 @@ pub fn lower(
         array_elements,
         shared_payloads,
         foreign_calls: checked.foreign_calls.clone(),
-        foreign_bodies:BTreeMap::new(),
+        foreign_bodies: BTreeMap::new(),
+        foreign_exports: BTreeMap::new(),
         ownership_bodies: BTreeMap::new(),
         capture_accesses: BTreeMap::new(),
         structs: checked.structs.clone(),
@@ -338,6 +339,11 @@ pub fn lower(
         let mut take_parameters = vec![];
         let mut change_parameters = vec![];
         if let DefinitionKind::Function(function) = definition.kind {
+            if let Some(symbol) = checked.foreign_exports.get(&function) {
+                result
+                    .foreign_exports
+                    .insert(symbol.clone(), CalleeId(result.callees.len()));
+            }
             if hir.is_destructor(function) {
                 result.destructors.insert(
                     StructId(resolved.method_owners[&index].0),

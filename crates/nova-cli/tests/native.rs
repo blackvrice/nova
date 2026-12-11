@@ -1321,6 +1321,70 @@ fn class_handles_move_mutate_and_finalize_fields_in_reverse() {
 }
 
 #[test]
+#[ignore = "requires real Clang and the Windows x64 MSVC linker"]
+fn foreign_c_round_trip_preserves_scalar_abi_in_both_profiles() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/native-c-bridge")
+        .join(format!(
+            "{}-{}",
+            std::process::id(),
+            SEQUENCE.fetch_add(1, Ordering::Relaxed)
+        ));
+    std::fs::create_dir_all(&root).unwrap();
+    let root = root.canonicalize().unwrap();
+    std::fs::write(
+        root.join("api.nova"),
+        include_str!("../../../tools/tests/fixtures/stage-e/bridge.nova"),
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("bridge.c"),
+        include_str!("../../../tools/tests/fixtures/stage-e/bridge.c"),
+    )
+    .unwrap();
+    std::fs::write(root.join("host.rs"),r#"extern "C" {fn bridge_check()->i32;} fn main(){std::process::exit(unsafe{bridge_check()});}"#).unwrap();
+    let run = |command: &mut Command| {
+        let result = command.current_dir(&root).output().unwrap();
+        assert!(result.status.success(), "{command:?}: {result:?}");
+    };
+    run(Command::new(env!("CARGO_BIN_EXE_nova")).args(["emit-ir", "api.nova", "-o", "api.ll"]));
+    for level in ["-O0", "-O2"] {
+        let clang = std::env::var_os("NOVA_CLANG").unwrap();
+        run(Command::new(&clang).args([
+            level,
+            "-Werror",
+            "-Wno-override-module",
+            "-c",
+            "api.ll",
+            "-o",
+            "api.obj",
+        ]));
+        run(Command::new(&clang).args([
+            level,
+            "-Werror",
+            "-std=c11",
+            "-c",
+            "bridge.c",
+            "-o",
+            "bridge.obj",
+        ]));
+        run(
+            Command::new(std::env::var_os("NOVA_RUSTC").unwrap_or_else(|| "rustc".into())).args([
+                "--edition=2021",
+                "host.rs",
+                "-C",
+                "link-arg=bridge.obj",
+                "-C",
+                "link-arg=api.obj",
+                "-o",
+                "host.exe",
+            ]),
+        );
+        run(&mut Command::new(root.join("host.exe")));
+    }
+}
+
+#[test]
 #[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
 fn foreign_c_imports_link_and_run_in_both_profiles() {
     check_stage_d_profiles(

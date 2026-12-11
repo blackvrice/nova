@@ -117,6 +117,34 @@ fn c_abi_matches_clang_for_both_x64_targets() {
 }
 
 #[test]
+fn foreign_exports_bridge_c_and_private_calling_conventions() {
+    let program = unit(include_str!(
+        "../../../tools/tests/fixtures/stage-e/bridge.nova"
+    ));
+    for target in [TargetSpec::LinuxX64Gnu, TargetSpec::WindowsX64Msvc] {
+        let ir = emit_ir(&program, target, false).unwrap().text;
+        let expected = if target == TargetSpec::LinuxX64Gnu {
+            [
+                "define signext i8 @bridge_i8(i8 signext %arg0)",
+                "define zeroext i16 @bridge_u16(i16 zeroext %arg0)",
+            ]
+        } else {
+            [
+                "define i8 @bridge_i8(i8 %arg0)",
+                "define i16 @bridge_u16(i16 %arg0)",
+            ]
+        };
+        for fragment in expected {
+            assert!(ir.contains(fragment), "{fragment}");
+        }
+        assert!(ir.contains("define void @bridge_notify(i32 %arg0)"));
+        assert!(ir.contains("call fastcc i8 @nova_fn_"));
+        assert!(ir.contains("call void @host_observe(i32"));
+        assert!(!ir.contains("define void @nova_stage_a_entry"));
+    }
+}
+
+#[test]
 fn foreign_calls_use_c_extensions_on_declarations_and_calls() {
     let program = unit(
         r#"foreign c Api {

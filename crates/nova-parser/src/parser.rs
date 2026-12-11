@@ -60,6 +60,8 @@ impl<'a> Parser<'a> {
             let start = self.current().span.start();
             if self.kind() == TokenKind::Keyword(Keyword::Use) {
                 items.push(self.import());
+            } else if self.kind() == TokenKind::Symbol(Symbol::At) {
+                items.push(self.c_export());
             } else if matches!(
                 self.kind(),
                 TokenKind::Keyword(Keyword::Public | Keyword::Internal | Keyword::Private)
@@ -143,6 +145,39 @@ impl<'a> Parser<'a> {
             children,
         )
     }
+    fn c_export(&mut self) -> AstNodeId {
+        let start = self.bump().span.start();
+        let before = self.diagnostics.len();
+        self.contextual("symbol");
+        self.open(TokenKind::LeftParen);
+        let symbol = self.expect(TokenKind::String).span;
+        self.close(TokenKind::RightParen);
+        while self.at_end() {
+            self.bump();
+        }
+        let keyword = self.expect(TokenKind::Keyword(Keyword::Public)).span;
+        if !self.at_function() {
+            self.report(
+                1102,
+                self.current().span,
+                "a C export requires a public function",
+            );
+            self.recover_item_tail();
+            return self.node(NodeKind::Error, start, vec![]);
+        }
+        let child = self.function();
+        let kind = if self.diagnostics.len() == before {
+            NodeKind::Visible {
+                visibility: Visibility::Public,
+                keyword,
+                c_symbol: Some(symbol),
+            }
+        } else {
+            NodeKind::Error
+        };
+        self.node(kind, start, vec![child])
+    }
+
     fn visible(&mut self) -> AstNodeId {
         let token = self.bump();
         let visibility = match token.kind {
@@ -175,6 +210,7 @@ impl<'a> Parser<'a> {
             NodeKind::Visible {
                 visibility,
                 keyword: token.span,
+                c_symbol: None,
             },
             token.span.start(),
             vec![child],
@@ -1206,7 +1242,7 @@ impl<'a> Parser<'a> {
                 match expected {
                     "c" => "foreign declarations require the c adapter",
                     "library" => "expected a library declaration",
-                    _ => "expected @symbol on a foreign function",
+                    _ => "expected @symbol on a C function",
                 },
             );
         }

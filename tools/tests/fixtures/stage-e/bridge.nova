@@ -1,0 +1,22 @@
+foreign c Host {
+    library "bridge"
+    @symbol("host_observe")
+    func observe(value: int32)
+}
+
+@symbol("bridge_i8")
+public func signedByte(value: int8) -> int8 { return value }
+
+@symbol("bridge_u16")
+public func unsignedWord(value: uint16) -> uint16 { return value }
+
+@symbol("bridge_f64")
+public func choose(left: float64, right: float64, flag: int32) -> float64 {
+    if flag == 0 { return left }
+    return right
+}
+
+@symbol("bridge_notify")
+public func notify(value: int32) {
+    unsafe { Host::observe(value) }
+}

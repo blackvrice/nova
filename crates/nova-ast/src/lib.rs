@@ -34,6 +34,7 @@ pub enum NodeKind {
     Visible {
         visibility: Visibility,
         keyword: Span,
+        c_symbol: Option<Span>,
     },
     /// Path segment children; optional local binding alias.
     Import {

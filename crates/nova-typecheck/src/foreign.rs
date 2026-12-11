@@ -133,6 +133,66 @@ impl Checker<'_> {
                 self.set(member, Type::Function);
             }
         }
+
+        let mut exports = BTreeSet::new();
+        for unit in self.module.units() {
+            for &wrapper in &self.module.nodes()[unit.root.0].children {
+                let node = &self.module.nodes()[wrapper.0];
+                let HirKind::Visible {
+                    c_symbol: Some(ref symbol),
+                    ..
+                } = node.kind
+                else {
+                    continue;
+                };
+                let item = node.children[0];
+                if !external_name(symbol, false) || symbol.starts_with("nova_") || symbol == "main"
+                {
+                    self.report(5101, node.span, "invalid or reserved C export symbol", None);
+                    continue;
+                }
+                if symbols.contains_key(symbol.as_str()) || !exports.insert(symbol) {
+                    self.report(
+                        5101,
+                        node.span,
+                        "duplicate or imported C export symbol",
+                        None,
+                    );
+                    continue;
+                }
+                if self.module.is_template_node(item) {
+                    self.report(
+                        5101,
+                        node.span,
+                        "a C export requires a concrete function",
+                        None,
+                    );
+                    continue;
+                }
+                let Some(def) = self.resolved.declaration_ids[item.0] else {
+                    continue;
+                };
+                let Some(signature) = self.result.signatures[def.0].as_ref() else {
+                    continue;
+                };
+                let ret = self.ty(signature.return_type);
+                if (!ret.numeric() && !matches!(ret, Type::Unit | Type::Error))
+                    || self
+                        .module
+                        .function_parameters(item)
+                        .iter()
+                        .zip(&signature.parameters)
+                        .any(|(param, &ty)| {
+                            self.module.nodes()[param.0].kind.passing_mode() != PassingMode::Read
+                                || !self.ty(ty).numeric()
+                        })
+                {
+                    self.report(5101,node.span,"C exports require numeric parameters by value and a numeric or void return",None);
+                    continue;
+                }
+                self.result.foreign_exports.insert(item, symbol.clone());
+            }
+        }
     }
 
     pub(super) fn prepare_foreign_call(
