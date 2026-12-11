@@ -104,7 +104,7 @@ bash tools/tests/stage-c-asan.sh tools/tests/fixtures/stage-d/generic-enums.nova
 
 `interface`는 메서드 이름, 인수 이름과 타입, 반환 타입, `self`·`change self`·`take self` 수신자 방식을 선언한다. `struct ... implements ...`는 선언한 인터페이스마다 구조체 메서드와 요구 서명을 대조한다. 인터페이스 서명의 `Self`는 구현 구조체의 타입으로 검사한다. 호출할 때 필요한 인수를 명시하며, 구현 메서드는 모듈 경계를 넘어 호출할 수 있어야 한다.
 
-`where T implements Readable + Changeable`은 `T`에 두 구현을 요구한다. 제네릭 매개변수에서 출발한 지역 별칭과 배열·튜플 접근을 따라 인터페이스에 선언된 메서드인지 확인한다. 호출마다 추론된 타입의 구현을 검증하고 구체 메서드를 정적으로 호출한다. 공용 예제는 읽기, 원본 갱신, 소유 수신자의 정리 순서, 모듈별 구현과 별칭을 검사한다.
+`where T implements Readable + Changeable`은 `T`에 두 구현을 요구한다. 제네릭 매개변수에서 출발한 지역 별칭, 배열·튜플 접근, 구조 분해와 `match`의 바인딩을 따라 인터페이스에 선언된 메서드인지 확인한다. `generic_pattern_binders` 검사는 `..` 뒤의 필드와 이름으로 선택한 필드, `Option`·`Result` 및 사용자 열거형의 페이로드를 구분한다. 공용 예제는 패턴 가드와 본문에서 메서드를 호출하고 소유 수신자의 정리 순서를 확인한다.
 
 `interface Decoder<T>`의 메서드 서명은 `T`를 사용할 수 있다. `implements Decoder<int>`는 `T`를 `int`로 대입해 요구 서명을 검사한다. `where S implements Decoder<T>`는 인수와 결과 타입으로 `S`와 `T`를 정한 뒤 같은 구현을 요구한다. 타입 별칭과 중첩 타입은 정규 타입으로 비교한다. 테스트는 서로 다른 타입 인자의 구현 선택, 타입 인자 개수와 메서드 서명의 불일치, 별칭을 통한 중복 구현 및 제약을 검증한다.
 

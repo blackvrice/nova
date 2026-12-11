@@ -102,6 +102,15 @@ func preserve<S, T>(event: S, marker: T) -> S where S implements EventKind + Fla
     return event
 }
 
+enum Packet<T> { Empty; Values(int, bool, T) }
+
+func readPacket<T>(packet: Packet<WithCount<T>>) -> int where T implements Readable {
+    match packet {
+        Packet::Values(.., (item, extra)) if item.read() > 0 => { return item.read() + extra },
+        _ => { return 0 },
+    }
+}
+
 func main() {
     var value = Counter(2)
     let changed = update(change value, 5)
@@ -109,6 +118,8 @@ func main() {
     let copied = copy(value)
     print("{read(copied)}")
     print("pair{readPair((copied, 3))}")
+    let packet = Packet::Values(0, false, (copied, 6))
+    print("packet{readPacket(packet)}")
     let owned = OwnedValue(9)
     let result = consume(take owned)
     print("owned{result}")

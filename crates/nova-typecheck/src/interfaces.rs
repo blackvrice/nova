@@ -104,10 +104,37 @@ impl Argument {
     }
 }
 
+#[derive(Default)]
+struct ReceiverPaths {
+    parents: BTreeMap<HirId, (HirId, usize)>,
+    annotations: BTreeMap<HirId, Pattern>,
+}
+
+pub(super) enum GenericReceiver {
+    Constrained(usize),
+    Rejected,
+}
+
 enum Component {
     Element,
-    Tuple(usize),
+    Tuple(Position),
     Field(SymbolId),
+    StructField(Position),
+    Payload(SymbolId, Position),
+}
+
+enum Position {
+    Start(usize),
+    End(usize),
+}
+
+impl Position {
+    fn index(self, len: usize) -> Option<usize> {
+        match self {
+            Self::Start(at) => (at < len).then_some(at),
+            Self::End(offset) => len.checked_sub(offset),
+        }
+    }
 }
 
 impl Checker<'_> {
@@ -741,16 +768,37 @@ impl Checker<'_> {
             let Some(signature) = self.generic_signatures.get(&template).cloned() else {
                 continue;
             };
+            let mut paths = ReceiverPaths::default();
             let mut pending = vec![(template, true)];
             while let Some((id, mut guarded)) = pending.pop() {
                 let node = &self.module.nodes()[id.0];
                 if id != template && matches!(node.kind, HirKind::Function { .. }) {
                     guarded = self.result.conditional_methods.contains(&id);
                 }
+                // Visit the pattern before its guard or body. Keep each edge only once,
+                // including for nested patterns with many binders.
+                if matches!(
+                    node.kind,
+                    HirKind::Match { .. }
+                        | HirKind::Arm
+                        | HirKind::DestructuringBinding { .. }
+                        | HirKind::PatternGroup
+                        | HirKind::PatternField { .. }
+                        | HirKind::PatternTuple
+                        | HirKind::PatternStruct { .. }
+                        | HirKind::PatternVariant { .. }
+                ) {
+                    for (index, &child) in node.children.iter().enumerate() {
+                        paths.parents.insert(child, (id, index));
+                    }
+                }
                 if let HirKind::Projection { name, name_span } = node.kind {
-                    if let Some(index) =
-                        self.generic_receiver_index(node.children[0], template, variables)
-                    {
+                    if let Some(index) = self.generic_receiver_index(
+                        node.children[0],
+                        template,
+                        variables,
+                        &mut paths,
+                    ) {
                         if !guarded
                             || !signature.bounds.iter().any(|bound| {
                                 bound.index == index
@@ -759,12 +807,68 @@ impl Checker<'_> {
                                         .contains_key(&name)
                             })
                         {
+                            self.generic_receivers.insert(id, GenericReceiver::Rejected);
                             self.report(2101, name_span, "the type parameter needs an interface constraint declaring this method", Some(variables[index].1));
+                        } else {
+                            self.generic_receivers
+                                .insert(id, GenericReceiver::Constrained(index));
                         }
                     }
                 }
                 pending.extend(node.children.iter().rev().map(|&child| (child, guarded)));
             }
+        }
+    }
+
+    /// Follow a binder back to its scrutinee or annotated initializer. Components are
+    /// collected from the inside out, just like ordinary field projections.
+    fn generic_binder_source(
+        &self,
+        mut child: HirId,
+        paths: &ReceiverPaths,
+        components: &mut Vec<Component>,
+    ) -> Option<(HirId, bool)> {
+        loop {
+            let &(parent, at) = paths.parents.get(&child)?;
+            let node = &self.module.nodes()[parent.0];
+            let position = || {
+                if node.children[..at]
+                    .iter()
+                    .any(|id| self.module.nodes()[id.0].kind == HirKind::PatternRest)
+                {
+                    let suffix = node.children[at..]
+                        .iter()
+                        .take_while(|id| {
+                            !matches!(self.module.nodes()[id.0].kind, HirKind::PatternField { .. })
+                        })
+                        .count();
+                    Position::End(suffix)
+                } else {
+                    Position::Start(at)
+                }
+            };
+            match node.kind {
+                HirKind::Match { .. } => return Some((node.children[0], false)),
+                HirKind::DestructuringBinding { colon, .. } => {
+                    return Some((node.children[1], colon.is_some()));
+                }
+                HirKind::Arm | HirKind::PatternGroup => {}
+                HirKind::PatternTuple => components.push(Component::Tuple(position())),
+                HirKind::PatternField { name, .. } => components.push(Component::Field(name)),
+                HirKind::PatternStruct { .. } => {
+                    if !matches!(
+                        self.module.nodes()[child.0].kind,
+                        HirKind::PatternField { .. }
+                    ) {
+                        components.push(Component::StructField(position()));
+                    }
+                }
+                HirKind::PatternVariant { name, .. } => {
+                    components.push(Component::Payload(name, position()));
+                }
+                _ => return None,
+            }
+            child = parent;
         }
     }
 
@@ -774,6 +878,7 @@ impl Checker<'_> {
         mut receiver: HirId,
         template: HirId,
         variables: &[(SymbolId, Span)],
+        paths: &mut ReceiverPaths,
     ) -> Option<usize> {
         let mut components = Vec::new();
         let annotation = loop {
@@ -789,14 +894,19 @@ impl Checker<'_> {
                     receiver = node.children[0];
                 }
                 HirKind::TupleProjection { index, .. } => {
-                    components.push(Component::Tuple(self.module.symbol(index)?.parse().ok()?));
+                    components.push(Component::Tuple(Position::Start(
+                        self.module.symbol(index)?.parse().ok()?,
+                    )));
                     receiver = node.children[0];
                 }
                 HirKind::Tuple => {
                     let Component::Tuple(index) = components.pop()? else {
                         return None;
                     };
-                    receiver = *node.children.get(index)?;
+                    receiver = node.children[index.index(node.children.len())?];
+                }
+                HirKind::Take { .. } => {
+                    receiver = node.children[0];
                 }
                 HirKind::Name(_) => {
                     let Some(Resolution::Definition(def)) = self.resolved.references[receiver.0]
@@ -815,6 +925,18 @@ impl Checker<'_> {
                         }
                         DefinitionKind::Local(local) => {
                             let binding = &self.module.nodes()[local.0];
+                            if matches!(binding.kind, HirKind::Binder { .. }) {
+                                let (source, annotated) =
+                                    self.generic_binder_source(local, paths, &mut components)?;
+                                if annotated {
+                                    break source;
+                                }
+                                if source.0 >= receiver.0 {
+                                    return None;
+                                }
+                                receiver = source;
+                                continue;
+                            }
                             let HirKind::Binding { has_type, .. } = binding.kind else {
                                 return None;
                             };
@@ -833,22 +955,23 @@ impl Checker<'_> {
                 _ => return None,
             }
         };
-        if !self.generic_receiver_annotations.contains_key(&annotation) {
-            let pattern = if matches!(
-                self.module.nodes()[annotation.0].kind,
-                HirKind::Receiver { .. }
-            ) {
-                Pattern::Nominal(
-                    template,
-                    (0..variables.len()).map(Pattern::Variable).collect(),
-                )
-            } else {
-                self.generic_pattern(annotation, variables)
-            };
-            self.generic_receiver_annotations
-                .insert(annotation, pattern);
-        }
-        let mut ty = self.generic_receiver_annotations[&annotation].clone();
+        let mut ty = paths
+            .annotations
+            .entry(annotation)
+            .or_insert_with(|| {
+                if matches!(
+                    self.module.nodes()[annotation.0].kind,
+                    HirKind::Receiver { .. }
+                ) {
+                    Pattern::Nominal(
+                        template,
+                        (0..variables.len()).map(Pattern::Variable).collect(),
+                    )
+                } else {
+                    self.generic_pattern(annotation, variables)
+                }
+            })
+            .clone();
         for component in components.into_iter().rev() {
             ty = match (component, ty) {
                 (
@@ -859,14 +982,37 @@ impl Checker<'_> {
                     ),
                 ) => args.into_iter().next()?,
                 (Component::Tuple(index), Pattern::Tuple(fields)) => {
-                    fields.into_iter().nth(index)?
+                    fields.get(index.index(fields.len())?)?.clone()
                 }
-                (Component::Field(name), Pattern::Nominal(declaration, args)) => {
-                    let field = self.module.nodes()[declaration.0].children.iter().find_map(|id| {
-                        let field = &self.module.nodes()[id.0];
-                        matches!(field.kind, HirKind::Field { name: field_name, .. } if field_name == name)
-                            .then(|| field.children[0])
-                    })?;
+                (Component::Payload(name, position), Pattern::Builtin(kind, args)) => {
+                    position.index(1)?;
+                    let slot = match (kind, self.module.symbol(name)?) {
+                        (BuiltinType::Option, "Some") | (BuiltinType::Result, "Success") => 0,
+                        (BuiltinType::Result, "Error") => 1,
+                        _ => return None,
+                    };
+                    args.get(slot)?.clone()
+                }
+                (component, Pattern::Nominal(declaration, args)) => {
+                    let members = &self.module.nodes()[declaration.0].children;
+                    let field = match component {
+                        Component::Field(name) => members.iter().find_map(|id| {
+                            let field = &self.module.nodes()[id.0];
+                            matches!(field.kind, HirKind::Field { name: field_name, .. } if field_name == name)
+                                .then(|| field.children[0])
+                        })?,
+                        Component::StructField(position) => {
+                            let mut fields = members.iter().filter(|id| matches!(self.module.nodes()[id.0].kind, HirKind::Field { .. }));
+                            let at = position.index(fields.clone().count())?;
+                            self.module.nodes()[fields.nth(at)?.0].children[0]
+                        }
+                        Component::Payload(name, position) => {
+                            let variant = members.iter().find(|id| matches!(self.module.nodes()[id.0].kind, HirKind::Variant { name: n, .. } if n == name))?;
+                            let fields = &self.module.nodes()[variant.0].children;
+                            fields[position.index(fields.len())?]
+                        }
+                        _ => return None,
+                    };
                     let params = self.module.generic_parameters(declaration)?;
                     let mut budget = MAX_TYPE_ARGUMENT_NODES;
                     self.generic_pattern(field, params)
@@ -895,14 +1041,12 @@ impl Checker<'_> {
         let Some(original) = self.module.specialization_source(projection) else {
             return true;
         };
-        let variables = self.module.generic_parameters(template).unwrap();
-        let Some(index) = self.generic_receiver_index(
-            self.module.nodes()[original.0].children[0],
-            template,
-            variables,
-        ) else {
-            return true;
+        let index = match self.generic_receivers.get(&original) {
+            Some(GenericReceiver::Constrained(index)) => *index,
+            Some(GenericReceiver::Rejected) => return false,
+            None => return true,
         };
+        let variables = self.module.generic_parameters(template).unwrap();
         if !matches!(self.ty(self.result.type_table[receiver.0]), Type::Struct(_)) {
             return true;
         }

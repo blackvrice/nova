@@ -1925,6 +1925,56 @@ fn generic_structs_infer_nominal_arguments_and_check_unused_declarations() {
 }
 
 #[test]
+fn generic_pattern_binders_require_their_own_interface_witness() {
+    let root = directory();
+    let main = root.join("main.nova");
+    let invoke = |body: &str| {
+        std::fs::write(
+            &main,
+            format!(
+                "interface Read{{func get(self)->int}}
+            struct S implements Read{{func get(self)->int{{return 4}}}}
+            enum E<T>{{V(T)}}struct Box<T>{{let n:int;let value:T}}
+            {body}"
+            ),
+        )
+        .unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("mir")
+            .arg(&main)
+            .args(["--diagnostic-format", "json"])
+            .output()
+            .unwrap()
+    };
+    for source in [
+        "func f<T>(a:E<T>)->int where T implements Read {match a{E::V(v)=>{return v.get()}}}func main(){let n=f(E::V(S()))}",
+        "func f<T>(a:Box<T>)->int where T implements Read {let Box(..,v)=a;return v.get()}func main(){let n=f(Box(0,S()))}",
+        "func f<T>(a:Box<T>)->int where T implements Read {let Box(value:v,..)=a;return v.get()}func main(){let n=f(Box(0,S()))}",
+        "func f<T>(a:(S,T))->int{let (v,_)=a;return v.get()}func main(){let n=f((S(),true))}",
+    ] {
+        let result = invoke(source);
+        assert!(result.status.success(), "{source}: {result:?}");
+    }
+    for source in [
+        "func f<T>(a:E<T>)->int{match a{E::V(v)=>{return v.get()}}}func main(){let n=f(E::V(S()))}",
+        "func f<T>(a:E<T>)->int{match a{E::V(v) if v.get()>0=>{return 1},_=>{return 0}}}",
+        "func f<T>(a:(int,bool,T))->int{let (_,..,v)=a;return v.get()}",
+        "func f<T>(a:Box<T>)->int{let Box(value:v,..)=a;return v.get()}",
+        "func f<T>(a:Box<T>)->int{let Box(..,v)=a;return v.get()}",
+        "func f<T>(a:(int,T))->int{let (_,v):(int,T)=a;return v.get()}",
+        "func f<T>(a:Option<T>)->int{match a{Option::Some(v)=>{return v.get()},_=>{return 0}}}",
+        "func f<T,U>(a:Result<T,U>)->int where T implements Read {match a{Result::Error(v)=>{return v.get()},_=>{return 0}}}",
+        "func f<T>(a:E<Box<(bool,T)>>)->int{match a{E::V(Box(..,(_,v)))=>{let local=v;return local.get()}}}",
+        "func f<T>(take a:E<T>)->int{match take a{E::V(v)=>{return v.get()}}}",
+    ] {
+        let result = invoke(source);
+        assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
+        let stderr = String::from_utf8(result.stderr).unwrap();
+        assert_eq!(stderr.lines().filter(|line| line.contains("the type parameter needs an interface constraint")).count(), 1, "{source}: {stderr}");
+    }
+}
+
+#[test]
 fn generic_enums_infer_variants_and_check_nominal_identity() {
     let root = directory();
     let main = root.join("main.nova");
