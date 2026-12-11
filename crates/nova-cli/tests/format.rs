@@ -71,6 +71,14 @@ fn fmt_stdin_preserves_comments_literal_spelling_and_end_sensitive_jumps() {
 }
 
 #[test]
+fn fmt_preserves_detached_and_trailing_doc_comments() {
+    let input = "/// detached\n\n\npublic struct S{ /// trailing\npublic let x:int\n\n/// attached\npublic let y:int\n}";
+    let output = pipe(input);
+    assert_eq!(output, "/// detached\n\npublic struct S { /// trailing\n    public let x: int\n\n    /// attached\n    public let y: int\n}\n");
+    assert_eq!(pipe(&output), output);
+}
+
+#[test]
 fn fmt_uses_syntax_to_distinguish_generics_operators_arrays_and_match_arms() {
     let input = r#"func id<T>(x:T)->T{return x}func main(){let a:Array<int>=[-1,2];if a[0]<a[1]{match a[1]{1=>{},_=>{print("yes")}}}}"#;
     let output = pipe(input);

@@ -2,6 +2,29 @@
 
 Windows 테스트 명령은 저장소 루트의 PowerShell에서 실행한다. Rust/MSVC와 Native용 LLVM 21.1.8이 필요하다.
 
+## 공개 API 문서
+
+```powershell
+nova doc examples/api.nova -o api.html
+nova doc examples/api.nova --format json | ConvertFrom-Json
+nova doc --manifest-path examples/packages/arithmetic/nova.toml --offline
+```
+
+`nova doc`은 소스와 도달 가능한 모듈을 검사하고 선택한 패키지의 공개 API만 출력한다.
+기본은 HTML 표준 출력이다. `-o`는 새 파일만 만든다. `--format json`은 검색용 색인으로,
+스키마 버전 1과 언어 버전, 항목별 경로·시그니처·문서 원문·HTML 앵커·모듈 내 UTF-8 바이트 범위 [start, end)를 담는다.
+JSON 문서 원문을 HTML에 삽입할 때는 호출자가 이스케이프한다.
+
+공개 선언 바로 위에 단독 행으로 이어진 `///` 주석이 붙는다. 빈 줄은 연결을 끊는다.
+예제의 [`Counter::add`]처럼 대괄호 안에 백틱으로 경로를 쓰면 해당 공개 항목에 연결된다.
+해결할 수 없거나 모호한 참조는 N8301이다. HTML은 주석과 시그니처를 이스케이프한다.
+기본값 식·상수 초기값·함수 본문·비공개 멤버는 싣지 않는다. 공개 시그니처의 비공개 타입 이름과 기본값은 `…`로 표시한다.
+
+[예제](examples/api.nova)의 Nova 코드 블록처럼 백틱 세 개와 `nova`로 시작하는 예제마다 별도 외부 모듈을 만든다.
+각 예제는 완전한 선언으로 작성하며 `use api::identity`처럼 현재 패키지에서 읽은 모듈의 공개 항목을 가져올 수 있다.
+프런트엔드와 MIR 검증을 수행하며 링크하거나 실행하지 않는다. 오류가 있으면 출력 전에 종료한다.
+진단 경로 끝의 `#example-L숫자.nova`는 원본에서 코드 블록이 시작된 행이며 세부 행·열은 예제 기준이다.
+
 ## 소스 포맷
 
 ```powershell

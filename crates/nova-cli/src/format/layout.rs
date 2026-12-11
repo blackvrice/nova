@@ -17,6 +17,7 @@ pub(super) struct Atom<'a> {
     text: &'a str,
     role: Role,
     newline: bool,
+    doc_gap: bool,
     end: bool,
     item: bool,
 }
@@ -30,11 +31,9 @@ impl<'a> Document<'a> {
     pub fn equivalent(&self, other: &Document<'_>) -> bool {
         self.shape == other.shape
             && self.atoms.len() == other.atoms.len()
-            && self
-                .atoms
-                .iter()
-                .zip(&other.atoms)
-                .all(|(a, b)| a.kind == b.kind && a.text == b.text && a.role == b.role)
+            && self.atoms.iter().zip(&other.atoms).all(|(a, b)| {
+                a.kind == b.kind && a.text == b.text && a.role == b.role && a.doc_gap == b.doc_gap
+            })
     }
 
     pub fn new(
@@ -86,7 +85,7 @@ impl<'a> Document<'a> {
             .map(|t| t.span.start())
             .collect();
         let mut atoms = vec![];
-        let (mut newline, mut end) = (false, false);
+        let (mut newline, mut blank, mut end) = (false, false, false);
         let mut cursor = 0;
         while cursor < raw.len() {
             let token = raw[cursor];
@@ -96,6 +95,7 @@ impl<'a> Document<'a> {
             match token.kind {
                 T::Whitespace | T::Eof => continue,
                 T::NewLine => {
+                    blank |= newline;
                     newline = true;
                     end |= ends.contains(&start);
                     continue;
@@ -139,6 +139,10 @@ impl<'a> Document<'a> {
                 text: &text[start..stop],
                 role,
                 newline,
+                doc_gap: blank
+                    && atoms.last().is_some_and(|prev: &Atom<'_>| {
+                        prev.text.starts_with("///") || text[start..stop].starts_with("///")
+                    }),
                 end,
                 item: items.contains(&start),
             };
@@ -154,12 +158,14 @@ impl<'a> Document<'a> {
                     text: "=",
                     role: Role::Plain,
                     newline: false,
+                    doc_gap: false,
                     end: false,
                     item: false,
                 };
             }
             atoms.push(atom);
             newline = false;
+            blank = false;
             end = false;
         }
         Self { atoms, shape }
@@ -232,7 +238,7 @@ fn space(left: Atom<'_>, right: Atom<'_>) -> bool {
 
 fn hard_break(prev: Atom<'_>, current: Atom<'_>) -> bool {
     if current.kind == T::Comment {
-        return current.newline || prev.kind == T::LeftBrace;
+        return current.newline || (prev.kind == T::LeftBrace && !current.text.starts_with("///"));
     }
     if prev.kind == T::Comment {
         return current.newline || current.kind == T::RightBrace;
@@ -319,6 +325,9 @@ pub(super) fn print(atoms: &[Atom<'_>]) -> String {
     for (i, &atom) in atoms.iter().enumerate() {
         if i != 0 && hard_break(atoms[i - 1], atom) {
             flush(&mut out, &atoms[start..i], indent);
+            if atom.doc_gap {
+                out.push('\n');
+            }
             start = i;
         }
         if atom.kind == T::RightBrace {

@@ -1,4 +1,5 @@
 mod artifact;
+mod doc;
 mod format;
 use nova_codegen::{
     CodegenBackend, CodegenError, CodegenOptions, CodegenUnit, OptimizationLevel, TargetSpec,
@@ -16,7 +17,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 static DIRECTORY_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 const RUNTIME: &str = include_str!("../runtime/stage_a.rs");
 const DIAGNOSTIC_USAGE: &str = "[--diagnostic-format plain|json]";
-const COMMAND_USAGE: [(&str, &str); 12] = [
+const COMMAND_USAGE: [(&str, &str); 13] = [
+    ("doc", "nova doc <file.nova> [--format html|json] [-o <new-path>]"),
     ("fmt", "nova fmt <file.nova>... [--check]\n       nova fmt - [--check]"),
     ("clean", "nova clean --manifest-path <nova.toml> [--dry-run]"),
     ("lock", "nova lock --manifest-path <nova.toml> [--locked] [--offline]"),
@@ -82,7 +84,7 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
     }
     let command = args.first().ok_or((
         2,
-        "usage: nova check|tokens|ast|hir|resolve|mir|emit-ir|build|run <file.nova>\n       nova lock|clean --manifest-path <nova.toml>\nSee nova --help for options."
+        "usage: nova check|tokens|ast|hir|resolve|mir|emit-ir|build|run|doc <file.nova>\n       nova fmt <file.nova>...\n       nova lock|clean --manifest-path <nova.toml>\nSee nova --help for options."
             .into(),
     ))?;
     let command = command.to_str().ok_or((2, "invalid command".into()))?;
@@ -136,6 +138,7 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
     let mut ir_executable = false;
     let mut normalized_tokens = false;
     let mut mir_dot = None;
+    let mut doc_json = None;
     let mut mir_function = None;
     let mut diagnostic_format = None;
     let mut optimization = OptimizationLevel::None;
@@ -173,7 +176,7 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
             return Err(usage_error(format!("unsupported option: {option}")));
         }
         let seen = match option.as_ref() {
-            "-o" if matches!(command, "build" | "emit-ir") => output.is_some(),
+            "-o" if matches!(command, "build" | "emit-ir" | "doc") => output.is_some(),
             "--source-root" if !package && !matches!(command, "tokens" | "ast") => {
                 source_root.is_some()
             }
@@ -181,6 +184,7 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
             "--profile" if matches!(command, "build" | "run") => profile_seen,
             "--target" if command == "emit-ir" => ir_target.is_some(),
             "--format" if command == "mir" => mir_dot.is_some(),
+            "--format" if command == "doc" => doc_json.is_some(),
             "--function" if command == "mir" => mir_function.is_some(),
             "--diagnostic-format" => diagnostic_format.is_some(),
             _ => return Err(usage_error(format!("unsupported option: {option}"))),
@@ -219,6 +223,16 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
                     .filter(|name| !name.is_empty())
                     .ok_or_else(|| usage_error("invalid MIR function name".into()))?,
             );
+        } else if flag == "--format" && command == "doc" {
+            doc_json = Some(match value.to_str() {
+                Some("html") => false,
+                Some("json") => true,
+                _ => {
+                    return Err(usage_error(
+                        "invalid documentation format (expected html or json)".into(),
+                    ))
+                }
+            });
         } else if flag == "--format" {
             mir_dot = Some(match value.to_str() {
                 Some("text") => false,
@@ -329,6 +343,17 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
     } else {
         vec![]
     };
+    if command == "doc" {
+        frontend(&sources, hir.clone(), false, diagnostic_format)?;
+        let api = doc::collect(&sources, &hir)?;
+        let document = api.generate(sources, &hir, diagnostic_format, doc_json.unwrap_or(false))?;
+        if let Some(path) = output {
+            publish(&path, |file| file.write_all(document.as_bytes()))?;
+        } else {
+            write_stdout(&document, "API documentation")?;
+        }
+        return Ok(0);
+    }
     let unit = frontend(&sources, hir, executable, diagnostic_format)?;
     if command == "check" {
         return Ok(0);

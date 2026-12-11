@@ -30,6 +30,16 @@ pub enum SourceOrigin {
     FileImplicitReturn(FileId, AstNodeId),
 }
 
+impl SourceOrigin {
+    fn in_file(self, file: FileId) -> Result<Self, LoweringError> {
+        match self {
+            Self::Source(id) => Ok(Self::FileSource(file, id)),
+            Self::ImplicitReturn(id) => Ok(Self::FileImplicitReturn(file, id)),
+            _ => Err(LoweringError::MalformedAst),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum HirKind {
     Module,
@@ -565,7 +575,7 @@ impl Module {
         if inputs.is_empty() || inputs.len() > 1024 {
             return Err(LoweringError::MalformedAst);
         }
-        let mut out = Self {
+        let out = Self {
             method_sources: HashMap::new(),
             captured_locals: HashMap::new(),
             capture_loans: HashMap::new(),
@@ -576,8 +586,44 @@ impl Module {
             root: HirId(0),
             units: vec![],
         };
-        let multi = inputs.len() > 1;
-        let mut symbols = HashMap::new();
+        out.extend_bundle(inputs)
+    }
+
+    /// Check a virtual consumer against the public surface of this source bundle.
+    /// Keep the original entry and package import maps intact. The synthetic
+    /// package cannot be named by source code or collide with a manifest name.
+    pub fn with_external_client(&self, client: Module) -> Result<Self, LoweringError> {
+        if self.units.is_empty() || self.units.len() >= 1024 || !self.generics.instances.is_empty()
+        {
+            return Err(LoweringError::MalformedAst);
+        }
+        let mut out = self.clone();
+        if let [unit] = out.units.as_slice() {
+            for node in &mut out.nodes {
+                node.origin = node.origin.in_file(unit.file)?;
+            }
+        }
+        let targets = self
+            .units
+            .iter()
+            .filter(|u| u.package == self.units[0].package)
+            .map(|u| (u.path.clone(), u.path.clone()))
+            .collect();
+        let client = client.with_package("<client>".into(), targets)?;
+        out.extend_bundle(vec![("@<client>".into(), client)])
+    }
+
+    fn extend_bundle(self, inputs: Vec<(String, Module)>) -> Result<Self, LoweringError> {
+        let appended = self.units.len();
+        let multi = appended + inputs.len() > 1;
+        let mut symbols: HashMap<_, _> = self
+            .symbols
+            .iter()
+            .cloned()
+            .enumerate()
+            .map(|(i, name)| (name, SymbolId(i)))
+            .collect();
+        let mut out = self;
         for (path, module) in inputs {
             if module.units.len() != 1
                 || !module.generics.instances.is_empty()
@@ -588,7 +634,7 @@ impl Module {
                                 && part.starts_with('@')
                                 && module.units[0].package.as_deref() == part.strip_prefix('@'))
                     }))
-                || (out.units.len() > 1
+                || (out.units.len() > appended.max(1)
                     && relative_path(&out.units.last().expect("unit").path) > relative_path(&path))
                 || out
                     .units
@@ -691,13 +737,7 @@ impl Module {
                     _ => {}
                 }
                 if multi {
-                    node.origin = match node.origin {
-                        SourceOrigin::Source(id) => SourceOrigin::FileSource(node.span.file(), id),
-                        SourceOrigin::ImplicitReturn(id) => {
-                            SourceOrigin::FileImplicitReturn(node.span.file(), id)
-                        }
-                        _ => return Err(LoweringError::MalformedAst),
-                    };
+                    node.origin = node.origin.in_file(node.span.file())?;
                 }
                 out.nodes.push(node);
             }

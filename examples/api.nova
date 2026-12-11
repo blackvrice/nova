@@ -1,0 +1,18 @@
+/// Returns the input unchanged. See [`Counter::add`].
+/// ```nova
+/// use api::identity
+/// func example() -> int { return identity(42) }
+/// ```
+public pure func identity<T>(value: T) -> T {
+    return value
+}
+
+/// A mutable integer counter.
+public struct Counter {
+    public var value: int
+
+    /// Increases the current value by the given amount.
+    public func add(change self, amount: int) {
+        self.value = self.value + amount
+    }
+}

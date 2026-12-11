@@ -304,6 +304,184 @@ fn run(args: &[&str]) -> std::process::Output {
         .unwrap()
 }
 #[test]
+fn doc_escapes_public_signatures_and_checks_examples_as_external_clients() {
+    let root = directory();
+    let path = root.join("api.nova");
+    let source = format!(
+        "{}\n{}",
+        include_str!("../../../examples/api.nova"),
+        r#"
+/// <script>alert("주석")</script> & 'text'
+public interface Reader {
+    /// Read the value.
+    pure func read(self) -> int
+}
+/// private-doc
+private struct Hidden { public let leaked: int }
+internal const helper: int = 7
+/// detached-doc
+
+public func make(/* private-comment */ value: int = helper) -> Hidden {
+    return Hidden(value)
+}
+public const NONE:Option<int>=none
+public func consume(take value: Array<int>) {}
+public enum Color { Red; Blue(int) }
+public type Count = int
+public struct Pair {
+    private let secret: int
+    internal let detail: int
+    public let shown: int
+    private func readSecret(self) -> int { return self.secret }
+}
+"#
+    );
+    std::fs::write(&path, source.replace('\n', "\r\n")).unwrap();
+    let invoke = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .current_dir(&root)
+            .args(["doc", "api.nova"])
+            .args(args)
+            .env("NOVA_CLANG", "missing")
+            .output()
+            .unwrap()
+    };
+    let output = invoke(&[]);
+    assert!(
+        output.status.success() && output.stderr.is_empty(),
+        "{output:?}"
+    );
+    let html = String::from_utf8(output.stdout).unwrap();
+    for expected in [
+        "public pure func identity&lt;T&gt;",
+        "change self",
+        "take value",
+        "api::Reader::read",
+        "pure func read(self)",
+        "api::Color::Blue",
+        "api::Pair::shown",
+        "public type Count = int",
+        "public const NONE:Option&lt;int&gt;</code>",
+        "value: int = …",
+        "&lt;script&gt;alert(&quot;주석&quot;)&lt;/script&gt; &amp; &#39;text&#39;",
+        "<code>Counter::add</code></a>",
+        "use api::identity",
+        "Read the value.",
+    ] {
+        assert!(html.contains(expected), "missing {expected} in {html}");
+    }
+    for secret in [
+        "<script",
+        "private-doc",
+        "private-comment",
+        "detached-doc",
+        "Hidden",
+        "leaked",
+        "secret",
+        "detail",
+        "readSecret",
+        "helper",
+        "return value",
+        "=none",
+    ] {
+        assert!(!html.contains(secret), "leaked {secret} in {html}");
+    }
+    assert_eq!(invoke(&[]).stdout, html.as_bytes());
+    assert_eq!(invoke(&["--format", "html"]).stdout, html.as_bytes());
+    let json = invoke(&["--format", "json"]);
+    assert!(json.status.success());
+    let index = String::from_utf8(json.stdout).unwrap();
+    assert!(index.contains(r#""anchor":"item-0","path":"api::identity""#));
+    assert!(index.contains(r#"alert(\"주석\")"#) && !index.contains("Hidden"));
+    assert_eq!(invoke(&["--format", "text"]).status.code(), Some(2));
+    assert_eq!(
+        invoke(&["--format", "html", "--format", "json"])
+            .status
+            .code(),
+        Some(2)
+    );
+    let file = invoke(&["-o", "api.html"]);
+    assert!(file.status.success() && file.stdout.is_empty());
+    assert_eq!(invoke(&["-o", "api.html"]).status.code(), Some(3));
+    assert_eq!(
+        std::fs::read(root.join("api.html")).unwrap(),
+        html.as_bytes()
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn doc_rejects_broken_links_invalid_examples_and_source_before_publishing() {
+    let root = directory();
+    for (doc, expected) in [
+        ("/// [`hidden`]", "N8301"),
+        ("/// ```nova\n/// func broken(", "N8301"),
+        ("/// ```nova\n/// ```", "N8301"),
+        ("/// ```nova\n/// func broken(\n/// ```", "#example-L1"),
+        (
+            "/// ```nova\n/// func wrong() -> int { return false }\n/// ```",
+            "#example-L1",
+        ),
+        (
+            "/// ```nova\n/// use api::hidden\n/// func bad() { hidden() }\n/// ```",
+            "#example-L1",
+        ),
+        ("func broken() { unknown() }", "unknown"),
+    ] {
+        std::fs::write(
+            root.join("api.nova"),
+            format!("{doc}\npublic func good() {{}}\ninternal func hidden() {{}}"),
+        )
+        .unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_nova"))
+            .current_dir(&root)
+            .args([
+                "doc",
+                "api.nova",
+                "-o",
+                "bad.html",
+                "--diagnostic-format",
+                "json",
+            ])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1), "{doc}: {output:?}");
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(
+            stderr.starts_with('{') && stderr.contains(expected),
+            "{doc}: {stderr}"
+        );
+        assert!(output.stdout.is_empty() && !root.join("bad.html").exists());
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn doc_includes_local_modules_but_excludes_dependency_exports() {
+    let manifest = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/packages/arithmetic/nova.toml"
+    );
+    let output = run(&["doc", "--manifest-path", manifest, "--offline"]);
+    assert!(output.status.success(), "{output:?}");
+    let html = String::from_utf8(output.stdout).unwrap();
+    assert!(html.contains("lib::answer") && !html.contains("twenty") && !html.contains("twice"));
+
+    let root = directory();
+    std::fs::write(
+        root.join("api.nova"),
+        "use local::answer\npublic func read() -> int { return answer() }",
+    )
+    .unwrap();
+    std::fs::write(root.join("local.nova"), "/// ```nova\n/// use local::answer\n/// func demo() -> int { return answer() }\n/// ```\npublic func answer() -> int { return 42 }").unwrap();
+    let output = run(&["doc", root.join("api.nova").to_str().unwrap()]);
+    assert!(output.status.success(), "{output:?}");
+    let html = String::from_utf8(output.stdout).unwrap();
+    assert!(html.contains("api::read") && html.contains("local::answer"));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn run_arguments_have_a_delimiter_and_an_impure_shadowable_builtin() {
     let root = directory();
     let source = root.join("args.nova");
