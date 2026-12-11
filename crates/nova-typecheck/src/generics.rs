@@ -753,6 +753,8 @@ impl Checker<'_> {
     ) -> TypeId {
         let ty = match (kind, arguments) {
             (BuiltinType::Array, &[element]) => Type::Array(element),
+            (BuiltinType::Shared, &[element]) => Type::Shared(element),
+            (BuiltinType::Weak, &[element]) => Type::Weak(element),
             (BuiltinType::Span, &[element]) => Type::Span(element),
             (BuiltinType::ReadOnlySpan, &[element]) => Type::ReadOnlySpan(element),
             (BuiltinType::Option | BuiltinType::Result, arguments) => self.intern_sum(
@@ -782,7 +784,9 @@ impl Checker<'_> {
 
     fn builtin_components(&self, ty: Type, kind: BuiltinType) -> Option<Vec<Type>> {
         match (ty, kind) {
-            (Type::Array(element), BuiltinType::Array)
+            (Type::Shared(element), BuiltinType::Shared)
+            | (Type::Weak(element), BuiltinType::Weak)
+            | (Type::Array(element), BuiltinType::Array)
             | (Type::Span(element), BuiltinType::Span)
             | (Type::ReadOnlySpan(element), BuiltinType::ReadOnlySpan) => {
                 Some(vec![self.ty(element)])
@@ -854,9 +858,15 @@ impl Checker<'_> {
                     .collect::<Option<Vec<_>>>()?;
                 return Some(SpecializationType::Tuple(fields));
             }
-            Type::Array(id) | Type::Span(id) | Type::ReadOnlySpan(id) => {
+            Type::Array(id)
+            | Type::Shared(id)
+            | Type::Weak(id)
+            | Type::Span(id)
+            | Type::ReadOnlySpan(id) => {
                 let kind = match ty {
                     Type::Array(_) => BuiltinType::Array,
+                    Type::Shared(_) => BuiltinType::Shared,
+                    Type::Weak(_) => BuiltinType::Weak,
                     Type::Span(_) => BuiltinType::Span,
                     _ => BuiltinType::ReadOnlySpan,
                 };

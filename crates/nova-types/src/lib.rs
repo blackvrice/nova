@@ -40,10 +40,18 @@ pub enum Type {
     Tuple(StructId),
     Enum(EnumId),
     Array(TypeId),
+    Shared(TypeId),
+    Weak(TypeId),
     ReadOnlySpan(TypeId),
     Span(TypeId),
 }
 impl Type {
+    pub const fn shared_payload(self) -> Option<TypeId> {
+        match self {
+            Self::Shared(payload) | Self::Weak(payload) => Some(payload),
+            _ => None,
+        }
+    }
     pub const fn span_element(self) -> Option<TypeId> {
         match self {
             Self::ReadOnlySpan(element) | Self::Span(element) => Some(element),

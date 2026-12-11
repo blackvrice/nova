@@ -16,10 +16,13 @@ impl TypeInterner {
             sendable: true,
             shareable: true,
         };
-        let mut pending = vec![self.get(ty)?];
+        // A shared handle can be cloned from a read and its final owner may
+        // run the payload destructor on another thread. Apply both predicates
+        // below that handle, without affecting unrelated fields.
+        let mut pending = vec![(self.get(ty)?, false)];
         let mut visited = HashSet::new();
-        while let Some(ty) = pending.pop() {
-            if !visited.insert(ty) {
+        while let Some((ty, through_handle)) = pending.pop() {
+            if !visited.insert((ty, through_handle)) {
                 continue;
             }
             // Enum shapes already flatten every variant's fields, including Option and Result.
@@ -28,13 +31,18 @@ impl TypeInterner {
                 shape.layout.as_ref()?;
                 // A user destructor has no thread-affinity analysis. A read borrow cannot run it.
                 safety.sendable &= !shape.user_drop;
-                pending.extend(shape.fields.iter().map(|field| field.ty));
+                safety.shareable &= !through_handle || !shape.user_drop;
+                pending.extend(shape.fields.iter().map(|field| (field.ty, through_handle)));
                 continue;
             }
             match ty {
                 Type::Error => return None,
+                Type::Shared(payload) | Type::Weak(payload) => {
+                    pending.push((self.get(payload)?, true));
+                    continue;
+                }
                 Type::Array(element) | Type::ReadOnlySpan(element) | Type::Span(element) => {
-                    pending.push(self.get(element)?);
+                    pending.push((self.get(element)?, through_handle));
                 }
                 _ => {}
             }

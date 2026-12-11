@@ -33,7 +33,10 @@ pub type StructRegistry = BTreeMap<StructId, StructShape>;
 
 pub fn needs_drop(ty: Type, types: &StructRegistry) -> bool {
     let Some(root) = ty.aggregate() else {
-        return matches!(ty, Type::Array(_) | Type::String);
+        return matches!(
+            ty,
+            Type::Array(_) | Type::String | Type::Shared(_) | Type::Weak(_)
+        );
     };
     let mut pending = vec![root];
     let mut visited = std::collections::BTreeSet::new();
@@ -46,7 +49,10 @@ pub fn needs_drop(ty: Type, types: &StructRegistry) -> bool {
                 return true;
             }
             for field in &shape.fields {
-                if matches!(field.ty, Type::Array(_) | Type::String) {
+                if matches!(
+                    field.ty,
+                    Type::Array(_) | Type::String | Type::Shared(_) | Type::Weak(_)
+                ) {
                     return true;
                 }
                 pending.extend(field.ty.aggregate());
@@ -182,6 +188,8 @@ pub fn layout(fields: &[StructField], types: &StructRegistry) -> Result<StructLa
             Type::Float64 => (8, 8, 0, 0),
             // Both private x64 layouts contain three 8-byte fields.
             Type::Array(_) | Type::String => (24, 8, 0, 0),
+            // Both supported targets use one opaque 64-bit handle.
+            Type::Shared(_) | Type::Weak(_) => (8, 8, 0, 0),
             t if t.integer().is_some() => {
                 let n = t.integer().ok_or(index)?.bits() as usize / 8;
                 (n, n, 0, 0)
