@@ -1,4 +1,5 @@
 mod artifact;
+mod format;
 use nova_codegen::{
     CodegenBackend, CodegenError, CodegenOptions, CodegenUnit, OptimizationLevel, TargetSpec,
 };
@@ -15,7 +16,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 static DIRECTORY_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 const RUNTIME: &str = include_str!("../runtime/stage_a.rs");
 const DIAGNOSTIC_USAGE: &str = "[--diagnostic-format plain|json]";
-const COMMAND_USAGE: [(&str, &str); 11] = [
+const COMMAND_USAGE: [(&str, &str); 12] = [
+    ("fmt", "nova fmt <file.nova>... [--check]\n       nova fmt - [--check]"),
     ("clean", "nova clean --manifest-path <nova.toml> [--dry-run]"),
     ("lock", "nova lock --manifest-path <nova.toml> [--locked] [--offline]"),
     ("check", "nova check <file.nova>"),
@@ -33,7 +35,7 @@ const COMMAND_USAGE: [(&str, &str); 11] = [
 ];
 
 fn command_usage(command: &str, usage: &str) -> String {
-    if matches!(command, "lock" | "clean") {
+    if matches!(command, "lock" | "clean" | "fmt") {
         usage.to_owned()
     } else if matches!(command, "tokens" | "ast") {
         format!("{usage} {DIAGNOSTIC_USAGE}")
@@ -92,6 +94,9 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
     if args.len() == 2 && args[1] == "--help" {
         println!("{usage}");
         return Ok(0);
+    }
+    if command == "fmt" {
+        return format::execute(&args[1..], &usage);
     }
     let usage_error = |message: String| (2, format!("{message}\nusage: {usage}"));
     let input = args

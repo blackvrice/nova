@@ -14,6 +14,7 @@ dependencies = [
 name = "nova-cli"
 version = "0.1.0"
 dependencies = [
+ "nova-ast",
  "nova-codegen",
  "nova-codegen-llvm",
  "nova-diagnostics",
@@ -24,6 +25,7 @@ dependencies = [
  "nova-parser",
  "nova-resolve",
  "nova-source",
+ "nova-syntax",
  "nova-typecheck",
 ]
 
