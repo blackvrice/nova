@@ -187,7 +187,6 @@ pub(super) fn lift_static_lambdas(
             calls.into_iter().map(|id| (id, heads[&id])).collect()
         } else if let Some(&function) = factories.get(&literal) {
             if !matches!(annotations.get(&literal), Some(Ok(())))
-                || environment.len() > 1
                 || environment.iter().any(|c| c.mode != PassingMode::Take)
             {
                 continue;

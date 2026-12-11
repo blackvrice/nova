@@ -48,6 +48,30 @@ func returnedCaptures() {
     print("returned{result.id}")
 }
 
+func makePairReader() -> func(int) -> int {
+    let left = Resource(15)
+    let right = Resource(16)
+    return lambda [take left, take right](n) => left.id + right.id + n
+}
+
+func makeChoice(n: int) -> func(bool) -> Resource {
+    let left = Resource(n)
+    let right = Resource(n + 1)
+    return lambda [take left, take right](first) => {
+        if first { return take left }
+        return take right
+    }
+}
+
+func bundledCaptures() {
+    let sum = makePairReader()
+    print("pair{sum(1)}{sum(2)}")
+    let choose = makeChoice(17)
+    let unused = makeChoice(19)
+    let chosen = choose(false)
+    print("chosen{chosen.id}")
+}
+
 func main() {
     let add = lambda (x: int, y: int) => x + y
     let first = add(2, 3)
@@ -105,4 +129,5 @@ func main() {
     apply(change total, combine(3, 7))
     print("typed{total}")
     returnedCaptures()
+    bundledCaptures()
 }

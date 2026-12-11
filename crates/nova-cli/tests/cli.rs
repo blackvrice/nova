@@ -2051,7 +2051,7 @@ fn lambda_calls_infer_returns_and_preserve_call_rules() {
     ));
     assert!(result.status.success(), "{result:?}");
     let dump = String::from_utf8(result.stdout).unwrap();
-    assert_eq!(dump.matches("name: \"$lambda").count(), 20);
+    assert_eq!(dump.matches("name: \"$lambda").count(), 22);
     std::fs::write(root.join("lib.nova"), "func twice(x:int)->int{return x*2}public func make(x:int)->int{let g=lambda(n:int)=>twice(n);return g(x)}").unwrap();
     for source in [
         "use lib::make;func main(){let n=make(2)}",
@@ -2134,6 +2134,9 @@ fn lambda_returned_environments_preserve_ownership_and_module_identity() {
     for source in [
         "use library::make;func main(){let items=[9];let g=make(take items);let n=g(0)}",
         "func make()->func(int)->int{return lambda(x)=>x+1}func f(){let g=make();let n=g(4)}",
+        "func make()->func()->int{let a=[2];let b=[3];return lambda[take a,take b]()=>a[0]+b[0]}func f(){let g=make();let z=g()+g()}",
+        "func make()->func()->Array<int>{let a=[2];let b=[3];return lambda[take a,take b]()=>take b}func f(){let g=make();let z=g()}",
+        "func make()->func(bool)->Array<int>{let a=[2];let b=[3];return lambda[take a,take b](first)=>{if first{return take a}return take b}}func f(){let g=make();let z=g(false)}",
         "func make(take xs:Array<int>)->func()->int{return lambda[take xs]()=>xs[0]}func f(){let x=[1];let g=make(take x);let n=g()+g()}",
         "func make()->func()->int{let x=[1];return lambda[take x]()=>x[0]}func main(){let g=make();let n=g()}",
         "func make(take xs:Array<int>)->func()->Array<int>{return lambda[take xs]()=>take xs}func f(){let x=[1];let g=make(take x);let n=g()}",
@@ -2144,6 +2147,8 @@ fn lambda_returned_environments_preserve_ownership_and_module_identity() {
     }
     for (source, code) in [
         ("func make(take xs:Array<int>)->func()->Array<int>{return lambda[take xs]()=>take xs}func f(){let x=[1];let g=make(take x);let n=g();let z=g()}", "N4101"),
+        ("func make()->func()->Array<int>{let a=[2];let b=[3];return lambda[take a,take b]()=>take b}func f(){let g=make();let z=g();let y=g()}", "N4101"),
+        ("func make()->func()->int{let a=[2];let b=[3];return lambda[take a,b]()=>a[0]+b[0]}func f(){let g=make();let z=g()+g()}", "N4202"),
         ("func make()->func()->int{let x=[1];return lambda()=>x[0]}", "N4202"),
         ("func make(x:Array<int>)->func()->int{return lambda[take x]()=>x[0]}", "N4201"),
         ("func make()->func(int)->int{return lambda()=>3}", "N2101"),

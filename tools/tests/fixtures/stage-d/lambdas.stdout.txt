@@ -21,4 +21,12 @@ drop13
 drop14
 drop12
 drop11
+pair3233
+drop17
+chosen18
+drop18
+drop20
+drop19
+drop16
+drop15
 drop4
