@@ -476,7 +476,17 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
     let executable = build.compile(&unit, &target_name)?;
     if command == "build" {
         let final_path = if let Some(output) = output {
-            publish(&output, |file| file.write_all(&fs::read(&executable)?))?;
+            publish(&output, |file| {
+                std::io::copy(&mut fs::File::open(&executable)?, file)?;
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    let mode = file.metadata()?.permissions().mode();
+                    // Add execute permission only for readers allowed by the umask.
+                    file.set_permissions(fs::Permissions::from_mode(mode | ((mode & 0o444) >> 2)))?;
+                }
+                Ok(())
+            })?;
             output
         } else {
             executable
@@ -535,19 +545,30 @@ impl NativeBuild<'_> {
             no_cache,
             verbose,
         } = self;
-        let target = if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
+        let target = if cfg!(all(
+            target_os = "windows",
+            target_env = "msvc",
+            target_arch = "x86_64"
+        )) {
             TargetSpec::WindowsX64Msvc
+        } else if cfg!(all(
+            target_os = "linux",
+            target_env = "gnu",
+            target_arch = "x86_64"
+        )) {
+            TargetSpec::LinuxX64Gnu
         } else {
             return Err((
                 3,
-                "Native run/link is currently verified only for Windows x64 MSVC".into(),
+                "Native run/link requires Windows x64 MSVC or Linux x64 GNU".into(),
             ));
         };
+        let linux = target == TargetSpec::LinuxX64Gnu;
         // Entry validation happens before creating any output or invoking tools.
         let ir = emit_ir(unit, target, true).map_err(backend_error)?;
         let package_manifest = package_graph.map(|g| &g.packages[&g.root]);
         let directory = work_directory(package_manifest)?;
-        let object = directory.join("module.obj");
+        let object = directory.join(if linux { "module.o" } else { "module.obj" });
         let backend = LlvmBackend {
             clang: ClangTool::new(
                 std::env::var_os("NOVA_CLANG").unwrap_or_else(|| OsString::from("clang")),
@@ -576,7 +597,11 @@ impl NativeBuild<'_> {
         fs::write(directory.join("module.ll"), ir.text).map_err(|e| (3, e.to_string()))?;
         let runtime = directory.join("runtime.rs");
         fs::write(&runtime, RUNTIME).map_err(|e| (3, e.to_string()))?;
-        let executable = directory.join("nova-program.exe");
+        let executable = directory.join(if linux {
+            "nova-program"
+        } else {
+            "nova-program.exe"
+        });
         let rustc = std::env::var_os("NOVA_RUSTC").unwrap_or_else(|| OsString::from("rustc"));
         let object = fs::canonicalize(&object).map_err(|e| (3, e.to_string()))?;
         let libraries = unit
@@ -584,10 +609,13 @@ impl NativeBuild<'_> {
             .foreign_functions()
             .map(|function| function.library.as_str())
             .collect::<std::collections::BTreeSet<_>>();
-        let status = Command::new(rustc)
+        let mut linker = Command::new(rustc);
+        if !linux {
+            linker.args(libraries.iter().map(|name| format!("-l{name}")));
+        }
+        linker
             .arg(&runtime)
             .args(runtime_debug.then_some("-Cdebuginfo=1"))
-            .args(libraries.into_iter().map(|name| format!("-l{name}")))
             .args([
                 "--edition=2021",
                 "--crate-name=nova_stage_a_runtime",
@@ -597,8 +625,16 @@ impl NativeBuild<'_> {
                 "-Copt-level=0",
                 "-C",
             ])
-            .arg(format!("link-arg={}", object.display()))
-            .args(["-C", "link-arg=/Brepro"])
+            .arg(format!("link-arg={}", object.display()));
+        if linux {
+            // GNU --as-needed considers libraries in argument order.
+            for library in libraries {
+                linker.arg(format!("-Clink-arg=-l{library}"));
+            }
+        } else {
+            linker.args(["-C", "link-arg=/Brepro"]);
+        }
+        let status = linker
             .arg(format!(
                 "--remap-path-prefix={}=/nova-stage-a",
                 directory.display()

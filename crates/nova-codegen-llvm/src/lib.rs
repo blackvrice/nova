@@ -90,7 +90,7 @@ impl CodegenBackend for LlvmBackend {
                 }
             })?;
         drop(claim);
-        let args = vec![
+        let mut args = vec![
             OsString::from("-target"),
             OsString::from(target.triple()),
             OsString::from("-x"),
@@ -106,6 +106,9 @@ impl CodegenBackend for LlvmBackend {
             OsString::from("-Xclang"),
             OsString::from("-llvm-verify-each"),
         ];
+        if *target == TargetSpec::LinuxX64Gnu {
+            args.push(OsString::from("-fPIC"));
+        }
         let result = self.clang.run_with_input(args, ir.text.as_bytes());
         if let Err(error) = result {
             let _ = fs::remove_file(&options.object_path);

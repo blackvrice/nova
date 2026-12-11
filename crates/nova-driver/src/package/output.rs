@@ -7,13 +7,9 @@ use std::io::{self, Read, Write as _};
 use std::path::{Path, PathBuf};
 
 const RECEIPT: &str = ".nova-build-v1";
-const REQUIRED: &[&str] = &[
-    "module.ll",
-    "module.obj",
-    "module.metadata.json",
-    "runtime.rs",
-    "nova-program.exe",
-];
+const COMMON: &[&str] = &["module.ll", "module.metadata.json", "runtime.rs"];
+const WINDOWS: &[&str] = &["module.obj", "nova-program.exe"];
+const LINUX: &[&str] = &["module.o", "nova-program"];
 const OPTIONAL: &[&str] = &[
     "nova-program.pdb",
     "nova-program.exe.lib",
@@ -106,16 +102,27 @@ impl Manifest {
             let name = name.to_str().ok_or_else(invalid)?;
             if name == RECEIPT {
                 marked = true;
-            } else if REQUIRED.contains(&name) || OPTIONAL.contains(&name) {
+            } else if files.len() < COMMON.len() + WINDOWS.len() + OPTIONAL.len() {
                 files.push(name.to_owned());
             } else {
                 return Err(invalid());
             }
         }
+        let (required, optional) = if files.iter().any(|name| name == "module.o") {
+            (LINUX, &[][..])
+        } else {
+            (WINDOWS, OPTIONAL)
+        };
         if marked != sealed
-            || !REQUIRED
+            || !COMMON
                 .iter()
+                .chain(required)
                 .all(|name| files.iter().any(|file| file == name))
+            || files.iter().any(|file| {
+                !COMMON.contains(&file.as_str())
+                    && !required.contains(&file.as_str())
+                    && !optional.contains(&file.as_str())
+            })
         {
             return Err(invalid());
         }

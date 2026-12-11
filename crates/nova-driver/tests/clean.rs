@@ -53,6 +53,36 @@ fn preserved(path: &Path, bytes: &str) {
 }
 
 #[test]
+fn clean_recognizes_linux_outputs_and_rejects_mixed_target_directories() {
+    let package = package();
+    let linux = package.build_root().unwrap().join("1-456-0");
+    fs::create_dir(&linux).unwrap();
+    for name in [
+        "module.ll",
+        "module.metadata.json",
+        "runtime.rs",
+        "module.o",
+        "nova-program",
+    ] {
+        fs::write(linux.join(name), name).unwrap();
+    }
+    for name in ["module.obj", "nova-program.exe", "nova-program.pdb"] {
+        let unexpected = linux.join(name);
+        fs::write(&unexpected, name).unwrap();
+        assert!(package.finish_build(&linux).is_err());
+        fs::remove_file(unexpected).unwrap();
+    }
+    package.finish_build(&linux).unwrap();
+    let windows = build(&package, "2-456-0");
+    fs::write(windows.join("module.o"), "do not clean").unwrap();
+    assert_eq!(package.clean(true).unwrap(), (1, 1));
+    assert!(linux.exists());
+    assert_eq!(package.clean(false).unwrap(), (1, 1));
+    assert!(!linux.exists());
+    preserved(&windows.join("module.o"), "do not clean");
+}
+
+#[test]
 fn clean_skips_unrecorded_modified_and_extra_files_and_has_no_effect_on_inputs() {
     let package = package();
     assert_eq!(package.clean(false).unwrap(), (0, 0));

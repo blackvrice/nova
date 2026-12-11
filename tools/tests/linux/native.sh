@@ -1,0 +1,41 @@
+#!/bin/sh
+# Run inside a fresh source tree with the network disabled.
+set -eu
+rustc --version
+"$NOVA_CLANG" --version
+cargo build --locked --offline -p nova-cli
+nova="$PWD/target/debug/nova"
+mkdir -p "target/linux smoke/cache"
+export NOVA_OBJECT_CACHE="$PWD/target/linux smoke/cache"
+cd "target/linux smoke"
+cp -R ../../examples/packages .
+"$nova" lock --manifest-path packages/app/nova.toml --offline
+"$nova" doc ../../examples/api.nova -o api.html
+grep -F 'Counter::add' api.html >/dev/null
+"$nova" test --manifest-path packages/verify/nova.toml --jobs 2 --offline
+"$nova" run ../../examples/arguments.nova -- 'a b' '한글' --flag >args.actual
+printf '3\na b\n한글\n--flag\n' >args.expected
+cmp args.expected args.actual
+sed 's/library "ucrt"/library "m"/' ../../tools/tests/fixtures/stage-e/foreign-math.nova >math.nova
+cp ../../tools/tests/fixtures/stage-e/foreign-math.stdout.txt math.stdout.txt
+for profile in debug release; do
+    "$nova" build ../../examples/hello.nova -o "안녕 $profile" --profile "$profile"
+    test -x "안녕 $profile"
+    test "$(./"안녕 $profile")" = 'Hello, Nova'
+    "$nova" test math.nova ../../tools/tests/fixtures/stage-d/*.nova --profile "$profile" --jobs 2
+    for state in miss hit; do
+        "$nova" run --manifest-path packages/app/nova.toml --locked --offline --profile "$profile" -v >actual 2>cache.log
+        grep -Fx "object cache: $state" cache.log
+        test "$(cat actual)" = result42
+    done
+done
+for dir in packages/app/target/nova-build-v1/*; do
+    test -x "$dir/nova-program"
+    readelf -h "$dir/module.o" | grep -F ELF64
+    grep -F 'x86_64-unknown-linux-gnu' "$dir/module.metadata.json" >/dev/null
+done
+"$nova" clean --manifest-path packages/app/nova.toml --dry-run
+"$nova" clean --manifest-path packages/app/nova.toml
+test -z "$(find packages/app/target/nova-build-v1 -mindepth 1 -print -quit)"
+test -s packages/app/nova.lock
+printf '%s\n' 'Linux x86_64 GNU native checks passed'

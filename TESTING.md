@@ -2,6 +2,31 @@
 
 Windows 테스트 명령은 저장소 루트의 PowerShell에서 실행한다. Rust/MSVC와 Native용 LLVM 21.1.8이 필요하다.
 
+## Linux x64 네이티브 검증
+
+Linux x86_64 GNU 환경에서 Rust, 시스템 링커와 Clang 21.1.8로 빌드한다. `NOVA_CLANG`은 실행 파일 경로나 명령 이름이다.
+`build`, `run`과 `test`는 호스트에 맞는 대상을 선택한다. Linux에서는 ELF 오브젝트 `module.o`와 `nova-program`을 만든다.
+`build -o`는 새 파일에 복사하고 읽기 권한이 있는 사용자에게 실행 권한을 추가한다.
+`emit-ir`의 기본 대상은 기존 Windows x64 MSVC다. Linux용 IR만 필요할 때는 `--target x86_64-unknown-linux-gnu`를 지정한다.
+
+```sh
+export NOVA_CLANG=clang-21
+cargo build --locked --offline -p nova-cli
+target/debug/nova run examples/hello.nova
+target/debug/nova test --manifest-path examples/packages/verify/nova.toml --offline --jobs 2
+```
+
+Docker가 있는 x86_64 호스트에서는 저장소 루트에서 다음 명령으로 현재 커밋을 검증할 수 있다.
+첫 명령은 Ubuntu 26.04 환경에 도구를 설치한다. 두 번째 명령은 네트워크를 끄고 소스 사본을 빌드한다.
+[검증 스크립트](tools/tests/linux/native.sh)는 두 프로필에서 Stage D와 C 수학 함수 호출을 비교하며,
+유니코드 경로와 인수, 잠긴 패키지, 캐시 재사용, 빌드 정리도 검사한다.
+
+```sh
+docker build --tag nova-verify:llvm-21.1.8 tools/tests/linux
+git archive HEAD Cargo.toml Cargo.lock crates vendor examples tools/tests/fixtures tools/tests/linux |
+  docker run --rm -i --network none nova-verify:llvm-21.1.8 sh -ec 'tar -xf - && sh tools/tests/linux/native.sh'
+```
+
 ## 테스트 실행
 
 ```powershell
@@ -19,7 +44,7 @@ nova test --manifest-path examples/packages/verify/nova.toml --package-target ar
 `name.exit.txt`에는 0~255의 종료 코드를 적는다. 기본값은 0이다.
 잘못된 기대 파일은 종료 코드 2로 거부한다. 소스 오류나 테스트 실패는 1, 도구·링크 실패는 3이다.
 
-실행은 Windows x64 MSVC와 LLVM 21.1.8이 필요하다. 모든 프로그램을 빌드한 뒤 각 빌드 디렉터리에서 별도 프로세스를 시작한다.
+Windows x64 MSVC 또는 Linux x64 GNU에서 LLVM 21.1.8을 사용한다. 모든 프로그램을 빌드한 뒤 각 빌드 디렉터리에서 별도 프로세스를 시작한다.
 테스트에는 표준 입력을 연결하지 않는다. 각 출력 스트림과 기대 파일은 최대 8 MiB다.
 기본 실행 제한은 대상마다 30초이며 빌드 시간은 포함하지 않는다. `--jobs`로 동시에 실행할 수를 1~64 사이에서 정한다.
 기본값은 1이다. 시간 초과 시 직접 실행한 프로그램을 종료하고, 나머지 결과도 입력 순서로 보고한다.

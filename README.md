@@ -82,7 +82,7 @@ Copy 원소 배열의 `a.asReadOnlySpan()`은 읽기 전용 지역 뷰를 만듭
 - `nova-codegen`: immutable verified CodegenUnit, Backend trait/Target/Options/Artifact/error 경계.
 - `nova-codegen-llvm`: LLVM 21.1.8 textual IR, checked arithmetic/CFG, verify와 COFF/ELF Object 생성, struct snapshot 인수/out 반환 private ABI.
 - `nova-driver`: root-relative 파일 discovery, exact spelling·canonical root·physical identity, 1,024-module 제한과 결정적 FileId.
-- `nova-cli`: `.nova` 파일과 의존 모듈의 검사, LLVM IR 출력, Windows x64 MSVC 빌드·실행.
+- `nova-cli`: 소스·패키지 검사, 포맷, API 문서, LLVM IR 출력, Windows x64 MSVC와 Linux x64 GNU 빌드·실행·테스트.
 
 의존 방향은 `nova-diagnostics → nova-source → nova-core-ids`입니다.
 Lexer의 의존 방향은 `nova-lexer → nova-syntax/nova-source/nova-diagnostics`입니다.
@@ -181,7 +181,7 @@ NOVA-002와 사용자 Stage 순서에 따라 언어 수준 Stage C 작업으로 
 14. [P12 Copy struct 최소 계약](docs/development-v0.1/STRUCT_STAGE_B_PROPOSAL.md)·[전용 EBNF](docs/development-v0.1/GRAMMAR_STAGE_B_STRUCT.ebnf)·[수용 fixture](docs/development-v0.1/struct-proposal-fixtures/README.md) 구현 완료: [검증 기록](docs/development-v0.1/STRUCT_IMPLEMENTATION.md), [예제](examples/structs.nova).
 15. [P13 Copy Tuple 최소 계약](docs/development-v0.1/TUPLE_STAGE_B_PROPOSAL.md)·[전용 EBNF](docs/development-v0.1/GRAMMAR_STAGE_B_TUPLE.ebnf) 구현 완료: [검증 기록](docs/development-v0.1/TUPLE_IMPLEMENTATION.md), [예제](examples/tuples.nova).
 16. [P14 Copy Enum·statement match 계약](docs/development-v0.1/ENUM_STAGE_B_PROPOSAL.md)·[전용 EBNF](docs/development-v0.1/GRAMMAR_STAGE_B_ENUM.ebnf) 구현 완료: [검증 기록](docs/development-v0.1/ENUM_IMPLEMENTATION.md), [예제](examples/enums.nova).
-17. 후속 Move field·init/Drop·Array·float remainder/math API·Package·Linux Native host 검증.
+17. 후속 float remainder/math API, 패키지 증분 검사 및 릴리스 검증.
 
 제공된 NOVA-014는 일반 요구사항을 담고 있지만 실제 EBNF Production은 없습니다.
 Stage A는 별도로 사용자 승인된 `GRAMMAR_STAGE_A.ebnf`를 따릅니다.
@@ -197,7 +197,7 @@ P13 Tuple/type/numeric field 확장은 `GRAMMAR_STAGE_B_TUPLE.ebnf`를 따릅니
 P14 Enum/match 확장은 `GRAMMAR_STAGE_B_ENUM.ebnf`를 따릅니다.
 전체 `GRAMMAR.ebnf`의 미래 Stage 구문은 여전히 Draft입니다.
 
-현재 Windows x64 Stage A/P04~P14 CLI/LLVM/Runtime을 제공합니다. LLVM 21.1.8과 Rust/MSVC가 필요합니다.
+네이티브 빌드는 Windows x64 MSVC와 Linux x64 GNU에서 호스트용 실행 파일을 만듭니다. Clang 21.1.8, Rust와 호스트 링커가 필요합니다. [Linux 검증](TESTING.md#linux-x64-네이티브-검증)과 [테스트 실행](TESTING.md#테스트-실행)을 참조하세요.
 기본 Cargo tests에는 실제 LLVM/Native tests가 ignored이며 별도 명령으로 실행합니다. 기반 테스트는 Rust
 기반 계층의 UTF-8, 범위 오류, EOF, 혼합 줄바꿈, 대형 파일, 진단 Snapshot,
 JSON escaping 및 Suggestion 위치 검증을 다룹니다.
