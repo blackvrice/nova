@@ -26,6 +26,7 @@ pub(super) struct Generics {
     pub(super) constraints: BTreeMap<HirId, HirId>,
     pub(super) instances: BTreeMap<(HirId, Vec<SpecializationType>), HirId>,
     struct_arguments: BTreeMap<HirId, Vec<HirId>>,
+    deferred_implementations: BTreeMap<HirId, Vec<HirId>>,
     targets: BTreeMap<HirId, HirId>,
     sources: BTreeMap<HirId, HirId>,
     instance_ranges: BTreeMap<HirId, (HirId, HirId)>,
@@ -153,6 +154,78 @@ impl Module {
             .struct_arguments
             .get(&instance)
             .map(Vec::as_slice)
+    }
+
+    pub fn deferred_implementation(&self, instance: HirId) -> Option<&[HirId]> {
+        self.generics
+            .deferred_implementations
+            .get(&instance)
+            .map(Vec::as_slice)
+    }
+
+    /// A conditional conformance starts unavailable. Only proofs from already available
+    /// implementations can activate it, so a dependency cycle cannot prove itself.
+    pub fn defer_implementations(&mut self, first: HirId, methods: &BTreeSet<HirId>) {
+        let instances = self
+            .generics
+            .struct_arguments
+            .range(first..)
+            .map(|(&id, _)| id)
+            .collect::<Vec<_>>();
+        for instance in instances {
+            let template = self
+                .specialization_template(instance)
+                .expect("struct specialization");
+            if self.generic_where(template).is_none()
+                || self.deferred_implementation(instance).is_some()
+            {
+                continue;
+            }
+            let (gated, available): (Vec<_>, Vec<_>) = self.nodes[instance.0]
+                .children
+                .iter()
+                .copied()
+                .partition(|&member| {
+                    matches!(self.nodes[member.0].kind, HirKind::Implements { .. })
+                        || self.method_owner(member) == Some(instance)
+                            && self
+                                .specialization_source(member)
+                                .is_some_and(|original| methods.contains(&original))
+                });
+            self.nodes[instance.0].children = available;
+            self.set_deferred_nodes(&gated, true);
+            self.generics
+                .deferred_implementations
+                .insert(instance, gated);
+        }
+    }
+
+    pub fn activate_implementation(&mut self, instance: HirId) -> Result<(), LoweringError> {
+        let gated = self
+            .generics
+            .deferred_implementations
+            .remove(&instance)
+            .ok_or(LoweringError::MalformedAst)?;
+        self.set_deferred_nodes(&gated, false);
+        let mut members = std::mem::take(&mut self.nodes[instance.0].children);
+        members.extend(gated);
+        members.sort_by_key(|id| self.nodes[id.0].span.start());
+        self.nodes[instance.0].children = members;
+        Ok(())
+    }
+
+    fn set_deferred_nodes(&mut self, members: &[HirId], deferred: bool) {
+        let mut pending = members.to_vec();
+        while let Some(id) = pending.pop() {
+            let changed = if deferred {
+                self.generics.template_nodes.insert(id)
+            } else {
+                self.generics.template_nodes.remove(&id)
+            };
+            if changed {
+                pending.extend(self.nodes[id.0].children.iter().copied());
+            }
+        }
     }
 
     pub fn specialization_instance(

@@ -420,18 +420,34 @@ impl Checker<'_> {
                 template,
                 (0..variables.len()).map(Pattern::Variable).collect(),
             ));
-            self.check_implementation(def.0, &contract, node.span, |checker, required, actual| {
-                let mut budget = MAX_TYPE_ARGUMENT_NODES;
-                let Some(required) = required.substitute(Some(&args), 0, &mut budget) else {
-                    return false;
-                };
-                let provided = checker.generic_pattern(actual, variables);
-                let mut left_budget = MAX_TYPE_ARGUMENT_NODES;
-                let mut right_budget = MAX_TYPE_ARGUMENT_NODES;
-                let expected = checker.bound_argument(required, &mut left_budget, 0);
-                expected.is_some()
-                    && expected == checker.bound_argument(provided, &mut right_budget, 0)
-            });
+            let witness = self.check_implementation(
+                def.0,
+                &contract,
+                node.span,
+                |checker, required, actual| {
+                    let mut budget = MAX_TYPE_ARGUMENT_NODES;
+                    let Some(required) = required.substitute(Some(&args), 0, &mut budget) else {
+                        return false;
+                    };
+                    let provided = checker.generic_pattern(actual, variables);
+                    let mut left_budget = MAX_TYPE_ARGUMENT_NODES;
+                    let mut right_budget = MAX_TYPE_ARGUMENT_NODES;
+                    let expected = checker.bound_argument(required, &mut left_budget, 0);
+                    expected.is_some()
+                        && expected == checker.bound_argument(provided, &mut right_budget, 0)
+                },
+            );
+            if self.module.generic_where(template).is_some() {
+                if let Some(witness) = witness {
+                    for method in witness.values() {
+                        if let DefinitionKind::Function(member) =
+                            self.resolved.definitions[method.0].kind
+                        {
+                            self.result.conditional_methods.insert(member);
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -656,7 +672,12 @@ impl Checker<'_> {
             let ty = self.ty(variables[bound.index].expect("inferred type argument"));
             let name = &self.resolved.definitions[bound.interface.0].name;
             let actual = match ty {
-                Type::Struct(id) => self.result.structs[&id].name.clone(),
+                Type::Struct(id) => {
+                    let name = &self.result.structs[&id].name;
+                    name.split_once("$mono")
+                        .map_or(name.as_str(), |(original, _)| original)
+                        .to_owned()
+                }
                 Type::Enum(id) => self.result.enums[&id].name.clone(),
                 _ => format!("{ty:?}"),
             };
@@ -681,6 +702,17 @@ impl Checker<'_> {
             };
             let arguments = self.module.specialization_arguments(instance).unwrap();
             let signature = self.generic_signatures[&template].clone();
+            if self.module.deferred_implementation(instance).is_some() {
+                if signature.valid
+                    && signature
+                        .bounds
+                        .iter()
+                        .all(|bound| self.interface_witness(bound, arguments).is_some())
+                {
+                    self.result.implementation_activations.push(instance);
+                }
+                continue;
+            }
             for bound in &signature.bounds {
                 if self.interface_witness(bound, arguments).is_none() {
                     self.report(
@@ -705,24 +737,29 @@ impl Checker<'_> {
             let Some(signature) = self.generic_signatures.get(&template).cloned() else {
                 continue;
             };
-            let mut pending = vec![template];
-            while let Some(id) = pending.pop() {
+            let mut pending = vec![(template, true)];
+            while let Some((id, mut guarded)) = pending.pop() {
                 let node = &self.module.nodes()[id.0];
+                if id != template && matches!(node.kind, HirKind::Function { .. }) {
+                    guarded = self.result.conditional_methods.contains(&id);
+                }
                 if let HirKind::Projection { name, name_span } = node.kind {
                     if let Some(index) =
                         self.generic_receiver_index(node.children[0], template, variables)
                     {
-                        if !signature.bounds.iter().any(|bound| {
-                            bound.index == index
-                                && self.interfaces[&bound.interface.0]
-                                    .methods
-                                    .contains_key(&name)
-                        }) {
+                        if !guarded
+                            || !signature.bounds.iter().any(|bound| {
+                                bound.index == index
+                                    && self.interfaces[&bound.interface.0]
+                                        .methods
+                                        .contains_key(&name)
+                            })
+                        {
                             self.report(2101, name_span, "the type parameter needs an interface constraint declaring this method", Some(variables[index].1));
                         }
                     }
                 }
-                pending.extend(node.children.iter().rev().copied());
+                pending.extend(node.children.iter().rev().map(|&child| (child, guarded)));
             }
         }
     }

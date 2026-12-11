@@ -1925,6 +1925,53 @@ fn generic_structs_infer_nominal_arguments_and_check_unused_declarations() {
 }
 
 #[test]
+fn conditional_implementations_require_a_proven_inner_witness() {
+    let root = directory();
+    let main = root.join("main.nova");
+    let invoke = |source: &str| {
+        std::fs::write(&main, source).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("mir")
+            .arg(&main)
+            .arg("--source-root")
+            .arg(&root)
+            .args(["--diagnostic-format", "json"])
+            .output()
+            .unwrap()
+    };
+    let library = "public interface Read{func read(self)->int}
+        public struct Leaf implements Read{func read(self)->int{return 9}}
+        public struct Wrap<T> implements Read where T implements Read {
+            let item:T
+            func read(self)->int{return self.item.read()}
+            func ready(self)->bool{return true}
+        }";
+    std::fs::write(root.join("library.nova"), library).unwrap();
+    let result = invoke("use library::Wrap as W;use library::Leaf;func main(){let a=W(Leaf());let b=W(3);let x=a.read();let y=b.ready()}");
+    assert!(result.status.success(), "{result:?}");
+    let dump = String::from_utf8(result.stdout).unwrap();
+    assert_eq!(dump.matches("name: \"read\"").count(), 2);
+    assert_eq!(dump.matches("name: \"ready\"").count(), 2);
+    let result = invoke("interface M<T>{}interface N{}struct S implements M<int>{}struct X<T> implements N where T implements M<int>{let v:T}func f<A>(a:A) where A implements N {}func main(){f(X(S()))}");
+    assert!(result.status.success(), "{result:?}");
+    for (source, diagnostic) in [
+        ("use library::Wrap;func main(){let n=Wrap(9).read()}", "method requires the conditional interface bounds"),
+        ("use library::Wrap;use library::Read;func f<T>(x:T) where T implements Read {}func main(){f(Wrap(Wrap(9)))}", "does not implement Read"),
+        ("interface M<T>{}interface N{}struct S implements M<bool>{}struct X<T> implements N where T implements M<int>{let v:T}func f<A>(a:A) where A implements N {}func main(){f(X(S()))}", "does not implement N"),
+        ("interface A{}interface B{}interface C{}struct S implements A{}struct W<T> implements C where T implements A+B{let v:T}func f<X>(x:X) where X implements C {}func main(){f(W(S()))}", "W does not implement C"),
+        ("interface I{}struct W<T> implements I where T implements I{let item:T}type Loop=W<Loop>", "cyclic type alias"),
+        ("interface I{}struct Bad<T> implements I where U implements I {}", "where must constrain a declared type parameter"),
+        ("interface I{}struct Bad<T> where T implements I {}", "a struct where clause requires generic parameters and implements"),
+        ("interface I{}struct Bad implements I where T implements I {}", "a struct where clause requires generic parameters and implements"),
+        ("interface I{func f(self)}struct Bad<T> implements I where T implements I{let t:T;func f(self){}func other(self){self.t.f()}}", "the type parameter needs an interface constraint"),
+    ] {
+        let result = invoke(source);
+        assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
+        assert!(String::from_utf8_lossy(&result.stderr).contains(diagnostic), "{source}: {result:?}");
+    }
+}
+
+#[test]
 fn generic_aliases_expand_in_declaration_scope_and_preserve_constraints() {
     let root = directory();
     let main = root.join("main.nova");

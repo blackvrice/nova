@@ -615,7 +615,24 @@ impl Checker<'_> {
             .iter()
             .position(|f| f.name == spelling)
         else {
-            self.report(2001, span, "undefined struct field", None);
+            let unavailable = self.resolved.definitions.get(sid.0).and_then(|def| {
+                let DefinitionKind::Struct(instance) = def.kind else { return None };
+                let hidden = self.module.deferred_implementation(instance)?;
+                if !hidden.iter().any(|id| matches!(self.module.nodes()[id.0].kind, HirKind::Function { name: method, .. } if method == name)) {
+                    return None;
+                }
+                self.module.generic_where(self.module.specialization_template(instance)?)
+            });
+            if let Some(clause) = unavailable {
+                self.report(
+                    2101,
+                    span,
+                    "method requires the conditional interface bounds",
+                    Some(self.module.nodes()[clause.0].span),
+                );
+            } else {
+                self.report(2001, span, "undefined struct field", None);
+            }
             self.set(id, Type::Error);
             return;
         };

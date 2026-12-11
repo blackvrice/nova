@@ -36,6 +36,7 @@ Array/Option/Result의 source 선언은 B, 소유권·Generic 완성에는 C/D �
 - assignment 왼쪽 expression은 의미 단계에서 mutable Place인지 검사한다.
 - binding은 var만 initializer 생략을 허용하는 D10안; let/const 미초기화는 거부한다.
 - receiver는 member에서만 첫 parameter로 허용하고 중복 self는 거부한다.
+- 제네릭 구조체의 `implements` 뒤에 있는 `where`는 해당 절에 나열한 인터페이스와 그 요구 메서드에 적용한다. 구조체 인스턴스 생성과 나머지 메서드는 독립적으로 검사한다.
 - pattern IDENT와 qualified variant는 resolution으로 구분한다. 1-segment variant name은
   선언 context에서 variant로 판정하며 모호하면 qualifier를 요구한다.
 - comparison/range는 한 production에 한 operator만 허용한다.

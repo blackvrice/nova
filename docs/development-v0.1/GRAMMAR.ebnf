@@ -24,8 +24,9 @@ generic_parameters = "<", "IDENT", { ",", "IDENT" }, [ "," ], ">" ;
 where_clause = "where", constraint, { ",", constraint } ;
 constraint = type, "implements", type, { "+", type } ;
 
-struct_decl = "struct", "IDENT", [ generic_parameters ],
-              [ implements_clause ], "{", { "END" | member }, "}" ;
+struct_decl = "struct", "IDENT",
+              [ generic_parameters, [ implements_clause, [ where_clause ] ] | implements_clause ],
+              "{", { "END" | member }, "}" ;
 class_decl = "class", "IDENT", [ generic_parameters ],
              [ implements_clause ], "{", { "END" | member }, "}" ;
 implements_clause = "implements", type, { ",", type } ;

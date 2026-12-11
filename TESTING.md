@@ -97,9 +97,12 @@ bash tools/tests/stage-c-asan.sh tools/tests/fixtures/stage-d/generic-structs.no
 
 열거형은 메서드가 없는 인터페이스를 `implements`로 선언할 수 있다. 실행 예제는 타입 인자가 있는 열거형 제약을 검사하고, 제네릭 함수를 거친 열거형을 `match`로 분해해 페이로드를 확인한다.
 
+`struct Layer<T> implements Readable where T implements Readable`에서 `T`가 `Readable`을 구현하면 `Layer<T>`의 `read` 메서드가 활성화된다. 모든 조건을 충족해야 하며, 중첩된 `Layer`는 안쪽 구현부터 증명한다. 조건을 충족하지 않은 타입도 구조체를 생성하고 일반 필드와 독립적인 메서드를 사용할 수 있다. 실행 예제와 모듈 간 검사에서 두 경우를 모두 확인한다.
+
 ```powershell
 cargo test -p nova-cli --offline --test cli interface
 cargo test -p nova-cli --offline --test cli generic_aliases
+cargo test -p nova-cli --offline --test cli conditional_implementations
 cargo test -p nova-cli --offline --test native interfaces_ -- --ignored
 ```
 

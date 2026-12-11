@@ -110,6 +110,8 @@ pub struct Checked {
     pub const_destructuring_values: Vec<ConstEvaluation>,
     pub diagnostics: Vec<Diagnostic>,
     specialization_requests: Vec<generics::Request>,
+    conditional_methods: std::collections::BTreeSet<HirId>,
+    implementation_activations: Vec<HirId>,
     upstream_errors: bool,
 }
 impl Checked {
@@ -480,6 +482,8 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
             .collect(),
         diagnostics: resolved.diagnostics.clone(),
         specialization_requests: vec![],
+        conditional_methods: Default::default(),
+        implementation_activations: vec![],
         upstream_errors: module.has_errors(),
     };
     let float_literal_only =

@@ -777,6 +777,18 @@ impl<'a> Parser<'a> {
         let angles = self.type_parameters(&mut fields);
         let type_parameters = fields.len();
         fields.extend(self.implements_clause());
+        if self.kind() == TokenKind::Keyword(Keyword::Where) {
+            let condition = self.where_clause();
+            if type_parameters == 0 || fields.len() == type_parameters {
+                self.report(
+                    1102,
+                    name,
+                    "a struct where clause requires generic parameters and implements",
+                );
+            } else {
+                fields.push(condition);
+            }
+        }
         self.open(TokenKind::LeftBrace);
         while !matches!(self.kind(), TokenKind::RightBrace | TokenKind::Eof) {
             if matches!(

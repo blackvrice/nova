@@ -2,6 +2,21 @@ interface Value<T> {
     func get(self) -> T
 }
 
+interface Readable {
+    func read(self) -> int
+}
+
+struct Count implements Readable {
+    let n: int
+    func read(self) -> int { return self.n }
+}
+
+struct Layer<T> implements Readable where T implements Readable {
+    let inner: T
+    func read(self) -> int { return self.inner.read() + 1 }
+    func active(self) -> bool { return true }
+}
+
 struct Box<T> implements Value<T> {
     let value: T
     func get(self) -> T { return self.value }
@@ -32,6 +47,7 @@ type Wrapped<T> = Box<T>
 
 func extract<T>(box: Wrapped<T>) -> T { return box.get() }
 func read<S, T>(box: S) -> T where S implements Value<T> { return box.get() }
+func measure<T>(value: T) -> int where T implements Readable { return value.read() }
 func main() {
     let number: Box<Number> = Box(7)
     let flag = Box(true)
@@ -43,6 +59,9 @@ func main() {
     print("again{n}")
     let record = Record(start: 42)
     print("record{record.value}")
+    let layers = Layer(Layer(Count(8)))
+    let plain = Layer(3)
+    if plain.active() { print("layers{measure(layers)}/{plain.inner}") }
     let owned = Owned(Resource(9))
     print("id{owned.value.id}")
 }

@@ -1669,10 +1669,17 @@ pub fn lower(
                 ..
             } => {
                 if type_parameters > 0 {
-                    module.register_template(
-                        HirId(module.nodes.len()),
-                        children.drain(..type_parameters),
-                    )?;
+                    let declaration = HirId(module.nodes.len());
+                    module.register_template(declaration, children.drain(..type_parameters))?;
+                    if children
+                        .get(1)
+                        .is_some_and(|id| matches!(module.nodes[id.0].kind, HirKind::Where { .. }))
+                    {
+                        module
+                            .generics
+                            .constraints
+                            .insert(declaration, children.remove(1));
+                    }
                 }
                 HirKind::Struct {
                     name: intern(name, &mut module, &mut interned)?,
@@ -2758,6 +2765,11 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
                     .all(|(index, k)| {
                         if matches!(k, NodeKind::Implements { .. }) {
                             return index == 0;
+                        }
+                        if matches!(k, NodeKind::Where { .. }) {
+                            return type_parameters > 0
+                                && index == 1
+                                && matches!(kinds[type_parameters], NodeKind::Implements { .. });
                         }
                         matches!(
                             k,

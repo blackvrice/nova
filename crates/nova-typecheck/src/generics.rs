@@ -25,9 +25,18 @@ pub struct Specialized {
 /// Resolve inferred calls and validate the concrete bodies with the ordinary checker.
 pub fn specialize(mut module: Module) -> Result<Specialized, CheckError> {
     let starting_nodes = module.nodes().len();
-    for round in 0..=MAX_SPECIALIZATION_ROUNDS {
+    let mut round = 0;
+    loop {
         let resolved = nova_resolve::resolve(&module);
         let mut checked = check(&module, &resolved)?;
+        if !checked.implementation_activations.is_empty() {
+            for instance in checked.implementation_activations {
+                module
+                    .activate_implementation(instance)
+                    .map_err(|_| CheckError::InvalidResolution)?;
+            }
+            continue;
+        }
         if checked.specialization_requests.is_empty() {
             return Ok(Specialized {
                 module,
@@ -41,6 +50,7 @@ pub fn specialize(mut module: Module) -> Result<Specialized, CheckError> {
             requests.retain(|request| request.type_only);
         }
         requests.sort_unstable();
+        let first = HirId(module.nodes().len());
         for request in requests {
             let exceeds_size = module.specialization_count() >= MAX_SPECIALIZATIONS
                 || module.nodes().len().saturating_sub(starting_nodes) >= MAX_SPECIALIZATION_NODES;
@@ -56,8 +66,9 @@ pub fn specialize(mut module: Module) -> Result<Specialized, CheckError> {
             }
             .map_err(|_| CheckError::InvalidResolution)?;
         }
+        module.defer_implementations(first, &checked.conditional_methods);
+        round += 1;
     }
-    unreachable!("the last round reports unfinished specialization")
 }
 
 fn specialization_limit(module: Module, request: Request) -> Result<Specialized, CheckError> {
@@ -139,7 +150,7 @@ pub(super) struct GenericSignature {
     parameters: Vec<Pattern>,
     returned: Pattern,
     variables: usize,
-    valid: bool,
+    pub(super) valid: bool,
     pub(super) bounds: Vec<crate::interfaces::Bound>,
 }
 
@@ -360,7 +371,10 @@ impl Checker<'_> {
                     .map(|&id| self.specialization_type(self.ty(id?), 0, &mut budget))
                     .collect::<Option<Vec<_>>>();
                 if let Some(types) = types {
-                    if self.check_interface_arguments(
+                    if matches!(
+                        self.module.nodes()[call.template.0].kind,
+                        HirKind::Struct { .. }
+                    ) || self.check_interface_arguments(
                         call.id,
                         &call.signature.bounds,
                         &types,
