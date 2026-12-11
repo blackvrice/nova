@@ -12,6 +12,8 @@ extern int32_t bridge_resource(int32_t, int32_t);
 extern int32_t bridge_first(const int32_t *, int32_t);
 extern void *bridge_address(void *);
 extern int32_t bridge_run(int32_t);
+extern int32_t bridge_guarded(int32_t);
+extern int32_t host_cleanups(void);
 extern int32_t bridge_visit(void *, int8_t);
 
 static int32_t payload, live, releases, reads, invalid, buffers;
@@ -91,6 +93,10 @@ int bridge_check(void) {
     if (bridge_visit(0, 1) != -3 || visits) return 14;
     if (bridge_run(-1) != -1 || visits || releases != 2) return 15;
     if (bridge_run(38) != 42 || visits != 2 || releases != 3 || live || invalid) return 16;
+    if (bridge_guarded(0) != 52 || host_cleanups() != 1 || releases != 4 || live) return 17;
+    if (bridge_guarded(1) != -7 || host_cleanups() != 2 || releases != 5 || live) return 18;
+    if (bridge_guarded(2) != -9 || host_cleanups() != 3 || releases != 6 || live) return 19;
+    if (reads != 2 || invalid) return 20;
     return 0;
 }
 

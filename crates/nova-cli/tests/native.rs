@@ -1342,6 +1342,11 @@ fn foreign_c_round_trip_preserves_scalars_pointers_and_ownership() {
         include_str!("../../../tools/tests/fixtures/stage-e/bridge.c"),
     )
     .unwrap();
+    std::fs::write(
+        root.join("bridge.cpp"),
+        include_str!("../../../tools/tests/fixtures/stage-e/bridge.cpp"),
+    )
+    .unwrap();
     std::fs::write(root.join("host.rs"), include_str!("../runtime/stage_a.rs")).unwrap();
     let run = |command: &mut Command| {
         let result = command.current_dir(&root).output().unwrap();
@@ -1368,6 +1373,17 @@ fn foreign_c_round_trip_preserves_scalars_pointers_and_ownership() {
             "-o",
             "bridge.obj",
         ]));
+        run(Command::new(&clang).args([
+            level,
+            "-Werror",
+            "-std=c++17",
+            "-fexceptions",
+            "-fcxx-exceptions",
+            "-c",
+            "bridge.cpp",
+            "-o",
+            "shim.obj",
+        ]));
         run(
             Command::new(std::env::var_os("NOVA_RUSTC").unwrap_or_else(|| "rustc".into())).args([
                 "--edition=2021",
@@ -1376,6 +1392,8 @@ fn foreign_c_round_trip_preserves_scalars_pointers_and_ownership() {
                 "panic=abort",
                 "-C",
                 "link-arg=bridge.obj",
+                "-C",
+                "link-arg=shim.obj",
                 "-C",
                 "link-arg=api.obj",
                 "-o",

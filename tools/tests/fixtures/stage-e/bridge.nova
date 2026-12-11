@@ -8,6 +8,7 @@ foreign c Host {
     func host_first(buffer: *int32) -> int32
     func host_apply(step: int8, callback: func(*change void, int8) -> int32, ctx: *change void) -> int32
     func host_step(ctx: *change void, step: int8) -> int32
+    func host_attempt(mode: int32) -> int32
 }
 
 @symbol("bridge_i8")
@@ -69,6 +70,32 @@ public func runCallbacks(value: int32) -> int32 {
         if raw.isNull() { return -1 }
         let owner = Resource(raw)
         return owner.apply()
+    }
+}
+
+func checkedAttempt(mode: int32) -> Result<int32, int32> {
+    unsafe {
+        let status = Host::host_attempt(mode)
+        if status < 0 { return Result::Error(status) }
+        return Result::Success(status)
+    }
+}
+
+func guardedAttempt(mode: int32) -> Result<int32, int32> {
+    unsafe {
+        let raw = Host::host_acquire(10)
+        if raw.isNull() { return Result::Error(-1) }
+        let owner = Resource(raw)
+        let value = try checkedAttempt(mode)
+        return Result::Success(value + owner.read())
+    }
+}
+
+@symbol("bridge_guarded")
+public func guarded(mode: int32) -> int32 {
+    match guardedAttempt(mode) {
+        Result::Success(value) => { return value },
+        Result::Error(code) => { return code },
     }
 }
 

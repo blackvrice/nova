@@ -21,6 +21,16 @@ cargo +stable build --locked -p nova-cli
 bash tools/tests/stage-c-asan.sh
 ```
 
+### 외부 예외와 Result
+
+[C++ 어댑터](tools/tests/fixtures/stage-e/bridge.cpp)는 C로 공개한 `noexcept` 함수 안에서 예외를 잡는다. 성공 시 42를 반환하고, 알려진 오류와 그 밖의 예외는 각각 -7과 -9로 변환한다. 이 숫자는 예제의 계약이다. [Nova 래퍼](tools/tests/fixtures/stage-e/bridge.nova)는 음수 상태를 `Result::Error`로 바꾸고 `try`로 호출자에게 전달한다. 외부 예외가 Nova 호출 스택으로 넘어오면 안 된다.
+
+[호스트 검사](tools/tests/fixtures/stage-e/bridge.c)는 세 경로 모두에서 C++ 지역 객체와 Nova 소유 핸들이 한 번씩 정리되는지 확인한다. 오류 경로에서는 성공 값을 읽지 않는다. 이 검증은 C++17 예외를 지원하는 Clang과 플랫폼 C++ 런타임을 사용한다.
+
+```powershell
+cargo test --offline -p nova-cli --test native foreign_c_round_trip -- --ignored
+```
+
 ### C 콜백과 컨텍스트
 
 `foreign c`의 매개변수에 함수 타입을 쓰면 해당 위치에 C 함수 포인터를 전달한다. 인자는 `@symbol`이 있는 공개 함수의 이름이어야 한다. 정수의 부호·폭과 포인터의 변경 권한까지 매개변수와 반환 타입이 정확히 일치해야 한다. 일반 Nova 함수, 람다, 정수와 데이터 포인터는 콜백으로 사용할 수 없다.

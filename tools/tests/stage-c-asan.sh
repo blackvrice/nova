@@ -50,11 +50,14 @@ for optimization in 0 2; do
         -c "$bridge.c" -o "$prefix.host.o"
     assert_instrumented "$prefix.host.o"
     "$clang" --target="$target" "-O$optimization" -fsanitize=address -Werror \
+        -std=c++17 -fexceptions -fcxx-exceptions -c "$bridge.cpp" -o "$prefix.shim.o"
+    "$clang" --target="$target" "-O$optimization" -fsanitize=address -Werror \
         -c "$out/bridge.asan.ll" -o "$prefix.nova.o"
     "${rustc[@]}" --edition 2021 --target "$target" --crate-name nova_bridge_runtime \
         -Zsanitizer=address -Zexternal-clangrt -Cpanic=abort "-Copt-level=$optimization" \
         "-Clinker=$clang" -Clink-arg=-fsanitize=address "-Clink-arg=$prefix.nova.o" \
-        "-Clink-arg=$prefix.host.o" -o "$prefix" "$repo/crates/nova-cli/runtime/stage_a.rs"
+        "-Clink-arg=$prefix.host.o" "-Clink-arg=$prefix.shim.o" -Clink-arg=-lstdc++ \
+        -o "$prefix" "$repo/crates/nova-cli/runtime/stage_a.rs"
     ASAN_OPTIONS=halt_on_error=1:detect_leaks=1:detect_stack_use_after_return=1 \
         timeout --kill-after=5s 40s "$prefix"
     printf 'C bridge O%s passed\n' "$optimization"
