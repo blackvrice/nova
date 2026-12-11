@@ -1422,6 +1422,41 @@ pub fn lower(
                 return Err(LoweringError::MalformedAst);
             }
         }
+        if let NodeKind::PointerType { star, change } = node.kind {
+            let child = arena
+                .get(*node.children.first().ok_or(LoweringError::MalformedAst)?)
+                .ok_or(LoweringError::MalformedAst)?;
+            if !inside(node.span, star)
+                || !inside(node.span, child.span)
+                || node.span.start() != star.start()
+                || node.span.end() != child.span.end()
+                || sources.slice(star)? != "*"
+            {
+                return Err(LoweringError::MalformedAst);
+            }
+            let mut end = star.end();
+            if let Some(keyword) = change {
+                if !inside(node.span, keyword)
+                    || end > keyword.start()
+                    || sources.slice(keyword)? != "change"
+                    || !type_punctuation(
+                        sources.slice(Span::new(node.span.file(), end, keyword.start())?)?,
+                        &[""],
+                    )
+                {
+                    return Err(LoweringError::MalformedAst);
+                }
+                end = keyword.end();
+            }
+            if end > child.span.start()
+                || !type_punctuation(
+                    sources.slice(Span::new(node.span.file(), end, child.span.start())?)?,
+                    &[""],
+                )
+            {
+                return Err(LoweringError::MalformedAst);
+            }
+        }
         if let NodeKind::SharedType { keyword, weak } = node.kind {
             let child = arena
                 .get(*node.children.first().ok_or(LoweringError::MalformedAst)?)
@@ -2206,6 +2241,9 @@ pub fn lower(
                 name: intern(name, &mut module, &mut interned)?,
                 name_span: name,
             },
+            NodeKind::PointerType { change, .. } => HirKind::BuiltinType(BuiltinType::Pointer {
+                mutable: change.is_some(),
+            }),
             NodeKind::SharedType { weak, .. } => HirKind::BuiltinType(if weak {
                 BuiltinType::Weak
             } else {
@@ -2849,6 +2887,7 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
                 | NodeKind::TupleType
                 | NodeKind::FunctionType
                 | NodeKind::GenericType { .. }
+                | NodeKind::PointerType { .. }
                 | NodeKind::SharedType { .. }
                 | NodeKind::NullableType
                 | NodeKind::Error
@@ -3216,7 +3255,9 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
         NodeKind::Array => kinds.iter().all(|k| expr(*k)),
         NodeKind::Index => kinds.len() == 2 && kinds.iter().all(|k| expr(*k)),
         NodeKind::GenericType { .. } => !kinds.is_empty() && kinds.iter().all(|k| ty(*k)),
-        NodeKind::SharedType { .. } | NodeKind::NullableType => kinds.len() == 1 && ty(kinds[0]),
+        NodeKind::PointerType { .. } | NodeKind::SharedType { .. } | NodeKind::NullableType => {
+            kinds.len() == 1 && ty(kinds[0])
+        }
         NodeKind::TupleType => !kinds.is_empty() && kinds.iter().all(|k| ty(*k)),
         NodeKind::FunctionParameterType { .. } => kinds.len() == 1 && ty(kinds[0]),
         NodeKind::FunctionType => kinds.split_last().is_some_and(|(result, parameters)| {

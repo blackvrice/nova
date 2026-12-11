@@ -71,6 +71,7 @@ pub struct Checked {
     pub shared_methods: Vec<Option<SharedMethod>>,
     pub foreign_calls: std::collections::BTreeMap<HirId, ForeignFunction>,
     pub foreign_exports: std::collections::BTreeMap<HirId, String>,
+    pub pointer_null_tests: std::collections::BTreeSet<HirId>,
     /// P22 direct method projection identity; no bound function values.
     pub method_callees: Vec<Option<DefId>>,
     /// P21 original alias DefId to canonical TypeId; source target remains in HIR.
@@ -453,6 +454,7 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
         shared_methods: vec![None; size],
         foreign_calls: Default::default(),
         foreign_exports: Default::default(),
+        pointer_null_tests: Default::default(),
         method_callees: vec![None; size],
         aliases: Default::default(),
         types,
@@ -1072,6 +1074,20 @@ impl Checker<'_> {
             }
         }
     }
+    fn diagnostic_type(&self, id: TypeId) -> String {
+        match self.ty(id) {
+            Type::RawPointer { pointee, mutable } => {
+                let mode = if mutable { "change " } else { "" };
+                let name = match self.ty(pointee) {
+                    Type::Unit => "void".to_owned(),
+                    ty => format!("{ty:?}").to_ascii_lowercase(),
+                };
+                format!("*{mode}{name}")
+            }
+            ty => format!("{ty:?}"),
+        }
+    }
+
     fn mismatch(&mut self, id: HirId, expected: TypeId, secondary: Option<Span>) -> bool {
         let actual = self.result.type_table[id.0];
         if self.result.types.compatible(actual, expected) {
@@ -1086,9 +1102,9 @@ impl Checker<'_> {
                 2101,
                 self.module.nodes()[id.0].span,
                 &format!(
-                    "expected {:?}, found {:?}",
-                    self.ty(expected),
-                    self.ty(actual)
+                    "expected {}, found {}",
+                    self.diagnostic_type(expected),
+                    self.diagnostic_type(actual)
                 ),
                 secondary,
             );
@@ -2150,6 +2166,14 @@ impl Checker<'_> {
                 context.direct_callee,
                 context.expected.map(|ty| self.ty(ty)),
             ),
+            HirKind::Call if self.result.pointer_null_tests.contains(&node.children[0]) => {
+                if node.children.len() != 1 {
+                    self.report(2201, node.span, "isNull() takes no arguments", None);
+                    self.set(id, Type::Error);
+                } else {
+                    self.set(id, Type::Bool);
+                }
+            }
             HirKind::Call if self.result.foreign_calls.contains_key(&id) => {
                 self.set(id, self.result.foreign_calls[&id].result);
             }

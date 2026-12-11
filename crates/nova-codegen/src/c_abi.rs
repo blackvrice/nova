@@ -1,4 +1,4 @@
-//! C ABI for the fixed-width numeric subset of NOVA-106.
+//! C ABI for fixed-width numbers and raw pointers from NOVA-106.
 //! Distinct from Nova's private calling convention. A successful layout
 //! query does not make a Nova nominal type eligible for C interop.
 use crate::TargetSpec;
@@ -43,7 +43,7 @@ impl TargetSpec {
     }
 
     fn c_scalar(self, ty: Type) -> Option<CScalar> {
-        if !ty.numeric() {
+        if !ty.c_scalar() {
             return None;
         }
         let extension = match (self, ty) {
@@ -89,7 +89,7 @@ impl TargetSpec {
             .iter()
             .enumerate()
             .map(|(index, &ty)| {
-                if !ty.numeric() {
+                if !ty.c_scalar() {
                     return Err(CAbiError::InvalidField(index, ty));
                 }
                 Ok(StructField {
@@ -116,6 +116,18 @@ mod tests {
             );
             let mut types = nova_types::TypeInterner::default();
             let id = types.intern(Type::Int32);
+            for mutable in [false, true] {
+                let pointer = Type::RawPointer {
+                    pointee: id,
+                    mutable,
+                };
+                let signature = target.c_signature(&[pointer], pointer).unwrap();
+                assert_eq!(signature.parameters[0].extension, Extension::None);
+                assert_eq!(signature.result, Some(signature.parameters[0]));
+                let layout = target.c_record_layout(&[Type::UInt8, pointer]).unwrap();
+                assert_eq!((layout.size, layout.align), (16, 8));
+                assert_eq!(layout.offsets, [0, 8]);
+            }
             for ty in [
                 Type::Error,
                 Type::Bool,

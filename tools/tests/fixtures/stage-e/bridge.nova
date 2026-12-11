@@ -2,6 +2,10 @@ foreign c Host {
     library "bridge"
     @symbol("host_observe")
     func observe(value: int32)
+    func host_acquire(value: int32) -> *change void
+    func host_read(handle: *change void) -> int32
+    func host_release(handle: *change void)
+    func host_first(buffer: *int32) -> int32
 }
 
 @symbol("bridge_i8")
@@ -19,4 +23,41 @@ public func choose(left: float64, right: float64, flag: int32) -> float64 {
 @symbol("bridge_notify")
 public func notify(value: int32) {
     unsafe { Host::observe(value) }
+}
+
+struct Resource {
+    private let raw: *change void
+
+    func read(self) -> int32 {
+        unsafe { return Host::host_read(self.raw) }
+    }
+
+    drop { unsafe { Host::host_release(self.raw) } }
+}
+
+func consume(take item: Resource, fail: int32) -> int32 {
+    if fail != 0 { return -2 }
+    return item.read()
+}
+
+@symbol("bridge_resource")
+public func useResource(value: int32, fail: int32) -> int32 {
+    unsafe {
+        let raw = Host::host_acquire(value)
+        if raw.isNull() { return -1 }
+        let owner = Resource(raw)
+        return consume(take owner, fail)
+    }
+}
+
+@symbol("bridge_first")
+public func first(buffer: *int32, bytes: int32) -> int32 {
+    if buffer.isNull() { return -1 }
+    if bytes < 4 { return -2 }
+    unsafe { return Host::host_first(buffer) }
+}
+
+@symbol("bridge_address")
+public func address(raw: *change void) -> *change void {
+    return raw
 }

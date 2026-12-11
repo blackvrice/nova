@@ -44,6 +44,22 @@ fn body_named<'a>(module: &'a Module, name: &str) -> &'a Body {
 }
 
 #[test]
+fn foreign_pointer_null_test_rejects_integer_operands() {
+    let mut module = pass("func f(p:*void)->bool{return p.isNull()}");
+    let operand = module.bodies[0]
+        .blocks
+        .iter_mut()
+        .flat_map(|b| &mut b.statements)
+        .find_map(|s| match &mut s.kind {
+            StatementKind::Assign(_, Rvalue::PointerIsNull(op)) => Some(op),
+            _ => None,
+        })
+        .unwrap();
+    *operand = Operand::Constant(Constant::Int32(0));
+    assert!(!validate(&module).is_empty());
+}
+
+#[test]
 fn foreign_call_cannot_be_retargeted_to_another_checked_symbol() {
     let mut module=pass("foreign c M{library \"m\";func a(n:int)->int;func b(n:int)->int}func f(){unsafe{let x=M::a(1);let y=M::b(x)}}");
     let mut calls = module.bodies[0]

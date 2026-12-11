@@ -8,6 +8,36 @@ extern int8_t bridge_i8(int8_t);
 extern uint16_t bridge_u16(uint16_t);
 extern double bridge_f64(double, double, int32_t);
 extern void bridge_notify(int32_t);
+extern int32_t bridge_resource(int32_t, int32_t);
+extern int32_t bridge_first(const int32_t *, int32_t);
+extern void *bridge_address(void *);
+
+static int32_t payload, live, releases, reads, invalid, buffers;
+
+void *host_acquire(int32_t value) {
+    if (value < 0) return 0;
+    if (live) ++invalid;
+    live = 1;
+    payload = value;
+    return &payload;
+}
+
+int32_t host_read(void *handle) {
+    if (handle != &payload || !live) ++invalid;
+    ++reads;
+    return payload;
+}
+
+void host_release(void *handle) {
+    if (handle != &payload || !live) ++invalid;
+    live = 0;
+    ++releases;
+}
+
+int32_t host_first(const int32_t *buffer) {
+    ++buffers;
+    return *buffer;
+}
 
 static int32_t seen;
 
@@ -24,11 +54,20 @@ int bridge_check(void) {
     if (seen != -127) return 5;
     bridge_notify(100000);
     if (seen != 100000) return 6;
+    if (bridge_resource(-1, 0) != -1 || live || reads || releases) return 7;
+    if (bridge_resource(42, 0) != 42 || live || reads != 1 || releases != 1) return 8;
+    if (bridge_resource(7, 1) != -2 || live || reads != 1 || releases != 2 || invalid) return 9;
+    int32_t value = 89;
+    if (bridge_first(0, 4) != -1 || bridge_first(&value, -1) != -2) return 10;
+    if (bridge_first(&value, 3) != -2 || buffers) return 11;
+    if (bridge_first(&value, 4) != 89 || buffers != 1) return 12;
+    if (bridge_address(&value) != &value || bridge_address(0) != 0) return 13;
     return 0;
 }
 
-#ifdef BRIDGE_STANDALONE
-int main(void) {
-    return bridge_check();
+// The real Nova runtime supplies main and the drop-depth guards.
+extern void exit(int);
+void nova_stage_a_entry(void) {
+    int status = bridge_check();
+    if (status) exit(status);
 }
-#endif

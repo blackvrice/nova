@@ -1322,7 +1322,7 @@ fn class_handles_move_mutate_and_finalize_fields_in_reverse() {
 
 #[test]
 #[ignore = "requires real Clang and the Windows x64 MSVC linker"]
-fn foreign_c_round_trip_preserves_scalar_abi_in_both_profiles() {
+fn foreign_c_round_trip_preserves_scalars_pointers_and_ownership() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../target/native-c-bridge")
         .join(format!(
@@ -1342,7 +1342,7 @@ fn foreign_c_round_trip_preserves_scalar_abi_in_both_profiles() {
         include_str!("../../../tools/tests/fixtures/stage-e/bridge.c"),
     )
     .unwrap();
-    std::fs::write(root.join("host.rs"),r#"extern "C" {fn bridge_check()->i32;} fn main(){std::process::exit(unsafe{bridge_check()});}"#).unwrap();
+    std::fs::write(root.join("host.rs"), include_str!("../runtime/stage_a.rs")).unwrap();
     let run = |command: &mut Command| {
         let result = command.current_dir(&root).output().unwrap();
         assert!(result.status.success(), "{command:?}: {result:?}");
@@ -1372,6 +1372,8 @@ fn foreign_c_round_trip_preserves_scalar_abi_in_both_profiles() {
             Command::new(std::env::var_os("NOVA_RUSTC").unwrap_or_else(|| "rustc".into())).args([
                 "--edition=2021",
                 "host.rs",
+                "-C",
+                "panic=abort",
                 "-C",
                 "link-arg=bridge.obj",
                 "-C",

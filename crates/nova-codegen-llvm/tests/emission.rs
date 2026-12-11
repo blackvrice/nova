@@ -138,6 +138,11 @@ fn foreign_exports_bridge_c_and_private_calling_conventions() {
             assert!(ir.contains(fragment), "{fragment}");
         }
         assert!(ir.contains("define void @bridge_notify(i32 %arg0)"));
+        assert!(ir.contains("define ptr @bridge_address(ptr %arg0)"));
+        assert!(ir.contains("declare ptr @host_acquire(i32)"));
+        assert!(ir.contains("declare void @host_release(ptr)"));
+        assert!(ir.contains("icmp eq ptr "));
+        assert!(!ir.contains("inttoptr"));
         assert!(ir.contains("call fastcc i8 @nova_fn_"));
         assert!(ir.contains("call void @host_observe(i32"));
         assert!(!ir.contains("define void @nova_stage_a_entry"));

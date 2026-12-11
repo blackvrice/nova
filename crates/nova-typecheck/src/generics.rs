@@ -754,6 +754,22 @@ impl Checker<'_> {
     ) -> TypeId {
         let ty = match (kind, arguments) {
             (BuiltinType::Array, &[element]) => Type::Array(element),
+            (BuiltinType::Pointer { mutable }, &[pointee]) => {
+                let element = self.ty(pointee);
+                if element == Type::Error {
+                    Type::Error
+                } else if element.numeric() || element == Type::Unit {
+                    Type::RawPointer { pointee, mutable }
+                } else {
+                    self.report(
+                        5101,
+                        self.module.nodes()[origin.0].span,
+                        "C pointers require a fixed-width numeric or void pointee",
+                        None,
+                    );
+                    Type::Error
+                }
+            }
             (BuiltinType::Shared | BuiltinType::Weak, &[element]) => {
                 self.handle_type(origin, element, kind == BuiltinType::Weak)
             }
@@ -786,6 +802,11 @@ impl Checker<'_> {
 
     fn builtin_components(&self, ty: Type, kind: BuiltinType) -> Option<Vec<Type>> {
         match (ty, kind) {
+            (Type::RawPointer { pointee, mutable }, BuiltinType::Pointer { mutable: expected })
+                if mutable == expected =>
+            {
+                Some(vec![self.ty(pointee)])
+            }
             (Type::Shared(element), BuiltinType::Shared)
             | (Type::Weak(element), BuiltinType::Weak)
             | (Type::Array(element), BuiltinType::Array)
@@ -859,6 +880,12 @@ impl Checker<'_> {
                     .map(|field| self.specialization_type(field.ty, depth + 1, budget))
                     .collect::<Option<Vec<_>>>()?;
                 return Some(SpecializationType::Tuple(fields));
+            }
+            Type::RawPointer { pointee, mutable } => {
+                return Some(SpecializationType::Builtin(
+                    BuiltinType::Pointer { mutable },
+                    vec![self.specialization_type(self.ty(pointee), depth + 1, budget)?],
+                ));
             }
             Type::Array(id)
             | Type::Shared(id)

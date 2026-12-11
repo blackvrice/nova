@@ -42,6 +42,11 @@ pub enum Type {
     Array(TypeId),
     Shared(TypeId),
     Weak(TypeId),
+    /// Nullable foreign address. Copying it never transfers ownership of its allocation.
+    RawPointer {
+        pointee: TypeId,
+        mutable: bool,
+    },
     ReadOnlySpan(TypeId),
     Span(TypeId),
 }
@@ -86,8 +91,11 @@ impl Type {
     pub const fn numeric(self) -> bool {
         self.integer().is_some() || self.float().is_some()
     }
+    pub const fn c_scalar(self) -> bool {
+        self.numeric() || matches!(self, Self::RawPointer { .. })
+    }
     const fn is_copy_value(self) -> bool {
-        self.numeric() || matches!(self, Self::Unit | Self::Bool | Self::Char)
+        self.c_scalar() || matches!(self, Self::Unit | Self::Bool | Self::Char)
     }
     pub fn widens_to(self, dest: Self) -> bool {
         if let (Some(source), Some(dest)) = (self.integer(), dest.integer()) {

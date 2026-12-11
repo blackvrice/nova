@@ -37,6 +37,12 @@ impl TypeInterner {
             }
             match ty {
                 Type::Error => return None,
+                Type::RawPointer { pointee, .. } => {
+                    // Foreign allocations have no inferred thread or lifetime contract.
+                    self.get(pointee)?;
+                    safety.sendable = false;
+                    safety.shareable = false;
+                }
                 Type::Shared(payload) | Type::Weak(payload) => {
                     pending.push((self.get(payload)?, true));
                     continue;

@@ -48,6 +48,30 @@ fn class_fields_use_pointer_layout_even_before_object_layout_is_known() {
 }
 
 #[test]
+fn foreign_pointers_are_copy_but_never_infer_thread_safety_or_drop() {
+    use nova_types::{is_copy_value, needs_drop, ThreadSafety, TypeInterner};
+    let mut types = TypeInterner::default();
+    let registry = StructRegistry::new();
+    let pointee = types.intern(Type::Unit);
+    let neither = ThreadSafety {
+        sendable: false,
+        shareable: false,
+    };
+    for mutable in [false, true] {
+        let pointer = Type::RawPointer { pointee, mutable };
+        let id = types.intern(pointer);
+        assert!(is_copy_value(pointer, &registry));
+        assert!(!needs_drop(pointer, &registry));
+        assert!(!pointer.numeric());
+        let shared = types.intern(Type::Shared(id));
+        let array = types.intern(Type::Array(id));
+        for ty in [id, shared, array] {
+            assert_eq!(types.thread_safety(ty, &registry), Some(neither));
+        }
+    }
+}
+
+#[test]
 fn shared_and_weak_are_move_handles_with_payload_thread_requirements() {
     use nova_types::{is_copy_value, needs_drop, ThreadSafety, TypeInterner};
     let mut types = TypeInterner::default();

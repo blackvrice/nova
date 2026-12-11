@@ -6,6 +6,7 @@ pub enum BuiltinType {
     Array,
     Shared,
     Weak,
+    Pointer { mutable: bool },
     ReadOnlySpan,
     Span,
     Option,

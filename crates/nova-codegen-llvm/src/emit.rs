@@ -283,7 +283,7 @@ fn ty(ty: Type) -> String {
         Type::Float32 => "float".into(),
         Type::Float64 => "double".into(),
         Type::Bool => "i1".into(),
-        Type::Shared(_) | Type::Weak(_) => "ptr".into(),
+        Type::Shared(_) | Type::Weak(_) | Type::RawPointer { .. } => "ptr".into(),
         Type::String => "%String".into(),
         Type::Array(_) => "%Array".into(),
         Type::ReadOnlySpan(_) | Type::Span(_) => "%Span".into(),
@@ -1859,6 +1859,13 @@ impl Emitter<'_> {
                             statement.source,
                         );
                         Some((Type::Shared(*payload), value))
+                    }
+                    Rvalue::PointerIsNull(op) => {
+                        let (_, value) = self.operand(body, op);
+                        Some((
+                            Type::Bool,
+                            self.instruction(format!("icmp eq ptr {value}, null")),
+                        ))
                     }
                     Rvalue::HandleClone(op)
                     | Rvalue::Downgrade(op)

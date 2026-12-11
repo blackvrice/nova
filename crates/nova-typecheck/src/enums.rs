@@ -99,6 +99,7 @@ impl Checker<'_> {
                                 | Type::String
                                 | Type::Shared(_)
                                 | Type::Weak(_)
+                                | Type::RawPointer { .. }
                         )
                         && ty.aggregate().is_none()
                     {

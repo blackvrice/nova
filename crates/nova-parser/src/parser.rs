@@ -1761,6 +1761,12 @@ impl<'a> Parser<'a> {
             return self.node(NodeKind::Error, start, vec![]);
         }
         let wrapper = match self.kind() {
+            TokenKind::Symbol(Symbol::Star) => {
+                let star = self.bump().span;
+                let change =
+                    (self.kind() == TokenKind::Keyword(Keyword::Change)).then(|| self.bump().span);
+                Some(NodeKind::PointerType { star, change })
+            }
             TokenKind::Keyword(Keyword::Shared | Keyword::Weak) => {
                 let weak = self.kind() == TokenKind::Keyword(Keyword::Weak);
                 Some(NodeKind::SharedType {

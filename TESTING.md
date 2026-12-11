@@ -21,6 +21,21 @@ cargo +stable build --locked -p nova-cli
 bash tools/tests/stage-c-asan.sh
 ```
 
+### C 포인터와 불투명 핸들
+
+`*T`는 읽기 전용, `*change T`는 변경 가능한 C 포인터다. 대상 타입은 고정 폭 정수·실수 또는 `void`다. 포인터는 주소만 복사하며 소유권이나 스레드 안전성을 보장하지 않는다. 정수와 주소 사이의 변환, 포인터 산술, 인덱싱, 암묵적인 대상 타입 또는 변경 권한 변환은 거부한다.
+
+```nova
+@symbol("bridge_first")
+public func first(buffer: *int32, bytes: int32) -> int32 {
+    if buffer.isNull() { return -1 }
+    if bytes < 4 { return -2 }
+    unsafe { return Host::host_first(buffer) }
+}
+```
+
+`isNull()`은 주소가 널인지만 검사한다. 호출자는 버퍼 크기를 바이트 단위로 정확히 제공하고 호출이 끝날 때까지 읽을 수 있는 정렬된 메모리를 유지해야 한다. [왕복 예제](tools/tests/fixtures/stage-e/bridge.nova)의 `Resource`는 생성에 성공한 핸들만 보관한다. `take`로 소유권을 넘기고 `drop`에서 해당 C 라이브러리의 해제 함수를 호출한다. [C 호스트](tools/tests/fixtures/stage-e/bridge.c)는 널 반환 시 해제가 없는지, 정상·조기 반환 시에는 해제가 한 번씩 일어나는지 검사한다.
+
 ### C 함수 내보내기
 
 공개 함수에 `@symbol`을 지정하면 해당 이름의 C 호출 진입점을 생성한다. 내부 호출은 Nova의 호출 규약을 유지한다. 외부 심벌은 전체 컴파일 단위에서 유일해야 하며 가져온 C 함수나 런타임 심벌과 충돌할 수 없다.
@@ -53,7 +68,7 @@ func absolute(value: int16) -> int32 {
 }
 ```
 
-원시 호출은 선언한 파일의 `unsafe` 블록 안에서만 허용한다. 다른 파일은 공개 Nova 래퍼를 가져올 수 있다. 호출은 위치 인자를 사용하며 정수와 실수만 값으로 넘긴다. 반환 위치에는 `void`도 허용한다. 라이브러리 검색은 호스트 링커에 맡긴다. `nova check`로 라이브러리 설치 여부나 실제 C 함수의 서명까지 확인할 수는 없다.
+원시 호출은 선언한 파일의 `unsafe` 블록 안에서만 허용한다. 다른 파일은 공개 Nova 래퍼를 가져올 수 있다. 호출은 위치 인자를 사용하며 정수·실수·원시 포인터를 값으로 넘긴다. 반환 위치에는 `void`도 허용한다. 라이브러리 검색은 호스트 링커에 맡긴다. `nova check`로 라이브러리 설치 여부나 실제 C 함수의 서명까지 확인할 수는 없다.
 
 잘못된 ABI 선언에는 `N5101`, 허용 범위를 벗어난 호출에는 `N5102`가 발생한다. `pure` 함수가 래퍼를 통해 C를 호출해도 `N3301`이 발생한다. Linux 메모리 검사는 같은 소스에서 생성한 IR을 시스템 수학 및 C 런타임에 연결한다. Windows 라이브러리 검색은 Windows 네이티브 검사가 담당한다.
 
@@ -64,7 +79,7 @@ cargo test --offline -p nova-cli --test native foreign_c_ -- --ignored
 
 ### C 호출 규약 대조
 
-`TargetSpec::c_signature`는 x64 Windows MSVC와 Linux GNU에서 고정 폭 정수와 실수의 C 인자 및 반환값을 분류한다. Unit은 반환 위치에서만 C의 `void`에 대응한다. Linux에서는 8비트와 16비트 정수의 부호에 따라 `signext` 또는 `zeroext`를 사용한다. Windows에서는 해당 속성을 붙이지 않는다.
+`TargetSpec::c_signature`는 x64 Windows MSVC와 Linux GNU에서 고정 폭 정수·실수·원시 포인터의 C 인자 및 반환값을 분류한다. Unit은 반환 위치에서만 C의 `void`에 대응한다. Linux에서는 8비트와 16비트 정수의 부호에 따라 `signext` 또는 `zeroext`를 사용한다. Windows에서는 해당 속성을 붙이지 않는다.
 
 `NOVA_CLANG`이 가리키는 Clang으로 [C 기준 예제](tools/tests/fixtures/stage-e/c-abi.c)를 두 Target의 LLVM IR로 컴파일한다. 각 함수의 인자와 반환값을 대조하고, 혼합 필드의 크기·정렬·오프셋과 큰 구조체의 반환 주소 및 인자 전달 방식도 확인한다. 이 검사는 Nova 구조체를 C 함수에 직접 넘길 수 있다는 보장이 아니다.
 

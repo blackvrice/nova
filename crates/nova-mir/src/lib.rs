@@ -196,6 +196,7 @@ pub enum Rvalue {
     Downgrade(Operand),
     Upgrade(Operand, nova_types::EnumId),
     SharedGet(Operand),
+    PointerIsNull(Operand),
     Project(Operand, FieldId),
     /// Whole-root reconstruction through a checked mutable field path.
     Update(Operand, Vec<FieldId>, Operand),
@@ -342,6 +343,7 @@ pub struct Module {
     unsupported_array_source: Option<SourceInfo>,
     array_elements: std::collections::BTreeMap<nova_types::TypeId, Type>,
     shared_payloads: std::collections::BTreeMap<nova_types::TypeId, Type>,
+    pointer_pointees: std::collections::BTreeSet<nova_types::TypeId>,
     foreign_calls: std::collections::BTreeMap<HirId, nova_typecheck::ForeignFunction>,
     foreign_bodies: std::collections::BTreeMap<usize, Body>,
     foreign_exports: std::collections::BTreeMap<String, CalleeId>,

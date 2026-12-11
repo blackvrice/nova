@@ -79,13 +79,13 @@ impl Checker<'_> {
                     }
                     let id = self.type_syntax(parameter.children[0]);
                     let ty = self.ty(id);
-                    if !ty.numeric() && ty != Type::Error
+                    if !ty.c_scalar() && ty != Type::Error
                         || parameter.kind.passing_mode() != PassingMode::Read
                     {
                         self.report(
                             5101,
                             parameter.span,
-                            "C parameters require fixed-width numeric values passed by value",
+                            "C parameters require fixed-width numbers or raw pointers passed by value",
                             None,
                         );
                     }
@@ -95,11 +95,11 @@ impl Checker<'_> {
                 let ret = function.children[parameters];
                 let id = self.type_syntax(ret);
                 let result = self.ty(id);
-                if !result.numeric() && !matches!(result, Type::Unit | Type::Error) {
+                if !result.c_scalar() && !matches!(result, Type::Unit | Type::Error) {
                     self.report(
                         5101,
                         self.module.nodes()[ret.0].span,
-                        "C return type must be numeric or void",
+                        "C return type must be a number, raw pointer or void",
                         None,
                     );
                 }
@@ -176,7 +176,7 @@ impl Checker<'_> {
                     continue;
                 };
                 let ret = self.ty(signature.return_type);
-                if (!ret.numeric() && !matches!(ret, Type::Unit | Type::Error))
+                if (!ret.c_scalar() && !matches!(ret, Type::Unit | Type::Error))
                     || self
                         .module
                         .function_parameters(item)
@@ -184,10 +184,10 @@ impl Checker<'_> {
                         .zip(&signature.parameters)
                         .any(|(param, &ty)| {
                             self.module.nodes()[param.0].kind.passing_mode() != PassingMode::Read
-                                || !self.ty(ty).numeric()
+                                || !self.ty(ty).c_scalar()
                         })
                 {
-                    self.report(5101,node.span,"C exports require numeric parameters by value and a numeric or void return",None);
+                    self.report(5101,node.span,"C exports require numbers or raw pointers by value, with void also allowed for returns",None);
                     continue;
                 }
                 self.result.foreign_exports.insert(item, symbol.clone());

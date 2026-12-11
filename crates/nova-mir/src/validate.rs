@@ -417,6 +417,7 @@ fn value_type(mut ty: Type, module: &Module) -> bool {
         ty = element;
     }
     ty.numeric()
+        || matches!(ty, Type::RawPointer { pointee, .. } if module.pointer_pointees.contains(&pointee))
         || matches!(ty, Type::Unit | Type::Bool | Type::Char | Type::String)
         || ty.aggregate().is_some_and(|id| {
             module.aggregate_type(id) == ty
@@ -818,6 +819,13 @@ impl Validator<'_> {
 
     fn rvalue_type(&mut self, body: &Body, value: &Rvalue) -> Option<Type> {
         match value {
+            Rvalue::PointerIsNull(op) => {
+                if !matches!(self.operand_type(body, op), Some(Type::RawPointer { .. })) {
+                    self.report(Violation::InvalidType);
+                    return None;
+                }
+                Some(Type::Bool)
+            }
             Rvalue::ForeignCall(site, args) => {
                 let Some(function) = self.module.foreign_call(*site) else {
                     self.report(Violation::InvalidCallee);
@@ -2295,6 +2303,7 @@ impl Validator<'_> {
                     | Rvalue::Downgrade(op)
                     | Rvalue::Upgrade(op, _)
                     | Rvalue::SharedGet(op)
+                    | Rvalue::PointerIsNull(op)
                     | Rvalue::ArrayLength(op)
                     | Rvalue::ArrayCapacity(op)
                     | Rvalue::Project(op, _)

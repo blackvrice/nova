@@ -200,11 +200,22 @@ pub fn lower(
     let mut unsupported_array_source = None;
     let mut array_elements = BTreeMap::new();
     let mut shared_payloads = BTreeMap::new();
+    let mut pointer_pointees = std::collections::BTreeSet::new();
     for (index, &id) in checked.type_table.iter().enumerate() {
         if hir.is_abstract_node(HirId(index)) {
             continue;
         }
         let ty = ty(id)?;
+        if let Type::RawPointer { pointee, .. } = ty {
+            if !checked
+                .types
+                .get(pointee)
+                .is_some_and(|t| t.numeric() || t == Type::Unit)
+            {
+                return Err(LoweringError::InvalidAnalysis);
+            }
+            pointer_pointees.insert(pointee);
+        }
         if let Some(payload) = ty.shared_payload() {
             shared_payloads.insert(
                 payload,
@@ -245,6 +256,7 @@ pub fn lower(
         unsupported_array_source,
         array_elements,
         shared_payloads,
+        pointer_pointees,
         foreign_calls: checked.foreign_calls.clone(),
         foreign_bodies: BTreeMap::new(),
         foreign_exports: BTreeMap::new(),
@@ -1965,6 +1977,11 @@ impl Builder<'_> {
                             }
                             // Callee identity is statically resolved; it is not a function value.
                             work.push(Work::FinishExpression(id));
+                            if self.checked.pointer_null_tests.contains(&node.children[0]) {
+                                let recv = self.hir.nodes()[node.children[0].0].children[0];
+                                work.push(Work::Expression(recv));
+                                continue;
+                            }
                             if let Some(method) = self.checked.shared_methods[node.children[0].0] {
                                 let operand = if method == SharedMethod::New {
                                     node.children[1]
@@ -2376,6 +2393,12 @@ impl Builder<'_> {
                                 .map(|&c| self.value(c))
                                 .collect::<Result<_, _>>()?,
                         ),
+                        HirKind::Call
+                            if self.checked.pointer_null_tests.contains(&node.children[0]) =>
+                        {
+                            let recv = self.hir.nodes()[node.children[0].0].children[0];
+                            Rvalue::PointerIsNull(self.value(recv)?)
+                        }
                         HirKind::Call if self.checked.foreign_calls.contains_key(&id) => {
                             Rvalue::ForeignCall(
                                 id,

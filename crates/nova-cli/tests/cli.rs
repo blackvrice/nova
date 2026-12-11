@@ -2032,6 +2032,61 @@ fn lambda_scopes_capture_identity_modes_and_escape_diagnostics() {
 }
 
 #[test]
+fn foreign_pointer_types_preserve_qualifiers_and_reject_forged_addresses() {
+    let root = directory();
+    let main = root.join("main.nova");
+    let invoke = |source: &str| {
+        std::fs::write(&main, source).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("mir")
+            .arg(&main)
+            .arg("--source-root")
+            .arg(&root)
+            .args(["--diagnostic-format", "json"])
+            .output()
+            .unwrap()
+    };
+    for source in [
+        "func same<T>(p:*T)->*T{return p} func f(p:*int32)->*int32{return same(p)}",
+        "func relay<T>(p:T)->T{return p} func f(p:*int32)->*int32{return relay(p)}",
+        "type Address = * /*mode*/ change void; func f(p:Address)->bool{return p.isNull()}",
+        "func f(p:*void)->bool{let xs=[p];return xs[0].isNull()}",
+    ] {
+        let result = invoke(source);
+        assert!(result.status.success(), "{source}: {result:?}");
+    }
+    for (source, code) in [
+        (r#"func test(p:*void)->*change void{return p}"#, "N2101"),
+        (r#"func test(p:*int8)->*int32{return p}"#, "N2101"),
+        (r#"func test(p:*string){}"#, "N5101"),
+        (r#"func test(p:*bool){}"#, "N5101"),
+        (r#"func test(p:*int32)->int32{return p as int32}"#, "N2101"),
+        (r#"func test(n:int32)->*void{return n as *void}"#, "N2101"),
+        (r#"func test(p:*void)->bool{return p.isNull(1)}"#, "N2201"),
+        (r#"func test(p:*void){let x=p.isNull}"#, "N5101"),
+        (r#"func test(p:*void){let x=p.get()}"#, "N5101"),
+        (r#"func test(p:*int32){let x=p + 1}"#, "N2101"),
+        (r#"func test(p:*int32){let x=p == p}"#, "N2101"),
+        (
+            r#"foreign c M{library "m";func write(p:*change int32)}func f(p:*int32){unsafe{M::write(p)}}"#,
+            "N2101",
+        ),
+        (r#"func test(p:*int32){let x=*p}"#, "N1101"),
+        (r#"func test(p:*int32){let x=p[0]}"#, "N2101"),
+        (
+            r#"struct Owner{let raw:*void;drop{}}func useIt(take x:Owner){}func f(p:*void){let x=Owner(p);useIt(take x);useIt(take x)}"#,
+            "N4101",
+        ),
+    ] {
+        let result = invoke(source);
+        assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
+        let err = String::from_utf8_lossy(&result.stderr);
+        assert!(err.contains(code), "{source}: {err}");
+        assert!(!err.contains("RawPointer {"), "{source}: {err}");
+    }
+}
+
+#[test]
 fn foreign_exports_reject_incompatible_signatures_and_symbol_collisions() {
     let root = directory();
     let main = root.join("main.nova");

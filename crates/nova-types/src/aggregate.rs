@@ -228,7 +228,7 @@ pub fn layout(fields: &[StructField], types: &StructRegistry) -> Result<StructLa
             // Both private x64 layouts contain three 8-byte fields.
             Type::Array(_) | Type::String => (24, 8, 0, 0),
             // Both supported targets use one opaque 64-bit handle.
-            Type::Shared(_) | Type::Weak(_) => (8, 8, 0, 0),
+            Type::Shared(_) | Type::Weak(_) | Type::RawPointer { .. } => (8, 8, 0, 0),
             t if t.integer().is_some() => {
                 let n = t.integer().ok_or(index)?.bits() as usize / 8;
                 (n, n, 0, 0)

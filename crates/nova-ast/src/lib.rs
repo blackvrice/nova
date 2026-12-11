@@ -239,6 +239,10 @@ pub enum NodeKind {
     GenericType {
         name: Span,
     },
+    PointerType {
+        star: Span,
+        change: Option<Span>,
+    },
     SharedType {
         keyword: Span,
         weak: bool,

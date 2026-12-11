@@ -169,6 +169,7 @@ impl Checker<'_> {
                             | Type::Array(_)
                             | Type::Shared(_)
                             | Type::Weak(_)
+                            | Type::RawPointer { .. }
                             | Type::String
                             | Type::Error
                     )
@@ -365,6 +366,7 @@ impl Checker<'_> {
                         | Type::Array(_)
                         | Type::Shared(_)
                         | Type::Weak(_)
+                        | Type::RawPointer { .. }
                         | Type::String
                 )
             {
@@ -567,6 +569,21 @@ impl Checker<'_> {
         let direct = direct && self.method_heads.contains(&id.0);
         let recv = self.module.nodes()[id.0].children[0];
         let ty = self.ty(self.result.type_table[recv.0]);
+        if matches!(ty, Type::RawPointer { .. }) {
+            if direct && self.module.symbol(name) == Some("isNull") {
+                self.result.pointer_null_tests.insert(id);
+                self.set(id, Type::Function);
+            } else {
+                self.report(
+                    5101,
+                    span,
+                    "raw pointers support only direct isNull() calls",
+                    None,
+                );
+                self.set(id, Type::Error);
+            }
+            return;
+        }
         if ty.shared_payload().is_some() {
             self.shared_projection(id, name, span, direct, ty);
             return;
