@@ -1,0 +1,31 @@
+struct Resource {
+    let id: int
+    drop { print("drop{self.id}") }
+}
+
+func relay<T>(x: T) -> T {
+    let identity = lambda (item: T) => item
+    return identity(x)
+}
+
+func main() {
+    let add = lambda (x: int, y: int) => x + y
+    let first = add(2, 3)
+    let second = add(y: 7, x: first)
+    let answer = (lambda (n: int) => n * 2)(second)
+    print("result{answer}")
+
+    let abs = lambda (x: int) => {
+        if x < 0 { return -x }
+        return x
+    }
+    var number = abs(-8)
+    let bump = lambda (change n: int) => { n = n + 1 }
+    bump(change number)
+    print("number{number}")
+
+    let pass = lambda (take item: Resource) => take item
+    let original = Resource(4)
+    let moved = pass(take original)
+    if relay(true) { print("resource{relay(moved.id)}") }
+}

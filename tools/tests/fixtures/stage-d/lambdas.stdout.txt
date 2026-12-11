@@ -1,0 +1,4 @@
+result24
+number9
+resource4
+drop4

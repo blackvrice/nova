@@ -265,6 +265,7 @@ struct Checker<'a> {
     resolved: &'a Resolved,
     result: Checked,
     in_initializer: bool,
+    lambda_returns: Option<Vec<HirId>>,
     flow: Vec<Flow>,
     nested_read_indices: std::collections::BTreeSet<usize>,
     literal_only: Vec<bool>,
@@ -538,6 +539,7 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
         resolved,
         result,
         in_initializer: false,
+        lambda_returns: None,
         flow: vec![Flow::Fallthrough; size],
         nested_read_indices: Default::default(),
         float_literal_only,
@@ -568,6 +570,9 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
         }
         if !checker.result.upstream_errors && checker.result.diagnostics.is_empty() {
             for &lambda in resolved.captures.keys() {
+                if module.is_template_node(lambda) {
+                    continue;
+                }
                 let node = &module.nodes()[lambda.0];
                 let HirKind::Lambda {
                     keyword, captures, ..
@@ -584,7 +589,12 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
                     }
                 }
                 if !missing {
-                    checker.report(1102, keyword, "lambda execution is not supported yet", None);
+                    checker.report(
+                        1102,
+                        keyword,
+                        "lambda requires a capture-free direct call or immutable local binding",
+                        None,
+                    );
                 }
             }
         }
@@ -609,7 +619,12 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
     checker.collect_parameter_indices();
     checker.check_globals();
     checker.check_defaults();
-    let items = module.semantic_items();
+    let mut items = module.semantic_items();
+    // A lifted lambda can only refer to enclosing locals through a capture.
+    // Check the noncapturing functions before callers consume their inferred results.
+    if items.iter().any(|&item| module.is_lifted_lambda(item)) {
+        items.sort_by_key(|&item| !module.is_lifted_lambda(item));
+    }
     for item in items {
         if module.is_template_node(item) {
             continue;
@@ -619,7 +634,7 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
             continue;
         };
         let return_id = node.children[parameters];
-        let return_type = checker.result.type_table[return_id.0];
+        let mut return_type = checker.result.type_table[return_id.0];
         let body = *node.children.last().expect("lowered function body");
         let context = Context {
             expected: None,
@@ -635,7 +650,11 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
         checker.current_specialization = module
             .specialization_template(instance)
             .map(|template| (instance, template));
+        checker.lambda_returns = module.is_lifted_lambda(item).then(Vec::new);
         checker.walk(body, context);
+        if let Some(returns) = checker.lambda_returns.take() {
+            return_type = checker.infer_lambda_result(item, return_id, returns);
+        }
         if checker.in_initializer {
             checker.check_initializer_self(body);
         }
@@ -762,7 +781,7 @@ impl Checker<'_> {
     fn type_syntax_atom(&mut self, id: HirId) -> TypeId {
         let node = &self.module.nodes()[id.0];
         let ty = match node.kind {
-            HirKind::UnitType => Type::Unit,
+            HirKind::UnitType | HirKind::InferredReturn => Type::Unit,
             HirKind::BoundType(declaration) => self.nominal_type(declaration),
             HirKind::TypeName(name) => {
                 match self.module.symbol(name).expect("type symbol exists") {
@@ -1463,7 +1482,10 @@ impl Checker<'_> {
                         pending.push(Work::Enter(
                             value,
                             Context {
-                                expected: Some(context.return_type),
+                                expected: self
+                                    .lambda_returns
+                                    .is_none()
+                                    .then_some(context.return_type),
                                 expected_span: context.return_span,
                                 direct_callee: false,
                                 ..context
@@ -2164,7 +2186,12 @@ impl Checker<'_> {
             }
             HirKind::Return => {
                 self.flow[id.0] = Flow::Return;
-                if self.in_initializer {
+                if let Some(returns) = &mut self.lambda_returns {
+                    returns.push(id);
+                    if let Some(&value) = node.children.first() {
+                        self.check_read_owned_move(value, true);
+                    }
+                } else if self.in_initializer {
                     if node.children.first().is_some_and(|&value| {
                         !self.is_initializer_error_return(value, self.ty(context.return_type))
                     }) {

@@ -1296,6 +1296,14 @@ fn pure_functions_keep_local_updates_and_recursive_calls() {
     check_stage_d_profiles(source, expected);
 }
 
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn lambda_calls_use_typed_parameters_and_transfer_ownership() {
+    let source = include_str!("../../../tools/tests/fixtures/stage-d/lambdas.nova");
+    let expected = include_bytes!("../../../tools/tests/fixtures/stage-d/lambdas.stdout.txt");
+    check_stage_d_profiles(source, expected);
+}
+
 fn check_stage_d_profiles(source: &str, expected: &[u8]) {
     for profile in ["debug", "release"] {
         let result = program_profile(source, profile);

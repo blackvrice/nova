@@ -5,6 +5,7 @@ use nova_source::{FileId, SourceDatabase, SourceError, Span};
 use nova_syntax::Symbol;
 use std::collections::HashMap;
 use std::fmt::{self, Write};
+mod closures;
 mod generics;
 mod interface_syntax;
 pub use generics::{BuiltinType, SpecializationType};
@@ -195,6 +196,7 @@ pub enum HirKind {
     BoundType(HirId),
     BuiltinType(BuiltinType),
     UnitType,
+    InferredReturn,
     Block,
     Binding {
         name: SymbolId,

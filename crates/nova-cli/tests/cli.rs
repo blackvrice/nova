@@ -2012,7 +2012,7 @@ fn lambda_scopes_capture_identity_modes_and_escape_diagnostics() {
             "N4202",
         ),
         ("func f(){let g=lambda (x)=>x}", "N2103"),
-        ("func f(){let g=lambda (x:int)=>x}", "N1102"),
+        ("func f(x:int){let g=lambda (y:int)=>x+y}", "N1102"),
         (
             "func f(){let x=[1];return lambda [take x]()=>take x}",
             "N1102",
@@ -2025,6 +2025,58 @@ fn lambda_scopes_capture_identity_modes_and_escape_diagnostics() {
         if expected == "N1102" {
             assert!(!stderr.contains("N4202"), "{source}: {stderr}");
         }
+    }
+}
+
+#[test]
+fn lambda_calls_infer_returns_and_preserve_call_rules() {
+    let root = directory();
+    let main = root.join("main.nova");
+    let invoke = |source: &str| {
+        std::fs::write(&main, source).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("mir")
+            .arg(&main)
+            .arg("--source-root")
+            .arg(&root)
+            .args(["--diagnostic-format", "json"])
+            .output()
+            .unwrap()
+    };
+    let result = invoke(include_str!(
+        "../../../tools/tests/fixtures/stage-d/lambdas.nova"
+    ));
+    assert!(result.status.success(), "{result:?}");
+    let dump = String::from_utf8(result.stdout).unwrap();
+    assert_eq!(dump.matches("name: \"$lambda").count(), 7);
+    std::fs::write(root.join("lib.nova"), "func twice(x:int)->int{return x*2}public func make(x:int)->int{let g=lambda(n:int)=>twice(n);return g(x)}").unwrap();
+    for source in [
+        "use lib::make;func main(){let n=make(2)}",
+        "func f(){let inc=lambda(x:int)=>x+1;let twice=lambda(x:int)=>inc(inc(x));let n=twice(2)}",
+        "func f(){let a=lambda(x:bool)=>x;let y=a(true);if y{let a=lambda(x:int)=>x;let z=a(4)}}",
+        "func id<T>(x:T)->T{return x}func f(){let a=lambda()=>id(5);let n:int=id(a())}",
+        "func f(){let a=lambda()=>{return};a()}",
+        "func f(){let a=lambda(x:bool)=>{if x{return 1}else{return 2}};let n:int=a(true)}",
+        "func f(){let a=lambda(x:Span<int>)=>x.changeAt(0);var v=[1];let p=a(v.asSpan());p[0]=3}",
+    ] {
+        let result = invoke(source);
+        assert!(result.status.success(), "{source}: {result:?}");
+    }
+    for (source, expected) in [
+        ("func f(){let a=lambda(x:bool)=>{if x{return 1}return false}}", "lambda return types do not agree"),
+        ("func f(){let a=lambda(x:bool)=>{if x{return 1}}}", "N3003"),
+        ("func f(){let a=lambda(x:bool)=>x;let y=a(1)}", "N2101"),
+        ("func f(){let a=lambda(x:int)=>x;let y=a()}", "N2201"),
+        ("func f(){let a=lambda(change x:int)=>{x=2};let n=1;a(change n)}", "N3004"),
+        ("func f(){let a=lambda(take x:Array<int>)=>take x;let v=[1];let y=a(take v);let z=v[0]}", "N4101"),
+        ("func f(){let a=lambda()=>{var v=[1];return v.asSpan()}}", "N4202"),
+        (r#"pure func f(){let a=lambda()=>print("x");a()}"#, "N3301"),
+        ("func f(){let a=lambda()=>1;let bad=(a,1)}", "N1102"),
+        ("func f(){var a=lambda()=>1;a()}", "N1102"),
+    ] {
+        let result = invoke(source);
+        assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
+        assert!(String::from_utf8_lossy(&result.stderr).contains(expected), "{source}: {result:?}");
     }
 }
 

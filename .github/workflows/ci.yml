@@ -35,6 +35,7 @@ jobs:
           tools/tests/fixtures/stage-d/generic-structs.nova
           tools/tests/fixtures/stage-d/generic-enums.nova
           tools/tests/fixtures/stage-d/pure.nova
+          tools/tests/fixtures/stage-d/lambdas.nova
         env:
           NOVA_ASAN_CLANG: clang-18
 

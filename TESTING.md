@@ -98,10 +98,25 @@ func example(base: int) {
 
 목록을 생략하면 바깥 지역 변수와 매개변수의 읽기를 추론한다. 변경과 이동은 `change`, `take`로 명시한다. 명시한 목록의 중복·누락과 불변 바인딩의 변경을 검사한다. 중첩 람다는 바깥 람다의 환경을 통해서만 필요한 캡처를 전달받는다.
 
-`nova check`는 빌린 값을 포함한 람다를 직접 반환하거나 불변 별칭·튜플·배열에 담아 반환하면 `N4202`를 보고한다. 매개변수 타입을 추론할 문맥이 없으면 `N2103`을 보고한다. 이 단계는 구문과 이름 해석까지 지원하며 실행 경로에서는 `N1102`로 중단한다. 소유 캡처의 정리, 한 번만 호출할 수 있는 클로저와 함수 타입은 후속 작업이다.
+타입을 명시한 캡처 없는 람다는 즉시 호출하거나 `let`으로 이름을 붙여 여러 번 호출할 수 있다. 식 본문에서는 식의 타입을, 블록 본문에서는 각 `return`의 일치하는 타입을 사용한다. 값을 반환하는 람다는 모든 정상 경로에서 반환해야 한다.
+
+```nova
+func main() {
+    let add = lambda (x: int, y: int) => x + y
+    let result = add(4, 5)
+    print("{result}")
+}
+```
+
+실행 예제는 이름 있는 인수와 즉시 호출, 제네릭 함수 안의 람다, `change` 및 `take` 인수의 동작을 확인한다. 앞의 `add` 캡처 예제는 이름 해석까지만 지원한다. `nova check`는 빌린 값을 포함한 람다를 직접 반환하거나 불변 별칭·튜플·배열에 담아 반환하면 `N4202`를 보고한다. 매개변수 타입을 추론할 문맥이 없으면 `N2103`을 보고한다. 캡처 환경이 필요한 호출과 함수 값을 저장하거나 전달하는 경우는 `N1102`로 진단한다.
 
 ```powershell
 cargo test -p nova-parser -p nova-hir -p nova-cli --test parser --test lowering --test cli --offline lambda_
+cargo test -p nova-cli --offline --test native lambda_calls -- --ignored
+```
+
+```bash
+bash tools/tests/stage-c-asan.sh tools/tests/fixtures/stage-d/lambdas.nova
 ```
 
 ## pure 함수와 외부 상태

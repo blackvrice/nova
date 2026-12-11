@@ -494,7 +494,7 @@ impl Module {
         Ok(instance)
     }
 
-    fn append_symbol(&mut self, spelling: &str) -> SymbolId {
+    pub(super) fn append_symbol(&mut self, spelling: &str) -> SymbolId {
         if let Some(index) = self.symbols.iter().position(|symbol| symbol == spelling) {
             return SymbolId(index);
         }
