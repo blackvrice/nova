@@ -14,7 +14,7 @@ pub use nested_patterns::{RecursivePattern, RecursivePatternKind};
 mod arrays;
 pub use arrays::ArrayMethod;
 mod foreign;
-pub use foreign::ForeignFunction;
+pub use foreign::{ForeignCallback, ForeignFunction};
 mod shared;
 pub use shared::SharedMethod;
 mod sums;

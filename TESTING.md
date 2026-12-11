@@ -21,6 +21,25 @@ cargo +stable build --locked -p nova-cli
 bash tools/tests/stage-c-asan.sh
 ```
 
+### C 콜백과 컨텍스트
+
+`foreign c`의 매개변수에 함수 타입을 쓰면 해당 위치에 C 함수 포인터를 전달한다. 인자는 `@symbol`이 있는 공개 함수의 이름이어야 한다. 정수의 부호·폭과 포인터의 변경 권한까지 매개변수와 반환 타입이 정확히 일치해야 한다. 일반 Nova 함수, 람다, 정수와 데이터 포인터는 콜백으로 사용할 수 없다.
+
+```nova
+foreign c Host {
+    library "bridge"
+    func host_apply(step: int8, callback: func(*change void, int8) -> int32, ctx: *change void) -> int32
+}
+```
+
+[콜백 예제](tools/tests/fixtures/stage-e/bridge.nova)는 `unsafe { return Host::host_apply(-3, visit, self.raw) }`로 C에 콜백과 컨텍스트를 함께 넘긴다. [C 호스트](tools/tests/fixtures/stage-e/bridge.c)는 호출 중에만 컨텍스트를 빌려 두 번 사용한다. 두 번째 호출이 끝나기 전에는 컨텍스트를 해제할 수 없다. C 코드가 주소를 저장하거나 다른 스레드로 넘기지 않는다는 계약은 호출자가 확인해야 한다.
+
+```powershell
+cargo test --offline -p nova-cli --test cli foreign_callbacks
+cargo test --offline -p nova-codegen-llvm --test emission foreign_callbacks
+cargo test --offline -p nova-cli --test native foreign_c_round_trip -- --ignored
+```
+
 ### C 포인터와 불투명 핸들
 
 `*T`는 읽기 전용, `*change T`는 변경 가능한 C 포인터다. 대상 타입은 고정 폭 정수·실수 또는 `void`다. 포인터는 주소만 복사하며 소유권이나 스레드 안전성을 보장하지 않는다. 정수와 주소 사이의 변환, 포인터 산술, 인덱싱, 암묵적인 대상 타입 또는 변경 권한 변환은 거부한다.

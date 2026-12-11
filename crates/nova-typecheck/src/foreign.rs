@@ -1,15 +1,35 @@
 use crate::Checker;
 use nova_hir::{HirId, HirKind, PassingMode};
+use nova_resolve::{DefinitionKind, Resolution};
 use nova_types::Type;
 use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ForeignCallback {
+    pub parameters: Vec<Type>,
+    pub result: Type,
+    /// Bound only at a call site, after checking the exported C signature.
+    pub symbol: Option<String>,
+}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ForeignFunction {
     pub library: String,
     pub symbol: String,
+    /// Callback positions contain Type::Function. They are static symbols, not MIR operands.
     pub parameters: Vec<Type>,
+    pub callbacks: BTreeMap<usize, ForeignCallback>,
     pub result: Type,
     pub declaration: HirId,
+}
+
+impl ForeignFunction {
+    pub fn value_parameters(&self) -> impl Iterator<Item = Type> + '_ {
+        self.parameters
+            .iter()
+            .copied()
+            .filter(|ty| *ty != Type::Function)
+    }
 }
 
 // Pass only simple linker names. Never interpret a source string as a path,
@@ -22,6 +42,63 @@ fn external_name(value: &str, library: bool) -> bool {
 }
 
 impl Checker<'_> {
+    fn callback_type(&mut self, id: HirId) -> ForeignCallback {
+        let node = &self.module.nodes()[id.0];
+        let (&ret, params) = node.children.split_last().expect("validated function type");
+        let mut parameters = Vec::with_capacity(params.len());
+        for &param in params {
+            let parameter = &self.module.nodes()[param.0];
+            let ty = self.type_syntax(param);
+            let ty = self.ty(ty);
+            if parameter.kind.passing_mode() != PassingMode::Read || !ty.c_scalar() {
+                self.report(
+                    5101,
+                    parameter.span,
+                    "C callback parameters require numbers or raw pointers by value",
+                    None,
+                );
+            }
+            parameters.push(ty);
+        }
+        let result = self.type_syntax(ret);
+        let result = self.ty(result);
+        if !result.c_scalar() && !matches!(result, Type::Unit | Type::Error) {
+            self.report(
+                5101,
+                self.module.nodes()[ret.0].span,
+                "C callback return type must be a number, raw pointer or void",
+                None,
+            );
+        }
+        self.set(id, Type::Function);
+        ForeignCallback {
+            parameters,
+            result,
+            symbol: None,
+        }
+    }
+
+    fn callback_target(&self, id: HirId, callback: &ForeignCallback) -> Option<String> {
+        if !matches!(self.module.nodes()[id.0].kind, HirKind::Name(_)) {
+            return None;
+        }
+        let Resolution::Definition(def) = self.resolved.references[id.0]? else {
+            return None;
+        };
+        let DefinitionKind::Function(item) = self.resolved.definitions[def.0].kind else {
+            return None;
+        };
+        let symbol = self.result.foreign_exports.get(&item)?;
+        let signature = self.result.signatures[def.0].as_ref()?;
+        (self.ty(signature.return_type) == callback.result
+            && signature
+                .parameters
+                .iter()
+                .map(|&ty| self.ty(ty))
+                .eq(callback.parameters.iter().copied()))
+        .then(|| symbol.clone())
+    }
+
     pub(super) fn collect_foreign(&mut self) {
         let mut symbols = BTreeMap::new();
         for item in self.module.items() {
@@ -68,6 +145,7 @@ impl Checker<'_> {
                     self.report(5101, name_span, "invalid or reserved C symbol", None);
                 }
                 let mut args = Vec::with_capacity(parameters);
+                let mut callbacks = BTreeMap::new();
                 let mut labels = BTreeSet::new();
                 for &param in &function.children[..parameters] {
                     let parameter = &self.module.nodes()[param.0];
@@ -77,7 +155,22 @@ impl Checker<'_> {
                     if !labels.insert(name.0) {
                         self.report(2002, parameter.span, "duplicate foreign parameter", None);
                     }
-                    let id = self.type_syntax(parameter.children[0]);
+                    let syntax = parameter.children[0];
+                    if self.module.nodes()[syntax.0].kind == HirKind::FunctionType {
+                        if parameter.kind.passing_mode() != PassingMode::Read {
+                            self.report(
+                                5101,
+                                parameter.span,
+                                "C callbacks are passed by value",
+                                None,
+                            );
+                        }
+                        callbacks.insert(args.len(), self.callback_type(syntax));
+                        args.push(Type::Function);
+                        self.set(param, Type::Function);
+                        continue;
+                    }
+                    let id = self.type_syntax(syntax);
                     let ty = self.ty(id);
                     if !ty.c_scalar() && ty != Type::Error
                         || parameter.kind.passing_mode() != PassingMode::Read
@@ -107,12 +200,14 @@ impl Checker<'_> {
                     library: library.clone(),
                     symbol: symbol.clone(),
                     parameters: args,
+                    callbacks,
                     result,
                     declaration: member,
                 };
                 if let Some(previous) = symbols.insert(symbol.as_str(), decl.clone()) {
                     if previous.library != decl.library
                         || previous.parameters != decl.parameters
+                        || previous.callbacks != decl.callbacks
                         || previous.result != decl.result
                     {
                         self.report(
@@ -213,7 +308,7 @@ impl Checker<'_> {
             return false;
         }
         self.set(head, Type::Function);
-        let Some(function) = self.foreign_functions.get(&(unit, owner, name)).cloned() else {
+        let Some(mut function) = self.foreign_functions.get(&(unit, owner, name)).cloned() else {
             self.report(
                 2001,
                 self.module.nodes()[head.0].span,
@@ -240,6 +335,17 @@ impl Checker<'_> {
             self.report(2201, node.span, "incorrect C argument count", Some(origin));
         }
         for (at, &child) in node.children[1..].iter().enumerate().rev() {
+            if let Some(callback) = function.callbacks.get_mut(&at) {
+                callback.symbol = self.callback_target(child, callback);
+                if callback.symbol.is_none() {
+                    self.report(5101, self.module.nodes()[child.0].span,
+                        "a C callback requires the name of an exported function with the exact signature", Some(origin));
+                    self.set(child, Type::Error);
+                } else {
+                    self.set(child, Type::Function);
+                }
+                continue;
+            }
             let expected = function
                 .parameters
                 .get(at)

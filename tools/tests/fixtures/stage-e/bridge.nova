@@ -6,6 +6,8 @@ foreign c Host {
     func host_read(handle: *change void) -> int32
     func host_release(handle: *change void)
     func host_first(buffer: *int32) -> int32
+    func host_apply(step: int8, callback: func(*change void, int8) -> int32, ctx: *change void) -> int32
+    func host_step(ctx: *change void, step: int8) -> int32
 }
 
 @symbol("bridge_i8")
@@ -28,6 +30,10 @@ public func notify(value: int32) {
 struct Resource {
     private let raw: *change void
 
+    func apply(self) -> int32 {
+        unsafe { return Host::host_apply(-3, visit, self.raw) }
+    }
+
     func read(self) -> int32 {
         unsafe { return Host::host_read(self.raw) }
     }
@@ -47,6 +53,22 @@ public func useResource(value: int32, fail: int32) -> int32 {
         if raw.isNull() { return -1 }
         let owner = Resource(raw)
         return consume(take owner, fail)
+    }
+}
+
+@symbol("bridge_visit")
+public func visit(ctx: *change void, step: int8) -> int32 {
+    if ctx.isNull() { return -3 }
+    unsafe { return Host::host_step(ctx, step) }
+}
+
+@symbol("bridge_run")
+public func runCallbacks(value: int32) -> int32 {
+    unsafe {
+        let raw = Host::host_acquire(value)
+        if raw.isNull() { return -1 }
+        let owner = Resource(raw)
+        return owner.apply()
     }
 }
 

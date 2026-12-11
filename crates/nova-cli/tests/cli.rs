@@ -2032,6 +2032,39 @@ fn lambda_scopes_capture_identity_modes_and_escape_diagnostics() {
 }
 
 #[test]
+fn foreign_callbacks_require_exact_exported_functions_and_unsafe_calls() {
+    let root = directory();
+    let main = root.join("main.nova");
+    let source = r#"
+        foreign c Host {
+            library "bridge"
+            func apply(cb:func(*change void, int32)->int32, ctx:*change void)->int32
+        }
+        @symbol("c_visit") public func visit(ctx:*change void, n:int32)->int32{return n}
+        func run(ctx:*change void)->int32{unsafe{return Host::apply(visit, ctx)}}
+    "#;
+    for (input, code) in [
+        (source.replace("@symbol(\"c_visit\")", ""), "N5101"),
+        (source.replace("func(*change void", "func(*void"), "N5101"),
+        (source.replace(", int32)->int32", ", uint32)->int32"), "N5101"),
+        (source.replace(", int32)->int32", ", int32)->uint32"), "N5101"),
+        (source.replace(", int32)->int32", ", change int32)->int32"), "N5101"),
+        (source.replace(", int32)->int32", ", int32)->string"), "N5101"),
+        (source.replace("apply(visit,", "apply(ctx,"), "N5101"),
+        (source.replace("apply(visit,", "apply(0,"), "N5101"),
+        (source.replace("unsafe{", "if true{"), "N5102"),
+        (r#"foreign c M{library "m";func a(cb:func()->int);@symbol("a") func b(cb:func()->float64)}"#.to_owned(), "N5101"),
+        (r#"foreign c M{library "m";func invoke(f:func()->int)}func f(n:int){let cb=lambda () => n; unsafe{M::invoke(cb)}}"#.to_owned(), "N1102"),
+    ] {
+        std::fs::write(&main, &input).unwrap();
+        let result = Command::new(env!("CARGO_BIN_EXE_nova")).arg("mir").arg(&main)
+            .arg("--source-root").arg(&root).args(["--diagnostic-format", "json"]).output().unwrap();
+        assert_eq!(result.status.code(),Some(1),"{input}: {result:?}");
+        assert!(String::from_utf8_lossy(&result.stderr).contains(code),"{input}: {result:?}");
+    }
+}
+
+#[test]
 fn foreign_pointer_types_preserve_qualifiers_and_reject_forged_addresses() {
     let root = directory();
     let main = root.join("main.nova");

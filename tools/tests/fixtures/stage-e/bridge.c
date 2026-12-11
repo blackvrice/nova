@@ -11,8 +11,34 @@ extern void bridge_notify(int32_t);
 extern int32_t bridge_resource(int32_t, int32_t);
 extern int32_t bridge_first(const int32_t *, int32_t);
 extern void *bridge_address(void *);
+extern int32_t bridge_run(int32_t);
+extern int32_t bridge_visit(void *, int8_t);
 
 static int32_t payload, live, releases, reads, invalid, buffers;
+static int32_t in_callback, visits;
+
+int32_t host_step(void *ctx, int8_t step) {
+    if (!in_callback || ctx != &payload || !live) {
+        ++invalid;
+        return -99;
+    }
+    ++visits;
+    payload += step;
+    return payload;
+}
+
+typedef int32_t (*visitor)(void *, int8_t);
+
+// Synchronous borrow. Neither the callback nor the context is retained.
+int32_t host_apply(int8_t step, visitor callback, void *ctx) {
+    if (!live || ctx != &payload || callback != bridge_visit || step != -3) return -98;
+    in_callback = 1;
+    int32_t first = callback(ctx, step);
+    int32_t second = callback(ctx, 7);
+    in_callback = 0;
+    if (first != second - 7 || !live) return -97;
+    return second;
+}
 
 void *host_acquire(int32_t value) {
     if (value < 0) return 0;
@@ -29,7 +55,7 @@ int32_t host_read(void *handle) {
 }
 
 void host_release(void *handle) {
-    if (handle != &payload || !live) ++invalid;
+    if (handle != &payload || !live || in_callback) ++invalid;
     live = 0;
     ++releases;
 }
@@ -62,6 +88,9 @@ int bridge_check(void) {
     if (bridge_first(&value, 3) != -2 || buffers) return 11;
     if (bridge_first(&value, 4) != 89 || buffers != 1) return 12;
     if (bridge_address(&value) != &value || bridge_address(0) != 0) return 13;
+    if (bridge_visit(0, 1) != -3 || visits) return 14;
+    if (bridge_run(-1) != -1 || visits || releases != 2) return 15;
+    if (bridge_run(38) != 42 || visits != 2 || releases != 3 || live || invalid) return 16;
     return 0;
 }
 

@@ -35,12 +35,22 @@ pub fn emit_ir(
     for function in mir.foreign_functions() {
         if symbols.insert(&function.symbol) {
             let signature = target
-                .c_signature(&function.parameters, function.result)
+                .c_signature(
+                    &function.value_parameters().collect::<Vec<_>>(),
+                    function.result,
+                )
                 .expect("validated C signature");
-            let params = signature
+            let mut scalars = signature.parameters.into_iter();
+            let params = function
                 .parameters
-                .into_iter()
-                .map(c_parameter)
+                .iter()
+                .map(|&ty| {
+                    if ty == Type::Function {
+                        "ptr".to_owned()
+                    } else {
+                        c_parameter(scalars.next().expect("validated C parameter"))
+                    }
+                })
                 .collect::<Vec<_>>()
                 .join(", ");
             let _ = writeln!(
@@ -1827,12 +1837,20 @@ impl Emitter<'_> {
                         let function = self.mir.foreign_call(*site).expect("validated C call");
                         let signature = self
                             .target
-                            .c_signature(&function.parameters, function.result)
+                            .c_signature(
+                                &function.value_parameters().collect::<Vec<_>>(),
+                                function.result,
+                            )
                             .expect("validated C signature");
-                        let args = operands
-                            .iter()
-                            .zip(signature.parameters)
-                            .map(|(op, scalar)| {
+                        let mut values = operands.iter().zip(signature.parameters);
+                        let args = (0..function.parameters.len())
+                            .map(|index| {
+                                if let Some(callback) = function.callbacks.get(&index) {
+                                    let symbol =
+                                        callback.symbol.as_deref().expect("validated C export");
+                                    return format!("ptr @{symbol}");
+                                }
+                                let (op, scalar) = values.next().expect("validated C argument");
                                 let (_, value) = self.operand(body, op);
                                 format!("{} {value}", c_parameter(scalar))
                             })

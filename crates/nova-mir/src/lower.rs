@@ -1977,6 +1977,14 @@ impl Builder<'_> {
                             }
                             // Callee identity is statically resolved; it is not a function value.
                             work.push(Work::FinishExpression(id));
+                            if let Some(function) = self.checked.foreign_calls.get(&id) {
+                                for (index, &child) in node.children[1..].iter().enumerate().rev() {
+                                    if !function.callbacks.contains_key(&index) {
+                                        work.push(Work::Expression(child));
+                                    }
+                                }
+                                continue;
+                            }
                             if self.checked.pointer_null_tests.contains(&node.children[0]) {
                                 let recv = self.hir.nodes()[node.children[0].0].children[0];
                                 work.push(Work::Expression(recv));
@@ -2400,11 +2408,14 @@ impl Builder<'_> {
                             Rvalue::PointerIsNull(self.value(recv)?)
                         }
                         HirKind::Call if self.checked.foreign_calls.contains_key(&id) => {
+                            let callbacks = &self.checked.foreign_calls[&id].callbacks;
                             Rvalue::ForeignCall(
                                 id,
                                 node.children[1..]
                                     .iter()
-                                    .map(|&child| self.value(child))
+                                    .enumerate()
+                                    .filter(|(index, _)| !callbacks.contains_key(index))
+                                    .map(|(_, &child)| self.value(child))
                                     .collect::<Result<_, _>>()?,
                             )
                         }

@@ -117,6 +117,37 @@ fn c_abi_matches_clang_for_both_x64_targets() {
 }
 
 #[test]
+fn foreign_callbacks_bind_each_site_to_its_own_c_entry_point() {
+    let program = unit(
+        r#"
+        foreign c Host {
+            library "bridge"
+            func apply(first:func()->void, n:uint16, second:func()->void)
+        }
+        @symbol("cb_first") public func first(){}
+        @symbol("cb_last") public func last(){}
+        func run(){ unsafe{ Host::apply(first, 11, last); Host::apply(last, 22, first) } }
+    "#,
+    );
+    for target in [TargetSpec::WindowsX64Msvc, TargetSpec::LinuxX64Gnu] {
+        let ir = emit_ir(&program, target, false).unwrap().text;
+        let arg = if target == TargetSpec::LinuxX64Gnu {
+            "i16 zeroext"
+        } else {
+            "i16"
+        };
+        assert_eq!(ir.matches("declare void @apply(").count(), 1);
+        assert!(ir.contains(&format!("declare void @apply(ptr, {arg}, ptr)")));
+        assert!(ir.contains(&format!(
+            "call void @apply(ptr @cb_first, {arg} 11, ptr @cb_last)"
+        )));
+        assert!(ir.contains(&format!(
+            "call void @apply(ptr @cb_last, {arg} 22, ptr @cb_first)"
+        )));
+    }
+}
+
+#[test]
 fn foreign_exports_bridge_c_and_private_calling_conventions() {
     let program = unit(include_str!(
         "../../../tools/tests/fixtures/stage-e/bridge.nova"
@@ -141,6 +172,7 @@ fn foreign_exports_bridge_c_and_private_calling_conventions() {
         assert!(ir.contains("define ptr @bridge_address(ptr %arg0)"));
         assert!(ir.contains("declare ptr @host_acquire(i32)"));
         assert!(ir.contains("declare void @host_release(ptr)"));
+        assert!(ir.contains("ptr @bridge_visit, ptr "));
         assert!(ir.contains("icmp eq ptr "));
         assert!(!ir.contains("inttoptr"));
         assert!(ir.contains("call fastcc i8 @nova_fn_"));

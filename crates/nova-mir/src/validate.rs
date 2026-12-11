@@ -104,6 +104,33 @@ pub fn validate(module: &Module) -> Vec<ValidationError> {
             validator.report(Violation::InvalidCallee);
         }
     }
+    for function in module.foreign_functions() {
+        if function
+            .parameters
+            .iter()
+            .enumerate()
+            .any(|(index, ty)| (*ty == Type::Function) != function.callbacks.contains_key(&index))
+        {
+            validator.report(Violation::InvalidArguments);
+        }
+        for (&index, callback) in &function.callbacks {
+            let target = callback
+                .symbol
+                .as_ref()
+                .and_then(|name| module.foreign_exports.get(name))
+                .and_then(|id| module.callees.get(id.0));
+            if index >= function.parameters.len()
+                || !target.is_some_and(|callee| {
+                    callee.parameters == callback.parameters
+                        && callee.return_type == callback.result
+                        && callee.take_parameters.is_empty()
+                        && callee.change_parameters.is_empty()
+                })
+            {
+                validator.report(Violation::InvalidCallee);
+            }
+        }
+    }
     if module.callees != module.callee_provenance {
         validator.report(Violation::InvalidCallee);
     }
@@ -831,10 +858,10 @@ impl Validator<'_> {
                     self.report(Violation::InvalidCallee);
                     return None;
                 };
-                if function.parameters.len() != args.len() {
+                if function.value_parameters().count() != args.len() {
                     self.report(Violation::InvalidArguments);
                 }
-                for (arg, &ty) in args.iter().zip(&function.parameters) {
+                for (arg, ty) in args.iter().zip(function.value_parameters()) {
                     let actual = self.operand_type(body, arg);
                     self.same_type(Some(ty), actual);
                 }
