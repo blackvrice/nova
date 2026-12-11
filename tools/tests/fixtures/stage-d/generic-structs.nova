@@ -1,0 +1,48 @@
+interface Value<T> {
+    func get(self) -> T
+}
+
+struct Box<T> implements Value<T> {
+    let value: T
+    func get(self) -> T { return self.value }
+}
+
+struct Pair<A, B> {
+    let first: A
+    let second: B
+}
+
+struct Record<T> {
+    let value: T
+    init(start: T) { self.value = start }
+}
+
+struct Owned<T> {
+    let value: T
+    drop { print("outer") }
+}
+
+struct Resource {
+    let id: int
+    drop { print("resource{self.id}") }
+}
+
+type Number = int64
+type Wrapped<T> = Box<T>
+
+func extract<T>(box: Wrapped<T>) -> T { return box.get() }
+func read<S, T>(box: S) -> T where S implements Value<T> { return box.get() }
+func main() {
+    let number: Box<Number> = Box(7)
+    let flag = Box(true)
+    let pair = Pair(second: flag, first: number)
+    let result: int64 = read(pair.first)
+    if extract(pair.second) { print("value{result}") }
+    let other: Wrapped<int64> = Box(value: 8)
+    let Box(n) = other
+    print("again{n}")
+    let record = Record(start: 42)
+    print("record{record.value}")
+    let owned = Owned(Resource(9))
+    print("id{owned.value.id}")
+}

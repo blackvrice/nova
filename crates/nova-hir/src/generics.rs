@@ -25,6 +25,7 @@ pub(super) struct Generics {
     pub(super) template_nodes: BTreeSet<HirId>,
     pub(super) constraints: BTreeMap<HirId, HirId>,
     pub(super) instances: BTreeMap<(HirId, Vec<SpecializationType>), HirId>,
+    struct_arguments: BTreeMap<HirId, Vec<HirId>>,
     targets: BTreeMap<HirId, HirId>,
     sources: BTreeMap<HirId, HirId>,
     instance_ranges: BTreeMap<HirId, (HirId, HirId)>,
@@ -119,8 +120,50 @@ pub(super) fn validate_angle_list(
 }
 
 impl Module {
-    pub fn has_generic_functions(&self) -> bool {
+    pub(super) fn register_template(
+        &mut self,
+        declaration: HirId,
+        parameters: impl Iterator<Item = HirId>,
+    ) -> Result<(), LoweringError> {
+        let mut names = Vec::new();
+        for id in parameters {
+            let HirKind::TypeParameter { name, name_span } = self.nodes[id.0].kind else {
+                return Err(LoweringError::MalformedAst);
+            };
+            names.push((name, name_span));
+            self.generics.template_nodes.insert(id);
+        }
+        self.generics.templates.insert(declaration, names);
+        Ok(())
+    }
+
+    pub fn has_generic_templates(&self) -> bool {
         !self.generics.templates.is_empty()
+    }
+
+    pub fn has_generic_functions(&self) -> bool {
+        self.generics
+            .templates
+            .keys()
+            .any(|id| matches!(self.nodes[id.0].kind, HirKind::Function { .. }))
+    }
+
+    pub fn struct_arguments(&self, instance: HirId) -> Option<&[HirId]> {
+        self.generics
+            .struct_arguments
+            .get(&instance)
+            .map(Vec::as_slice)
+    }
+
+    pub fn specialization_instance(
+        &self,
+        template: HirId,
+        arguments: &[SpecializationType],
+    ) -> Option<HirId> {
+        self.generics
+            .instances
+            .get(&(template, arguments.to_vec()))
+            .copied()
     }
 
     pub fn generic_parameters(&self, declaration: HirId) -> Option<&[(SymbolId, Span)]> {
@@ -247,6 +290,32 @@ impl Module {
         declaration: HirId,
         arguments: Vec<SpecializationType>,
     ) -> Result<(), LoweringError> {
+        let instance = self.specialize(head, declaration, arguments)?;
+        self.generics.targets.insert(head, instance);
+        Ok(())
+    }
+
+    pub fn specialize_type(
+        &mut self,
+        origin: HirId,
+        declaration: HirId,
+        arguments: Vec<SpecializationType>,
+    ) -> Result<(), LoweringError> {
+        if !matches!(
+            self.node(declaration).map(|node| &node.kind),
+            Some(HirKind::Struct { .. })
+        ) {
+            return Err(LoweringError::MalformedAst);
+        }
+        self.specialize(origin, declaration, arguments).map(|_| ())
+    }
+
+    fn specialize(
+        &mut self,
+        head: HirId,
+        declaration: HirId,
+        arguments: Vec<SpecializationType>,
+    ) -> Result<HirId, LoweringError> {
         let parameters = self
             .generic_parameters(declaration)
             .ok_or(LoweringError::MalformedAst)?;
@@ -263,23 +332,31 @@ impl Module {
                 .map(|(&(name, _), ty)| (name, ty))
                 .collect();
             let first = HirId(self.nodes.len());
-            let instance = self.instantiate_function(declaration, &substitutions)?;
+            let instance = self.instantiate_template(declaration, &substitutions)?;
             self.generics
                 .instance_ranges
                 .insert(first, (instance, head));
             self.generics.instances.insert(key, instance);
             instance
         };
-        self.generics.targets.insert(head, instance);
-        Ok(())
+        Ok(instance)
     }
 
-    fn instantiate_function(
+    fn instantiate_template(
         &mut self,
         declaration: HirId,
         substitutions: &[(SymbolId, &SpecializationType)],
     ) -> Result<HirId, LoweringError> {
         let unit = self.owner(declaration).ok_or(LoweringError::MalformedAst)?;
+        let template = &self.nodes[declaration.0];
+        let structure = matches!(template.kind, HirKind::Struct { .. });
+        let (span, origin) = (template.span, template.origin);
+        let mut arguments = Vec::new();
+        if structure {
+            for &(_, ty) in substitutions {
+                arguments.push(self.append_specialization_type(ty, span, origin));
+            }
+        }
         let mut originals = BTreeSet::new();
         let mut pending = vec![declaration];
         while let Some(id) = pending.pop() {
@@ -304,7 +381,9 @@ impl Module {
                 }
             }
             if id == declaration {
-                let HirKind::Function { ref mut name, .. } = node.kind else {
+                let (HirKind::Function { ref mut name, .. } | HirKind::Struct { ref mut name, .. }) =
+                    node.kind
+                else {
                     return Err(LoweringError::MalformedAst);
                 };
                 let spelling = format!(
@@ -320,6 +399,16 @@ impl Module {
             self.generics.sources.insert(fresh, id);
         }
         let instance = mapping[&declaration];
+        if structure {
+            self.generics.struct_arguments.insert(instance, arguments);
+            for &member in &self.nodes[declaration.0].children {
+                if let Some(mut method) = self.method_sources.get(&member.0).cloned() {
+                    method.owner = instance;
+                    self.method_sources.insert(mapping[&member].0, method);
+                }
+            }
+            self.mark_interface_nodes();
+        }
         self.nodes[self.units[unit].root.0].children.push(instance);
         Ok(instance)
     }

@@ -17,6 +17,7 @@ mod sums;
 pub use arguments::{NamedCall, NamedConstructor};
 pub use enums::MatchPattern;
 mod const_eval;
+mod generic_structs;
 mod generics;
 mod global_consts;
 pub use generics::{specialize, Specialized};
@@ -592,9 +593,10 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
             const_declaration: None,
         };
         checker.in_initializer = module.is_initializer(item);
+        let instance = module.method_owner(item).unwrap_or(item);
         checker.current_specialization = module
-            .specialization_template(item)
-            .map(|template| (item, template));
+            .specialization_template(instance)
+            .map(|template| (instance, template));
         checker.walk(body, context);
         if checker.in_initializer {
             checker.check_initializer_self(body);
@@ -706,7 +708,8 @@ impl Checker<'_> {
                 HirKind::NullableType | HirKind::GenericType { .. }
             ) {
                 let ty = self
-                    .generic_alias_type(at)
+                    .generic_struct_type(at)
+                    .or_else(|| self.generic_alias_type(at))
                     .or_else(|| self.array_type_syntax(at))
                     .or_else(|| self.span_type_syntax(at))
                     .unwrap_or_else(|| self.sum_type_syntax(at));
@@ -781,6 +784,7 @@ impl Checker<'_> {
         for (index, definition) in self.resolved.definitions.iter().enumerate() {
             let inactive = match definition.kind {
                 DefinitionKind::Function(id)
+                | DefinitionKind::Struct(id)
                 | DefinitionKind::Parameter(id)
                 | DefinitionKind::Local(id) => self.module.is_template_node(id),
                 _ => false,
@@ -788,7 +792,10 @@ impl Checker<'_> {
             if inactive {
                 self.result.const_values[index] = ConstEvaluation::NotConstant;
                 self.result.definition_types[index] = self.result.types.intern(
-                    if matches!(definition.kind, DefinitionKind::Function(_)) {
+                    if matches!(
+                        definition.kind,
+                        DefinitionKind::Function(_) | DefinitionKind::Struct(_)
+                    ) {
                         Type::Function
                     } else {
                         Type::Unit
@@ -1211,7 +1218,7 @@ impl Checker<'_> {
                 continue;
             }
             let node = &self.module.nodes()[id.0];
-            if node.kind == HirKind::Call && self.module.has_generic_functions() {
+            if node.kind == HirKind::Call && self.module.has_generic_templates() {
                 if let Some(call) = self.prepare_generic_call(id, context) {
                     pending.push(Work::GenericArgument(call));
                     pending.push(Work::Enter(
@@ -1703,14 +1710,22 @@ impl Checker<'_> {
             let Some(Resolution::Definition(source)) = self.resolved.references[head.0] else {
                 return None;
             };
-            let DefinitionKind::Function(template) = self.resolved.definitions[source.0].kind
+            let (DefinitionKind::Function(template) | DefinitionKind::Struct(template)) =
+                self.resolved.definitions[source.0].kind
             else {
                 return None;
             };
             if self.module.specialization_template(instance) != Some(template) {
                 return None;
             }
-            return self.resolved.declaration_ids[instance.0];
+            let def = self.resolved.declaration_ids[instance.0]?;
+            return Some(
+                self.resolved
+                    .initializers
+                    .get(&def.0)
+                    .copied()
+                    .unwrap_or(def),
+            );
         }
         if let Some(def) = self.result.method_callees[id.0] {
             return Some(def);
@@ -1719,6 +1734,10 @@ impl Checker<'_> {
             id = self.module.nodes()[id.0].children[0];
         }
         if let Some(Resolution::Definition(def)) = self.resolved.references[id.0] {
+            if matches!(self.resolved.definitions[def.0].kind, DefinitionKind::Struct(template) if self.module.generic_parameters(template).is_some())
+            {
+                return Some(def);
+            }
             if matches!(
                 self.resolved.definitions[def.0].kind,
                 DefinitionKind::Function(_)

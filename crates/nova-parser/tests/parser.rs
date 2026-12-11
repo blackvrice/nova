@@ -1008,7 +1008,7 @@ fn p12_missing_struct_close_recovers_later_top_level_items() {
     assert!(p.has_errors());
     assert!(p.arena.iter().any(|(_,n)|matches!(n.kind,NodeKind::Function{name,..} if sources.slice(name).unwrap()=="later")));
     assert!(p.arena.iter().any(
-        |(_, n)| matches!(n.kind,NodeKind::Struct{name} if sources.slice(name).unwrap()=="Other")
+        |(_, n)| matches!(n.kind,NodeKind::Struct{name, ..} if sources.slice(name).unwrap()=="Other")
     ));
 }
 

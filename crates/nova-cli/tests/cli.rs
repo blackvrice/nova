@@ -1865,6 +1865,66 @@ fn interface_bounds_resolve_through_import_aliases() {
 }
 
 #[test]
+fn generic_structs_infer_nominal_arguments_and_check_unused_declarations() {
+    let root = directory();
+    let main = root.join("main.nova");
+    let invoke = |source: &str, command: &str| {
+        std::fs::write(&main, source).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg(command)
+            .arg(&main)
+            .arg("--source-root")
+            .arg(&root)
+            .args(["--diagnostic-format", "json"])
+            .output()
+            .unwrap()
+    };
+    let result = invoke(
+        include_str!("../../../tools/tests/fixtures/stage-d/generic-structs.nova"),
+        "mir",
+    );
+    assert!(result.status.success(), "{result:?}");
+    let dump = String::from_utf8(result.stdout).unwrap();
+    assert_eq!(dump.matches("name: \"get\"").count(), 2);
+    assert_eq!(dump.matches("name: \"read$mono").count(), 1);
+    std::fs::write(root.join("library.nova"),
+        "public struct Box<T>{let item:T;func get(self)->T{return self.item}}public func wrap<T>(x:T)->Box<T>{return Box(x)}").unwrap();
+    for source in [
+        "use library::Box as Container;use library::wrap;struct Item{let n:int}func main(){let a:Container<Item>=wrap(Item(3));let b:Item=a.get()}",
+        "struct Box<T>{let item:T}type Pair<T>=(Box<T>,T);func pair<T>(n:T)->Pair<T>{return (Box(n),n)}func main(){let p:Pair<bool>=pair(true)}",
+        "struct Box<T>{let x:T}interface Tag<T>{}struct S implements Tag<Box<int>>{}func bound<S,T>(s:S,x:T) where S implements Tag<Box<T>> {}func main(){bound(S(),3)}",
+        "struct Box<T>{let value:T;init(x:T,ok:bool=true){self.value=x}}func main(){let b:Box<int64>=Box(x:1)}",
+        "struct Box<T>{let value:T;init(change x:T){self.value=x}}func main(){var x=2;let b=Box(change x)}",
+        "struct Box<T>{let n:T;init(x:T)->Result<Box<T>,int>{self.n=x}}func main(){let r:Result<Box<int64>,int>=Box(5)}",
+        "interface Copyable{func copy(self)->Self}struct Box<T> implements Copyable{let value:T;func copy(self)->Box<T>{return self}}func main(){let n=Box(4).copy()}",
+    ] {
+        let result = invoke(source, "mir");
+        assert!(result.status.success(), "{source}: {result:?}");
+    }
+    for (source, diagnostic) in [
+        ("struct Box<T>{let value:T}func f(b:Box){}", "generic struct requires type arguments"),
+        ("struct Box<T>{let value:T}func f(b:Box<int,bool>){}", "generic struct expects 1 type arguments, got 2"),
+        ("struct Box<T,T>{let value:T}", "duplicate generic type parameter"),
+        ("struct Box<T>{let a:T;let a:int}", "duplicate field"),
+        ("struct Box<T>{let item:Unknown}", "undefined type name"),
+        ("struct Box<T>{let item:T;func f(self)->int{return self.item.m()}}", "the type parameter needs an interface constraint"),
+        ("struct Pair<T>{let values:Array<T>}func value<T>(p:Pair<T>)->int{return p.values[0].m()}", "the type parameter needs an interface constraint"),
+        ("struct Phantom<T>{}func main(){let p=Phantom()}", "cannot infer type argument T"),
+        ("struct Box<T>{let value:T}func main(){let n:Box<bool>=Box(1)}", "N2101"),
+        ("struct A<T>{let value:T}struct B<T>{let value:T}func f<T>(x:A<T>){}func main(){f(B(1))}", "incompatible type argument"),
+        ("interface I<T>{func get(self)->T}struct Bad<T> implements I<T>{let item:T}", "implementation is missing method get"),
+        ("interface I<T>{func get(self)->T}struct Bad<T> implements I<T>{func get(self)->int{return 1}}", "method signature does not match its interface"),
+        ("interface I<T>{}struct Bad<T> implements I<Array<T>>,I<Array<int>>{}", "overlapping generic interface implementations"),
+        ("struct Loop<T>{let value:Loop<T>}func f(x:Loop<int>){}", "N2101"),
+        ("struct Loop<T>{let value:Loop<Array<T>>}func f(x:Loop<int>){}", "N8901"),
+    ] {
+        let result = invoke(source, "check");
+        assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
+        assert!(String::from_utf8_lossy(&result.stderr).contains(diagnostic), "{source}: {result:?}");
+    }
+}
+
+#[test]
 fn generic_aliases_expand_in_declaration_scope_and_preserve_constraints() {
     let root = directory();
     let main = root.join("main.nova");

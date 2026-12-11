@@ -337,7 +337,13 @@ impl Checker<'_> {
                     if expected != Type::Error {
                         if let Some(def) = self.type_definition(pattern, name) {
                             match self.resolved.definitions[def.0].kind {
-                                nova_resolve::DefinitionKind::Struct(_) => {
+                                nova_resolve::DefinitionKind::Struct(declaration) => {
+                                    let def = match expected {
+                                        Type::Struct(actual) if matches!(self.resolved.definitions[actual.0].kind, nova_resolve::DefinitionKind::Struct(instance) if self.module.specialization_template(instance) == Some(declaration)) => {
+                                            nova_resolve::DefId(actual.0)
+                                        }
+                                        _ => def,
+                                    };
                                     let sid = StructId(def.0);
                                     if expected != Type::Struct(sid) {
                                         self.report(

@@ -70,6 +70,21 @@ cargo test -p nova-cli --offline --test native generic_functions -- --ignored
 bash tools/tests/stage-c-asan.sh tools/tests/fixtures/stage-d/generics.nova
 ```
 
+## 제네릭 구조체
+
+`struct Box<T> { let value: T }`를 선언하면 `Box(7)`은 인수에서 타입을 추론한다. `let value: Box<int64> = Box(7)`은 결과 타입을 먼저 적용한다. 같은 선언과 정규 타입 인자 조합은 하나의 구체 구조체를 공유한다. 서로 다른 모듈에서 같은 이름으로 선언한 구조체는 각 선언을 기준으로 구별한다.
+
+실행 예제는 중첩 구조체, 이름 있는 인수, 명시적 초기화, 인터페이스 메서드, 구조 분해와 소유 필드 정리 순서를 검사한다. CLI 검사에는 사용하지 않은 선언의 서명, 구현 중복과 잠재적 충돌, 재귀 레이아웃과 단형화 한도가 포함된다.
+
+```powershell
+cargo test -p nova-cli --offline --test cli generic_structs
+cargo test -p nova-cli --offline --test native generic_structs -- --ignored
+```
+
+```bash
+bash tools/tests/stage-c-asan.sh tools/tests/fixtures/stage-d/generic-structs.nova
+```
+
 ## 인터페이스와 제네릭 제약
 
 `interface`는 메서드 이름, 인수 이름과 타입, 반환 타입, `self`·`change self`·`take self` 수신자 방식을 선언한다. `struct ... implements ...`는 선언한 인터페이스마다 구조체 메서드와 요구 서명을 대조한다. 인터페이스 서명의 `Self`는 구현 구조체의 타입으로 검사한다. 호출할 때 필요한 인수를 명시하며, 구현 메서드는 모듈 경계를 넘어 호출할 수 있어야 한다.

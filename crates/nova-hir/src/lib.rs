@@ -703,6 +703,24 @@ pub fn lower(
                 return Err(LoweringError::MalformedAst);
             }
         }
+        if let NodeKind::Struct {
+            name,
+            type_parameters,
+            angles: Some(angles),
+        } = node.kind
+        {
+            if !valid_shape(arena, node) {
+                return Err(LoweringError::MalformedAst);
+            }
+            generics::validate_angle_list(
+                sources,
+                arena,
+                node.span,
+                name,
+                angles,
+                &node.children[..type_parameters],
+            )?;
+        }
         if matches!(node.kind, NodeKind::Struct { .. })
             && node
                 .children
@@ -1149,7 +1167,7 @@ pub fn lower(
                 return Err(LoweringError::MalformedAst);
             }
         }
-        if let NodeKind::Struct { name }
+        if let NodeKind::Struct { name, .. }
         | NodeKind::Interface { name, .. }
         | NodeKind::InterfaceName { name, .. }
         | NodeKind::InterfaceMethod { name, .. }
@@ -1555,24 +1573,9 @@ pub fn lower(
                     type_parameters, ..
                 } = node.kind
                 {
-                    let mut generic_parameters = Vec::with_capacity(type_parameters);
-                    for &parameter in &node.children[..type_parameters] {
-                        let NodeKind::TypeParameter { name } = arena.get(parameter).unwrap().kind
-                        else {
-                            return Err(LoweringError::MalformedAst);
-                        };
-                        generic_parameters.push((intern(name, &mut module, &mut interned)?, name));
-                    }
-                    module
-                        .generics
-                        .template_nodes
-                        .extend(children.drain(..type_parameters));
                     // The implicit return node may be inserted before the function itself.
                     let function = HirId(module.nodes.len() + usize::from(!has_return_type));
-                    module
-                        .generics
-                        .templates
-                        .insert(function, generic_parameters);
+                    module.register_template(function, children.drain(..type_parameters))?;
                     let clause_index = parameters + usize::from(has_return_type);
                     if children.len() == clause_index + 2 {
                         module
@@ -1660,10 +1663,22 @@ pub fn lower(
             NodeKind::PatternGroup => HirKind::PatternGroup,
             NodeKind::PatternUnit => HirKind::PatternUnit,
             NodeKind::Wildcard => HirKind::Wildcard,
-            NodeKind::Struct { name } => HirKind::Struct {
-                name: intern(name, &mut module, &mut interned)?,
-                name_span: name,
-            },
+            NodeKind::Struct {
+                name,
+                type_parameters,
+                ..
+            } => {
+                if type_parameters > 0 {
+                    module.register_template(
+                        HirId(module.nodes.len()),
+                        children.drain(..type_parameters),
+                    )?;
+                }
+                HirKind::Struct {
+                    name: intern(name, &mut module, &mut interned)?,
+                    name_span: name,
+                }
+            }
             NodeKind::Interface {
                 name,
                 type_parameters,
@@ -2727,19 +2742,33 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
                 && (colon.is_none() || ty(kinds[1]))
                 && expr(*kinds.last().expect("binding initializer"))
         }
-        NodeKind::Struct { .. } => kinds.iter().enumerate().all(|(index, k)| {
-            if matches!(k, NodeKind::Implements { .. }) {
-                return index == 0;
-            }
-            matches!(
-                k,
-                NodeKind::Field { .. }
-                    | NodeKind::Method { .. }
-                    | NodeKind::Destructor { .. }
-                    | NodeKind::Initializer { .. }
-                    | NodeKind::Error
-            )
-        }),
+        NodeKind::Struct {
+            type_parameters,
+            angles,
+            ..
+        } => {
+            (type_parameters > 0) == angles.is_some()
+                && type_parameters <= kinds.len()
+                && kinds[..type_parameters]
+                    .iter()
+                    .all(|k| matches!(k, NodeKind::TypeParameter { .. }))
+                && kinds[type_parameters..]
+                    .iter()
+                    .enumerate()
+                    .all(|(index, k)| {
+                        if matches!(k, NodeKind::Implements { .. }) {
+                            return index == 0;
+                        }
+                        matches!(
+                            k,
+                            NodeKind::Field { .. }
+                                | NodeKind::Method { .. }
+                                | NodeKind::Destructor { .. }
+                                | NodeKind::Initializer { .. }
+                                | NodeKind::Error
+                        )
+                    })
+        }
         NodeKind::Destructor { .. } => kinds == [NodeKind::Block],
         NodeKind::Field { .. } => kinds.len() == 1 && ty(kinds[0]),
         NodeKind::TypeAlias { angles, .. } => {

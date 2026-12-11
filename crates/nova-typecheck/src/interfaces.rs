@@ -36,9 +36,23 @@ enum Argument {
     Concrete(SpecializationType),
     Tuple(Vec<Self>),
     Builtin(BuiltinType, Vec<Self>),
+    Struct(HirId, Vec<Self>),
 }
 
 impl Argument {
+    /// Different concrete constructors prove that two implementations are disjoint.
+    fn may_overlap(&self, other: &Self) -> bool {
+        let (left, right) = match (self, other) {
+            (Self::Variable(_), _) | (_, Self::Variable(_)) => return true,
+            (Self::Concrete(a), Self::Concrete(b)) => return a == b,
+            (Self::Tuple(a), Self::Tuple(b)) => (a, b),
+            (Self::Builtin(x, a), Self::Builtin(y, b)) if x == y => (a, b),
+            (Self::Struct(x, a), Self::Struct(y, b)) if x == y => (a, b),
+            _ => return false,
+        };
+        left.len() == right.len() && left.iter().zip(right).all(|(a, b)| a.may_overlap(b))
+    }
+
     fn concrete(ty: SpecializationType) -> Self {
         match ty {
             SpecializationType::Tuple(types) => {
@@ -51,21 +65,33 @@ impl Argument {
         }
     }
 
-    fn matches(&self, actual: &SpecializationType, variables: &[SpecializationType]) -> bool {
+    fn matches(
+        &self,
+        module: &nova_hir::Module,
+        actual: &SpecializationType,
+        variables: &[SpecializationType],
+    ) -> bool {
         match (self, actual) {
             (Self::Variable(index), _) => &variables[*index] == actual,
             (Self::Concrete(expected), _) => expected == actual,
             (Self::Tuple(patterns), SpecializationType::Tuple(types)) => {
-                Self::match_list(patterns, types, variables)
+                Self::match_list(module, patterns, types, variables)
             }
             (Self::Builtin(kind, patterns), SpecializationType::Builtin(other, types)) => {
-                kind == other && Self::match_list(patterns, types, variables)
+                kind == other && Self::match_list(module, patterns, types, variables)
+            }
+            (Self::Struct(template, patterns), SpecializationType::Nominal(instance)) => {
+                module.specialization_template(*instance) == Some(*template)
+                    && module
+                        .specialization_arguments(*instance)
+                        .is_some_and(|args| Self::match_list(module, patterns, args, variables))
             }
             _ => false,
         }
     }
 
     fn match_list(
+        module: &nova_hir::Module,
         patterns: &[Self],
         types: &[SpecializationType],
         variables: &[SpecializationType],
@@ -74,13 +100,14 @@ impl Argument {
             && patterns
                 .iter()
                 .zip(types)
-                .all(|(pattern, ty)| pattern.matches(ty, variables))
+                .all(|(pattern, ty)| pattern.matches(module, ty, variables))
     }
 }
 
 enum Component {
     Element,
     Tuple(usize),
+    Field(SymbolId),
 }
 
 impl Checker<'_> {
@@ -198,6 +225,9 @@ impl Checker<'_> {
                 DefinitionKind::Enum(declaration) => (declaration, Type::Enum(EnumId(index))),
                 _ => continue,
             };
+            if self.module.is_template_node(declaration) {
+                continue;
+            }
             let node = &self.module.nodes()[declaration.0];
             let Some(clause) = node.children.iter().find(|&&child| {
                 matches!(
@@ -252,8 +282,25 @@ impl Checker<'_> {
                 }
                 let contract = self.interfaces[&interface.0].clone();
                 if contract.valid && self.result.structs[&StructId(index)].layout.is_some() {
-                    if let Some(witness) = self.check_implementation(owner, &contract, types, span)
-                    {
+                    let self_type = self.result.types.intern(owner);
+                    let mut variables: Vec<_> = types
+                        .into_iter()
+                        .map(Some)
+                        .chain([Some(self_type)])
+                        .collect();
+                    if let Some(witness) = self.check_implementation(
+                        index,
+                        &contract,
+                        span,
+                        |checker, pattern, actual| {
+                            checker.unify_generic(
+                                pattern,
+                                checker.result.type_table[actual.0],
+                                &mut variables,
+                                false,
+                            )
+                        },
+                    ) {
                         self.result
                             .interface_implementations
                             .entry((index, interface.0))
@@ -318,21 +365,84 @@ impl Checker<'_> {
         None
     }
 
+    pub(super) fn check_template_implementations(
+        &mut self,
+        def: DefId,
+        template: HirId,
+        references: &[HirId],
+        variables: &[(SymbolId, Span)],
+    ) {
+        let mut seen = BTreeMap::<usize, Vec<(Vec<Argument>, Span)>>::new();
+        for &reference in references {
+            let Some(interface) = self.interface_reference(reference) else {
+                continue;
+            };
+            let node = &self.module.nodes()[reference.0];
+            let mut args: Vec<_> = node
+                .children
+                .iter()
+                .map(|&arg| self.generic_pattern(arg, variables))
+                .collect();
+            let mut budget = MAX_TYPE_ARGUMENT_NODES;
+            let Some(key) = args
+                .iter()
+                .cloned()
+                .map(|arg| self.bound_argument(arg, &mut budget, 0))
+                .collect::<Option<Vec<_>>>()
+            else {
+                self.report(
+                    2101,
+                    node.span,
+                    "cannot normalize interface implementation arguments",
+                    None,
+                );
+                continue;
+            };
+            let implementations = seen.entry(interface.0).or_default();
+            if let Some((previous, span)) = implementations
+                .iter()
+                .find(|(previous, _)| previous.iter().zip(&key).all(|(a, b)| a.may_overlap(b)))
+            {
+                let message = if *previous == key {
+                    "duplicate interface implementation"
+                } else {
+                    "overlapping generic interface implementations"
+                };
+                self.report(2002, node.span, message, Some(*span));
+                continue;
+            }
+            implementations.push((key, node.span));
+            let contract = self.interfaces[&interface.0].clone();
+            if !contract.valid {
+                continue;
+            }
+            args.push(Pattern::Struct(
+                template,
+                (0..variables.len()).map(Pattern::Variable).collect(),
+            ));
+            self.check_implementation(def.0, &contract, node.span, |checker, required, actual| {
+                let mut budget = MAX_TYPE_ARGUMENT_NODES;
+                let Some(required) = required.substitute(Some(&args), 0, &mut budget) else {
+                    return false;
+                };
+                let provided = checker.generic_pattern(actual, variables);
+                let mut left_budget = MAX_TYPE_ARGUMENT_NODES;
+                let mut right_budget = MAX_TYPE_ARGUMENT_NODES;
+                let expected = checker.bound_argument(required, &mut left_budget, 0);
+                expected.is_some()
+                    && expected == checker.bound_argument(provided, &mut right_budget, 0)
+            });
+        }
+    }
+
     fn check_implementation(
         &mut self,
-        owner: Type,
+        owner: usize,
         contract: &Interface,
-        arguments: Vec<TypeId>,
         span: Span,
+        mut type_matches: impl FnMut(&mut Self, &Pattern, HirId) -> bool,
     ) -> Option<Witness> {
         let mut methods = BTreeMap::new();
-        let self_type = self.result.types.intern(owner);
-        let owner = owner.aggregate().expect("nominal implementation owner").0;
-        let mut variables: Vec<_> = arguments
-            .into_iter()
-            .map(Some)
-            .chain([Some(self_type)])
-            .collect();
         let prior_diagnostics = self.result.diagnostics.len();
         for (&name, required) in &contract.methods {
             let spelling = self.module.symbol(name).unwrap();
@@ -371,18 +481,16 @@ impl Checker<'_> {
                 );
                 continue;
             }
-            let Some(signature) = self.result.signatures[def.0].clone() else {
-                continue;
-            };
+            let returned = self.module.nodes()[method.0].children[parameters.len()];
             let valid = parameters.len() == required.parameters.len() + 1
-                && required.parameters.iter().zip(&parameters[1..]).zip(&signature.parameters[1..]).all(|((&(label, mode, ref pattern), parameter), &actual)| {
+                && required.parameters.iter().zip(&parameters[1..]).all(|(&(label, mode, ref pattern), parameter)| {
                     let actual_parameter = &self.module.nodes()[parameter.0];
                     matches!(actual_parameter.kind, HirKind::Parameter { name, .. } if name == label)
                         && actual_parameter.children.len() == 1
                         && actual_parameter.kind.passing_mode() == mode
-                        && self.unify_generic(pattern, actual, &mut variables, false)
+                        && type_matches(self, pattern, actual_parameter.children[0])
                 })
-                && self.unify_generic(&required.returned, signature.return_type, &mut variables, false);
+                && type_matches(self, &required.returned, returned);
             if !valid {
                 self.report(
                     2101,
@@ -498,6 +606,11 @@ impl Checker<'_> {
                 .map(|arg| self.bound_argument(arg, budget, depth + 1))
                 .collect::<Option<_>>()
                 .map(|args| Argument::Builtin(kind, args)),
+            Pattern::Struct(template, args) => args
+                .into_iter()
+                .map(|arg| self.bound_argument(arg, budget, depth + 1))
+                .collect::<Option<_>>()
+                .map(|args| Argument::Struct(template, args)),
             Pattern::Concrete(_) => unreachable!(),
         }
     }
@@ -524,7 +637,7 @@ impl Checker<'_> {
             return contracts.get(&Vec::new());
         }
         contracts.iter().find_map(|(args, methods)| {
-            Argument::match_list(&bound.arguments, args, variables).then_some(methods)
+            Argument::match_list(self.module, &bound.arguments, args, variables).then_some(methods)
         })
     }
 
@@ -582,20 +695,23 @@ impl Checker<'_> {
     }
 
     pub(super) fn check_generic_member_uses(&mut self) {
-        if !self.module.has_generic_functions() {
+        if !self.module.has_generic_templates() {
             return;
         }
         for template in self.module.items() {
             let Some(variables) = self.module.generic_parameters(template) else {
                 continue;
             };
-            let signature = self.generic_signatures[&template].clone();
-            let body = *self.module.nodes()[template.0].children.last().unwrap();
-            let mut pending = vec![body];
+            let Some(signature) = self.generic_signatures.get(&template).cloned() else {
+                continue;
+            };
+            let mut pending = vec![template];
             while let Some(id) = pending.pop() {
                 let node = &self.module.nodes()[id.0];
                 if let HirKind::Projection { name, name_span } = node.kind {
-                    if let Some(index) = self.generic_receiver_index(node.children[0], variables) {
+                    if let Some(index) =
+                        self.generic_receiver_index(node.children[0], template, variables)
+                    {
                         if !signature.bounds.iter().any(|bound| {
                             bound.index == index
                                 && self.interfaces[&bound.interface.0]
@@ -615,6 +731,7 @@ impl Checker<'_> {
     fn generic_receiver_index(
         &mut self,
         mut receiver: HirId,
+        template: HirId,
         variables: &[(SymbolId, Span)],
     ) -> Option<usize> {
         let mut components = Vec::new();
@@ -622,6 +739,10 @@ impl Checker<'_> {
             receiver = self.module.ungroup(receiver);
             let node = &self.module.nodes()[receiver.0];
             match node.kind {
+                HirKind::Projection { name, .. } => {
+                    components.push(Component::Field(name));
+                    receiver = node.children[0];
+                }
                 HirKind::Index => {
                     components.push(Component::Element);
                     receiver = node.children[0];
@@ -643,7 +764,13 @@ impl Checker<'_> {
                     };
                     match self.resolved.definitions[def.0].kind {
                         DefinitionKind::Parameter(parameter) => {
-                            break *self.module.nodes()[parameter.0].children.first()?
+                            if matches!(
+                                self.module.nodes()[parameter.0].kind,
+                                HirKind::Receiver { .. }
+                            ) {
+                                break parameter;
+                            }
+                            break *self.module.nodes()[parameter.0].children.first()?;
                         }
                         DefinitionKind::Local(local) => {
                             let binding = &self.module.nodes()[local.0];
@@ -666,11 +793,21 @@ impl Checker<'_> {
             }
         };
         if !self.generic_receiver_annotations.contains_key(&annotation) {
-            let pattern = self.generic_pattern(annotation, variables);
+            let pattern = if matches!(
+                self.module.nodes()[annotation.0].kind,
+                HirKind::Receiver { .. }
+            ) {
+                Pattern::Struct(
+                    template,
+                    (0..variables.len()).map(Pattern::Variable).collect(),
+                )
+            } else {
+                self.generic_pattern(annotation, variables)
+            };
             self.generic_receiver_annotations
                 .insert(annotation, pattern);
         }
-        let mut ty = &self.generic_receiver_annotations[&annotation];
+        let mut ty = self.generic_receiver_annotations[&annotation].clone();
         for component in components.into_iter().rev() {
             ty = match (component, ty) {
                 (
@@ -679,13 +816,26 @@ impl Checker<'_> {
                         BuiltinType::Array | BuiltinType::Span | BuiltinType::ReadOnlySpan,
                         args,
                     ),
-                ) => args.first()?,
-                (Component::Tuple(index), Pattern::Tuple(fields)) => fields.get(index)?,
+                ) => args.into_iter().next()?,
+                (Component::Tuple(index), Pattern::Tuple(fields)) => {
+                    fields.into_iter().nth(index)?
+                }
+                (Component::Field(name), Pattern::Struct(declaration, args)) => {
+                    let field = self.module.nodes()[declaration.0].children.iter().find_map(|id| {
+                        let field = &self.module.nodes()[id.0];
+                        matches!(field.kind, HirKind::Field { name: field_name, .. } if field_name == name)
+                            .then(|| field.children[0])
+                    })?;
+                    let params = self.module.generic_parameters(declaration)?;
+                    let mut budget = MAX_TYPE_ARGUMENT_NODES;
+                    self.generic_pattern(field, params)
+                        .substitute(Some(&args), 0, &mut budget)?
+                }
                 _ => return None,
             };
         }
         match ty {
-            Pattern::Variable(index) => Some(*index),
+            Pattern::Variable(index) => Some(index),
             _ => None,
         }
     }
@@ -705,9 +855,11 @@ impl Checker<'_> {
             return true;
         };
         let variables = self.module.generic_parameters(template).unwrap();
-        let Some(index) =
-            self.generic_receiver_index(self.module.nodes()[original.0].children[0], variables)
-        else {
+        let Some(index) = self.generic_receiver_index(
+            self.module.nodes()[original.0].children[0],
+            template,
+            variables,
+        ) else {
             return true;
         };
         if !matches!(self.ty(self.result.type_table[receiver.0]), Type::Struct(_)) {

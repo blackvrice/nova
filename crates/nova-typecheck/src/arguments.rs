@@ -50,6 +50,9 @@ impl Checker<'_> {
         for (index, definition) in self.resolved.definitions.iter().enumerate() {
             let parameters = match definition.kind {
                 DefinitionKind::Function(id) => self.module.function_parameters(id).to_vec(),
+                DefinitionKind::Struct(id) if self.module.is_template_node(id) => {
+                    self.generic_constructor_parameters(DefId(index), id)
+                }
                 DefinitionKind::Struct(_) => {
                     self.result.field_sources[&nova_types::StructId(index)].clone()
                 }
@@ -125,10 +128,29 @@ impl Checker<'_> {
         let constructor = matches!(
             self.resolved.definitions[def.0].kind,
             DefinitionKind::Struct(_)
-        );
+        ) && !self.resolved.initializers.contains_key(&def.0);
         let (declaration_id, declaration_parameters) = match self.resolved.definitions[def.0].kind {
             DefinitionKind::Function(function) => {
                 (function, self.module.function_parameters(function).to_vec())
+            }
+            DefinitionKind::Struct(structure) if self.module.is_template_node(structure) => {
+                let target = self
+                    .resolved
+                    .initializers
+                    .get(&def.0)
+                    .copied()
+                    .unwrap_or(def);
+                if !self.constructor_visible(target, node.span) {
+                    self.argument_mappings[id.0] = Some(ArgumentMapping {
+                        parameters: vec![None; node.children.len() - 1],
+                        valid: false,
+                    });
+                    return;
+                }
+                (
+                    structure,
+                    self.generic_constructor_parameters(def, structure),
+                )
             }
             DefinitionKind::Struct(structure) if named => {
                 // Check every storage field before exposing labels or expected types.

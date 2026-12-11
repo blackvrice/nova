@@ -28,7 +28,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y clang-18 libclang-rt-18-dev
       - run: rustup toolchain install nightly --profile minimal
       - run: cargo build --locked -p nova-cli
-      - run: bash tools/tests/stage-c-asan.sh tools/tests/fixtures/stage-d/generics.nova tools/tests/fixtures/stage-d/interfaces.nova
+      - run: bash tools/tests/stage-c-asan.sh tools/tests/fixtures/stage-d/generics.nova tools/tests/fixtures/stage-d/interfaces.nova tools/tests/fixtures/stage-d/generic-structs.nova
         env:
           NOVA_ASAN_CLANG: clang-18
 

@@ -1268,6 +1268,19 @@ fn explicit_initializers_drop_only_completed_fields_on_failure() {
 fn generic_functions_use_concrete_abis_and_preserve_owned_arguments() {
     let source = include_str!("../../../tools/tests/fixtures/stage-d/generics.nova");
     let expected = include_bytes!("../../../tools/tests/fixtures/stage-d/generics.stdout.txt");
+    check_stage_d_profiles(source, expected);
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn generic_structs_specialize_fields_methods_initializers_and_cleanup() {
+    let source = include_str!("../../../tools/tests/fixtures/stage-d/generic-structs.nova");
+    let expected =
+        include_bytes!("../../../tools/tests/fixtures/stage-d/generic-structs.stdout.txt");
+    check_stage_d_profiles(source, expected);
+}
+
+fn check_stage_d_profiles(source: &str, expected: &[u8]) {
     for profile in ["debug", "release"] {
         let result = program_profile(source, profile);
         assert!(
@@ -1285,16 +1298,7 @@ fn generic_functions_use_concrete_abis_and_preserve_owned_arguments() {
 fn interfaces_statically_dispatch_roots_and_preserve_receiver_modes() {
     let source = include_str!("../../../tools/tests/fixtures/stage-d/interfaces.nova");
     let expected = include_bytes!("../../../tools/tests/fixtures/stage-d/interfaces.stdout.txt");
-    for profile in ["debug", "release"] {
-        let result = program_profile(source, profile);
-        assert!(
-            result.status.success(),
-            "{profile}: {}",
-            String::from_utf8_lossy(&result.stderr)
-        );
-        assert_eq!(result.stdout, expected, "{profile}");
-        assert!(result.stderr.is_empty(), "{result:?}");
-    }
+    check_stage_d_profiles(source, expected);
 }
 
 #[test]

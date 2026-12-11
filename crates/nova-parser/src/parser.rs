@@ -773,7 +773,10 @@ impl<'a> Parser<'a> {
     fn structure(&mut self) -> AstNodeId {
         let start = self.bump().span.start();
         let name = self.expect(TokenKind::Identifier).span;
-        let mut fields: Vec<_> = self.implements_clause().into_iter().collect();
+        let mut fields = Vec::new();
+        let angles = self.type_parameters(&mut fields);
+        let type_parameters = fields.len();
+        fields.extend(self.implements_clause());
         self.open(TokenKind::LeftBrace);
         while !matches!(self.kind(), TokenKind::RightBrace | TokenKind::Eof) {
             if matches!(
@@ -889,7 +892,15 @@ impl<'a> Parser<'a> {
             }
         }
         self.close(TokenKind::RightBrace);
-        self.node(NodeKind::Struct { name }, start, fields)
+        self.node(
+            NodeKind::Struct {
+                name,
+                type_parameters,
+                angles,
+            },
+            start,
+            fields,
+        )
     }
     fn assignment_ahead(&self) -> bool {
         let mut at = self.cursor;

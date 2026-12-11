@@ -291,6 +291,7 @@ pub fn lower(
             .iter()
             .filter(|&(definition, owner)| {
                 resolved.initializers.get(&owner.0) != Some(&DefId(*definition))
+                    && !matches!(resolved.definitions[*definition].kind, DefinitionKind::Function(id) if hir.is_template_node(id))
             })
             .map(|(&d, o)| (d, StructId(o.0)))
             .collect(),

@@ -10,9 +10,10 @@ pub(super) const MAX_TYPE_ARGUMENT_NODES: usize = 4096;
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(super) struct Request {
-    template: HirId,
-    types: Vec<SpecializationType>,
-    head: HirId,
+    pub(super) template: HirId,
+    pub(super) types: Vec<SpecializationType>,
+    pub(super) head: HirId,
+    pub(super) type_only: bool,
 }
 
 pub struct Specialized {
@@ -35,6 +36,10 @@ pub fn specialize(mut module: Module) -> Result<Specialized, CheckError> {
             });
         }
         let mut requests = std::mem::take(&mut checked.specialization_requests);
+        // Resolve annotations before committing calls whose literal types depend on them.
+        if requests.iter().any(|request| request.type_only) {
+            requests.retain(|request| request.type_only);
+        }
         requests.sort_unstable();
         for request in requests {
             let exceeds_size = module.specialization_count() >= MAX_SPECIALIZATIONS
@@ -44,9 +49,12 @@ pub fn specialize(mut module: Module) -> Result<Specialized, CheckError> {
             {
                 return specialization_limit(module, request);
             }
-            module
-                .specialize_call(request.head, request.template, request.types)
-                .map_err(|_| CheckError::InvalidResolution)?;
+            if request.type_only {
+                module.specialize_type(request.head, request.template, request.types)
+            } else {
+                module.specialize_call(request.head, request.template, request.types)
+            }
+            .map_err(|_| CheckError::InvalidResolution)?;
         }
     }
     unreachable!("the last round reports unfinished specialization")
@@ -56,11 +64,11 @@ fn specialization_limit(module: Module, request: Request) -> Result<Specialized,
     // Earlier requests in the batch may already have changed the module's IDs.
     let resolved = nova_resolve::resolve(&module);
     let mut checked = check(&module, &resolved)?;
-    let message = "generic specialization exceeds the function, expansion, or code size limit";
+    let message = "generic specialization exceeds the instance, expansion, or code size limit";
     let trace = module.specialization_trace(request.head);
     let mut secondary = vec![Label {
         span: module.nodes()[request.template.0].span,
-        message: "generic function declared here".into(),
+        message: "generic declaration here".into(),
     }];
     if trace.len() > 1 {
         secondary.push(Label {
@@ -84,11 +92,13 @@ fn specialization_limit(module: Module, request: Request) -> Result<Specialized,
     })
 }
 
+#[derive(Clone)]
 pub(super) enum Pattern {
     Variable(usize),
     Concrete(TypeId),
     Tuple(Vec<Self>),
     Builtin(BuiltinType, Vec<Self>),
+    Struct(HirId, Vec<Self>),
 }
 
 impl Pattern {
@@ -117,6 +127,9 @@ impl Pattern {
             Self::Tuple(fields) => substitute(fields, budget).map(Self::Tuple),
             Self::Builtin(kind, children) => {
                 substitute(children, budget).map(|args| Self::Builtin(*kind, args))
+            }
+            Self::Struct(template, children) => {
+                substitute(children, budget).map(|args| Self::Struct(*template, args))
             }
         }
     }
@@ -147,6 +160,10 @@ impl Checker<'_> {
             let Some(parameters) = self.module.generic_parameters(item) else {
                 continue;
             };
+            if matches!(self.module.nodes()[item.0].kind, HirKind::Struct { .. }) {
+                self.check_type_parameters(parameters, "struct");
+                continue;
+            }
             self.check_type_parameters(parameters, "function");
             let HirKind::Function { name, .. } = self.module.nodes()[item.0].kind else {
                 continue;
@@ -221,7 +238,7 @@ impl Checker<'_> {
     }
 
     pub(super) fn collect_generic_signatures(&mut self) {
-        if !self.module.has_generic_functions() {
+        if !self.module.has_generic_templates() {
             return;
         }
         for item in self.module.items() {
@@ -229,17 +246,30 @@ impl Checker<'_> {
                 continue;
             };
             let declaration = &self.module.nodes()[item.0];
-            let HirKind::Function { parameters, .. } = declaration.kind else {
-                continue;
-            };
             let prior_diagnostics = self.result.diagnostics.len();
-            let patterns = declaration.children[..parameters]
+            let (parameters, returned) = match declaration.kind {
+                HirKind::Function { parameters, .. } => (
+                    declaration.children[..parameters].to_vec(),
+                    self.generic_pattern(declaration.children[parameters], variables),
+                ),
+                HirKind::Struct { .. } => {
+                    let Some(def) = self.resolved.declaration_ids[item.0] else {
+                        continue;
+                    };
+                    self.check_struct_template(def, item, variables);
+                    (
+                        self.generic_constructor_parameters(def, item),
+                        self.generic_constructor_result(def, item, variables),
+                    )
+                }
+                _ => continue,
+            };
+            let patterns = parameters
                 .iter()
                 .map(|parameter| {
                     self.generic_pattern(self.module.nodes()[parameter.0].children[0], variables)
                 })
                 .collect();
-            let returned = self.generic_pattern(declaration.children[parameters], variables);
             let bounds = self.interface_bounds(item, variables);
             self.generic_signatures.insert(
                 item,
@@ -261,7 +291,8 @@ impl Checker<'_> {
     ) -> Option<Box<Call>> {
         let node = &self.module.nodes()[id.0];
         let definition = self.callee_definition(node.children[0])?;
-        let DefinitionKind::Function(template) = self.resolved.definitions[definition.0].kind
+        let (DefinitionKind::Function(template) | DefinitionKind::Struct(template)) =
+            self.resolved.definitions[definition.0].kind
         else {
             return None;
         };
@@ -285,7 +316,12 @@ impl Checker<'_> {
         Some(Box::new(Call {
             id,
             template,
-            definition,
+            definition: self
+                .resolved
+                .initializers
+                .get(&definition.0)
+                .copied()
+                .unwrap_or(definition),
             arguments: arguments.into_iter(),
             signature,
             variables: inferred,
@@ -334,6 +370,7 @@ impl Checker<'_> {
                             template: call.template,
                             types,
                             head: self.module.nodes()[call.id.0].children[0],
+                            type_only: false,
                         });
                     }
                 } else {
@@ -452,6 +489,18 @@ impl Checker<'_> {
             if let Some(pattern) = self.generic_alias_pattern(id, name, variables) {
                 return pattern;
             }
+            if let Some(template) = self.struct_template(id, name) {
+                if !self.check_struct_arity(id, template) {
+                    return Pattern::Concrete(self.result.types.intern(Type::Error));
+                }
+                return Pattern::Struct(
+                    template,
+                    node.children
+                        .iter()
+                        .map(|&arg| self.generic_pattern(arg, variables))
+                        .collect(),
+                );
+            }
         }
         let builtin = match node.kind {
             HirKind::NullableType => Some(BuiltinType::Option),
@@ -520,6 +569,23 @@ impl Checker<'_> {
                 };
                 (children, types)
             }
+            Pattern::Struct(template, children) => {
+                let Type::Struct(id) = ty else { return false };
+                let DefinitionKind::Struct(instance) = self.resolved.definitions[id.0].kind else {
+                    return false;
+                };
+                if self.module.specialization_template(instance) != Some(*template) {
+                    return false;
+                }
+                let arguments = self
+                    .module
+                    .struct_arguments(instance)
+                    .expect("concrete struct");
+                return arguments.len() == children.len()
+                    && children.iter().zip(arguments).all(|(child, arg)| {
+                        self.unify_generic(child, self.result.type_table[arg.0], variables, false)
+                    });
+            }
         };
         patterns.len() == types.len()
             && patterns.iter().zip(types).all(|(child, ty)| {
@@ -555,6 +621,14 @@ impl Checker<'_> {
                     .map(|child| self.generic_hint(child, variables, origin, ready))
                     .collect::<Option<Vec<_>>>()?;
                 Some(self.instantiate_builtin(*kind, &args, origin, ready))
+            }
+            Pattern::Struct(template, children) => {
+                let args = children
+                    .iter()
+                    .map(|child| self.generic_hint(child, variables, origin, ready))
+                    .collect::<Option<Vec<_>>>()?;
+                let ty = self.struct_instance(*template, &args, origin);
+                Some(self.result.types.intern(ty))
             }
         }
     }

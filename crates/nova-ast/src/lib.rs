@@ -130,6 +130,8 @@ pub enum NodeKind {
     },
     Struct {
         name: Span,
+        type_parameters: usize,
+        angles: Option<(Span, Span)>,
     },
     /// One target type child; source tokens are retained independently.
     TypeAlias {
