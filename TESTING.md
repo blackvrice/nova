@@ -2,6 +2,17 @@
 
 Windows 테스트 명령은 저장소 루트의 PowerShell에서 실행한다. Rust/MSVC와 Native용 LLVM 21.1.8이 필요하다.
 
+## Option과 Result 상태 조회
+
+`Option<T>`에 `isSome()`과 `isNone()`을, `Result<T, E>`에 `isSuccess()`와 `isError()`를 호출한다.
+모두 인수 없이 `bool`을 반환한다. `pure` 함수에서 사용할 수 있으며 상태만 읽고 내부 값의 소유권을 유지한다.
+[예제](examples/sums.nova)는 문자열을 담은 `Option`과 `Result`를 조회한 후 문자열을 출력하고, 배열을 담은 `Option`을 두 번 조회한 후 배열을 꺼낸다.
+
+```powershell
+nova test examples/sums.nova
+nova test examples/sums.nova --profile release
+```
+
 ## 기본 타입 메서드
 
 ```powershell

@@ -1,5 +1,7 @@
 # 문서 동결과 Nova 구현 로드맵
 
+T033에서 `Option.isSome()`·`isNone()`과 `Result.isSuccess()`·`isError()`를 지원한다. 상태를 반복 조회한 뒤 소유 페이로드를 사용하는 예제로 수명을 검증한다. [Option과 Result 상태 조회](../../TESTING.md#option과-result-상태-조회)
+
 T033·T043에서 정수의 checked·wrapping 덧셈·뺄셈·곱셈, 실수의 NaN·무한대 판정 및 절댓값, 문자 ASCII 판정과 기본 타입의 문자열 변환을 지원한다. 문자열에서 정수로 파싱하는 API는 후속 범위다. [기본 타입 메서드](../../TESTING.md#기본-타입-메서드)
 
 T033·T042에서 문자열의 `byteLength`, `isEmpty`, `scalarAt`, `concat`을 지원한다. 결합 문자와 범위 초과, 조회와 연결 후의 원본 수명을 검증한다. [UTF-8 문자열 조회와 연결](../../TESTING.md#utf-8-문자열-조회와-연결)

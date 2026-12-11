@@ -1994,6 +1994,15 @@ impl Emitter<'_> {
                             self.instruction(format!("icmp ult i32 {x}, 128")),
                         ))
                     }
+                    Rvalue::SumIsVariant(op, variant) => {
+                        let (input, value) = self.operand(body, op);
+                        let tag =
+                            self.instruction(format!("extractvalue {} {value}, 0", ty(input)));
+                        Some((
+                            Type::Bool,
+                            self.instruction(format!("icmp eq i32 {tag}, {}", variant.index)),
+                        ))
+                    }
                     Rvalue::StringByteLength(op) | Rvalue::StringIsEmpty(op) => {
                         let (_, string) = self.operand(body, op);
                         let len = self.instruction(format!("extractvalue %String {string}, 1"));

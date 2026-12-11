@@ -2469,6 +2469,9 @@ impl Builder<'_> {
                                 PrimitiveMethod::Abs => Rvalue::FloatAbs(receiver),
                                 PrimitiveMethod::IsAscii => Rvalue::CharIsAscii(receiver),
                                 PrimitiveMethod::ToString => Rvalue::Interpolate(vec![receiver]),
+                                PrimitiveMethod::SumIsVariant(variant) => {
+                                    Rvalue::SumIsVariant(receiver, variant)
+                                }
                                 PrimitiveMethod::ByteLength => Rvalue::StringByteLength(receiver),
                                 PrimitiveMethod::IsEmpty => Rvalue::StringIsEmpty(receiver),
                                 PrimitiveMethod::Concat => Rvalue::Interpolate(vec![

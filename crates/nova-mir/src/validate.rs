@@ -914,6 +914,15 @@ impl Validator<'_> {
                 }
                 Some(Type::Bool)
             }
+            Rvalue::SumIsVariant(op, variant) => {
+                if self.operand_type(body, op) != Some(Type::Enum(variant.enumeration))
+                    || !self.module.sums.contains_key(&variant.enumeration)
+                    || variant.index >= 2
+                {
+                    self.report(Violation::InvalidType);
+                }
+                Some(Type::Bool)
+            }
             Rvalue::StringByteLength(op) | Rvalue::StringIsEmpty(op) => {
                 if self.operand_type(body, op) != Some(Type::String) {
                     self.report(Violation::InvalidType);
@@ -2425,6 +2434,7 @@ impl Validator<'_> {
                     | Rvalue::FloatIsNan(op)
                     | Rvalue::FloatIsInfinite(op)
                     | Rvalue::CharIsAscii(op)
+                    | Rvalue::SumIsVariant(op, _)
                     | Rvalue::StringByteLength(op)
                     | Rvalue::StringIsEmpty(op)
                     | Rvalue::ArrayLength(op)

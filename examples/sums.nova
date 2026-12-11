@@ -1,0 +1,44 @@
+pure func hasText(value: Option<string>) -> bool {
+    return value.isSome() && !value.isNone()
+}
+pure func failed(value: Result<int, string>) -> bool {
+    return value.isError() && !value.isSuccess()
+}
+func main() {
+    let words = ["한글"]
+    let some: Option<string> = Option::Some(words[0])
+    let missing: Option<string> = none
+    let yes = hasText(some)
+    let no = missing.isNone()
+    print("{yes} {no}")
+    match some {
+        Option::Some(word) => {
+            print(word)
+        }
+        none => {
+            print("missing")
+        }
+    }
+    let success: Result<int, string> = Result::Success(7)
+    let error: Result<int, string> = Result::Error("정상 오류")
+    print("{success.isSuccess()} {failed(error)}")
+    match error {
+        Result::Success(value) => {
+            print(value.toString())
+        }
+        Result::Error(message) => {
+            print(message)
+        }
+    }
+    var numbers = [1, 2, 3]
+    let payload: Option<Array<int>> = Option::Some(take numbers)
+    print("{payload.isSome()} {payload.isSome()}")
+    match take payload {
+        Option::Some(values) => {
+            print("{values[2]}")
+        }
+        none => {
+            print("missing")
+        }
+    }
+}

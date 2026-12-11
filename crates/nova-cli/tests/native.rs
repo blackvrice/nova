@@ -1810,6 +1810,15 @@ fn primitive_methods_match_wrapping_and_checked_integer_boundaries() {
     check_stage_d_profiles(&source, expected.as_bytes());
 }
 
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn sum_queries_keep_owned_payloads_live() {
+    check_stage_d_profiles(
+        include_str!("../../../examples/sums.nova"),
+        include_bytes!("../../../examples/sums.stdout.txt"),
+    );
+}
+
 fn check_stage_d_profiles(source: &str, expected: &[u8]) {
     for profile in ["debug", "release"] {
         let result = program_profile(source, profile);

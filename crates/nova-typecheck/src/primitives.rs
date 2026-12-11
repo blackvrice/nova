@@ -3,7 +3,7 @@ use crate::Checker;
 use nova_hir::{HirId, HirKind, SymbolId};
 use nova_source::Span;
 use nova_syntax::Symbol;
-use nova_types::{SumFamily, SumKey, Type};
+use nova_types::{SumFamily, SumKey, Type, VariantId};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PrimitiveMethod {
@@ -18,6 +18,7 @@ pub enum PrimitiveMethod {
     Abs,
     IsAscii,
     ToString,
+    SumIsVariant(VariantId),
 }
 
 impl PrimitiveMethod {
@@ -61,10 +62,20 @@ impl Checker<'_> {
         direct: bool,
         ty: Type,
     ) {
-        let method = self
-            .module
-            .symbol(name)
-            .and_then(|name| PrimitiveMethod::lookup(ty, name));
+        let method = self.module.symbol(name).and_then(|name| {
+            if let Type::Enum(enumeration) = ty {
+                let index = match (self.result.sums.get(&enumeration)?.family, name) {
+                    (SumFamily::Option, "isSome") | (SumFamily::Result, "isSuccess") => 0,
+                    (SumFamily::Option, "isNone") | (SumFamily::Result, "isError") => 1,
+                    _ => return None,
+                };
+                return Some(PrimitiveMethod::SumIsVariant(VariantId {
+                    enumeration,
+                    index,
+                }));
+            }
+            PrimitiveMethod::lookup(ty, name)
+        });
         let Some(method) = method else {
             if ty == Type::String {
                 self.report(2001, span, "unknown string method", None);
@@ -76,7 +87,7 @@ impl Checker<'_> {
                     } else {
                         span
                     },
-                    "unknown scalar method",
+                    "unknown builtin method",
                     None,
                 );
             }
@@ -130,7 +141,8 @@ impl Checker<'_> {
             PrimitiveMethod::IsEmpty
             | PrimitiveMethod::IsAscii
             | PrimitiveMethod::IsNan
-            | PrimitiveMethod::IsInfinite => Type::Bool,
+            | PrimitiveMethod::IsInfinite
+            | PrimitiveMethod::SumIsVariant(_) => Type::Bool,
             PrimitiveMethod::ScalarAt | PrimitiveMethod::Checked(_) => self.intern_sum(
                 id,
                 SumKey {

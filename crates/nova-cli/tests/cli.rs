@@ -482,6 +482,38 @@ fn doc_includes_local_modules_but_excludes_dependency_exports() {
 }
 
 #[test]
+fn sum_queries_require_a_supported_family_and_zero_arguments() {
+    let root = directory();
+    let path = root.join("sums.nova");
+    let path_arg = path.to_str().unwrap();
+    std::fs::write(&path, include_str!("../../../examples/sums.nova")).unwrap();
+    let checked = run(&["check", path_arg]);
+    assert!(checked.status.success(), "{checked:?}");
+    for (source, code) in [
+        ("func f(x:Option<int>)->bool{return x.isSome(1)}", "N2201"),
+        ("func f(x:Option<int>)->bool{return x.isError()}", "N2101"),
+        (
+            "func f(x:Result<int,int>)->bool{return x.isNone()}",
+            "N2101",
+        ),
+        ("func f(x:Result<int,int>){let method=x.isSuccess}", "N1102"),
+        (
+            "enum E{Some(int);None}\nfunc f(x:E)->bool{return x.isSome()}",
+            "N2101",
+        ),
+    ] {
+        std::fs::write(&path, source).unwrap();
+        let result = run(&["check", path_arg]);
+        assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains(code),
+            "{source}: {result:?}"
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn primitive_methods_validate_argument_types_and_preserve_checked_operators() {
     let root = directory();
     let file = root.join("primitive.nova");
