@@ -21,6 +21,17 @@ cargo +stable build --locked -p nova-cli
 bash tools/tests/stage-c-asan.sh
 ```
 
+### C 호출 규약 대조
+
+`TargetSpec::c_signature`는 x64 Windows MSVC와 Linux GNU에서 고정 폭 정수와 실수의 C 인자 및 반환값을 분류한다. Unit은 반환 위치에서만 C의 `void`에 대응한다. Linux에서는 8비트와 16비트 정수의 부호에 따라 `signext` 또는 `zeroext`를 사용한다. Windows에서는 해당 속성을 붙이지 않는다.
+
+`NOVA_CLANG`이 가리키는 Clang으로 [C 기준 예제](tools/tests/fixtures/stage-e/c-abi.c)를 두 Target의 LLVM IR로 컴파일한다. 각 함수의 인자와 반환값을 대조하고, 혼합 필드의 크기·정렬·오프셋과 큰 구조체의 반환 주소 및 인자 전달 방식도 확인한다. 이 검사는 Nova 구조체를 C 함수에 직접 넘길 수 있다는 보장이 아니다.
+
+```powershell
+cargo test -p nova-codegen --offline c_abi
+cargo test -p nova-codegen-llvm --offline --test emission c_abi -- --ignored
+```
+
 ### 클래스의 이동과 정리
 
 `class` 인스턴스는 힙에 저장된다. 지역 변수와 필드에는 객체를 가리키는 핸들이 들어간다. `let b = a`는 핸들을 옮기고, 이후 `a`를 읽으면 `N4101`이 발생한다. 읽기용 `self`는 필드를 수정할 수 없다. `change self`는 호출 동안 독점 접근하며 `take self`는 소유권을 넘겨받는다.

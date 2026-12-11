@@ -13,6 +13,110 @@ fn ir_without_comments(text: &str) -> Vec<&str> {
 }
 
 #[test]
+#[ignore = "requires Clang via NOVA_CLANG"]
+fn c_abi_matches_clang_for_both_x64_targets() {
+    use nova_codegen::c_abi::Extension;
+    use nova_types::Type;
+    let clang = ClangTool::new(std::env::var_os("NOVA_CLANG").expect("NOVA_CLANG"));
+    let source = include_bytes!("../../../tools/tests/fixtures/stage-e/c-abi.c");
+    for target in [TargetSpec::WindowsX64Msvc, TargetSpec::LinuxX64Gnu] {
+        let ir = clang
+            .run_with_input(
+                [
+                    "-target",
+                    target.triple(),
+                    "-std=c11",
+                    "-x",
+                    "c",
+                    "-S",
+                    "-emit-llvm",
+                    "-O0",
+                    "-Werror",
+                    "-",
+                    "-o",
+                    "-",
+                ],
+                source,
+            )
+            .unwrap()
+            .stdout;
+        let definition = |name: &str| {
+            let key = format!("@{name}(");
+            ir.lines()
+                .find(|line| line.starts_with("define ") && line.contains(&key))
+                .unwrap_or_else(|| panic!("{target:?}: missing {name}"))
+        };
+        let attr = |fragment: &str| {
+            let mut attrs = fragment.split_whitespace().filter_map(|word| match word {
+                "signext" => Some(Extension::Sign),
+                "zeroext" => Some(Extension::Zero),
+                _ => None,
+            });
+            let value = attrs.next().unwrap_or(Extension::None);
+            assert_eq!(attrs.next(), None, "{fragment}");
+            value
+        };
+        for (name, ty, llvm) in [
+            ("i8", Type::Int8, "i8"),
+            ("u8", Type::UInt8, "i8"),
+            ("i16", Type::Int16, "i16"),
+            ("u16", Type::UInt16, "i16"),
+            ("i32", Type::Int32, "i32"),
+            ("u32", Type::UInt32, "i32"),
+            ("i64", Type::Int64, "i64"),
+            ("u64", Type::UInt64, "i64"),
+            ("f32", Type::Float32, "float"),
+            ("f64", Type::Float64, "double"),
+        ] {
+            let signature = target.c_signature(&[ty], ty).unwrap();
+            let line = definition(name);
+            let (result, rest) = line.split_once('@').unwrap();
+            let args = rest.split_once('(').unwrap().1.split_once(')').unwrap().0;
+            assert_eq!(result.split_whitespace().last(), Some(llvm), "{line}");
+            assert_eq!(args.split_whitespace().next(), Some(llvm), "{line}");
+            assert_eq!(
+                attr(result),
+                signature.result.unwrap().extension,
+                "{target:?}: {line}"
+            );
+            assert_eq!(
+                attr(args),
+                signature.parameters[0].extension,
+                "{target:?}: {line}"
+            );
+        }
+        assert!(definition("nothing").contains("void @nothing()"));
+        let record = target
+            .c_record_layout(&[Type::Int8, Type::UInt16, Type::Float64, Type::Int32])
+            .unwrap();
+        let expected = [record.size, record.align]
+            .into_iter()
+            .chain(record.offsets)
+            .map(|n| format!("i32 {n}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let layout = ir
+            .lines()
+            .find(|line| line.starts_with("@layout ="))
+            .unwrap();
+        assert!(
+            layout.contains(&format!("[{expected}]")),
+            "{target:?}: {layout}"
+        );
+        let echo = definition("echo_mixed");
+        assert!(
+            echo.contains("void @echo_mixed(") && echo.contains("sret(%struct.Mixed) align 8"),
+            "{echo}"
+        );
+        assert_eq!(
+            echo.contains("byval(%struct.Mixed) align 8"),
+            target == TargetSpec::LinuxX64Gnu,
+            "{echo}"
+        );
+    }
+}
+
+#[test]
 fn native_string_array_registers_its_element_ownership_operations() {
     let unit = unit("func main(){let a=[\"hello\"]}");
     for target in [TargetSpec::WindowsX64Msvc, TargetSpec::LinuxX64Gnu] {

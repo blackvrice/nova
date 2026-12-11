@@ -1,5 +1,6 @@
 //! Backend-neutral interface for verified MIR (NOVA-093).
 //! LLVM types and runtime policy do not belong in this crate.
+pub mod c_abi;
 use nova_mir::{CalleeId, Module, SourceInfo, ValidationError};
 use nova_types::Type;
 use std::fmt;
