@@ -1411,6 +1411,90 @@ fn manifest_object_cache_rebuilds_corruption_and_invalidates_transitive_inputs()
 
 #[test]
 #[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn run_arguments_preserve_os_boundaries_and_owned_strings() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/argv-tests")
+        .join(format!(
+            "{}-{}",
+            std::process::id(),
+            SEQUENCE.fetch_add(1, Ordering::Relaxed)
+        ));
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    let source = root.join("src/main.nova");
+    std::fs::write(&source, include_str!("../../../examples/arguments.nova")).unwrap();
+    std::fs::write(
+        root.join("nova.toml"),
+        include_str!("../../../examples/packages/app/nova.toml")
+            .split("[dependencies]")
+            .next()
+            .unwrap(),
+    )
+    .unwrap();
+    let args = [
+        "한글 🙂",
+        "two words",
+        "",
+        "--profile",
+        "--",
+        "--help",
+        "a\"b",
+        "a b\\",
+        "&|>owned",
+        "%PATH%",
+        "first\nsecond",
+    ];
+    for (input, profile) in [
+        (&["src/main.nova"][..], "debug"),
+        (&["--manifest-path", "nova.toml"][..], "release"),
+    ] {
+        let result = Command::new(env!("CARGO_BIN_EXE_nova"))
+            .current_dir(&root)
+            .arg("run")
+            .args(input)
+            .args(["--profile", profile, "--"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success() && result.stderr.is_empty(),
+            "{result:?}"
+        );
+        assert_eq!(
+            String::from_utf8(result.stdout).unwrap(),
+            format!("{}\n{}\n", args.len(), args.join("\n"))
+        );
+        assert!(!root.join("owned").exists());
+    }
+    let result = Command::new(env!("CARGO_BIN_EXE_nova"))
+        .current_dir(&root)
+        .args(["run", "src/main.nova", "--"])
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    assert_eq!(result.stdout, b"0\n");
+    std::fs::write(
+        &source,
+        r#"func first()->string{return args()[0]}
+func main(){
+    var a=args()
+    let before=a[0]
+    a[0]="changed"
+    let saved=first()
+    print("{before}/{a[0]}/{saved}")
+}"#,
+    )
+    .unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_nova"))
+        .current_dir(&root)
+        .args(["run", "src/main.nova", "--", "original"])
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    assert_eq!(result.stdout, b"original/changed/original\n");
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
 fn manifest_run_selects_the_only_binary_in_both_profiles() {
     let manifest =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/hello-package/nova.toml");

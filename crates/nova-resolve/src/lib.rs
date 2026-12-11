@@ -14,6 +14,7 @@ pub struct ScopeId(pub usize);
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DefinitionKind {
     BuiltinPrint,
+    BuiltinArgs,
     Function(HirId),
     Struct(HirId),
     Interface(HirId),
@@ -809,12 +810,30 @@ pub fn resolve(module: &Module) -> Resolved {
                         }
                         current = result.scopes[scope.0].parent;
                     }
-                    if found.is_none() && current.is_none() && constructor_heads.contains(&id.0) {
+                    let prelude_args = current == Some(ScopeId(0)) && spelling == "args";
+                    if (current.is_none() || prelude_args) && constructor_heads.contains(&id.0) {
                         let root = &result.scopes[root_scope.0];
-                        found = root.types.get(spelling).copied();
                         if root.failed_types.contains(spelling) {
                             current = Some(root_scope);
+                            found = None;
+                        } else if let Some(&ty) = root.types.get(spelling) {
+                            found = Some(ty);
                         }
+                    }
+                    // Resolve the prelude fallback lazily after checking user bindings
+                    // and failed imports. Existing programs keep their definition IDs.
+                    if spelling == "args" && found.is_none() && current.is_none() {
+                        let def = DefId(result.definitions.len());
+                        result.definitions.push(Definition {
+                            name: spelling.into(),
+                            kind: DefinitionKind::BuiltinArgs,
+                            span: None,
+                            scope: ScopeId(0),
+                            mutable: false,
+                            constant: false,
+                        });
+                        result.scopes[0].definitions.insert(spelling.into(), def);
+                        found = Some(def);
                     }
                     result.references[id.0] = Some(if let Some(def) = found {
                         Resolution::Definition(def)

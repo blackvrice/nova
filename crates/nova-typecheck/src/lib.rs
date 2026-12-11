@@ -372,7 +372,7 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
     }
     for (index, definition) in resolved.definitions.iter().enumerate() {
         let id = match definition.kind {
-            DefinitionKind::BuiltinPrint => {
+            DefinitionKind::BuiltinPrint | DefinitionKind::BuiltinArgs => {
                 if definition.mutable || definition.constant {
                     return Err(CheckError::InvalidResolution);
                 }
@@ -917,6 +917,16 @@ impl Checker<'_> {
                 continue;
             }
             match definition.kind {
+                DefinitionKind::BuiltinArgs => {
+                    let element = self.result.types.intern(Type::String);
+                    self.result.definition_types[index] = self.result.types.intern(Type::Function);
+                    self.result.signatures[index] = Some(Signature {
+                        parameters: vec![],
+                        return_type: self.result.types.intern(Type::Array(element)),
+                        parameter_spans: vec![],
+                        return_span: None,
+                    });
+                }
                 DefinitionKind::BuiltinPrint => {
                     self.result.definition_types[index] = self.result.types.intern(Type::Function);
                     self.result.signatures[index] = Some(Signature {
@@ -1924,6 +1934,7 @@ impl Checker<'_> {
                 self.resolved.definitions[def.0].kind,
                 DefinitionKind::Function(_)
                     | DefinitionKind::BuiltinPrint
+                    | DefinitionKind::BuiltinArgs
                     | DefinitionKind::Struct(_)
             ) {
                 return Some(

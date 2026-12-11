@@ -228,7 +228,7 @@ impl Effects {
                 continue;
             };
             let target = &module.callees[callee.0];
-            if target.builtin_print {
+            if target.builtin.is_some() {
                 self.record(Effect::Io(caller), term.source);
                 continue;
             }

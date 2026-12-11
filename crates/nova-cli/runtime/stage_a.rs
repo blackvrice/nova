@@ -443,6 +443,64 @@ pub unsafe extern "C" fn nova_array_new_owned(
     allocate_array(count, stride, Some((retain, release)), file, start, end)
 }
 
+#[repr(C)]
+pub struct NovaArguments {
+    handle: *mut u8,
+    length: u64,
+    capacity: u64,
+}
+
+fn arguments(
+    args: impl ExactSizeIterator<Item = std::ffi::OsString>,
+    file: u32,
+    start: u32,
+    end: u32,
+) -> NovaArguments {
+    let count = args.len() as u64;
+    let handle = allocate_array(
+        count,
+        std::mem::size_of::<NovaString>() as u64,
+        Some((nova_string_element_retain, nova_string_element_release)),
+        file,
+        start,
+        end,
+    );
+    // The length is checked independently of the iterator's size hint.
+    let data = unsafe { nova_array_data(handle).cast::<NovaString>() };
+    let mut length = 0;
+    for arg in args {
+        if length >= count {
+            fatal("Invalid argument count", file, start, end);
+        }
+        let value = arg
+            .into_string()
+            .unwrap_or_else(|_| fatal("Program argument is not valid Unicode", file, start, end));
+        let string = own_string(value.into_bytes(), file, start, end);
+        unsafe { data.add(length as usize).write(string) };
+        length += 1;
+    }
+    if length != 0 {
+        unsafe { nova_array_set_initialized(handle, length) };
+    }
+    NovaArguments {
+        handle,
+        length,
+        capacity: count,
+    }
+}
+
+/// Safety: out is an aligned, uninitialized Nova Array<string> destination.
+#[no_mangle]
+pub unsafe extern "C" fn nova_process_args(
+    out: *mut NovaArguments,
+    file: u32,
+    start: u32,
+    end: u32,
+) {
+    let array = arguments(std::env::args_os().skip(1), file, start, end);
+    unsafe { out.write(array) };
+}
+
 fn allocate_array(
     count: u64,
     stride: u64,
@@ -1220,6 +1278,31 @@ fn main() {
 mod tests {
     use super::*;
     use std::cell::RefCell;
+
+    #[test]
+    fn argument_strings_release_only_after_the_last_array_owner() {
+        let empty = arguments(std::iter::empty(), 0, 0, 0);
+        assert!(empty.handle.is_null());
+        assert_eq!(empty.length, 0);
+        let array = arguments(
+            ["one", "", "한글"]
+                .into_iter()
+                .map(std::ffi::OsString::from),
+            0,
+            0,
+            0,
+        );
+        assert_eq!((array.length, array.capacity), (3, 3));
+        unsafe {
+            let slots = nova_array_data(array.handle).cast::<NovaString>();
+            assert_eq!(bytes(*slots.add(2), 0, 0, 0), "한글".as_bytes());
+            nova_array_retain(array.handle);
+            nova_array_release(array.handle);
+            assert_eq!(LIVE_STRINGS.get(), 2);
+            nova_array_release(array.handle);
+        }
+        assert_eq!(LIVE_STRINGS.get(), 0);
+    }
 
     #[test]
     fn interpolation_releases_its_parts_and_preserves_a_retained_alias() {

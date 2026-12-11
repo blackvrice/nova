@@ -335,12 +335,22 @@ pub fn lower(
     };
     let mut callees = BTreeMap::new();
     for (index, definition) in resolved.definitions.iter().enumerate() {
+        if definition.kind == DefinitionKind::BuiltinArgs
+            && !resolved.references.iter().enumerate().any(|(i, r)| {
+                !hir.is_abstract_node(HirId(i))
+                    && *r == Some(nova_resolve::Resolution::Definition(DefId(index)))
+            })
+        {
+            continue;
+        }
         if matches!(definition.kind, DefinitionKind::Function(id) if hir.is_template_node(id)) {
             continue;
         }
         if !matches!(
             definition.kind,
-            DefinitionKind::BuiltinPrint | DefinitionKind::Function(_)
+            DefinitionKind::BuiltinPrint
+                | DefinitionKind::BuiltinArgs
+                | DefinitionKind::Function(_)
         ) {
             continue;
         }
@@ -382,7 +392,11 @@ pub fn lower(
             take_parameters,
             change_parameters,
             return_type: ty(signature.return_type)?,
-            builtin_print: definition.kind == DefinitionKind::BuiltinPrint,
+            builtin: match definition.kind {
+                DefinitionKind::BuiltinPrint => Some(crate::Builtin::Print),
+                DefinitionKind::BuiltinArgs => Some(crate::Builtin::Args),
+                _ => None,
+            },
         });
     }
     result.callee_provenance = result.callees.clone();

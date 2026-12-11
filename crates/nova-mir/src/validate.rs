@@ -43,6 +43,14 @@ pub fn validate(module: &Module) -> Vec<ValidationError> {
         block: None,
         source: None,
     };
+    // Finish declaration checks before descending into body/dataflow checks
+    // so the two phases do not share one large stack frame in debug builds.
+    let definitions = validate_declarations(module, &mut validator);
+    validate_bodies(module, &mut validator, definitions);
+    validator.errors
+}
+
+fn validate_declarations(module: &Module, validator: &mut Validator<'_>) -> BTreeSet<usize> {
     if module.enums != module.enums_original
         || module.structs != module.structs_original
         || module.sums != module.sums_original
@@ -198,14 +206,33 @@ pub fn validate(module: &Module) -> Vec<ValidationError> {
         {
             validator.report(Violation::InvalidType);
         }
-        if callee.builtin_print
-            && (callee.name != "print"
-                || callee.parameters != [Type::String]
-                || callee.return_type != Type::Unit)
-        {
-            validator.report(Violation::InvalidCallee);
+        if let Some(builtin) = callee.builtin {
+            let valid = match builtin {
+                crate::Builtin::Print => {
+                    callee.name == "print"
+                        && callee.parameters == [Type::String]
+                        && callee.return_type == Type::Unit
+                }
+                crate::Builtin::Args => {
+                    callee.name == "args"
+                        && callee.parameters.is_empty()
+                        && matches!(callee.return_type, Type::Array(id) if module.array_element(id) == Some(Type::String))
+                }
+            };
+            if !valid || !callee.take_parameters.is_empty() || !callee.change_parameters.is_empty()
+            {
+                validator.report(Violation::InvalidCallee);
+            }
         }
     }
+    definitions
+}
+
+fn validate_bodies(
+    module: &Module,
+    validator: &mut Validator<'_>,
+    mut definitions: BTreeSet<usize>,
+) {
     let mut owners = vec![0usize; module.callees.len()];
     for (index, body) in module.bodies.iter().enumerate() {
         validator.body = Some(index);
@@ -224,7 +251,7 @@ pub fn validate(module: &Module) -> Vec<ValidationError> {
                 validator.report(Violation::InvalidBody);
             }
         }
-        let actual_entry = !callee.builtin_print
+        let actual_entry = callee.builtin.is_none()
             && !module.method_owners.contains_key(&callee.definition.0)
             && callee.name == "main"
             && body.source.span.file() == module.entry.span.file();
@@ -236,7 +263,7 @@ pub fn validate(module: &Module) -> Vec<ValidationError> {
             validator.report(Violation::InvalidCallee);
         }
         owners[body.callee.0] += 1;
-        if callee.builtin_print || body.entry.0 >= body.blocks.len() {
+        if callee.builtin.is_some() || body.entry.0 >= body.blocks.len() {
             validator.report(Violation::InvalidBody);
         }
         if body.parameters.len() != callee.parameters.len() {
@@ -409,11 +436,10 @@ pub fn validate(module: &Module) -> Vec<ValidationError> {
     validator.block = None;
     validator.source = None;
     for (index, callee) in module.callees.iter().enumerate() {
-        if owners[index] != usize::from(!callee.builtin_print) {
+        if owners[index] != usize::from(callee.builtin.is_none()) {
             validator.report(Violation::InvalidBody);
         }
     }
-    validator.errors
 }
 
 fn value_type(mut ty: Type, module: &Module) -> bool {
@@ -1383,7 +1409,7 @@ impl Validator<'_> {
                 continue;
             };
             if signature.definition != c.mapping.callee
-                || signature.builtin_print
+                || signature.builtin.is_some()
                 || module.sources.get(c.source.hir.0) != Some(&c.source)
                 || body
                     .blocks

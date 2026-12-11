@@ -96,6 +96,15 @@ pub fn emit_ir(
     {
         emitter.output.push_str("%Span = type { ptr, i64 }\n");
     }
+    if mir
+        .callees
+        .iter()
+        .any(|callee| callee.builtin == Some(Builtin::Args))
+    {
+        emitter
+            .output
+            .push_str("declare void @nova_process_args(ptr, i32, i32, i32)\n");
+    }
     if mir.array_source().is_some() {
         emitter.output.push_str(concat!(
             "%Array = type { ptr, i64, i64 }\n",
@@ -2356,7 +2365,14 @@ impl Emitter<'_> {
                             place.0 .0
                         ));
                     }
-                    if callee_.builtin_print {
+                    if callee_.builtin == Some(Builtin::Args) {
+                        self.release_owner_local(callee_.return_type, destination.0);
+                        self.line(format!(
+                            "call void @nova_process_args(ptr %p{}, {})",
+                            destination.0,
+                            Self::location(terminator.source)
+                        ));
+                    } else if callee_.builtin == Some(Builtin::Print) {
                         let string = &args[0].1;
                         let ptr = self.instruction(format!("extractvalue %String {string}, 0"));
                         let len = self.instruction(format!("extractvalue %String {string}, 1"));

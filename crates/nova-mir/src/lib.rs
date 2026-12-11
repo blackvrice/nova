@@ -31,6 +31,12 @@ pub struct SourceInfo {
     pub span: Span,
     pub origin: SourceOrigin,
 }
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Builtin {
+    Print,
+    Args,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Callee {
     pub definition: DefId,
@@ -39,7 +45,7 @@ pub struct Callee {
     pub take_parameters: Vec<usize>,
     pub change_parameters: Vec<usize>,
     pub return_type: Type,
-    pub builtin_print: bool,
+    pub builtin: Option<Builtin>,
 }
 impl Callee {
     pub fn span_return_origin(&self) -> Option<usize> {
@@ -509,7 +515,30 @@ impl Module {
         }
         for (id, callee) in self.callees.iter().enumerate() {
             if callees.as_ref().map_or(true, |ids| ids.contains(&id)) {
-                let _ = writeln!(text, "callee {id} {callee:?}");
+                // Preserve the v1 spelling for existing consumers independently
+                // of the enum used to dispatch builtins internally.
+                let args = if callee.builtin == Some(Builtin::Args) {
+                    ", builtin_args: true"
+                } else {
+                    ""
+                };
+                let _ = writeln!(
+                    text,
+                    concat!(
+                        "callee {} Callee {{ definition: {:?}, name: {:?}, parameters: {:?}, ",
+                        "take_parameters: {:?}, change_parameters: {:?}, return_type: {:?}, ",
+                        "builtin_print: {}{} }}"
+                    ),
+                    id,
+                    callee.definition,
+                    callee.name,
+                    callee.parameters,
+                    callee.take_parameters,
+                    callee.change_parameters,
+                    callee.return_type,
+                    callee.builtin == Some(Builtin::Print),
+                    args
+                );
             }
         }
         for body in bodies {

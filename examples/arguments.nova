@@ -1,0 +1,7 @@
+func main() {
+    let values = args()
+    print("{values.length()}")
+    for i in 0 until values.length() {
+        print(values[i])
+    }
+}

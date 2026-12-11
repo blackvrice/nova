@@ -873,6 +873,7 @@ fn array_types_contextualize_elements_and_check_read_indices() {
     };
     assert_eq!(checked.types.get(float), Some(Type::Float32));
     assert_eq!(definition_type("reordered"), Type::Array(float));
+    pass("func f(a:Array<string>)->string{let x=a[0];return x}");
 
     for (source, expected) in [
         ("func f(){let a=[]}", "N2103"),
@@ -881,7 +882,7 @@ fn array_types_contextualize_elements_and_check_read_indices() {
         ("func f(){let a=[1];let x=a[false]}", "N2101"),
         ("func f(){let a=1;let x=a[0]}", "N2101"),
         ("func f(a:Array<int,bool>){}", "N2101"),
-        ("func f(a:Array<string>){let x=a[0]}", "N1102"),
+        ("func f(a:Array<Array<int>>){let x=a[0]}", "N1102"),
         ("struct Array{}func f(a:Array<int>){}", "N1102"),
     ] {
         assert_eq!(codes(&frontend(source)), [expected], "{source}");

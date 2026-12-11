@@ -73,7 +73,7 @@ impl std::fmt::Display for RecursiveFailure {
 
 fn main() {
     use runtime::*;
-    let case = std::env::args().nth(1).unwrap();
+    let case = std::env::args_os().nth(1).unwrap().into_string().unwrap();
     let _sentinel = Sentinel;
     let mut out = std::mem::MaybeUninit::<NovaString>::uninit();
     let fail_next = || COUNTDOWN.store(1, Ordering::Relaxed);
@@ -128,6 +128,10 @@ fn main() {
                 fail_next();
                 nova_format_f64(out.as_mut_ptr(), 1.25f64.to_bits(), 7, 11, 19);
                 std::hint::black_box(out.assume_init());
+            }
+            "invalid-argument" => {
+                let mut result = std::mem::MaybeUninit::<NovaArguments>::uninit();
+                nova_process_args(result.as_mut_ptr(), 7, 11, 19);
             }
             "recursive" => fatal(RecursiveFailure, 7, 11, 19),
             "bounds" => nova_panic(5, 7, 11, 19),

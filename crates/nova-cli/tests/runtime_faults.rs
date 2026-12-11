@@ -4,8 +4,21 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 fn check_fault(binary: &Path, case: &str, reason: &str) {
-    let mut child = Command::new(binary)
-        .arg(case)
+    let mut command = Command::new(binary);
+    command.arg(case);
+    if case == "invalid-argument" {
+        #[cfg(windows)]
+        {
+            use std::os::windows::ffi::OsStringExt;
+            command.arg(std::ffi::OsString::from_wide(&[0xd800]));
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStringExt;
+            command.arg(std::ffi::OsString::from_vec(vec![0xff]));
+        }
+    }
+    let mut child = command
         .current_dir(binary.parent().unwrap())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -66,6 +79,8 @@ fn runtime_aborts_without_cleanup_on_oom_overflow_and_recursive_reporting() {
             ("owner", "String allocation failed"),
             ("float", "String allocation failed"),
             ("bounds", "Array index out of bounds"),
+            #[cfg(any(unix, windows))]
+            ("invalid-argument", "Program argument is not valid Unicode"),
             ("recursive", ""),
         ] {
             check_fault(&binary, case, reason);

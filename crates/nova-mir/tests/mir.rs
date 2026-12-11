@@ -443,7 +443,7 @@ fn execute_with_fuel(
                     let callee = &module.callees[callee.0];
                     let args = arguments.iter().map(|op| operand(op, &locals)).collect();
                     calls.push(callee.name.clone());
-                    let result = if callee.builtin_print {
+                    let result = if callee.builtin == Some(nova_mir::Builtin::Print) {
                         Constant::Unit
                     } else {
                         run(module, body_named(module, &callee.name), args, calls, fuel)

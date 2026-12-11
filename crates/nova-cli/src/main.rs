@@ -46,7 +46,12 @@ fn command_usage(command: &str, usage: &str) -> String {
         } else {
             ""
         };
-        format!("{usage} [--source-root <directory>] {DIAGNOSTIC_USAGE}\n       {package}{cache} {DIAGNOSTIC_USAGE}")
+        let child = if command == "run" {
+            " [-- <args>...]"
+        } else {
+            ""
+        };
+        format!("{usage} [--source-root <directory>] {DIAGNOSTIC_USAGE}{child}\n       {package}{cache} {DIAGNOSTIC_USAGE}{child}")
     }
 }
 
@@ -122,7 +127,12 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
     let mut no_cache = false;
     let mut verbose = false;
     let mut remaining = args[if package { 3 } else { 2 }..].iter();
+    let mut child_args = &[][..];
     while let Some(flag) = remaining.next() {
+        if command == "run" && flag == "--" {
+            child_args = remaining.as_slice();
+            break;
+        }
         let option = flag.to_string_lossy();
         let toggle = match (command, option.as_ref()) {
             ("emit-ir", "--executable") => Some(&mut ir_executable),
@@ -452,6 +462,7 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
         return Ok(0);
     }
     let status = Command::new(&executable)
+        .args(child_args)
         .status()
         .map_err(|e| (3, format!("could not execute Native program: {e}")))?;
     // Portable process API does not expose a Windows abort code as u8. Report

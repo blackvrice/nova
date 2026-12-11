@@ -730,7 +730,10 @@ impl Checker<'_> {
         let element = match base_type {
             Type::Array(element) | Type::ReadOnlySpan(element) | Type::Span(element) => {
                 let ty = self.ty(element);
+                // CheckedIndex retains immutable strings before the array can be
+                // released or mutated. This does not move a slot out of its owner.
                 if nova_types::is_copy_value(ty, &self.result.structs)
+                    || (ty == Type::String && matches!(base_type, Type::Array(_)))
                     || (self.needs_drop(ty) && self.nested_read_indices.contains(&id.0))
                 {
                     ty

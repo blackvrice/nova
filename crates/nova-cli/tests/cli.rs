@@ -304,6 +304,74 @@ fn run(args: &[&str]) -> std::process::Output {
         .unwrap()
 }
 #[test]
+fn run_arguments_have_a_delimiter_and_an_impure_shadowable_builtin() {
+    let root = directory();
+    let source = root.join("args.nova");
+    let invoke = |command: &str, flags: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg(command)
+            .arg(&source)
+            .args(flags)
+            .current_dir(&root)
+            .env("NOVA_CLANG", root.join("missing"))
+            .output()
+            .unwrap()
+    };
+    for program in [
+        include_str!("../../../examples/arguments.nova"),
+        "func args()->int{return 9}func main(){let a:int=args()}",
+        "func main(){let args=42;let n:int=args}",
+        "func call<T>(x:T)->Array<string>{return args()}func main(){}",
+        "func call<T>(x:T)->Array<string>{return args()}func main(){let a=call(1);print(a[0])}",
+    ] {
+        std::fs::write(&source, program).unwrap();
+        let result = invoke("check", &[]);
+        assert!(result.status.success(), "{program} {result:?}");
+    }
+    for (program, code) in [
+        ("func main(){let a=args(1)}", "N2201"),
+        ("func main(){let x:int=args()}", "N2101"),
+        (
+            "pure func f()->Array<string>{return args()}func main(){}",
+            "N3301",
+        ),
+        (
+            "func f(){let a=args()}pure func g(){f()}func main(){}",
+            "N3301",
+        ),
+    ] {
+        std::fs::write(&source, program).unwrap();
+        let result = invoke(
+            "run",
+            &[
+                "--diagnostic-format",
+                "json",
+                "--",
+                "--help",
+                "secret-argument",
+            ],
+        );
+        assert_eq!(result.status.code(), Some(1), "{result:?}");
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            stderr.contains(code) && !stderr.contains("secret-argument"),
+            "{stderr}"
+        );
+        assert!(result.stdout.is_empty());
+    }
+    assert!(!root.join("target").exists());
+    for command in ["check", "build", "emit-ir", "mir", "tokens", "ast"] {
+        assert_eq!(
+            invoke(command, &["--", "a"]).status.code(),
+            Some(2),
+            "{command}"
+        );
+    }
+    assert_eq!(invoke("run", &["--unknown"]).status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&run(&["run", "--help"]).stdout).contains("[-- <args>...]"));
+}
+
+#[test]
 fn usage_options_and_version_are_deterministic() {
     assert_eq!(run(&[]).status.code(), Some(2));
     assert_eq!(run(&["unknown", "a.nova"]).status.code(), Some(2));
