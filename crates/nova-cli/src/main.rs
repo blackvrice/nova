@@ -33,7 +33,11 @@ fn command_usage(command: &str, usage: &str) -> String {
     if matches!(command, "tokens" | "ast") {
         format!("{usage} {DIAGNOSTIC_USAGE}")
     } else {
-        format!("{usage} [--source-root <directory>] {DIAGNOSTIC_USAGE}")
+        let package = usage.replace(
+            "<file.nova>",
+            "--manifest-path <nova.toml> [--package-target <name>]",
+        );
+        format!("{usage} [--source-root <directory>] {DIAGNOSTIC_USAGE}\n       {package} {DIAGNOSTIC_USAGE}")
     }
 }
 
@@ -75,11 +79,19 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
         return Ok(0);
     }
     let usage_error = |message: String| (2, format!("{message}\nusage: {usage}"));
-    let source = PathBuf::from(
-        args.get(1)
-            .ok_or_else(|| usage_error("missing input file".into()))?,
-    );
-    if source.extension() != Some(OsStr::new("nova")) {
+    let input = args
+        .get(1)
+        .ok_or_else(|| usage_error("missing input file".into()))?;
+    let package = input == "--manifest-path" && !matches!(command, "tokens" | "ast");
+    let mut source = if package {
+        PathBuf::from(
+            args.get(2)
+                .ok_or_else(|| usage_error("option requires a value: --manifest-path".into()))?,
+        )
+    } else {
+        PathBuf::from(input)
+    };
+    if !package && source.extension() != Some(OsStr::new("nova")) {
         return Err(usage_error("input must be a .nova file".into()));
     }
     let mut output = None;
@@ -92,7 +104,8 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
     let mut diagnostic_format = None;
     let mut optimization = OptimizationLevel::None;
     let mut profile_seen = false;
-    let mut remaining = args[2..].iter();
+    let mut package_target = None;
+    let mut remaining = args[if package { 3 } else { 2 }..].iter();
     while let Some(flag) = remaining.next() {
         let option = flag.to_string_lossy();
         let toggle = match (command, option.as_ref()) {
@@ -109,7 +122,10 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
         }
         let seen = match option.as_ref() {
             "-o" if matches!(command, "build" | "emit-ir") => output.is_some(),
-            "--source-root" if !matches!(command, "tokens" | "ast") => source_root.is_some(),
+            "--source-root" if !package && !matches!(command, "tokens" | "ast") => {
+                source_root.is_some()
+            }
+            "--package-target" if package => package_target.is_some(),
             "--profile" if matches!(command, "build" | "run") => profile_seen,
             "--target" if command == "emit-ir" => ir_target.is_some(),
             "--format" if command == "mir" => mir_dot.is_some(),
@@ -125,6 +141,13 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
             .ok_or_else(|| usage_error(format!("option requires a value: {option}")))?;
         if flag == "-o" {
             output = Some(PathBuf::from(value));
+        } else if flag == "--package-target" {
+            package_target = Some(
+                value
+                    .to_str()
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| usage_error("invalid package target".into()))?,
+            );
         } else if flag == "--source-root" {
             source_root = Some(PathBuf::from(value));
         } else if flag == "--target" {
@@ -180,6 +203,37 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
             profile_seen = true;
         }
     }
+    let mut runtime_debug = false;
+    let mut check_binary = false;
+    if package {
+        use nova_driver::package::{Kind, Manifest};
+        let manifest = Manifest::read(&source).map_err(|message| (2, message))?;
+        if !manifest.dependencies.is_empty() {
+            return Err((
+                2,
+                "path dependencies require package graph resolution".into(),
+            ));
+        }
+        let target = manifest
+            .select(
+                package_target,
+                ir_executable || matches!(command, "build" | "run"),
+            )
+            .map_err(|message| (2, message))?;
+        source = target.path.clone();
+        check_binary = command == "check" && target.kind == Kind::Bin;
+        let profile = if optimization == OptimizationLevel::Default {
+            manifest.release
+        } else {
+            manifest.debug
+        };
+        optimization = if profile.optimize {
+            OptimizationLevel::Default
+        } else {
+            OptimizationLevel::None
+        };
+        runtime_debug = profile.debug_info;
+    }
     let diagnostic_format = diagnostic_format.unwrap_or(RenderFormat::Plain);
     if matches!(command, "tokens" | "ast") {
         return inspect_source(&source, command, normalized_tokens, diagnostic_format);
@@ -200,7 +254,7 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
         }
         return Ok(0);
     }
-    let executable = ir_executable || matches!(command, "build" | "run");
+    let executable = check_binary || ir_executable || matches!(command, "build" | "run");
     let mir_units = if command == "mir" {
         hir.units().to_vec()
     } else {
@@ -308,6 +362,7 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
         .collect::<std::collections::BTreeSet<_>>();
     let status = Command::new(rustc)
         .arg(&runtime)
+        .args(runtime_debug.then_some("-Cdebuginfo=1"))
         .args(libraries.into_iter().map(|name| format!("-l{name}")))
         .args([
             "--edition=2021",

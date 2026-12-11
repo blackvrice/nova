@@ -1,0 +1,24 @@
+schema-version = 1
+
+[package]
+name = "hello"
+version = "0.1.0"
+edition = "0.1"
+
+[[target]]
+name = "hello"
+kind = "bin"
+path = "src/main.nova"
+
+[[target]]
+name = "greeting"
+kind = "lib"
+path = "src/greeting.nova"
+
+[profile.debug]
+opt-level = "0"
+debug-info = true
+
+[profile.release]
+opt-level = "2"
+debug-info = false

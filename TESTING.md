@@ -2,6 +2,20 @@
 
 Windows 테스트 명령은 저장소 루트의 PowerShell에서 실행한다. Rust/MSVC와 Native용 LLVM 21.1.8이 필요하다.
 
+## 패키지 매니페스트
+
+[예제 패키지](examples/hello-package/nova.toml)에는 실행 대상 `hello`와 라이브러리 대상 `greeting`이 있다. 대상이 여러 개면 `--package-target`으로 하나를 선택한다. 실행할 수 있는 대상이 하나면 `run`과 `build`는 해당 대상을 선택한다. `check`는 실행 대상의 진입점까지 검증한다. 각 대상 파일이 있는 디렉터리를 모듈의 기준으로 사용한다.
+
+```powershell
+nova check --manifest-path examples/hello-package/nova.toml --package-target greeting
+nova run --manifest-path examples/hello-package/nova.toml --profile release
+cargo test --offline -p nova-driver --test manifest
+```
+
+지원하는 TOML 범위는 한 줄에 하나의 키와 값, 작은따옴표나 큰따옴표로 감싼 문자열, 주석, 예제의 테이블과 불리언이다. 큰따옴표 안에서는 따옴표와 역슬래시 이스케이프를 허용한다. 매니페스트는 최대 1 MiB, 대상은 최대 1,024개다. `schema-version = 1`, 소문자로 시작하는 패키지와 대상 이름, 의미적 버전, `edition = "0.1"`을 요구한다. 대상 경로에는 슬래시를 사용한다. 절대 경로, 상위 디렉터리, 심볼릭 링크, 대소문자만 다른 중복 대상 경로는 거부한다.
+
+`opt-level`은 Nova 코드 최적화 수준 `"0"` 또는 `"2"`를 선택한다. `debug-info`는 현재 Rust 런타임의 디버그 정보에 적용한다. 알 수 없는 키와 중복 키는 종료 코드 2로 거부한다. 의존성이 있는 매니페스트는 그래프 검증을 지원하기 전까지 CLI에서 거부한다. 단일 `.nova` 파일에는 매니페스트가 필요하지 않다.
+
 ## Stage C 안전성 수용 검사
 
 | 기준 | 회귀 검사 |

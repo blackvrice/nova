@@ -322,7 +322,7 @@ fn command_help_and_usage_errors_identify_supported_options() {
     let usage = String::from_utf8(help.stdout).unwrap();
     assert_eq!(
         usage.trim(),
-        "nova check <file.nova> [--source-root <directory>] [--diagnostic-format plain|json]"
+        "nova check <file.nova> [--source-root <directory>] [--diagnostic-format plain|json]\n       nova check --manifest-path <nova.toml> [--package-target <name>] [--diagnostic-format plain|json]"
     );
 
     for (args, message) in [
@@ -349,6 +349,109 @@ fn command_help_and_usage_errors_identify_supported_options() {
     assert!(stderr.contains("invalid profile: fast"));
     assert!(stderr.contains("usage: nova run"));
 }
+#[test]
+fn manifest_check_selects_an_entry_without_building_or_invoking_native_tools() {
+    let root = directory();
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    let manifest = include_str!("../../../examples/hello-package/nova.toml");
+    std::fs::write(root.join("nova.toml"), manifest).unwrap();
+    std::fs::write(
+        root.join("src/main.nova"),
+        "use greeting::sayHello;func main(){sayHello()}",
+    )
+    .unwrap();
+    std::fs::write(root.join("src/greeting.nova"), "public func sayHello(){}").unwrap();
+    let invoke = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .current_dir(&root)
+            .args(args)
+            .env("NOVA_CLANG", "absent-clang")
+            .env("NOVA_RUSTC", "absent-rustc")
+            .output()
+            .unwrap()
+    };
+    for name in ["hello", "greeting"] {
+        let result = invoke(&[
+            "check",
+            "--manifest-path",
+            "nova.toml",
+            "--package-target",
+            name,
+        ]);
+        assert!(result.status.success(), "{result:?}");
+        assert!(result.stdout.is_empty() && result.stderr.is_empty());
+    }
+    for options in [
+        &["check", "--manifest-path"][..],
+        &["check", "--manifest-path", "nova.toml"],
+        &[
+            "check",
+            "--manifest-path",
+            "nova.toml",
+            "--package-target",
+            "missing",
+        ],
+        &[
+            "check",
+            "--manifest-path",
+            "nova.toml",
+            "--source-root",
+            "..",
+        ],
+        &[
+            "check",
+            "--manifest-path",
+            "nova.toml",
+            "--package-target",
+            "hello",
+            "--package-target",
+            "hello",
+        ],
+        &[
+            "build",
+            "--manifest-path",
+            "nova.toml",
+            "--package-target",
+            "greeting",
+        ],
+        &[
+            "run",
+            "--manifest-path",
+            "nova.toml",
+            "--package-target",
+            "greeting",
+        ],
+        &[
+            "emit-ir",
+            "--manifest-path",
+            "nova.toml",
+            "--package-target",
+            "greeting",
+            "--executable",
+        ],
+    ] {
+        let result = invoke(options);
+        assert_eq!(result.status.code(), Some(2), "{options:?}: {result:?}");
+    }
+    let ir = invoke(&["emit-ir", "--manifest-path", "nova.toml", "--executable"]);
+    assert!(ir.status.success(), "{ir:?}");
+    assert!(String::from_utf8_lossy(&ir.stdout).contains("@nova_stage_a_entry"));
+    std::fs::write(root.join("src/main.nova"), "func main(){missing()}").unwrap();
+    let result = invoke(&[
+        "check",
+        "--manifest-path",
+        "nova.toml",
+        "--package-target",
+        "hello",
+        "--diagnostic-format",
+        "json",
+    ]);
+    assert_eq!(result.status.code(), Some(1), "{result:?}");
+    assert!(String::from_utf8_lossy(&result.stderr).contains("N2001"));
+    assert!(!root.join("target").exists());
+    assert!(!root.join("nova.lock").exists());
+}
+
 #[test]
 fn check_fragments_needs_no_tool_and_creates_no_artifacts() {
     let directory = directory();

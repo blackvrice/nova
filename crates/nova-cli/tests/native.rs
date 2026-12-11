@@ -1321,6 +1321,25 @@ fn class_handles_move_mutate_and_finalize_fields_in_reverse() {
 }
 
 #[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn manifest_run_selects_the_only_binary_in_both_profiles() {
+    let manifest =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/hello-package/nova.toml");
+    for profile in ["debug", "release"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_nova"))
+            .current_dir(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."))
+            .args(["run", "--manifest-path"])
+            .arg(&manifest)
+            .args(["--profile", profile])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(output.stdout, b"Hello from Nova!\n");
+        assert!(output.stderr.is_empty(), "{output:?}");
+    }
+}
+
+#[test]
 #[ignore = "requires real Clang and the Windows x64 MSVC linker"]
 fn foreign_c_round_trip_preserves_scalars_pointers_and_ownership() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))

@@ -1,4 +1,5 @@
 //! P11 filesystem discovery. Compiler Core only receives immutable source/HIR.
+pub mod package;
 use nova_ast::NodeKind;
 use nova_diagnostics::{Diagnostic, DiagnosticCode, Label, Severity};
 use nova_hir::Module;
