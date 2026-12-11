@@ -230,6 +230,7 @@ impl Checker<'_> {
             direct_callee: false,
             loop_depth: 0,
             const_declaration: None,
+            in_unsafe: false,
         };
         for index in order {
             let global = &globals[index];

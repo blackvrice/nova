@@ -117,6 +117,46 @@ fn c_abi_matches_clang_for_both_x64_targets() {
 }
 
 #[test]
+fn foreign_calls_use_c_extensions_on_declarations_and_calls() {
+    let program = unit(
+        r#"foreign c Api {
+        library "sample"
+        @symbol("signed_byte") func first(n:int8)->int8
+        @symbol("signed_byte") func alias(n:int8)->int8
+        func wide(n:uint16)->uint16
+        func done()
+        func unused()
+    }
+    func main(){
+        unsafe {
+            let n = Api::first(-128)
+            let m = Api::alias(n)
+            let k = Api::wide(65535)
+            Api::done()
+        }
+    }"#,
+    );
+    for target in [TargetSpec::WindowsX64Msvc, TargetSpec::LinuxX64Gnu] {
+        let ir = emit_ir(&program, target, true).unwrap().text;
+        let (signed, unsigned) = if target == TargetSpec::LinuxX64Gnu {
+            (
+                "signext i8 @signed_byte(i8 signext",
+                "zeroext i16 @wide(i16 zeroext",
+            )
+        } else {
+            ("i8 @signed_byte(i8", "i16 @wide(i16")
+        };
+        assert_eq!(ir.matches(&format!("declare {signed})")).count(), 1);
+        assert_eq!(ir.matches(&format!("call {signed} ")).count(), 2);
+        assert!(ir.contains(&format!("declare {unsigned})")));
+        assert!(ir.contains(&format!("call {unsigned} 65535)")));
+        assert!(ir.contains("declare void @done()"));
+        assert!(ir.contains("call void @done()"));
+        assert!(!ir.contains("@unused("));
+    }
+}
+
+#[test]
 fn native_string_array_registers_its_element_ownership_operations() {
     let unit = unit("func main(){let a=[\"hello\"]}");
     for target in [TargetSpec::WindowsX64Msvc, TargetSpec::LinuxX64Gnu] {

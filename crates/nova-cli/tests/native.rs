@@ -1320,6 +1320,15 @@ fn class_handles_move_mutate_and_finalize_fields_in_reverse() {
     check_stage_d_profiles(source, expected);
 }
 
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn foreign_c_imports_link_and_run_in_both_profiles() {
+    check_stage_d_profiles(
+        include_str!("../../../tools/tests/fixtures/stage-e/foreign-math.nova"),
+        include_bytes!("../../../tools/tests/fixtures/stage-e/foreign-math.stdout.txt"),
+    );
+}
+
 fn check_stage_d_profiles(source: &str, expected: &[u8]) {
     for profile in ["debug", "release"] {
         let result = program_profile(source, profile);

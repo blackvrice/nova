@@ -133,6 +133,7 @@ pub fn validate(module: &Module) -> Vec<ValidationError> {
         .chain(module.exists_bodies.keys())
         .chain(module.method_bodies.keys())
         .chain(module.ownership_bodies.keys())
+        .chain(module.foreign_bodies.keys())
         .any(|id| !body_ids.contains(id))
     {
         validator.report(Violation::InvalidBody);
@@ -250,6 +251,13 @@ pub fn validate(module: &Module) -> Vec<ValidationError> {
         }
         if module
             .exists_bodies
+            .get(&body.callee.0)
+            .is_some_and(|original| original != body)
+        {
+            validator.report(Violation::InvalidBody);
+        }
+        if module
+            .foreign_bodies
             .get(&body.callee.0)
             .is_some_and(|original| original != body)
         {
@@ -600,6 +608,12 @@ impl Validator<'_> {
             {
                 self.report(Violation::InvalidSource);
             }
+            Rvalue::ForeignCall(site, _)
+                if *site != statement.source.hir
+                    || !module.foreign_bodies.contains_key(&body.callee.0) =>
+            {
+                self.report(Violation::InvalidSource)
+            }
             Rvalue::Aggregate(id, _) if module.constructor_provenance.get(&key) != Some(id) => {
                 self.report(Violation::InvalidSource)
             }
@@ -804,6 +818,20 @@ impl Validator<'_> {
 
     fn rvalue_type(&mut self, body: &Body, value: &Rvalue) -> Option<Type> {
         match value {
+            Rvalue::ForeignCall(site, args) => {
+                let Some(function) = self.module.foreign_call(*site) else {
+                    self.report(Violation::InvalidCallee);
+                    return None;
+                };
+                if function.parameters.len() != args.len() {
+                    self.report(Violation::InvalidArguments);
+                }
+                for (arg, &ty) in args.iter().zip(&function.parameters) {
+                    let actual = self.operand_type(body, arg);
+                    self.same_type(Some(ty), actual);
+                }
+                Some(function.result)
+            }
             Rvalue::SharedNew(payload, operand) => {
                 let expected = self.module.shared_payload(*payload);
                 let actual = self.operand_type(body, operand);
@@ -2345,6 +2373,7 @@ impl Validator<'_> {
                     Rvalue::Enum(_, parts)
                     | Rvalue::Aggregate(_, parts)
                     | Rvalue::Array(_, parts)
+                    | Rvalue::ForeignCall(_, parts)
                     | Rvalue::Interpolate(parts) => {
                         for part in parts {
                             read(self, &state, part, before);

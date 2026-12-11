@@ -245,6 +245,8 @@ pub fn lower(
         unsupported_array_source,
         array_elements,
         shared_payloads,
+        foreign_calls: checked.foreign_calls.clone(),
+        foreign_bodies:BTreeMap::new(),
         ownership_bodies: BTreeMap::new(),
         capture_accesses: BTreeMap::new(),
         structs: checked.structs.clone(),
@@ -512,6 +514,7 @@ pub fn lower(
             HirKind::Binding { constant: true, .. }
                 | HirKind::DestructuringBinding { constant: true, .. }
                 | HirKind::Import { .. }
+                | HirKind::Foreign { .. }
                 | HirKind::Struct { .. }
                 | HirKind::Enum { .. }
                 | HirKind::TypeAlias { .. }
@@ -698,6 +701,16 @@ pub fn lower(
             .contains_key(&result.callees[callee.0].definition.0)
         {
             result.method_bodies.insert(callee.0, builder.body.clone());
+        }
+        if !result.foreign_calls.is_empty()
+            && builder
+                .body
+                .blocks
+                .iter()
+                .flat_map(|b| &b.statements)
+                .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::ForeignCall(..))))
+        {
+            result.foreign_bodies.insert(callee.0, builder.body.clone());
         }
         result.bodies.push(builder.body);
     }
@@ -1428,6 +1441,7 @@ impl Builder<'_> {
                             });
                             work.push(Work::Statement(node.children[0]));
                         }
+                        HirKind::Unsafe => work.push(Work::Statement(node.children[0])),
                         HirKind::Block => {
                             work.push(Work::ScopeExit {
                                 id,
@@ -2356,6 +2370,15 @@ impl Builder<'_> {
                                 .map(|&c| self.value(c))
                                 .collect::<Result<_, _>>()?,
                         ),
+                        HirKind::Call if self.checked.foreign_calls.contains_key(&id) => {
+                            Rvalue::ForeignCall(
+                                id,
+                                node.children[1..]
+                                    .iter()
+                                    .map(|&child| self.value(child))
+                                    .collect::<Result<_, _>>()?,
+                            )
+                        }
                         HirKind::Call
                             if self.checked.shared_methods[node.children[0].0].is_some() =>
                         {

@@ -47,6 +47,7 @@ impl Checker<'_> {
                         direct_callee: false,
                         loop_depth: 0,
                         const_declaration: Some(parameter),
+                        in_unsafe: false,
                     },
                 );
                 let mismatch = self.mismatch(

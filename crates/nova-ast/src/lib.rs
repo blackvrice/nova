@@ -62,6 +62,19 @@ pub enum NodeKind {
     TypeParameter {
         name: Span,
     },
+    Foreign {
+        name: Span,
+        library: Span,
+    },
+    ForeignFunction {
+        name: Span,
+        symbol: Option<Span>,
+        parameters: usize,
+        has_return_type: bool,
+    },
+    Unsafe {
+        keyword: Span,
+    },
     Interface {
         name: Span,
         type_parameters: usize,

@@ -13,6 +13,8 @@ mod nested_patterns;
 pub use nested_patterns::{RecursivePattern, RecursivePatternKind};
 mod arrays;
 pub use arrays::ArrayMethod;
+mod foreign;
+pub use foreign::ForeignFunction;
 mod shared;
 pub use shared::SharedMethod;
 mod sums;
@@ -67,6 +69,7 @@ pub struct DestructuringBinding {
 pub struct Checked {
     pub array_methods: Vec<Option<ArrayMethod>>,
     pub shared_methods: Vec<Option<SharedMethod>>,
+    pub foreign_calls: std::collections::BTreeMap<HirId, ForeignFunction>,
     /// P22 direct method projection identity; no bound function values.
     pub method_callees: Vec<Option<DefId>>,
     /// P21 original alias DefId to canonical TypeId; source target remains in HIR.
@@ -249,6 +252,11 @@ impl fmt::Display for CheckError {
 impl std::error::Error for CheckError {}
 
 struct Checker<'a> {
+    foreign_modules: std::collections::BTreeSet<(usize, nova_hir::SymbolId)>,
+    foreign_functions: std::collections::BTreeMap<
+        (usize, nova_hir::SymbolId, nova_hir::SymbolId),
+        ForeignFunction,
+    >,
     guard_read_only: std::collections::BTreeSet<usize>,
     invalid_nested_matches: std::collections::BTreeSet<usize>,
     method_heads: std::collections::BTreeSet<usize>,
@@ -293,6 +301,7 @@ struct Context {
     direct_callee: bool,
     loop_depth: usize,
     const_declaration: Option<HirId>,
+    in_unsafe: bool,
 }
 enum Work {
     GenericArgument(Box<generics::Call>),
@@ -441,6 +450,7 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
     let result = Checked {
         array_methods: vec![None; size],
         shared_methods: vec![None; size],
+        foreign_calls: Default::default(),
         method_callees: vec![None; size],
         aliases: Default::default(),
         types,
@@ -521,6 +531,8 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
                 flags
             });
     let mut checker = Checker {
+        foreign_modules: Default::default(),
+        foreign_functions: Default::default(),
         guard_read_only: Default::default(),
         invalid_nested_matches: Default::default(),
         method_heads: module
@@ -626,6 +638,7 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
     checker.collect_aliases();
     checker.collect_structs();
     checker.collect_signatures();
+    checker.collect_foreign();
     checker.collect_interfaces();
     checker.collect_generic_signatures();
     checker.check_generic_member_uses();
@@ -661,6 +674,7 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
             direct_callee: false,
             loop_depth: 0,
             const_declaration: None,
+            in_unsafe: false,
         };
         checker.in_initializer = module.is_initializer(item);
         let instance = module.method_owner(item).unwrap_or(item);
@@ -1324,6 +1338,12 @@ impl Checker<'_> {
                 self.set(id, Type::Error);
                 continue;
             }
+            if node.kind == HirKind::Call
+                && !self.foreign_modules.is_empty()
+                && self.prepare_foreign_call(id, context, &mut pending)
+            {
+                continue;
+            }
             if node.kind == HirKind::Call && self.module.has_generic_templates() {
                 if let Some(call) = self.prepare_generic_call(id, context) {
                     pending.push(Work::GenericArgument(call));
@@ -1381,6 +1401,15 @@ impl Checker<'_> {
                 self.mark_nested_read(node.children[0]);
             }
             match node.kind {
+                HirKind::Unsafe => {
+                    pending.push(Work::Enter(
+                        node.children[0],
+                        Context {
+                            in_unsafe: true,
+                            ..context
+                        },
+                    ));
+                }
                 HirKind::For { .. } => {
                     pending.push(Work::RangeBody(id, context));
                     let left = node.children[1];
@@ -2119,6 +2148,9 @@ impl Checker<'_> {
                 context.direct_callee,
                 context.expected.map(|ty| self.ty(ty)),
             ),
+            HirKind::Call if self.result.foreign_calls.contains_key(&id) => {
+                self.set(id, self.result.foreign_calls[&id].result);
+            }
             HirKind::Call if self.result.shared_methods[node.children[0].0].is_some() => {
                 self.finish_shared_call(id);
             }
@@ -2370,7 +2402,7 @@ impl Checker<'_> {
                 }
                 self.set(id, Type::Unit);
             }
-            HirKind::Block => {
+            HirKind::Block | HirKind::Unsafe => {
                 self.flow[id.0] = node
                     .children
                     .iter()

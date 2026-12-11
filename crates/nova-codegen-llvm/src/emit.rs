@@ -1,4 +1,7 @@
-use nova_codegen::{CodegenError, CodegenUnit, TargetSpec};
+use nova_codegen::{
+    c_abi::{CScalar, Extension},
+    CodegenError, CodegenUnit, TargetSpec,
+};
 use nova_mir::*;
 use nova_syntax::Symbol;
 use nova_types::Type;
@@ -27,7 +30,27 @@ pub fn emit_ir(
     } else {
         None
     };
-    let mut emitter=Emitter {mir,output:format!("; Nova Stage A / P03 / LLVM 21.1.8\nsource_filename = \"nova-stage-a\"\ntarget triple = \"{}\"\n%String = type {{ ptr, i64, ptr }}\n",target.triple()),strings:BTreeMap::new(),sequence:0};
+    let mut emitter=Emitter {mir,target,output:format!("; Nova Stage A / P03 / LLVM 21.1.8\nsource_filename = \"nova-stage-a\"\ntarget triple = \"{}\"\n%String = type {{ ptr, i64, ptr }}\n",target.triple()),strings:BTreeMap::new(),sequence:0};
+    let mut symbols = std::collections::BTreeSet::new();
+    for function in mir.foreign_functions() {
+        if symbols.insert(&function.symbol) {
+            let signature = target
+                .c_signature(&function.parameters, function.result)
+                .expect("validated C signature");
+            let params = signature
+                .parameters
+                .into_iter()
+                .map(c_parameter)
+                .collect::<Vec<_>>()
+                .join(", ");
+            let _ = writeln!(
+                emitter.output,
+                "declare {} @{}({params})",
+                c_result(signature.result),
+                function.symbol
+            );
+        }
+    }
     emitter.output.push_str(concat!(
         "declare void @nova_string_retain(ptr)\n",
         "declare void @nova_string_element_retain(ptr)\n",
@@ -272,7 +295,27 @@ fn return_ty(t: Type) -> String {
         ty(t)
     }
 }
+fn c_parameter(scalar: CScalar) -> String {
+    let llvm = ty(scalar.ty);
+    match scalar.extension {
+        Extension::None => llvm,
+        Extension::Sign => format!("{llvm} signext"),
+        Extension::Zero => format!("{llvm} zeroext"),
+    }
+}
+fn c_result(result: Option<CScalar>) -> String {
+    let Some(scalar) = result else {
+        return "void".into();
+    };
+    let llvm = ty(scalar.ty);
+    match scalar.extension {
+        Extension::None => llvm,
+        Extension::Sign => format!("signext {llvm}"),
+        Extension::Zero => format!("zeroext {llvm}"),
+    }
+}
 struct Emitter<'a> {
+    target: TargetSpec,
     mir: &'a Module,
     output: String,
     strings: BTreeMap<String, usize>,
@@ -1739,6 +1782,34 @@ impl Emitter<'_> {
                     }
                     Rvalue::SpanSlice(span, start, end) => {
                         Some(self.span_slice(body, span, start, end, statement.source))
+                    }
+                    Rvalue::ForeignCall(site, operands) => {
+                        let function = self.mir.foreign_call(*site).expect("validated C call");
+                        let signature = self
+                            .target
+                            .c_signature(&function.parameters, function.result)
+                            .expect("validated C signature");
+                        let args = operands
+                            .iter()
+                            .zip(signature.parameters)
+                            .map(|(op, scalar)| {
+                                let (_, value) = self.operand(body, op);
+                                format!("{} {value}", c_parameter(scalar))
+                            })
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        let call = format!(
+                            "call {} @{}({args})",
+                            c_result(signature.result),
+                            function.symbol
+                        );
+                        if function.result == Type::Unit {
+                            self.line(call);
+                            Some((Type::Unit, "zeroinitializer".into()))
+                        } else {
+                            let result = self.instruction(call);
+                            Some((function.result, result))
+                        }
                     }
                     Rvalue::SharedNew(payload, operand) => {
                         let value = self.shared_new(

@@ -1,0 +1,21 @@
+foreign c NativeMath {
+    library "ucrt"
+
+    @symbol("abs")
+    func magnitude(value: int32) -> int32
+
+    func sqrt(value: float64) -> float64
+}
+
+func absolute(value: int16) -> int32 {
+    unsafe { return NativeMath::magnitude(value) }
+}
+
+func root(value: uint16) -> float64 {
+    unsafe { return NativeMath::sqrt(value) }
+}
+
+func main() {
+    print("abs{absolute(-32768)}")
+    print("root{root(81)}")
+}

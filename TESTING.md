@@ -21,6 +21,31 @@ cargo +stable build --locked -p nova-cli
 bash tools/tests/stage-c-asan.sh
 ```
 
+### C 함수 가져오기
+
+`foreign c` 블록 안에서 라이브러리와 함수 서명을 지정한다. `@symbol`을 생략하면 Nova에서 선언한 함수 이름이 C 심벌이 된다. [Windows 실행 예제](tools/tests/fixtures/stage-e/foreign-math.nova)는 `ucrt`의 `abs`와 `sqrt`를 호출한다. 다음 래퍼는 입력을 `int16`으로 제한하므로 C의 `abs`에 `INT_MIN`이 전달되지 않는다.
+
+```nova
+foreign c NativeMath {
+    library "ucrt"
+    @symbol("abs")
+    func magnitude(value: int32) -> int32
+}
+
+func absolute(value: int16) -> int32 {
+    unsafe { return NativeMath::magnitude(value) }
+}
+```
+
+원시 호출은 선언한 파일의 `unsafe` 블록 안에서만 허용한다. 다른 파일은 공개 Nova 래퍼를 가져올 수 있다. 호출은 위치 인자를 사용하며 정수와 실수만 값으로 넘긴다. 반환 위치에는 `void`도 허용한다. 라이브러리 검색은 호스트 링커에 맡긴다. `nova check`로 라이브러리 설치 여부나 실제 C 함수의 서명까지 확인할 수는 없다.
+
+잘못된 ABI 선언에는 `N5101`, 허용 범위를 벗어난 호출에는 `N5102`가 발생한다. `pure` 함수가 래퍼를 통해 C를 호출해도 `N3301`이 발생한다. Linux 메모리 검사는 같은 소스에서 생성한 IR을 시스템 수학 및 C 런타임에 연결한다. Windows 라이브러리 검색은 Windows 네이티브 검사가 담당한다.
+
+```powershell
+cargo test --offline -p nova-cli -p nova-codegen-llvm -p nova-mir foreign_
+cargo test --offline -p nova-cli --test native foreign_c_ -- --ignored
+```
+
 ### C 호출 규약 대조
 
 `TargetSpec::c_signature`는 x64 Windows MSVC와 Linux GNU에서 고정 폭 정수와 실수의 C 인자 및 반환값을 분류한다. Unit은 반환 위치에서만 C의 `void`에 대응한다. Linux에서는 8비트와 16비트 정수의 부호에 따라 `signext` 또는 `zeroext`를 사용한다. Windows에서는 해당 속성을 붙이지 않는다.

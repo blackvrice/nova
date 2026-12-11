@@ -44,6 +44,24 @@ fn body_named<'a>(module: &'a Module, name: &str) -> &'a Body {
 }
 
 #[test]
+fn foreign_call_cannot_be_retargeted_to_another_checked_symbol() {
+    let mut module=pass("foreign c M{library \"m\";func a(n:int)->int;func b(n:int)->int}func f(){unsafe{let x=M::a(1);let y=M::b(x)}}");
+    let mut calls = module.bodies[0]
+        .blocks
+        .iter_mut()
+        .flat_map(|b| &mut b.statements)
+        .filter_map(|s| {
+            let StatementKind::Assign(_, Rvalue::ForeignCall(site, _)) = &mut s.kind else {
+                return None;
+            };
+            Some(site)
+        });
+    let first = *calls.next().unwrap();
+    *calls.next().unwrap() = first;
+    assert!(!validate(&module).is_empty());
+}
+
+#[test]
 fn class_fields_require_indirection_and_cannot_be_forged_as_inline_values() {
     let mut module = pass("class Counter{var n:int}func f(){var c=Counter(1);c.n=2}");
     let mut changed = false;

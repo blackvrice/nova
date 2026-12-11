@@ -72,6 +72,8 @@ impl<'a> Parser<'a> {
                 TokenKind::Keyword(Keyword::Struct | Keyword::Class)
             ) {
                 items.push(self.structure());
+            } else if self.kind() == TokenKind::Keyword(Keyword::Foreign) {
+                items.push(self.foreign());
             } else if self.kind() == TokenKind::Keyword(Keyword::Interface) {
                 items.push(self.interface());
             } else if self.kind() == TokenKind::Keyword(Keyword::Enum) {
@@ -861,9 +863,11 @@ impl<'a> Parser<'a> {
                 continue;
             }
             if self.kind() == TokenKind::Keyword(Keyword::Init) {
-                fields.push(
-                    self.function_inner(Some((field_start, visibility, visibility_keyword)), false),
-                );
+                fields.push(self.function_inner(
+                    Some((field_start, visibility, visibility_keyword)),
+                    false,
+                    None,
+                ));
                 continue;
             }
             if self.at_function() {
@@ -878,9 +882,11 @@ impl<'a> Parser<'a> {
                 }) {
                     break;
                 }
-                fields.push(
-                    self.function_inner(Some((field_start, visibility, visibility_keyword)), false),
-                );
+                fields.push(self.function_inner(
+                    Some((field_start, visibility, visibility_keyword)),
+                    false,
+                    None,
+                ));
                 continue;
             }
             if !matches!(self.kind(), TokenKind::Keyword(Keyword::Let | Keyword::Var)) {
@@ -1191,8 +1197,82 @@ impl<'a> Parser<'a> {
         )
     }
 
+    fn contextual(&mut self, expected: &str) {
+        let word = self.expect(TokenKind::Identifier).span;
+        if self.text.get(word.start()..word.end()) != Some(expected) {
+            self.report(
+                1102,
+                word,
+                match expected {
+                    "c" => "foreign declarations require the c adapter",
+                    "library" => "expected a library declaration",
+                    _ => "expected @symbol on a foreign function",
+                },
+            );
+        }
+    }
+
+    fn foreign(&mut self) -> AstNodeId {
+        let start = self.bump().span.start();
+        let before = self.diagnostics.len();
+        self.contextual("c");
+        let name = self.expect(TokenKind::Identifier).span;
+        self.open(TokenKind::LeftBrace);
+        while self.at_end() {
+            self.bump();
+        }
+        self.contextual("library");
+        let library = self.expect(TokenKind::String).span;
+        if !self.at_end() && self.kind() != TokenKind::RightBrace {
+            self.report(
+                1101,
+                self.current().span,
+                "expected library declaration END",
+            );
+        }
+        let mut functions = vec![];
+        while !matches!(self.kind(), TokenKind::RightBrace | TokenKind::Eof) {
+            if self.at_end() {
+                self.bump();
+                continue;
+            }
+            let member_start = self.current().span.start();
+            let symbol = if self.eat(TokenKind::Symbol(Symbol::At)) {
+                self.contextual("symbol");
+                self.open(TokenKind::LeftParen);
+                let symbol = self.expect(TokenKind::String).span;
+                self.close(TokenKind::RightParen);
+                while self.at_end() {
+                    self.bump();
+                }
+                Some(symbol)
+            } else {
+                None
+            };
+            if self.kind() != TokenKind::Keyword(Keyword::Func) {
+                self.report(
+                    1102,
+                    self.current().span,
+                    "expected a foreign function signature",
+                );
+                break;
+            }
+            functions.push(self.function_inner(None, true, Some((member_start, symbol))));
+        }
+        self.close(TokenKind::RightBrace);
+        if functions.is_empty() {
+            self.report(1102, name, "a foreign block requires at least one function");
+        }
+        let kind = if self.diagnostics.len() == before {
+            NodeKind::Foreign { name, library }
+        } else {
+            NodeKind::Error
+        };
+        self.node(kind, start, functions)
+    }
+
     fn function(&mut self) -> AstNodeId {
-        self.function_inner(None, false)
+        self.function_inner(None, false, None)
     }
 
     fn interface(&mut self) -> AstNodeId {
@@ -1207,7 +1287,11 @@ impl<'a> Parser<'a> {
                 self.bump();
             } else if self.at_function() {
                 let start = self.current().span.start();
-                children.push(self.function_inner(Some((start, Visibility::Internal, None)), true));
+                children.push(self.function_inner(
+                    Some((start, Visibility::Internal, None)),
+                    true,
+                    None,
+                ));
             } else {
                 self.report(
                     1102,
@@ -1312,8 +1396,12 @@ impl<'a> Parser<'a> {
         &mut self,
         method: Option<(usize, Visibility, Option<nova_source::Span>)>,
         requirement: bool,
+        foreign: Option<(usize, Option<nova_source::Span>)>,
     ) -> AstNodeId {
-        let start = method.map_or(self.current().span.start(), |m| m.0);
+        let start = foreign.map_or_else(
+            || method.map_or(self.current().span.start(), |m| m.0),
+            |f| f.0,
+        );
         let initializer = self.kind() == TokenKind::Keyword(Keyword::Init);
         let pure = (self.kind() == TokenKind::Keyword(Keyword::Pure)).then(|| self.bump().span);
         let keyword = if initializer {
@@ -1327,7 +1415,7 @@ impl<'a> Parser<'a> {
             self.expect(TokenKind::Identifier).span
         };
         let mut children = vec![];
-        let generic_header = if method.is_none() {
+        let generic_header = if method.is_none() && foreign.is_none() {
             self.type_parameters(&mut children)
                 .map(|(left, right)| (left, right, children.len()))
         } else {
@@ -1406,7 +1494,15 @@ impl<'a> Parser<'a> {
                 if self.kind() == TokenKind::Symbol(Symbol::Equal) {
                     let equals = self.bump().span;
                     if requirement {
-                        self.report(1102, equals, "interface parameters cannot have defaults");
+                        self.report(
+                            1102,
+                            equals,
+                            if foreign.is_some() {
+                                "foreign parameters cannot have defaults"
+                            } else {
+                                "interface parameters cannot have defaults"
+                            },
+                        );
                     }
                     let value = self.expression(0);
                     parameter_children.push(self.node(
@@ -1455,14 +1551,34 @@ impl<'a> Parser<'a> {
                 self.report(
                     1102,
                     self.current().span,
-                    "interface methods declare a signature without a body",
+                    if foreign.is_some() {
+                        "foreign functions cannot have a body"
+                    } else {
+                        "interface methods declare a signature without a body"
+                    },
                 );
                 self.block();
             } else if self.kind() != TokenKind::RightBrace {
                 self.report(
                     1101,
                     self.current().span,
-                    "expected interface signature END",
+                    if foreign.is_some() {
+                        "expected foreign signature END"
+                    } else {
+                        "expected interface signature END"
+                    },
+                );
+            }
+            if let Some((_, symbol)) = foreign {
+                return self.node(
+                    NodeKind::ForeignFunction {
+                        name,
+                        symbol,
+                        parameters,
+                        has_return_type,
+                    },
+                    start,
+                    children,
                 );
             }
             return self.node(
@@ -1820,6 +1936,11 @@ impl<'a> Parser<'a> {
     }
     fn statement(&mut self) -> AstNodeId {
         let start = self.current().span.start();
+        if self.kind() == TokenKind::Keyword(Keyword::Unsafe) {
+            let keyword = self.bump().span;
+            let block = self.block();
+            return self.node(NodeKind::Unsafe { keyword }, start, vec![block]);
+        }
         if self.kind() == TokenKind::Keyword(Keyword::If) {
             return self.if_statement();
         }

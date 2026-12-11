@@ -190,6 +190,7 @@ pub enum Rvalue {
     DropEnum(Place),
     DropString(Place),
     DropHandle(Place),
+    ForeignCall(HirId, Vec<Operand>),
     SharedNew(nova_types::TypeId, Operand),
     HandleClone(Operand),
     Downgrade(Operand),
@@ -341,6 +342,8 @@ pub struct Module {
     unsupported_array_source: Option<SourceInfo>,
     array_elements: std::collections::BTreeMap<nova_types::TypeId, Type>,
     shared_payloads: std::collections::BTreeMap<nova_types::TypeId, Type>,
+    foreign_calls: std::collections::BTreeMap<HirId, nova_typecheck::ForeignFunction>,
+    foreign_bodies: std::collections::BTreeMap<usize, Body>,
     ownership_bodies: std::collections::BTreeMap<usize, Body>,
     capture_accesses: std::collections::BTreeMap<usize, captures::Accesses>,
     pub structs: StructRegistry,
@@ -420,6 +423,13 @@ impl Module {
 
     pub fn shared_payload(&self, id: nova_types::TypeId) -> Option<Type> {
         self.shared_payloads.get(&id).copied()
+    }
+
+    pub fn foreign_call(&self, site: HirId) -> Option<&nova_typecheck::ForeignFunction> {
+        self.foreign_calls.get(&site)
+    }
+    pub fn foreign_functions(&self) -> impl Iterator<Item = &nova_typecheck::ForeignFunction> {
+        self.foreign_calls.values()
     }
 
     pub fn has_shared_handles(&self) -> bool {

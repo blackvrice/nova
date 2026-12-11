@@ -51,6 +51,18 @@ pub enum HirKind {
         name_span: Span,
         parameters: usize,
     },
+    Foreign {
+        name: SymbolId,
+        name_span: Span,
+        library: String,
+    },
+    ForeignFunction {
+        name: SymbolId,
+        name_span: Span,
+        symbol: String,
+        parameters: usize,
+    },
+    Unsafe,
     Interface {
         name: SymbolId,
         name_span: Span,
@@ -582,6 +594,8 @@ impl Module {
                 }
                 match &mut node.kind {
                     HirKind::Function { name, .. }
+                    | HirKind::Foreign { name, .. }
+                    | HirKind::ForeignFunction { name, .. }
                     | HirKind::Interface { name, .. }
                     | HirKind::TypeParameter { name, .. }
                     | HirKind::InterfaceMethod { name, .. }
@@ -1270,7 +1284,28 @@ pub fn lower(
                 return Err(LoweringError::MalformedAst);
             }
         }
+        if let NodeKind::Unsafe { keyword } = node.kind {
+            if !inside(node.span, keyword)
+                || keyword.start() != node.span.start()
+                || sources.slice(keyword)? != "unsafe"
+                || !token_boundary(sources.file(keyword.file())?.text(), keyword)
+            {
+                return Err(LoweringError::MalformedAst);
+            }
+        }
+        if let NodeKind::Foreign { library, .. }
+        | NodeKind::ForeignFunction {
+            symbol: Some(library),
+            ..
+        } = node.kind
+        {
+            if !inside(node.span, library) {
+                return Err(LoweringError::MalformedAst);
+            }
+        }
         if let NodeKind::Struct { name, .. }
+        | NodeKind::Foreign { name, .. }
+        | NodeKind::ForeignFunction { name, .. }
         | NodeKind::Interface { name, .. }
         | NodeKind::InterfaceName { name, .. }
         | NodeKind::InterfaceMethod { name, .. }
@@ -1927,6 +1962,37 @@ pub fn lower(
                     class,
                 }
             }
+            NodeKind::Foreign { name, library } => HirKind::Foreign {
+                name: intern(name, &mut module, &mut interned)?,
+                name_span: name,
+                library: decode_string(sources.slice(library)?)?,
+            },
+            NodeKind::ForeignFunction {
+                name,
+                symbol,
+                parameters,
+                has_return_type,
+            } => {
+                if !has_return_type {
+                    children.push(HirId(module.nodes.len()));
+                    module.nodes.push(HirNode {
+                        kind: HirKind::UnitType,
+                        span: Span::new(name.file(), name.end(), name.end())?,
+                        origin: SourceOrigin::ImplicitReturn(id),
+                        children: vec![],
+                    });
+                }
+                HirKind::ForeignFunction {
+                    name: intern(name, &mut module, &mut interned)?,
+                    name_span: name,
+                    symbol: match symbol {
+                        Some(s) => decode_string(sources.slice(s)?)?,
+                        None => sources.slice(name)?.into(),
+                    },
+                    parameters,
+                }
+            }
+            NodeKind::Unsafe { .. } => HirKind::Unsafe,
             NodeKind::Interface {
                 name,
                 type_parameters,
@@ -2185,14 +2251,7 @@ pub fn lower(
                 HirKind::Float(spelling.into())
             }
             NodeKind::Character => HirKind::Character(decode_character(sources.slice(node.span)?)?),
-            NodeKind::String => {
-                let spelling = sources.slice(node.span)?;
-                let body = spelling
-                    .strip_prefix('"')
-                    .and_then(|s| s.strip_suffix('"'))
-                    .ok_or(LoweringError::MalformedAst)?;
-                HirKind::String(decode_text(body)?)
-            }
+            NodeKind::String => HirKind::String(decode_string(sources.slice(node.span)?)?),
             NodeKind::StringText => HirKind::String(decode_text(sources.slice(node.span)?)?),
             NodeKind::Boolean(value) => HirKind::Boolean(value),
             NodeKind::Unit => HirKind::Unit,
@@ -2812,6 +2871,7 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
                 NodeKind::Function { .. }
                     | NodeKind::Struct { .. }
                     | NodeKind::Interface { .. }
+                    | NodeKind::Foreign { .. }
                     | NodeKind::GenericFunction { .. }
                     | NodeKind::TypeAlias { .. }
                     | NodeKind::Enum { .. }
@@ -2898,6 +2958,23 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
                 && kinds[type_parameters..]
                     .iter()
                     .all(|kind| matches!(kind, NodeKind::InterfaceMethod { .. }))
+        }
+        NodeKind::Foreign { .. } => {
+            !kinds.is_empty()
+                && kinds
+                    .iter()
+                    .all(|k| matches!(k, NodeKind::ForeignFunction { .. }))
+        }
+        NodeKind::ForeignFunction {
+            parameters,
+            has_return_type,
+            ..
+        } => {
+            parameters.checked_add(usize::from(has_return_type)) == Some(kinds.len())
+                && kinds[..parameters]
+                    .iter()
+                    .all(|k| matches!(k, NodeKind::Parameter { .. }))
+                && (!has_return_type || ty(kinds[parameters]))
         }
         NodeKind::InterfaceMethod {
             parameters,
@@ -3178,10 +3255,12 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
                 && (kinds.len() == 2
                     || matches!(kinds[2], NodeKind::Block | NodeKind::If | NodeKind::Error))
         }
+        NodeKind::Unsafe { .. } => kinds == [NodeKind::Block] || kinds == [NodeKind::Error],
         NodeKind::Block => kinds.iter().all(|k| {
             matches!(
                 k,
                 NodeKind::Binding { .. }
+                    | NodeKind::Unsafe { .. }
                     | NodeKind::DestructuringBinding { .. }
                     | NodeKind::Assignment
                     | NodeKind::While
@@ -3223,6 +3302,14 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
         NodeKind::Error => true,
         _ => kinds.is_empty(),
     }
+}
+
+fn decode_string(spelling: &str) -> Result<String, LoweringError> {
+    let body = spelling
+        .strip_prefix('"')
+        .and_then(|s| s.strip_suffix('"'))
+        .ok_or(LoweringError::MalformedAst)?;
+    decode_text(body)
 }
 
 fn decode_text(text: &str) -> Result<String, LoweringError> {

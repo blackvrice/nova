@@ -301,8 +301,14 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
     let executable = directory.join("nova-program.exe");
     let rustc = std::env::var_os("NOVA_RUSTC").unwrap_or_else(|| OsString::from("rustc"));
     let object = fs::canonicalize(&object).map_err(|e| (3, e.to_string()))?;
+    let libraries = unit
+        .mir()
+        .foreign_functions()
+        .map(|function| function.library.as_str())
+        .collect::<std::collections::BTreeSet<_>>();
     let status = Command::new(rustc)
         .arg(&runtime)
+        .args(libraries.into_iter().map(|name| format!("-l{name}")))
         .args([
             "--edition=2021",
             "--crate-name=nova_stage_a_runtime",

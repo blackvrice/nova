@@ -2032,6 +2032,99 @@ fn lambda_scopes_capture_identity_modes_and_escape_diagnostics() {
 }
 
 #[test]
+fn foreign_calls_check_abi_capabilities_and_effects_before_codegen() {
+    let root = directory();
+    let main = root.join("main.nova");
+    let invoke = |source: &str| {
+        std::fs::write(&main, source).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("mir")
+            .arg(&main)
+            .arg("--source-root")
+            .arg(&root)
+            .args(["--diagnostic-format", "json"])
+            .output()
+            .unwrap()
+    };
+    let declaration = r#"foreign c Math{library "ucrt";func abs(n:int)->int}"#;
+    std::fs::write(
+        root.join("math.nova"),
+        format!("{declaration} public func safe(n:int16)->int{{unsafe{{return Math::abs(n)}}}}"),
+    )
+    .unwrap();
+    for source in [
+        include_str!("../../../tools/tests/fixtures/stage-e/foreign-math.nova"),
+        "use math::safe;func main(){let a=safe(-3)}",
+        r#"foreign c M{library "lib";func f()->void}func g(){unsafe{M::f()}}"#,
+        r#"foreign c M{library "lib";func f(x:int)->int}func g(x:int)->int{unsafe{if x>0{return M::f(x)}else{return 0}}}"#,
+    ] {
+        let result = invoke(source);
+        assert!(result.status.success(), "{source}: {result:?}");
+    }
+    for (source, expected) in [
+        (r#"foreign rust M{library "lib";func f()}"#, "N1102"),
+        (r#"foreign c M{library "lib";func f(){}}"#, "N1102"),
+        (r#"foreign c M{library "lib";func f(x:int=1)}"#, "N1102"),
+        (r#"foreign c M{library "lib";func f(x:bool)}"#, "N5101"),
+        (r#"foreign c M{library "lib";func f(x:char)}"#, "N5101"),
+        (r#"foreign c M{library "lib";func f(x:string)}"#, "N5101"),
+        (
+            r#"foreign c M{library "lib";func f(x:Array<int>)}"#,
+            "N5101",
+        ),
+        (r#"foreign c M{library "lib";func f()->int?}"#, "N5101"),
+        (
+            r#"foreign c M{library "lib";func f(change x:int)}"#,
+            "N5101",
+        ),
+        (r#"foreign c M{library "lib";func f(x:int,x:int)}"#, "N2002"),
+        (r#"foreign c M{library "../lib";func f()}"#, "N5101"),
+        (
+            r#"foreign c M{library "lib";@symbol("nova_panic")func f()}"#,
+            "N5101",
+        ),
+        (
+            r#"foreign c M{library "lib";@symbol("a")func f(x:int);@symbol("a")func g(x:float)}"#,
+            "N5101",
+        ),
+    ] {
+        let result = invoke(source);
+        assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains(expected),
+            "{source}: {result:?}"
+        );
+    }
+    for (body, expected) in [
+        ("func f(){let x=Math::abs(1)}", "N5102"),
+        (
+            "func f(){unsafe{let x=Math::abs(1)};let y=Math::abs(2)}",
+            "N5102",
+        ),
+        (
+            "func f(){let a=lambda()=>Math::abs(1);unsafe{let v=a()}}",
+            "N5102",
+        ),
+        ("func f(){unsafe{let x=Math::abs(true)}}", "N2101"),
+        ("func f(){unsafe{let x=Math::abs(n:1)}}", "N2201"),
+        ("func f(){unsafe{let x=Math::abs()}}", "N2201"),
+        ("func f(){unsafe{let x=Math::missing(1)}}", "N2001"),
+        ("func f(){unsafe{let x=Math::abs(1)};let y=x}", "N2001"),
+        (
+            "func g()->int{unsafe{return Math::abs(2)}}pure func f()->int{return g()}",
+            "N3301",
+        ),
+    ] {
+        let result = invoke(&format!("{declaration} {body}"));
+        assert_eq!(result.status.code(), Some(1), "{body}: {result:?}");
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains(expected),
+            "{body}: {result:?}"
+        );
+    }
+}
+
+#[test]
 fn class_handles_preserve_ownership_and_exclusive_receivers() {
     let root = directory();
     let main = root.join("main.nova");

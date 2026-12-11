@@ -190,6 +190,7 @@ impl Effects {
                     self.record(write(*dest), statement.source);
                 }
                 match value {
+                    Rvalue::ForeignCall(..) => self.record(Effect::Io(caller), statement.source),
                     Rvalue::ArrayPop(root, _)
                     | Rvalue::ArrayPush(root, _)
                     | Rvalue::ArrayReserve(root, _)
