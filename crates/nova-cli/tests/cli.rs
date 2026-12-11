@@ -2012,7 +2012,10 @@ fn lambda_scopes_capture_identity_modes_and_escape_diagnostics() {
             "N4202",
         ),
         ("func f(){let g=lambda (x)=>x}", "N2103"),
-        ("func f(){var x=1;let g=lambda (y:int)=>x+y}", "N1102"),
+        (
+            "func f(){let x=1;let g=lambda (y:int)=>x+y;let h=g}",
+            "N1102",
+        ),
         (
             "func f(){let x=[1];return lambda [take x]()=>take x}",
             "N1102",
@@ -2048,7 +2051,7 @@ fn lambda_calls_infer_returns_and_preserve_call_rules() {
     ));
     assert!(result.status.success(), "{result:?}");
     let dump = String::from_utf8(result.stdout).unwrap();
-    assert_eq!(dump.matches("name: \"$lambda").count(), 13);
+    assert_eq!(dump.matches("name: \"$lambda").count(), 16);
     std::fs::write(root.join("lib.nova"), "func twice(x:int)->int{return x*2}public func make(x:int)->int{let g=lambda(n:int)=>twice(n);return g(x)}").unwrap();
     for source in [
         "use lib::make;func main(){let n=make(2)}",
@@ -2097,6 +2100,57 @@ fn lambda_calls_infer_returns_and_preserve_call_rules() {
         let result = invoke(source);
         assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
         assert!(String::from_utf8_lossy(&result.stderr).contains(expected), "{source}: {result:?}");
+    }
+}
+
+#[test]
+fn lambda_capture_loans_follow_branches_loops_and_reborrows() {
+    let root = directory();
+    let main = root.join("main.nova");
+    let invoke = |source: &str| {
+        std::fs::write(&main, source).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("mir")
+            .arg(&main)
+            .args(["--diagnostic-format", "json"])
+            .output()
+            .unwrap()
+    };
+    for source in [
+        "func f(){var x=0;let g=lambda[change x]()=>{x=x+1};g();g();let n=x}",
+        "func f(){var x=0;let g=lambda()=>x;let y=x;let n=g();x=3}",
+        "func f(cond:bool){var x=0;let g=lambda[change x]()=>{x=2};if cond{g()}else{x=10}}",
+        "func f(){var x=0;let g=lambda[change x]()=>{x=x+1};g();let h=lambda[change x]()=>{x=3};h()}",
+        "func f(){var x=[1];let g=lambda[change x]()=>{x.push(2)};g();g()}",
+        "func f(change x:int){let g=lambda[change x]()=>{x=x+1};g()}",
+        "func f(){var x=0;let g=lambda[change x]()=>{x=2};if true{let x=false;g()}}",
+        "func f(){var x=0;let a=lambda()=>x;let b=lambda()=>x;let n=a()+b();x=2}",
+        "func f(cond:bool){var x=0;while cond{let g=lambda[change x]()=>{x=2};g();x=0}}",
+        "func f(){var x=0;(lambda[change x]()=>{x=2})();let n=x}",
+    ] {
+        let result = invoke(source);
+        assert!(result.status.success(), "{source}: {result:?}");
+    }
+    for source in [
+        "func f(){var x=0;let g=lambda[change x]()=>{x=2};let n=x;g()}",
+        "func f(){var x=0;let g=lambda[change x]()=>{x=2};let h=lambda[change x]()=>{x=3};g();h()}",
+        "func f(){var x=0;let g=lambda()=>x;x=3;let n=g()}",
+        "func f(cond:bool){var x=0;let g=lambda[change x]()=>{x=2};while cond{g();x=0}}",
+        "func f(){var x=[1];let s=x.asSpan();let g=lambda[change x]()=>{x[0]=2};s[0]=3;g()}",
+        "func f(){var x=[1];let g=lambda[change x]()=>{x[0]=2};let s=x.asSpan();s[0]=3;g()}",
+        "func f(){var x=0;let g=lambda[change x](y:int)=>{x=y};g(x)}",
+        "func f(){var x=0;let g=lambda()=>x;x=4;let h=lambda()=>g();let n=h()}",
+        "func f(){var x=0;let g=lambda()=>x;let h=lambda()=>g();x=4;let n=h()}",
+        "func f(){var x=[1];let g=lambda()=>x[0];x.push(2);let z=g()}",
+        "func f(){var x=0;let g=lambda[change x]()=>{x=2};let h=lambda()=>x;g();let z=h()}",
+        "func f(){var x=[1];let g=lambda[change x]()=>{x[0]=2};let y=take x;x=[2];g()}",
+        "func f(){var x=0;let g=lambda[change x]()=>{x=2};let y=1+x;g()}",
+        "func f(){var x=0;let g=lambda[change x]()=>{x=2};g();x=3;g()}",
+        "func f(){var x=0;let g=lambda[change x]()=>{x=2};let n=g();let h=lambda()=>x;x=4;let z=h()}",
+    ] {
+        let result = invoke(source);
+        assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
+        assert!(String::from_utf8_lossy(&result.stderr).contains("N4201"), "{source}: {result:?}");
     }
 }
 

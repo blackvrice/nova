@@ -344,6 +344,7 @@ pub struct MethodSource {
 pub struct Module {
     method_sources: HashMap<usize, MethodSource>,
     captured_locals: HashMap<HirId, HirId>,
+    capture_loans: HashMap<HirId, Vec<(HirId, bool)>>,
     generics: generics::Generics,
     interface_nodes: std::collections::BTreeSet<HirId>,
     nodes: Vec<HirNode>,
@@ -494,6 +495,7 @@ impl Module {
         let mut out = Self {
             method_sources: HashMap::new(),
             captured_locals: HashMap::new(),
+            capture_loans: HashMap::new(),
             generics: Default::default(),
             interface_nodes: Default::default(),
             nodes: vec![],
@@ -1592,6 +1594,7 @@ pub fn lower(
     let mut module = Module {
         method_sources: HashMap::new(),
         captured_locals: HashMap::new(),
+        capture_loans: HashMap::new(),
         generics: Default::default(),
         interface_nodes: Default::default(),
         nodes: vec![],

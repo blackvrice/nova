@@ -20,6 +20,7 @@ pub enum Violation {
     RepeatedFieldInitialization,
     MovedRead,
     BorrowConflict,
+    CaptureConflict,
     EscapingSpan,
     ReachableUnreachable,
 }
@@ -1681,6 +1682,20 @@ impl Validator<'_> {
         }
     }
 
+    fn check_capture_loans(
+        &mut self,
+        accesses: &captures::Accesses,
+        reachable: &[bool],
+        predecessors: &[Vec<BlockId>],
+    ) {
+        for (block, source, origin) in accesses.conflicts(reachable, predecessors) {
+            self.block = Some(block);
+            self.source = Some(source);
+            self.report(Violation::CaptureConflict);
+            self.errors.last_mut().unwrap().move_origin = Some(origin);
+        }
+    }
+
     fn check_array_loans(
         &mut self,
         body: &Body,
@@ -1694,15 +1709,6 @@ impl Validator<'_> {
                     || nova_types::span_pair_element(local.ty, &self.module.structs).is_some()
             })
         };
-        if !body
-            .locals
-            .iter()
-            .enumerate()
-            .any(|(index, _)| is_span(LocalId(index)))
-        {
-            return;
-        }
-
         // A span local has one static definition, even inside a loop.
         // A Use may forward the compiler temporary into the source binding.
         let mut definitions = BTreeMap::new();
@@ -1985,7 +1991,7 @@ impl Validator<'_> {
                     }
                 }
             }
-            for statement in block.statements.iter().rev() {
+            for (before, statement) in block.statements.iter().enumerate().rev() {
                 let StatementKind::Assign(destination, value) = &statement.kind;
                 let changed = match value {
                     Rvalue::Take(source)
@@ -2024,6 +2030,16 @@ impl Validator<'_> {
                 }
                 live.remove(&destination.0);
                 live.extend(reads_view(value));
+                if let Some(accesses) = self.module.capture_accesses.get(&body.callee.0) {
+                    for (root, write, source) in accesses.starts_at(BlockId(at), before) {
+                        if let Some(origin) = live.iter().find_map(|local| {
+                            let &(owner, origin, exclusive) = origins.get(local)?;
+                            (owner == Some(root) && (exclusive || write)).then_some(origin)
+                        }) {
+                            self.report_loan_conflict(source, origin);
+                        }
+                    }
+                }
             }
         }
     }
@@ -2060,7 +2076,17 @@ impl Validator<'_> {
                 }
             }
         }
-        self.check_array_loans(body, &reachable, &predecessors);
+        // Avoid allocating the larger loan-analysis frames on small stacks
+        // for functions with no views or closure environments.
+        if body.locals.iter().any(|local| {
+            local.ty.span_element().is_some()
+                || nova_types::span_pair_element(local.ty, &self.module.structs).is_some()
+        }) {
+            self.check_array_loans(body, &reachable, &predecessors);
+        }
+        if let Some(accesses) = self.module.capture_accesses.get(&body.callee.0) {
+            self.check_capture_loans(accesses, &reachable, &predecessors);
+        }
         let field_locals =
             initializer.map(|(_, slots)| slots.iter().map(|slot| slot.0).collect::<BTreeSet<_>>());
         if let Some((owner, slots)) = initializer {

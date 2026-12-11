@@ -233,6 +233,7 @@ pub fn lower(
         unsupported_array_source,
         array_elements,
         ownership_bodies: BTreeMap::new(),
+        capture_accesses: BTreeMap::new(),
         structs: checked.structs.clone(),
         enums: checked.enums.clone(),
         enums_original: checked.enums.clone(),
@@ -528,6 +529,7 @@ pub fn lower(
             callees: &callees,
             body,
             declarations: BTreeMap::new(),
+            accesses: captures::Accesses::default(),
             initializer: None,
             initializer_returns: vec![],
             values: &mut values,
@@ -613,7 +615,11 @@ pub fn lower(
         if builder.has_range_loop {
             result.loop_bodies.insert(callee.0, builder.body.clone());
         }
+        if builder.accesses.has_loans() {
+            result.capture_accesses.insert(callee.0, builder.accesses);
+        }
         if builder.initializer.is_some()
+            || result.capture_accesses.contains_key(&callee.0)
             || !result.callees[callee.0].change_parameters.is_empty()
             || builder
                 .body
@@ -823,6 +829,7 @@ struct Builder<'a> {
     callees: &'a BTreeMap<usize, CalleeId>,
     body: Body,
     declarations: BTreeMap<usize, LocalId>,
+    accesses: captures::Accesses,
     initializer: Option<Initializer>,
     initializer_returns: Vec<(HirId, Option<nova_types::VariantId>)>,
     values: &'a mut [Option<Operand>],
@@ -1165,8 +1172,37 @@ impl Builder<'_> {
         });
         Ok(())
     }
+    fn access(&mut self, block: BlockId, place: Place, id: HirId, write: bool) {
+        if !self.hir.has_capture_loans() {
+            return;
+        }
+        if let Some(def) = self.body.locals[place.0 .0].definition {
+            if self.resolved.definitions[def.0].mutable {
+                self.accesses.record(
+                    block,
+                    self.body.blocks[block.0].statements.len(),
+                    place.0,
+                    self.sources[id.0],
+                    write,
+                    self.hir.capture_loans(id),
+                );
+            }
+        }
+    }
     fn assign(&mut self, place: Place, value: Rvalue, id: HirId) -> Result<(), LoweringError> {
         let block = self.current.ok_or(LoweringError::InvalidAnalysis)?;
+        if self.hir.has_capture_loans() {
+            self.access(block, place, id, true);
+            // These operations address the source place without evaluating a Name.
+            match &value {
+                Rvalue::Take(root)
+                | Rvalue::BorrowChange(root, _)
+                | Rvalue::ArrayPop(root, _)
+                | Rvalue::BorrowArrayMut(root) => self.access(block, *root, id, true),
+                Rvalue::BorrowArray(root) => self.access(block, *root, id, false),
+                _ => {}
+            }
+        }
         self.body.blocks[block.0].statements.push(Statement {
             kind: StatementKind::Assign(place, value),
             source: self.sources[id.0],
@@ -1791,6 +1827,12 @@ impl Builder<'_> {
                                 .get(&def.0)
                                 .ok_or(LoweringError::InvalidAnalysis)?;
                             let mut place = Place(local);
+                            self.access(
+                                self.current.ok_or(LoweringError::InvalidAnalysis)?,
+                                place,
+                                id,
+                                false,
+                            );
                             if self.taken_definitions.contains(&def.0) {
                                 let snapshot = Place(self.local(id, None)?);
                                 self.assign(snapshot, Rvalue::Use(Operand::Place(place)), id)?;

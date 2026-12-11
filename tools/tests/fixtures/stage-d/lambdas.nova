@@ -62,4 +62,20 @@ func main() {
     print("nested{nested(3)}")
     print("again{addBase(1)}")
     ownedCaptures()
+
+    var total = 1
+    let accumulate = lambda [base, change total](n: int) => { total = total + base + n }
+    accumulate(2)
+    if true {
+        let total = false
+        accumulate(n: 3)
+    }
+    let inspect = lambda () => total
+    print("total{inspect()}")
+    total = 0
+    var items = [1, 2]
+    let update = lambda [change items]() => { items[0] = items[0] + 2 }
+    update()
+    update()
+    print("items{items[0]}")
 }

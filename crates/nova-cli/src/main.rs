@@ -481,6 +481,7 @@ fn frontend(
                             | nova_mir::Violation::UninitializedField
                             | nova_mir::Violation::RepeatedFieldInitialization
                             | nova_mir::Violation::BorrowConflict
+                            | nova_mir::Violation::CaptureConflict
                             | nova_mir::Violation::EscapingSpan
                     ) && e.source.is_some()
                 }) =>
@@ -494,6 +495,12 @@ fn frontend(
                             "returned span does not borrow from the declared source parameter",
                             "span escapes here",
                             "borrow starts here",
+                        ),
+                        nova_mir::Violation::CaptureConflict => (
+                            4201,
+                            "access conflicts with a live lambda capture",
+                            "conflicting access here",
+                            "capture starts here",
                         ),
                         nova_mir::Violation::BorrowConflict => (
                             4201,

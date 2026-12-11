@@ -122,11 +122,6 @@ impl Checker<'_> {
                 .iter()
                 .map(|capture| {
                     let def = &self.resolved.definitions[capture.definition.0];
-                    if capture.mode == PassingMode::Change
-                        || (capture.mode == PassingMode::Read && def.mutable)
-                    {
-                        return None;
-                    }
                     let binding = match def.kind {
                         DefinitionKind::Local(id) | DefinitionKind::Parameter(id) => id,
                         _ => return None,
@@ -147,6 +142,7 @@ impl Checker<'_> {
                         source: capture.source,
                         mode: capture.mode,
                         consumed: capture.consumed,
+                        mutable: def.mutable,
                         ty: self.specialization_type(ty, 0, &mut budget)?,
                     })
                 })

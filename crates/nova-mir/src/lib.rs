@@ -1,6 +1,7 @@
 //! Stage A non-SSA MIR. Arithmetic and formatting remain abstract Nova operations.
 //! This IR is not permission to select a runtime overflow, print, or ABI policy.
 pub use nova_typecheck::MatchPattern;
+mod captures;
 mod effects;
 mod lower;
 mod validate;
@@ -334,6 +335,7 @@ pub struct Module {
     unsupported_array_source: Option<SourceInfo>,
     array_elements: std::collections::BTreeMap<nova_types::TypeId, Type>,
     ownership_bodies: std::collections::BTreeMap<usize, Body>,
+    capture_accesses: std::collections::BTreeMap<usize, captures::Accesses>,
     pub structs: StructRegistry,
     pub enums: nova_types::EnumRegistry,
     enums_original: nova_types::EnumRegistry,

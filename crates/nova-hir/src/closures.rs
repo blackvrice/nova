@@ -8,11 +8,21 @@ pub struct LambdaCapture {
     pub ty: SpecializationType,
     pub mode: PassingMode,
     pub consumed: bool,
+    pub mutable: bool,
 }
 
 impl Module {
     pub fn captured_local(&self, reference: HirId) -> Option<HirId> {
         self.captured_locals.get(&reference).copied()
+    }
+
+    /// Creation reference and exclusivity for a mutable binding's capture or use.
+    pub fn capture_loans(&self, id: HirId) -> &[(HirId, bool)] {
+        self.capture_loans.get(&id).map_or(&[], Vec::as_slice)
+    }
+
+    pub fn has_capture_loans(&self) -> bool {
+        !self.capture_loans.is_empty()
     }
 
     pub fn lifted_literal(&self, item: HirId) -> Option<HirId> {
@@ -94,7 +104,7 @@ impl Module {
                     name: self.append_symbol(&format!("$capture{}", capture.binding.0)),
                     name_span: site,
                     take: (consumes && capture.mode == PassingMode::Take).then_some(site),
-                    change: None,
+                    change: (capture.mode == PassingMode::Change).then_some(site),
                 },
                 span: site,
                 origin,
@@ -108,6 +118,7 @@ impl Module {
                 self.nodes.push(parameter);
             }
         }
+        let mut forwarded = HashMap::<HirId, std::collections::BTreeSet<_>>::new();
         if !hidden.is_empty() {
             // A nested call may already have generated arguments pointing at an
             // outer declaration. Route those through this environment as well.
@@ -116,17 +127,34 @@ impl Module {
                 .map(|c| c.binding)
                 .zip(hidden.iter().copied())
                 .collect();
+            let mut nested = std::collections::HashSet::new();
+            let mut borrowed = Vec::new();
             let mut pending = vec![body];
             while let Some(id) = pending.pop() {
                 let node = &self.nodes[id.0];
-                if let Some(&parameter) = self
-                    .captured_local(id)
-                    .or_else(|| binding_of(id))
-                    .and_then(|binding| parameters.get(&binding))
-                {
-                    self.captured_locals.insert(id, parameter);
+                if let Some(binding) = self.captured_local(id).or_else(|| binding_of(id)) {
+                    if let Some(&parameter) = parameters.get(&binding) {
+                        self.captured_locals.insert(id, parameter);
+                        if let Some(loans) = self.capture_loans.get(&id) {
+                            if loans.iter().any(|&(start, _)| start == id) {
+                                nested.insert(id);
+                            }
+                            borrowed.push((binding, id));
+                        }
+                    }
                 }
                 pending.extend_from_slice(&node.children);
+            }
+            // A call into another closure reborrows its environment. Keep the
+            // original loan live until construction of the forwarding closure.
+            for (binding, id) in borrowed {
+                self.capture_loans.get_mut(&id).unwrap().retain(|&loan| {
+                    if nested.contains(&loan.0) {
+                        return true;
+                    }
+                    forwarded.entry(binding).or_default().insert(loan);
+                    false
+                });
             }
         }
         children.splice(0..0, hidden);
@@ -139,6 +167,7 @@ impl Module {
         for capture in environment {
             let span = self.nodes[capture.source.0].span;
             let mut field = capture.binding;
+            let mut loan = None;
             if !immediate {
                 let argument = self.capture_argument(capture, field, span, origin);
                 if capture.mode == PassingMode::Take {
@@ -159,11 +188,20 @@ impl Module {
                     });
                     initializers.push(field);
                 } else {
+                    if capture.mutable {
+                        let origin = (argument, capture.mode == PassingMode::Change);
+                        let loans = self.capture_loans.entry(argument).or_default();
+                        loans.push(origin);
+                        if let Some(previous) = forwarded.get(&field) {
+                            loans.extend(previous);
+                        }
+                        loan = Some(origin);
+                    }
                     self.nodes[literal.0].kind = HirKind::ClosureEnvironment;
                     self.nodes[literal.0].children.push(argument);
                 }
             }
-            fields.push(field);
+            fields.push((field, loan));
         }
         if !initializers.is_empty() {
             let (block, statement) = site.ok_or(LoweringError::MalformedAst)?;
@@ -177,12 +215,29 @@ impl Module {
         for &(head, call) in calls {
             self.nodes[head.0].kind = HirKind::Name(name);
             let mut arguments = Vec::new();
-            for (capture, &field) in environment.iter().zip(&fields) {
+            for (capture, &(field, loan)) in environment.iter().zip(&fields) {
                 let site = &self.nodes[head.0];
                 let (span, origin) = (site.span, site.origin);
                 let mut argument = self.capture_argument(capture, field, span, origin);
                 if consumes && capture.mode == PassingMode::Take {
                     argument = self.take_capture(argument, span, origin);
+                } else if capture.mode == PassingMode::Change {
+                    let target = argument;
+                    argument = HirId(self.nodes.len());
+                    self.nodes.push(HirNode {
+                        kind: HirKind::Change { keyword: span },
+                        span,
+                        origin,
+                        children: vec![target],
+                    });
+                }
+                if let Some(loan) = loan {
+                    self.capture_loans.insert(argument, vec![loan]);
+                } else if immediate {
+                    if let Some(previous) = forwarded.get(&field) {
+                        self.capture_loans
+                            .insert(argument, previous.iter().copied().collect());
+                    }
                 }
                 arguments.push(argument);
             }
