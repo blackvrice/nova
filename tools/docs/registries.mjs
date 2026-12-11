@@ -88,6 +88,7 @@ export const codes = [
 ['N3103','binding','refutable binding pattern','whole binding pattern','first refutable component and missing witnesses','B'],
 ['N3201','const','const evaluation failure','failing operation','const declaration','B'],
 ['N3202','const','const cycle/budget','reference','dependency chain','B'],
+['N3301','effect','observable effect in pure function','operation or call','pure declaration','D'],
 ['N4101','ownership','use after move','use','move origin','C'],
 ['N4102','ownership','read before initialization','use','declaration/branch','C'],
 ['N4103','ownership','unsupported partial move','field take','aggregate owner','C'],

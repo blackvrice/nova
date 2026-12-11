@@ -2398,7 +2398,7 @@ fn initialization_successors(term: &Terminator, initializer: bool) -> Vec<BlockI
     }
     term.kind.successors()
 }
-fn dropped_owner(value: &Rvalue) -> Option<Place> {
+pub(super) fn dropped_owner(value: &Rvalue) -> Option<Place> {
     match value {
         Rvalue::DropArray(place)
         | Rvalue::DropOption(place)
@@ -2410,7 +2410,7 @@ fn dropped_owner(value: &Rvalue) -> Option<Place> {
     }
 }
 
-fn stored_owners<'a>(
+pub(super) fn stored_owners<'a>(
     module: &'a Module,
     body: &'a Body,
     value: &'a Rvalue,

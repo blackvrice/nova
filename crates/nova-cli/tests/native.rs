@@ -1288,6 +1288,14 @@ fn generic_enums_infer_payloads_match_and_clean_up_once() {
     check_stage_d_profiles(source, expected);
 }
 
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn pure_functions_keep_local_updates_and_recursive_calls() {
+    let source = include_str!("../../../tools/tests/fixtures/stage-d/pure.nova");
+    let expected = include_bytes!("../../../tools/tests/fixtures/stage-d/pure.stdout.txt");
+    check_stage_d_profiles(source, expected);
+}
+
 fn check_stage_d_profiles(source: &str, expected: &[u8]) {
     for profile in ["debug", "release"] {
         let result = program_profile(source, profile);

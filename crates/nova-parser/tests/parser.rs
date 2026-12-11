@@ -199,6 +199,7 @@ fn hello_and_stage_a_function_fixtures() {
             NodeKind::ExpressionStatement,
             NodeKind::Block,
             NodeKind::Function {
+                pure: None,
                 name: nova_source::Span::new(FileId::from_raw(0), 5, 9).unwrap(),
                 parameters: 0,
                 has_return_type: false
@@ -262,6 +263,7 @@ fn shape(parsed: &Parsed, sources: &SourceDatabase) -> String {
                 name,
                 parameters,
                 has_return_type,
+                ..
             } => format!(
                 "Function {} {parameters} {has_return_type}",
                 sources.slice(name).unwrap()

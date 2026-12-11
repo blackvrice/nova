@@ -64,6 +64,7 @@ pub(super) fn validate(
         _ => {}
     }
     if let NodeKind::InterfaceMethod {
+        pure,
         keyword: func,
         name,
         left_paren,
@@ -81,7 +82,8 @@ pub(super) fn validate(
             .count()
             != 1
             || !keyword(func, "func")?
-            || func.start() != node.span.start()
+            || pure.unwrap_or(func).start() != node.span.start()
+            || (pure.is_some() && !gap(pure.unwrap(), func, &[""])?)
             || !inside(node.span, name)
             || !token_boundary(text, name)
             || !inside(node.span, left_paren)

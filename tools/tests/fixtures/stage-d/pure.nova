@@ -1,0 +1,38 @@
+interface Value {
+    pure func value(self) -> int
+}
+
+struct Counter implements Value {
+    var n: int
+    pure func value(self) -> int { return self.n }
+    func increment(change self) { self.n = self.n + 1 }
+}
+
+pure func read<T>(item: T) -> int where T implements Value {
+    return item.value()
+}
+
+pure func even(n: int) -> bool {
+    if n == 0 { return true }
+    return odd(n - 1)
+}
+
+pure func odd(n: int) -> bool {
+    if n == 0 { return false }
+    return even(n - 1)
+}
+
+func write(s: Span<int>) { s[0] = 8 }
+
+pure func compute(n: int) -> int {
+    var local = Counter(n)
+    local.increment()
+    var values = [1]
+    write(values.asSpan())
+    return read(local) + values[0]
+}
+
+func main() {
+    let result = compute(5)
+    if even(result) { print("even{result}") }
+}

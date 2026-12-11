@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 struct Requirement {
+    pure: bool,
     declaration: HirId,
     receiver: PassingMode,
     parameters: Vec<(SymbolId, PassingMode, Pattern)>,
@@ -186,6 +187,7 @@ impl Checker<'_> {
             for &method in &node.children[type_parameters..] {
                 let signature = &self.module.nodes()[method.0];
                 let HirKind::InterfaceMethod {
+                    pure,
                     name,
                     name_span,
                     parameters,
@@ -230,6 +232,7 @@ impl Checker<'_> {
                 methods.insert(
                     name,
                     Requirement {
+                        pure: pure.is_some(),
                         declaration: method,
                         receiver,
                         parameters: arguments,
@@ -511,6 +514,20 @@ impl Checker<'_> {
                         .span
                         .unwrap_or(receiver.span),
                     "a private method cannot satisfy an interface",
+                    Some(required_span),
+                );
+                continue;
+            }
+            if required.pure
+                && !matches!(
+                    self.module.nodes()[method.0].kind,
+                    HirKind::Function { pure: Some(_), .. }
+                )
+            {
+                self.report(
+                    2101,
+                    receiver.span,
+                    "a pure interface method requires a pure implementation",
                     Some(required_span),
                 );
                 continue;

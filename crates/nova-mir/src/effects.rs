@@ -1,0 +1,308 @@
+//! D14 observable effects, inferred after static dispatch and cleanup lowering.
+use crate::*;
+use nova_hir::HirKind;
+use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PurityError {
+    pub declaration: Span,
+    pub source: SourceInfo,
+    pub writes_parameter: bool,
+}
+
+#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
+enum Effect {
+    Io(usize),
+    Write(usize, LocalId),
+}
+
+#[derive(Default)]
+struct Effects {
+    edges: BTreeMap<Effect, Vec<(Effect, Option<SourceInfo>)>>,
+    queue: VecDeque<(Effect, SourceInfo)>,
+    known: BTreeMap<Effect, SourceInfo>,
+}
+
+impl Effects {
+    // Each node enters the work list at most once, including recursive call cycles.
+    fn record(&mut self, effect: Effect, source: SourceInfo) {
+        if let std::collections::btree_map::Entry::Vacant(entry) = self.known.entry(effect) {
+            entry.insert(source);
+            self.queue.push_back((effect, source));
+        }
+    }
+
+    fn link(&mut self, from: Effect, to: Effect, source: Option<SourceInfo>) {
+        self.edges.entry(from).or_default().push((to, source));
+    }
+
+    fn propagate(&mut self) {
+        while let Some((effect, source)) = self.queue.pop_front() {
+            for (target, call) in self.edges.remove(&effect).unwrap_or_default() {
+                self.record(target, call.unwrap_or(source));
+            }
+        }
+    }
+
+    fn cleanup(&mut self, module: &Module, caller: usize, ty: Type, source: SourceInfo) {
+        let mut pending = vec![ty];
+        let mut seen = HashSet::new();
+        while let Some(ty) = pending.pop() {
+            if !seen.insert(ty) {
+                continue;
+            }
+            if let Some(id) = ty.aggregate() {
+                if let Some(drop) = module.destructor(id) {
+                    self.link(Effect::Io(drop.0), Effect::Io(caller), Some(source));
+                }
+                pending.extend(module.structs[&id].fields.iter().map(|field| field.ty));
+            } else if let Type::Array(id) = ty {
+                pending.extend(module.array_element(id));
+            }
+        }
+    }
+
+    // Drop instructions are also emitted for cleared slots and read snapshots.
+    // Union the possibly owned slots at joins so a move on just one branch cannot
+    // hide cleanup on another. Use the same transfer rules as MIR validation.
+    fn collect_cleanup(&mut self, module: &Module, body: &Body) {
+        if module.destructors.is_empty() {
+            return;
+        }
+        let caller = body.callee.0;
+        let signature = &module.callees[caller];
+        let tracked = body
+            .locals
+            .iter()
+            .map(|local| module.has_user_drop(local.ty))
+            .collect::<Vec<_>>();
+        if !tracked.iter().any(|&owned| owned) {
+            return;
+        }
+        let mut entry = BTreeSet::new();
+        for &at in signature
+            .take_parameters
+            .iter()
+            .chain(&signature.change_parameters)
+        {
+            let local = body.parameters[at];
+            if tracked[local.0] {
+                entry.insert(local);
+            }
+        }
+        let mut incoming = vec![None; body.blocks.len()];
+        incoming[body.entry.0] = Some(entry);
+        let mut queue = VecDeque::from([body.entry]);
+        let mut linked = BTreeSet::new();
+        let mut release = |place: Place, source: SourceInfo| {
+            if linked.insert((place.0, source.hir)) {
+                self.cleanup(module, caller, body.locals[place.0 .0].ty, source);
+            }
+        };
+        while let Some(block) = queue.pop_front() {
+            let mut owned = incoming[block.0].as_ref().unwrap().clone();
+            let block = &body.blocks[block.0];
+            for statement in &block.statements {
+                let StatementKind::Assign(place, value) = &statement.kind;
+                let moved = match value {
+                    Rvalue::Take(source) => owned.remove(&source.0),
+                    _ => false,
+                };
+                for operand in validate::stored_owners(module, body, value) {
+                    owned.remove(&operand.0);
+                }
+                if !tracked[place.0 .0] {
+                    continue;
+                }
+                if matches!(value, Rvalue::ArrayPush(..) | Rvalue::ArrayReserve(..)) {
+                    continue;
+                }
+                if owned.remove(&place.0) {
+                    release(*place, statement.source);
+                }
+                if validate::dropped_owner(value).is_some() {
+                    continue;
+                }
+                let acquires = match value {
+                    Rvalue::Take(_) => moved,
+                    Rvalue::Use(_)
+                    | Rvalue::Project(..)
+                    | Rvalue::EnumPayload(..)
+                    | Rvalue::BorrowChange(..) => false,
+                    _ => true,
+                };
+                if acquires {
+                    owned.insert(place.0);
+                }
+            }
+            let term = block.terminator.as_ref().expect("validated terminator");
+            if let TerminatorKind::Call {
+                callee,
+                arguments,
+                destination,
+                ..
+            } = &term.kind
+            {
+                for at in module.owned_argument_transfers(&module.callees[callee.0]) {
+                    if let Operand::Place(place) = arguments[at] {
+                        owned.remove(&place.0);
+                    }
+                }
+                if tracked[destination.0 .0] && !owned.insert(destination.0) {
+                    release(*destination, term.source);
+                }
+            }
+            for next in term.kind.successors() {
+                let slot = &mut incoming[next.0];
+                let fresh = slot.is_none();
+                let set = slot.get_or_insert_with(BTreeSet::new);
+                let count = set.len();
+                set.extend(owned.iter().copied());
+                if fresh || count != set.len() {
+                    queue.push_back(next);
+                }
+            }
+        }
+    }
+
+    fn collect(&mut self, module: &Module, body: &Body, bodies: &[Option<&Body>]) {
+        self.collect_cleanup(module, body);
+        let caller = body.callee.0;
+        let signature = &module.callees[caller];
+        let write = |place: Place| Effect::Write(caller, place.0);
+        let mut pending = vec![body.entry];
+        let mut visited = vec![false; body.blocks.len()];
+        while let Some(block) = pending.pop() {
+            if std::mem::replace(&mut visited[block.0], true) {
+                continue;
+            }
+            let block = &body.blocks[block.0];
+            for statement in &block.statements {
+                let StatementKind::Assign(dest, value) = &statement.kind;
+                let ty = body.locals[dest.0 .0].ty;
+                if signature
+                    .change_parameters
+                    .iter()
+                    .any(|&at| body.parameters[at] == dest.0)
+                {
+                    self.record(write(*dest), statement.source);
+                }
+                match value {
+                    Rvalue::ArrayPop(root, _)
+                    | Rvalue::ArrayPush(root, _)
+                    | Rvalue::ArrayReserve(root, _)
+                    | Rvalue::WriteSpan(root, ..) => {
+                        self.record(write(*root), statement.source);
+                    }
+                    // Back-propagate writes only through actual references. A copy or
+                    // an owned argument must never turn a local update into an effect.
+                    Rvalue::BorrowChange(root, _)
+                    | Rvalue::BorrowArrayMut(root)
+                    | Rvalue::SpanSlice(Operand::Place(root), ..)
+                    | Rvalue::SpanSplit(Operand::Place(root), ..)
+                    | Rvalue::SpanAt(Operand::Place(root), ..) => {
+                        self.link(write(*dest), write(*root), None);
+                    }
+                    Rvalue::Use(Operand::Place(root))
+                    | Rvalue::Project(Operand::Place(root), _)
+                        if matches!(ty, Type::Span(_))
+                            || nova_types::span_pair_element(ty, &module.structs).is_some() =>
+                    {
+                        self.link(write(*dest), write(*root), None);
+                    }
+                    _ => {}
+                }
+            }
+            let term = block.terminator.as_ref().expect("validated terminator");
+            pending.extend(term.kind.successors());
+            let TerminatorKind::Call {
+                callee,
+                arguments,
+                destination,
+                ..
+            } = &term.kind
+            else {
+                continue;
+            };
+            let target = &module.callees[callee.0];
+            if target.builtin_print {
+                self.record(Effect::Io(caller), term.source);
+                continue;
+            }
+            self.link(Effect::Io(callee.0), Effect::Io(caller), Some(term.source));
+            let Some(called) = bodies[callee.0] else {
+                // No body means no proof that an external operation is pure.
+                self.record(Effect::Io(caller), term.source);
+                continue;
+            };
+            for (at, argument) in arguments.iter().enumerate() {
+                let Operand::Place(place) = argument else {
+                    continue;
+                };
+                if target.change_parameters.contains(&at)
+                    || matches!(target.parameters[at], Type::Span(_))
+                {
+                    self.link(
+                        Effect::Write(callee.0, called.parameters[at]),
+                        write(*place),
+                        Some(term.source),
+                    );
+                }
+            }
+            if let Some(Operand::Place(origin)) =
+                target.span_return_origin().and_then(|at| arguments.get(at))
+            {
+                self.link(write(*destination), write(*origin), None);
+            }
+        }
+    }
+}
+
+pub(super) fn check(hir: &nova_hir::Module, module: &Module) -> Vec<PurityError> {
+    let mut pure = vec![];
+    let mut bodies = vec![None; module.callees.len()];
+    for body in &module.bodies {
+        bodies[body.callee.0] = Some(body);
+        if let HirKind::Function {
+            pure: Some(span), ..
+        } = hir.nodes()[body.source.hir.0].kind
+        {
+            pure.push((body, span));
+        }
+    }
+    if pure.is_empty() {
+        return vec![];
+    }
+    let mut effects = Effects::default();
+    for body in &module.bodies {
+        effects.collect(module, body, &bodies);
+    }
+    effects.propagate();
+    let mut errors = vec![];
+    for (body, declaration) in pure {
+        let id = body.callee.0;
+        if let Some(&source) = effects.known.get(&Effect::Io(id)) {
+            errors.push(PurityError {
+                declaration,
+                source,
+                writes_parameter: false,
+            });
+        }
+        let signature = &module.callees[id];
+        for (at, &parameter) in body.parameters.iter().enumerate() {
+            if !signature.change_parameters.contains(&at)
+                && !matches!(signature.parameters[at], Type::Span(_))
+            {
+                continue;
+            }
+            if let Some(&source) = effects.known.get(&Effect::Write(id, parameter)) {
+                errors.push(PurityError {
+                    declaration,
+                    source,
+                    writes_parameter: true,
+                });
+            }
+        }
+    }
+    errors
+}

@@ -10,6 +10,7 @@ pub enum LoweringError {
     FrontendErrors,
     InvalidAnalysis,
     InvalidMir(Vec<ValidationError>),
+    Impure(Vec<PurityError>),
 }
 impl fmt::Display for LoweringError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -681,11 +682,14 @@ pub fn lower(
         result.bodies.push(builder.body);
     }
     let errors = validate(&result);
-    if errors.is_empty() {
-        Ok(result)
-    } else {
-        Err(LoweringError::InvalidMir(errors))
+    if !errors.is_empty() {
+        return Err(LoweringError::InvalidMir(errors));
     }
+    let effects = effects::check(hir, &result);
+    if !effects.is_empty() {
+        return Err(LoweringError::Impure(effects));
+    }
+    Ok(result)
 }
 
 struct PatternComponents {

@@ -44,6 +44,7 @@ pub enum HirKind {
     Error,
     /// Children: parameters, canonical return type, body.
     Function {
+        pure: Option<Span>,
         name: SymbolId,
         name_span: Span,
         parameters: usize,
@@ -58,6 +59,7 @@ pub enum HirKind {
         name_span: Span,
     },
     InterfaceMethod {
+        pure: Option<Span>,
         name: SymbolId,
         name_span: Span,
         parameters: usize,
@@ -689,6 +691,37 @@ pub fn lower(
     // always point backward; malformed API input is not a user semantic error.
     for (id, node) in arena.iter() {
         sources.slice(node.span)?;
+        if let NodeKind::Function {
+            pure: Some(pure), ..
+        }
+        | NodeKind::GenericFunction {
+            pure: Some(pure), ..
+        }
+        | NodeKind::Method {
+            pure: Some(pure), ..
+        }
+        | NodeKind::InterfaceMethod {
+            pure: Some(pure), ..
+        } = node.kind
+        {
+            let text = sources.file(node.span.file())?.text();
+            if !inside(node.span, pure)
+                || sources.slice(pure)? != "pure"
+                || !token_boundary(text, pure)
+            {
+                return Err(LoweringError::MalformedAst);
+            }
+            if let NodeKind::Function { name, .. } | NodeKind::GenericFunction { name, .. } =
+                node.kind
+            {
+                if node.span.start() != pure.start()
+                    || !inside(node.span, name)
+                    || pure.end() > name.start()
+                {
+                    return Err(LoweringError::MalformedAst);
+                }
+            }
+        }
         if let NodeKind::Function { name, .. }
         | NodeKind::Method { name, .. }
         | NodeKind::Receiver { name, .. }
@@ -787,6 +820,7 @@ pub fn lower(
             }
         }
         if let NodeKind::Method {
+            pure,
             keyword,
             name,
             visibility,
@@ -835,6 +869,7 @@ pub fn lower(
                 || !identifier(sources.slice(name)?)
                 || !token_boundary(text, name)
                 || !token_boundary(text, keyword)
+                || (pure.is_some() && !gap(pure.unwrap(), keyword, &[""])?)
                 || !gap(keyword, name, &[""])?
                 || !gap(name, left_paren, &[""])?
                 || !gap(left_paren, receiver, &[""])?
@@ -856,11 +891,13 @@ pub fn lower(
                     || sources.slice(v)? != spelling
                     || !token_boundary(text, v)
                     || v.start() != node.span.start()
-                    || !gap(v, keyword, &[""])?
+                    || !gap(v, pure.unwrap_or(keyword), &[""])?
                 {
                     return Err(LoweringError::MalformedAst);
                 }
-            } else if visibility != Visibility::Internal || keyword.start() != node.span.start() {
+            } else if visibility != Visibility::Internal
+                || pure.unwrap_or(keyword).start() != node.span.start()
+            {
                 return Err(LoweringError::MalformedAst);
             }
             let after_receiver = if parameters > 1 {
@@ -1558,17 +1595,20 @@ pub fn lower(
                 HirKind::Error
             }
             NodeKind::Function {
+                pure,
                 name,
                 parameters,
                 has_return_type,
             }
             | NodeKind::Method {
+                pure,
                 name,
                 parameters,
                 has_return_type,
                 ..
             }
             | NodeKind::GenericFunction {
+                pure,
                 name,
                 parameters,
                 has_return_type,
@@ -1602,6 +1642,7 @@ pub fn lower(
                     children.insert(parameters, unit);
                 }
                 HirKind::Function {
+                    pure,
                     name: intern(name, &mut module, &mut interned)?,
                     name_span: name,
                     parameters,
@@ -1720,6 +1761,7 @@ pub fn lower(
                 parameter_span: parameter,
             },
             NodeKind::InterfaceMethod {
+                pure,
                 name,
                 parameters,
                 has_return_type,
@@ -1735,6 +1777,7 @@ pub fn lower(
                     });
                 }
                 HirKind::InterfaceMethod {
+                    pure,
                     name: intern(name, &mut module, &mut interned)?,
                     name_span: name,
                     parameters,
@@ -1809,6 +1852,7 @@ pub fn lower(
                 }
                 children.insert(0, receiver);
                 HirKind::Function {
+                    pure: None,
                     name: intern(keyword, &mut module, &mut interned)?,
                     name_span: keyword,
                     parameters: parameters + 1,

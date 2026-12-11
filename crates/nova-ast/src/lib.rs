@@ -44,12 +44,14 @@ pub enum NodeKind {
     Error,
     /// Parameters, optional return type, then body.
     Function {
+        pure: Option<Span>,
         name: Span,
         parameters: usize,
         has_return_type: bool,
     },
     /// Type parameters, value parameters, optional return type, then body.
     GenericFunction {
+        pure: Option<Span>,
         name: Span,
         type_parameters: usize,
         parameters: usize,
@@ -66,6 +68,7 @@ pub enum NodeKind {
         angles: Option<(Span, Span)>,
     },
     InterfaceMethod {
+        pure: Option<Span>,
         keyword: Span,
         name: Span,
         left_paren: Span,
@@ -90,6 +93,7 @@ pub enum NodeKind {
     },
     /// P22 source receiver followed by ordinary parameters, optional return and body.
     Method {
+        pure: Option<Span>,
         keyword: Span,
         name: Span,
         visibility: Visibility,

@@ -63,7 +63,7 @@ impl<'a> Parser<'a> {
                 TokenKind::Keyword(Keyword::Public | Keyword::Internal | Keyword::Private)
             ) {
                 items.push(self.visible());
-            } else if self.kind() == TokenKind::Keyword(Keyword::Func) {
+            } else if self.at_function() {
                 items.push(self.function());
             } else if self.kind() == TokenKind::Keyword(Keyword::Struct) {
                 items.push(self.structure());
@@ -144,7 +144,7 @@ impl<'a> Parser<'a> {
             _ => Visibility::Internal,
         };
         let child = match self.kind() {
-            TokenKind::Keyword(Keyword::Func) => self.function(),
+            TokenKind::Keyword(Keyword::Func | Keyword::Pure) => self.function(),
             TokenKind::Keyword(Keyword::Const) => self.global_constant(),
             TokenKind::Keyword(Keyword::Struct) => self.structure(),
             TokenKind::Keyword(Keyword::Interface) => self.interface(),
@@ -856,8 +856,9 @@ impl<'a> Parser<'a> {
                 );
                 continue;
             }
-            if self.kind() == TokenKind::Keyword(Keyword::Func) {
-                let receiver = self.tokens.get(self.cursor + 3).copied();
+            if self.at_function() {
+                let offset = usize::from(self.kind() == TokenKind::Keyword(Keyword::Pure));
+                let receiver = self.tokens.get(self.cursor + 3 + offset).copied();
                 if self.diagnostics.last().is_some_and(|d| {
                     d.primary.span == self.current().span
                         && d.message == "field initializers and unsupported members are outside P12"
@@ -1171,6 +1172,13 @@ impl<'a> Parser<'a> {
         }
     }
 
+    fn at_function(&self) -> bool {
+        matches!(
+            self.kind(),
+            TokenKind::Keyword(Keyword::Func | Keyword::Pure)
+        )
+    }
+
     fn function(&mut self) -> AstNodeId {
         self.function_inner(None, false)
     }
@@ -1185,7 +1193,7 @@ impl<'a> Parser<'a> {
         while !matches!(self.kind(), TokenKind::RightBrace | TokenKind::Eof) {
             if self.at_end() {
                 self.bump();
-            } else if self.kind() == TokenKind::Keyword(Keyword::Func) {
+            } else if self.at_function() {
                 let start = self.current().span.start();
                 children.push(self.function_inner(Some((start, Visibility::Internal, None)), true));
             } else {
@@ -1293,9 +1301,14 @@ impl<'a> Parser<'a> {
         method: Option<(usize, Visibility, Option<nova_source::Span>)>,
         requirement: bool,
     ) -> AstNodeId {
+        let start = method.map_or(self.current().span.start(), |m| m.0);
         let initializer = self.kind() == TokenKind::Keyword(Keyword::Init);
-        let keyword = self.bump().span;
-        let start = method.map_or(keyword.start(), |m| m.0);
+        let pure = (self.kind() == TokenKind::Keyword(Keyword::Pure)).then(|| self.bump().span);
+        let keyword = if initializer {
+            self.bump().span
+        } else {
+            self.expect(TokenKind::Keyword(Keyword::Func)).span
+        };
         let name = if initializer {
             keyword
         } else {
@@ -1442,6 +1455,7 @@ impl<'a> Parser<'a> {
             }
             return self.node(
                 NodeKind::InterfaceMethod {
+                    pure,
                     keyword,
                     name,
                     left_paren,
@@ -1480,6 +1494,7 @@ impl<'a> Parser<'a> {
                     }
                 } else {
                     NodeKind::Method {
+                        pure,
                         keyword,
                         name,
                         visibility,
@@ -1493,6 +1508,7 @@ impl<'a> Parser<'a> {
                 }
             } else if let Some((left_angle, right_angle, type_parameters)) = generic_header {
                 NodeKind::GenericFunction {
+                    pure,
                     name,
                     type_parameters,
                     parameters,
@@ -1502,6 +1518,7 @@ impl<'a> Parser<'a> {
                 }
             } else {
                 NodeKind::Function {
+                    pure,
                     name,
                     parameters,
                     has_return_type,

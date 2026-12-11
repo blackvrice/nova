@@ -446,6 +446,32 @@ fn frontend(
     }
     let mir = match nova_mir::lower(&hir, &resolved, &checked, false) {
         Ok(mir) => mir,
+        Err(nova_mir::LoweringError::Impure(errors)) => {
+            let diagnostics = errors
+                .into_iter()
+                .map(|error| Diagnostic {
+                    code: DiagnosticCode::new(3301).expect("effect diagnostic"),
+                    severity: Severity::Error,
+                    message: if error.writes_parameter {
+                        "pure function may modify caller-owned state"
+                    } else {
+                        "pure function may perform I/O"
+                    }
+                    .into(),
+                    primary: Label {
+                        span: error.source.span,
+                        message: "effect occurs here".into(),
+                    },
+                    secondary: vec![Label {
+                        span: error.declaration,
+                        message: "declared pure here".into(),
+                    }],
+                    notes: vec![],
+                    suggestions: vec![],
+                })
+                .collect::<Vec<_>>();
+            return Err((1, render(sources, &diagnostics, diagnostic_format)?));
+        }
         Err(nova_mir::LoweringError::InvalidMir(errors))
             if !errors.is_empty()
                 && errors.iter().all(|e| {

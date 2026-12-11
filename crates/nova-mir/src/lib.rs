@@ -1,9 +1,11 @@
 //! Stage A non-SSA MIR. Arithmetic and formatting remain abstract Nova operations.
 //! This IR is not permission to select a runtime overflow, print, or ABI policy.
 pub use nova_typecheck::MatchPattern;
+mod effects;
 mod lower;
 mod validate;
 
+pub use effects::PurityError;
 pub use lower::{lower, LoweringError};
 use nova_hir::{HirId, SourceOrigin};
 use nova_resolve::DefId;

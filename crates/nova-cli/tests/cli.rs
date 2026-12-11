@@ -1925,6 +1925,75 @@ fn generic_structs_infer_nominal_arguments_and_check_unused_declarations() {
 }
 
 #[test]
+fn pure_functions_trace_calls_aliases_and_destructors() {
+    let root = directory();
+    let main = root.join("main.nova");
+    let invoke = |source: &str| {
+        std::fs::write(&main, source).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("check")
+            .arg(&main)
+            .arg("--source-root")
+            .arg(&root)
+            .args(["--diagnostic-format", "json"])
+            .output()
+            .unwrap()
+    };
+    std::fs::write(
+        root.join("lib.nova"),
+        r#"public pure func read(x:int)->int{return x}public func log(){print("io")}"#,
+    )
+    .unwrap();
+    for source in [
+        include_str!("../../../tools/tests/fixtures/stage-d/pure.nova"),
+        "use lib::read;public pure func f()->int{return read(3)}",
+        "func edit(change x:int){x=4}pure func f()->int{var local=1;edit(change local);return local}",
+        "pure func f(change x:int)->int{return x+1}",
+        "struct S{var x:int; public pure func read(self)->int{return self.x}}",
+        "struct S{var x:int;drop{self.x=2}}pure func f(){let x=S(1)}",
+        "pure func f(s:Span<int>)->int{return s[0]}",
+        r#"struct S{let n:int;drop{print("drop")}}pure func f(a:S)->int{return a.n}"#,
+        r#"struct S{let n:int;drop{print("drop")}}pure func make()->S{return S(1)}"#,
+        r#"struct S{drop{print("drop")}}pure func forward(take s:S)->S{return take s}"#,
+        r#"struct S{drop{print("drop")}}pure func make()->Array<S>{let a=[S()];return take a}"#,
+    ] {
+        let result = invoke(source);
+        assert!(result.status.success(), "{source}: {result:?}");
+    }
+    for source in [
+        r#"pure func f(){print("x")}"#,
+        "use lib::log;pure func f(){log()}",
+        r#"func a(){b()}func b(){a();print("x")}pure func f(){a()}"#,
+        r#"struct S{drop{print("cleanup")}}pure func f(){let x=[S()]}"#,
+        r#"struct S{init(){print("init")}}pure func f(){let x=S()}"#,
+        r#"pure func f<T>(a:T) where T implements I {a.read()}interface I{func read(self)}struct B implements I{func read(self){print("x")}}func main(){f(B())}"#,
+        r#"struct S{drop{print("drop")}}pure func f(take s:S){}"#,
+        r#"struct S{drop{print("drop")}}pure func f(take s:S,flag:bool)->S{if flag{return take s}return S()}"#,
+        r#"struct S{drop{print("drop")}}pure func f()->S{var a=S();a=S();return take a}"#,
+        "pure func f(change x:int){x=4}",
+        "pure func f(change a:Array<int>){a.push(2)}",
+        "pure func f(change a:Array<int>){let v=a.asSpan();v[0]=1}",
+        "func edit(change x:int){x=4}pure func f(change y:int){edit(change y)}",
+        "struct S{var n:int;func set(change self){self.n=4}}pure func f(change s:S){s.set()}",
+        "struct S{var n:int;pure func set(change self){self.n=4}}",
+        "func edit(change x:int){x=4}struct S{var n:int}pure func f(change s:S){edit(change s.n)}",
+        "pure func f(s:Span<int>){let a=s.changeAt(0);a[0]=1}",
+        "func first(s:Span<int>)->Span<int>{return s.changeAt(0)}pure func f(s:Span<int>){let a=first(s);a[0]=1}",
+        "func edit(s:Span<int>){s[0]=1}pure func f(s:Span<int>){let (a,b)=s.splitAt(1);edit(b)}",
+    ] {
+        let result = invoke(source);
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
+        assert!(stderr.contains("N3301") && stderr.contains("declared pure here"), "{source}: {stderr}");
+    }
+    let result = invoke("interface I{pure func f(self)}struct S implements I{func f(self){}}");
+    assert!(
+        String::from_utf8_lossy(&result.stderr).contains("requires a pure implementation"),
+        "{result:?}"
+    );
+}
+
+#[test]
 fn generic_pattern_binders_require_their_own_interface_witness() {
     let root = directory();
     let main = root.join("main.nova");

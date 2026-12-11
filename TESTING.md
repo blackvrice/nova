@@ -85,6 +85,21 @@ cargo test -p nova-cli --offline --test native generic_structs -- --ignored
 bash tools/tests/stage-c-asan.sh tools/tests/fixtures/stage-d/generic-structs.nova
 ```
 
+## pure 함수와 외부 상태
+
+`pure func`는 자유 함수, 제네릭 함수, 메서드와 인터페이스 요구 사항에 쓸 수 있다. 인터페이스가 `pure`를 요구하면 구현 메서드에도 표시한다. 검사기는 구체화된 함수의 호출을 따라 출력과 쓰기를 전파한다. 호출자가 소유한 `change` 인수, `change self` 또는 `Span`을 수정하거나 직접 또는 간접적으로 출력하면 `N3301`이 발생한다. 진단에는 원인이 된 연산 또는 호출과 `pure` 선언 위치가 함께 나온다.
+
+함수 안에서 생성한 값은 지역 변수로 수정하거나 다른 함수에 빌려줄 수 있다. 소유값의 정리 경로는 사용자 `drop` 호출까지 검사한다. 읽기 인수와 반환을 위해 소유권을 옮긴 값은 정리 대상에서 뺀다. 분기 합류 지점에서는 한 경로에서라도 정리될 수 있는 값과 그 타입에 포함된 소유 필드를 보수적으로 검사한다. 타입 인자에 의존하는 본문은 구체화된 조합별로 검사한다. 산술 오버플로와 배열 범위 검사 등 실행 중 실패 가능성은 `pure`의 검사 대상에서 제외한다.
+
+```powershell
+cargo test -p nova-cli --offline --test cli pure_functions
+cargo test -p nova-cli --offline --test native pure_functions -- --ignored
+```
+
+```bash
+bash tools/tests/stage-c-asan.sh tools/tests/fixtures/stage-d/pure.nova
+```
+
 ## 제네릭 열거형
 
 `enum Event<T> { Idle; Data(T) }`에서 `Event::Data(42)`는 값에서 타입을 추론한다. `let e: Event<int64> = Event::Idle`과 같이 값이 없는 경우에는 결과 타입이 필요하다. 함수의 반환 타입이나 다른 인수로 결정한 매개변수 타입도 사용할 수 있다. 두 타입 인자 중 하나만 페이로드에 등장한다면 나머지는 문맥에서 정해야 한다.
