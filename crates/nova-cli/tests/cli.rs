@@ -322,7 +322,7 @@ fn command_help_and_usage_errors_identify_supported_options() {
     let usage = String::from_utf8(help.stdout).unwrap();
     assert_eq!(
         usage.trim(),
-        "nova check <file.nova> [--source-root <directory>] [--diagnostic-format plain|json]\n       nova check --manifest-path <nova.toml> [--package-target <name>] [--diagnostic-format plain|json]"
+        "nova check <file.nova> [--source-root <directory>] [--diagnostic-format plain|json]\n       nova check --manifest-path <nova.toml> [--package-target <name>] [--locked] [--offline] [--diagnostic-format plain|json]"
     );
 
     for (args, message) in [
@@ -349,6 +349,66 @@ fn command_help_and_usage_errors_identify_supported_options() {
     assert!(stderr.contains("invalid profile: fast"));
     assert!(stderr.contains("usage: nova run"));
 }
+#[test]
+fn lock_offline_never_rewrites_a_missing_or_stale_lock_during_check() {
+    let root = directory();
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::write(
+        root.join("nova.toml"),
+        include_str!("../../../examples/hello-package/nova.toml"),
+    )
+    .unwrap();
+    std::fs::write(root.join("src/greeting.nova"), "").unwrap();
+    std::fs::write(root.join("src/main.nova"), "func main(){}").unwrap();
+    let invoke = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .args(args)
+            .current_dir(&root)
+            .output()
+            .unwrap()
+    };
+    let lock = root.join("nova.lock");
+    let check = [
+        "check",
+        "--manifest-path",
+        "nova.toml",
+        "--package-target",
+        "hello",
+        "--offline",
+        "--locked",
+    ];
+    assert_eq!(invoke(&check).status.code(), Some(2));
+    assert!(!lock.exists());
+    let generate = ["lock", "--manifest-path", "nova.toml", "--offline"];
+    assert!(invoke(&generate).status.success());
+    assert!(invoke(&check).status.success());
+    let bytes = std::fs::read(&lock).unwrap();
+    std::fs::write(root.join("src/greeting.nova"), "// changed").unwrap();
+    assert_eq!(invoke(&check).status.code(), Some(2));
+    assert_eq!(
+        invoke(&["lock", "--manifest-path", "nova.toml", "--locked"])
+            .status
+            .code(),
+        Some(2)
+    );
+    assert_eq!(std::fs::read(&lock).unwrap(), bytes);
+    assert!(invoke(&generate).status.success());
+    assert!(invoke(&check).status.success());
+    for args in [
+        &["lock", "src/main.nova"][..],
+        &[
+            "lock",
+            "--manifest-path",
+            "nova.toml",
+            "--offline",
+            "--offline",
+        ],
+        &["check", "src/main.nova", "--locked"],
+    ] {
+        assert_eq!(invoke(args).status.code(), Some(2));
+    }
+}
+
 #[test]
 fn manifest_check_selects_an_entry_without_building_or_invoking_native_tools() {
     let root = directory();

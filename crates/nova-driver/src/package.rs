@@ -1,5 +1,9 @@
 //! Package discovery is separate from source parsing and tool invocation.
+mod graph;
+mod lock;
 mod parse;
+pub use graph::Graph;
+mod sha256;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -30,6 +34,7 @@ pub struct Profile {
 #[derive(Debug)]
 pub struct Manifest {
     pub root: PathBuf,
+    pub path: PathBuf,
     pub name: String,
     pub version: String,
     pub targets: Vec<Target>,
@@ -191,6 +196,7 @@ impl Manifest {
         };
         Ok(Self {
             root,
+            path,
             name: name.into(),
             version: ver.into(),
             targets,

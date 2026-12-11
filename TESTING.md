@@ -2,6 +2,20 @@
 
 Windows 테스트 명령은 저장소 루트의 PowerShell에서 실행한다. Rust/MSVC와 Native용 LLVM 21.1.8이 필요하다.
 
+## 로컬 패키지 잠금
+
+```powershell
+nova lock --manifest-path examples/hello-package/nova.toml --offline
+nova check --manifest-path examples/hello-package/nova.toml --package-target hello --locked --offline
+cargo test --offline -p nova-driver --test lock
+```
+
+`nova lock`은 매니페스트 옆에 [nova.lock](examples/hello-package/nova.lock)을 만든다. 같은 디렉터리에 임시 파일을 쓰고 디스크에 반영한 뒤 이름을 바꾼다. `--locked`는 누락·손상·변경을 종료 코드 2로 보고하고 잠금 파일을 쓰지 않는다. `--offline`은 로컬 경로만 사용한다. 지원하는 의존성은 `[dependencies]` 아래의 `math = { path = "../math" }` 형태다. 하나의 라이브러리 대상을 가진 패키지만 의존성으로 지정할 수 있다.
+
+그래프는 같은 패키지를 한 번만 기록한다. 순환, 한 패키지에서 같은 소스를 두 이름으로 참조하는 경우, 한 이름에 서로 다른 출처가 있는 경우를 거부한다. 한 그래프의 한도는 패키지 256개, 의존 관계 4,096개, 깊이 64다.
+
+`sha256-tree-v1`은 매니페스트와 `.nova` 파일을 슬래시로 구분한 상대 경로의 UTF-8 바이트 순으로 정렬한다. 각 파일의 경로 길이, 경로, 내용 길이, 원본 바이트를 차례로 해시한다. 두 길이는 리틀 엔디언 64비트 정수다. `.git`, `target`, `.nova-cache` 디렉터리는 제외한다. 심볼릭 링크와 대소문자만 다른 소스 경로는 거부한다. 체크섬은 파일 변경을 검출하며 배포자의 신원을 인증하지 않는다.
+
 ## 패키지 매니페스트
 
 [예제 패키지](examples/hello-package/nova.toml)에는 실행 대상 `hello`와 라이브러리 대상 `greeting`이 있다. 대상이 여러 개면 `--package-target`으로 하나를 선택한다. 실행할 수 있는 대상이 하나면 `run`과 `build`는 해당 대상을 선택한다. `check`는 실행 대상의 진입점까지 검증한다. 각 대상 파일이 있는 디렉터리를 모듈의 기준으로 사용한다.
@@ -14,7 +28,7 @@ cargo test --offline -p nova-driver --test manifest
 
 지원하는 TOML 범위는 한 줄에 하나의 키와 값, 작은따옴표나 큰따옴표로 감싼 문자열, 주석, 예제의 테이블과 불리언이다. 큰따옴표 안에서는 따옴표와 역슬래시 이스케이프를 허용한다. 매니페스트는 최대 1 MiB, 대상은 최대 1,024개다. `schema-version = 1`, 소문자로 시작하는 패키지와 대상 이름, 의미적 버전, `edition = "0.1"`을 요구한다. 대상 경로에는 슬래시를 사용한다. 절대 경로, 상위 디렉터리, 심볼릭 링크, 대소문자만 다른 중복 대상 경로는 거부한다.
 
-`opt-level`은 Nova 코드 최적화 수준 `"0"` 또는 `"2"`를 선택한다. `debug-info`는 현재 Rust 런타임의 디버그 정보에 적용한다. 알 수 없는 키와 중복 키는 종료 코드 2로 거부한다. 의존성이 있는 매니페스트는 그래프 검증을 지원하기 전까지 CLI에서 거부한다. 단일 `.nova` 파일에는 매니페스트가 필요하지 않다.
+`opt-level`은 Nova 코드 최적화 수준 `"0"` 또는 `"2"`를 선택한다. `debug-info`는 현재 Rust 런타임의 디버그 정보에 적용한다. 알 수 없는 키와 중복 키는 종료 코드 2로 거부한다. 의존성 그래프와 잠금은 검증할 수 있으며 의존 패키지의 항목을 가져오는 컴파일은 후속 범위다. 단일 `.nova` 파일에는 매니페스트가 필요하지 않다.
 
 ## Stage C 안전성 수용 검사
 

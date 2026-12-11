@@ -14,7 +14,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 static DIRECTORY_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 const RUNTIME: &str = include_str!("../runtime/stage_a.rs");
 const DIAGNOSTIC_USAGE: &str = "[--diagnostic-format plain|json]";
-const COMMAND_USAGE: [(&str, &str); 9] = [
+const COMMAND_USAGE: [(&str, &str); 10] = [
+    ("lock", "nova lock --manifest-path <nova.toml> [--locked] [--offline]"),
     ("check", "nova check <file.nova>"),
     ("tokens", "nova tokens <file.nova> [--normalized]"),
     ("ast", "nova ast <file.nova>"),
@@ -30,12 +31,14 @@ const COMMAND_USAGE: [(&str, &str); 9] = [
 ];
 
 fn command_usage(command: &str, usage: &str) -> String {
-    if matches!(command, "tokens" | "ast") {
+    if command == "lock" {
+        usage.to_owned()
+    } else if matches!(command, "tokens" | "ast") {
         format!("{usage} {DIAGNOSTIC_USAGE}")
     } else {
         let package = usage.replace(
             "<file.nova>",
-            "--manifest-path <nova.toml> [--package-target <name>]",
+            "--manifest-path <nova.toml> [--package-target <name>] [--locked] [--offline]",
         );
         format!("{usage} [--source-root <directory>] {DIAGNOSTIC_USAGE}\n       {package} {DIAGNOSTIC_USAGE}")
     }
@@ -65,7 +68,7 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
     }
     let command = args.first().ok_or((
         2,
-        "usage: nova check|tokens|ast|hir|resolve|mir|emit-ir|build|run <file.nova>\nSee nova --help for options."
+        "usage: nova check|tokens|ast|hir|resolve|mir|emit-ir|build|run <file.nova>\n       nova lock --manifest-path <nova.toml>\nSee nova --help for options."
             .into(),
     ))?;
     let command = command.to_str().ok_or((2, "invalid command".into()))?;
@@ -83,6 +86,9 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
         .get(1)
         .ok_or_else(|| usage_error("missing input file".into()))?;
     let package = input == "--manifest-path" && !matches!(command, "tokens" | "ast");
+    if command == "lock" && !package {
+        return Err(usage_error("lock requires --manifest-path".into()));
+    }
     let mut source = if package {
         PathBuf::from(
             args.get(2)
@@ -105,12 +111,16 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
     let mut optimization = OptimizationLevel::None;
     let mut profile_seen = false;
     let mut package_target = None;
+    let mut locked = false;
+    let mut offline = false;
     let mut remaining = args[if package { 3 } else { 2 }..].iter();
     while let Some(flag) = remaining.next() {
         let option = flag.to_string_lossy();
         let toggle = match (command, option.as_ref()) {
             ("emit-ir", "--executable") => Some(&mut ir_executable),
             ("tokens", "--normalized") => Some(&mut normalized_tokens),
+            (_, "--locked") if package => Some(&mut locked),
+            (_, "--offline") if package => Some(&mut offline),
             _ => None,
         };
         if let Some(enabled) = toggle {
@@ -119,6 +129,9 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
             }
             *enabled = true;
             continue;
+        }
+        if command == "lock" {
+            return Err(usage_error(format!("unsupported option: {option}")));
         }
         let seen = match option.as_ref() {
             "-o" if matches!(command, "build" | "emit-ir") => output.is_some(),
@@ -206,8 +219,17 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
     let mut runtime_debug = false;
     let mut check_binary = false;
     if package {
-        use nova_driver::package::{Kind, Manifest};
+        use nova_driver::package::{Graph, Kind, Manifest};
         let manifest = Manifest::read(&source).map_err(|message| (2, message))?;
+        // All supported sources are local. Never fall back to fetching a missing path.
+        let graph = Graph::resolve(manifest).map_err(|message| (2, message))?;
+        if command == "lock" || locked {
+            graph.lock(locked).map_err(|message| (2, message))?;
+        }
+        if command == "lock" {
+            return Ok(0);
+        }
+        let manifest = &graph.packages[&graph.root];
         if !manifest.dependencies.is_empty() {
             return Err((
                 2,
