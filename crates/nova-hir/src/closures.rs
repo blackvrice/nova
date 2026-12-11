@@ -11,6 +11,20 @@ pub struct LambdaCapture {
     pub mutable: bool,
 }
 
+/// Static calling convention chosen only after checking every use of a value.
+pub enum LambdaSite {
+    Direct,
+    Local {
+        block: HirId,
+        statement: HirId,
+    },
+    /// Each call head maps to its own environment binding in the caller.
+    Returned {
+        function: HirId,
+        storage: std::collections::BTreeMap<HirId, HirId>,
+    },
+}
+
 impl Module {
     pub fn captured_local(&self, reference: HirId) -> Option<HirId> {
         self.captured_locals.get(&reference).copied()
@@ -44,7 +58,7 @@ impl Module {
         literal: HirId,
         calls: &[(HirId, HirId)],
         environment: &[LambdaCapture],
-        site: Option<(HirId, HirId)>,
+        site: LambdaSite,
         binding_of: impl Fn(HirId) -> Option<HirId>,
     ) -> Result<(), LoweringError> {
         let unit = self.owner(literal).ok_or(LoweringError::MalformedAst)?;
@@ -66,28 +80,48 @@ impl Module {
         // Keep explicit parameter annotations alongside their expected types so
         // aliases and generic instances are compared by resolved type identity.
         let mut declared_result = None;
-        if let Some((_, statement)) = site {
-            let binding = &mut self.nodes[statement.0];
-            let HirKind::Binding { has_type, .. } = &mut binding.kind else {
-                return Err(LoweringError::MalformedAst);
-            };
-            if std::mem::take(has_type) {
-                let signature = binding.children.remove(0);
-                let mut types = std::mem::take(&mut self.nodes[signature.0].children);
-                let result = types.pop().ok_or(LoweringError::MalformedAst)?;
-                if types.len() != children.len() {
+        let signature = match &site {
+            LambdaSite::Direct => None,
+            LambdaSite::Local { statement, .. } => {
+                let binding = &mut self.nodes[statement.0];
+                let HirKind::Binding { has_type, .. } = &mut binding.kind else {
                     return Err(LoweringError::MalformedAst);
-                }
-                for (&parameter, expected) in children.iter().zip(types) {
-                    let written =
-                        std::mem::replace(&mut self.nodes[parameter.0].children, vec![expected]);
-                    self.nodes[expected.0].children.extend(written);
-                }
-                self.nodes[signature.0].kind = HirKind::LambdaReturn(literal);
-                self.nodes[signature.0].span = self.nodes[result.0].span;
-                self.nodes[signature.0].children.push(result);
-                declared_result = Some(signature);
+                };
+                std::mem::take(has_type).then(|| binding.children.remove(0))
             }
+            LambdaSite::Returned { function, .. } => {
+                // The callee is statically known. Only its environment crosses
+                // the return boundary, using the ordinary owned result ABI.
+                let HirKind::Function { parameters, .. } = self.nodes[function.0].kind else {
+                    return Err(LoweringError::MalformedAst);
+                };
+                let ty = match environment {
+                    [] => &SpecializationType::Primitive("void"),
+                    [capture] if capture.mode == PassingMode::Take => &capture.ty,
+                    _ => return Err(LoweringError::MalformedAst),
+                };
+                let replacement = self.append_specialization_type(ty, span, origin);
+                Some(std::mem::replace(
+                    &mut self.nodes[function.0].children[parameters],
+                    replacement,
+                ))
+            }
+        };
+        if let Some(signature) = signature {
+            let mut types = std::mem::take(&mut self.nodes[signature.0].children);
+            let result = types.pop().ok_or(LoweringError::MalformedAst)?;
+            if types.len() != children.len() {
+                return Err(LoweringError::MalformedAst);
+            }
+            for (&parameter, expected) in children.iter().zip(types) {
+                let written =
+                    std::mem::replace(&mut self.nodes[parameter.0].children, vec![expected]);
+                self.nodes[expected.0].children.extend(written);
+            }
+            self.nodes[signature.0].kind = HirKind::LambdaReturn(literal);
+            self.nodes[signature.0].span = self.nodes[result.0].span;
+            self.nodes[signature.0].children.push(result);
+            declared_result = Some(signature);
         }
         if (!explicit.is_empty() && explicit.len() != environment.len())
             || children.iter().any(|p| {
@@ -195,7 +229,11 @@ impl Module {
             let span = self.nodes[capture.source.0].span;
             let mut field = capture.binding;
             let mut loan = None;
-            if !immediate {
+            if matches!(site, LambdaSite::Returned { .. }) {
+                let argument = self.capture_argument(capture, field, span, origin);
+                self.nodes[literal.0].kind = HirKind::Take { keyword: span };
+                self.nodes[literal.0].children.push(argument);
+            } else if !immediate {
                 let argument = self.capture_argument(capture, field, span, origin);
                 if capture.mode == PassingMode::Take {
                     let value = self.take_capture(argument, span, origin);
@@ -231,7 +269,9 @@ impl Module {
             fields.push((field, loan));
         }
         if !initializers.is_empty() {
-            let (block, statement) = site.ok_or(LoweringError::MalformedAst)?;
+            let LambdaSite::Local { block, statement } = site else {
+                return Err(LoweringError::MalformedAst);
+            };
             let statements = &mut self.nodes[block.0].children;
             let at = statements
                 .iter()
@@ -243,8 +283,14 @@ impl Module {
             self.nodes[head.0].kind = HirKind::Name(name);
             let mut arguments = Vec::new();
             for (capture, &(field, loan)) in environment.iter().zip(&fields) {
-                let site = &self.nodes[head.0];
-                let (span, origin) = (site.span, site.origin);
+                let field = match &site {
+                    LambdaSite::Returned { storage, .. } => {
+                        *storage.get(&head).ok_or(LoweringError::MalformedAst)?
+                    }
+                    _ => field,
+                };
+                let head_node = &self.nodes[head.0];
+                let (span, origin) = (head_node.span, head_node.origin);
                 let mut argument = self.capture_argument(capture, field, span, origin);
                 if consumes && capture.mode == PassingMode::Take {
                     argument = self.take_capture(argument, span, origin);
@@ -300,6 +346,13 @@ impl Module {
             children,
         );
         self.nodes[self.units[unit].root.0].children.push(function);
+        if matches!(site, LambdaSite::Returned { .. }) {
+            // The factory may be imported. Bind its private implementation by
+            // identity without exposing generated names to the importing module.
+            for &(head, _) in calls {
+                self.captured_locals.insert(head, function);
+            }
+        }
         Ok(())
     }
 

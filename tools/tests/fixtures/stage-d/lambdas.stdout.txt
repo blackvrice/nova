@@ -15,4 +15,10 @@ drop6
 total26
 items5
 typed37
+readers121414
+returned13
+drop13
+drop14
+drop12
+drop11
 drop4

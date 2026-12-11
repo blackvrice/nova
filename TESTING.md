@@ -113,7 +113,21 @@ func main() {
 
 `lambda [take items]() => take items`는 람다를 만들 때 `items`를 넘겨받는다. 호출하지 않으면 스코프를 벗어날 때 값을 정리한다. 본문이 소유한 값을 꺼내면 호출 시점에 소유권을 넘기므로 같은 실행 경로에서 다시 호출하면 `N4101`이다. 서로 다른 분기에서 한 번씩 호출할 수 있다. `lambda [take items]() => items[0]`처럼 읽기만 하면 여러 번 호출할 수 있다.
 
-실행 예제는 중첩 호출, 이름 있는 인수, 제네릭 함수 안의 람다, `change` 및 `take` 인수와 빌린 자원의 단일 정리를 확인한다. `nova check`는 빌린 값을 포함한 람다를 직접 반환하거나 불변 별칭·튜플·배열에 담아 반환하면 `N4202`를 보고한다. 매개변수 타입을 추론할 문맥이 없으면 `N2103`을 보고한다. 뷰를 캡처하는 호출, 함수 값을 컨테이너에 저장하거나 다른 함수로 전달하는 경우는 `N1102`로 진단한다.
+일반 함수에서 반환 타입을 `func`로 선언하고 마지막 문장에서 람다를 직접 반환할 수 있다. 아래 예제의 `read`는 `makeReader`가 끝난 뒤에도 배열을 소유하고, 호출자 스코프가 끝날 때 배열을 정리한다.
+
+```nova
+func makeReader(take items: Array<int>) -> func(int) -> int {
+    return lambda [take items](i) => items[i]
+}
+
+func main() {
+    let values = [3, 5]
+    let read = makeReader(take values)
+    print("{read(0) + read(1)}")
+}
+```
+
+현재 반환을 지원하는 형태는 반환 지점이 하나이고 캡처가 없거나 `take`로 값 하나를 소유하는 람다다. 반환값은 타입을 생략한 `let`에 바인딩해 직접 호출한다. 실행 예제에서 독립적인 두 환경과 호출하지 않은 환경의 정리 순서를 확인한다. `nova check`는 빌린 값을 포함한 람다를 직접 반환하거나 불변 별칭·튜플·배열에 담아 반환하면 `N4202`를 보고한다. 매개변수 타입을 추론할 문맥이 없으면 `N2103`을 보고한다. 뷰를 캡처하는 호출, 함수 값을 컨테이너에 저장하거나 인수로 전달하는 경우는 `N1102`로 진단한다.
 
 ```powershell
 cargo test -p nova-parser -p nova-hir -p nova-cli --test parser --test lowering --test cli --offline lambda_

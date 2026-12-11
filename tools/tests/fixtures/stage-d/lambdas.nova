@@ -27,6 +27,27 @@ func ownedCaptures() {
     print("after{result.id}")
 }
 
+func makeReader(take item: Resource) -> func(int) -> int {
+    return lambda [take item](offset) => item.id + offset
+}
+
+func makeOwner(id: int) -> func() -> Resource {
+    let item = Resource(id)
+    return lambda [take item]() => take item
+}
+
+func returnedCaptures() {
+    let first = Resource(11)
+    let second = Resource(12)
+    let a = makeReader(take first)
+    let b = makeReader(take second)
+    print("readers{a(1)}{b(2)}{a(3)}")
+    let consume = makeOwner(13)
+    let unused = makeOwner(14)
+    let result = consume()
+    print("returned{result.id}")
+}
+
 func main() {
     let add = lambda (x: int, y: int) => x + y
     let first = add(2, 3)
@@ -83,4 +104,5 @@ func main() {
     let apply: func(change int, int) -> void = lambda (change x, n) => { x = x + n }
     apply(change total, combine(3, 7))
     print("typed{total}")
+    returnedCaptures()
 }

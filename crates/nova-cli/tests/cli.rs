@@ -2051,7 +2051,7 @@ fn lambda_calls_infer_returns_and_preserve_call_rules() {
     ));
     assert!(result.status.success(), "{result:?}");
     let dump = String::from_utf8(result.stdout).unwrap();
-    assert_eq!(dump.matches("name: \"$lambda").count(), 18);
+    assert_eq!(dump.matches("name: \"$lambda").count(), 20);
     std::fs::write(root.join("lib.nova"), "func twice(x:int)->int{return x*2}public func make(x:int)->int{let g=lambda(n:int)=>twice(n);return g(x)}").unwrap();
     for source in [
         "use lib::make;func main(){let n=make(2)}",
@@ -2112,6 +2112,49 @@ fn lambda_calls_infer_returns_and_preserve_call_rules() {
         let result = invoke(source);
         assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
         assert!(String::from_utf8_lossy(&result.stderr).contains(expected), "{source}: {result:?}");
+    }
+}
+
+#[test]
+fn lambda_returned_environments_preserve_ownership_and_module_identity() {
+    let root = directory();
+    let main = root.join("main.nova");
+    std::fs::write(root.join("library.nova"), "func adjust(x:int)->int{return x+1}public func make(take items:Array<int>)->func(int)->int{return lambda[take items](i)=>adjust(items[i])}").unwrap();
+    let invoke = |source: &str| {
+        std::fs::write(&main, source).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("mir")
+            .arg(&main)
+            .arg("--source-root")
+            .arg(&root)
+            .args(["--diagnostic-format", "json"])
+            .output()
+            .unwrap()
+    };
+    for source in [
+        "use library::make;func main(){let items=[9];let g=make(take items);let n=g(0)}",
+        "func make()->func(int)->int{return lambda(x)=>x+1}func f(){let g=make();let n=g(4)}",
+        "func make(take xs:Array<int>)->func()->int{return lambda[take xs]()=>xs[0]}func f(){let x=[1];let g=make(take x);let n=g()+g()}",
+        "func make()->func()->int{let x=[1];return lambda[take x]()=>x[0]}func main(){let g=make();let n=g()}",
+        "func make(take xs:Array<int>)->func()->Array<int>{return lambda[take xs]()=>take xs}func f(){let x=[1];let g=make(take x);let n=g()}",
+        "func make()->func(int)->int{return lambda(x)=>x}func main(){let g=make();if true{let x=false;let z=g(3)}}",
+    ] {
+        let result = invoke(source);
+        assert!(result.status.success(), "{source}: {result:?}");
+    }
+    for (source, code) in [
+        ("func make(take xs:Array<int>)->func()->Array<int>{return lambda[take xs]()=>take xs}func f(){let x=[1];let g=make(take x);let n=g();let z=g()}", "N4101"),
+        ("func make()->func()->int{let x=[1];return lambda()=>x[0]}", "N4202"),
+        ("func make(x:Array<int>)->func()->int{return lambda[take x]()=>x[0]}", "N4201"),
+        ("func make()->func(int)->int{return lambda()=>3}", "N2101"),
+        ("func make()->func(int)->int{return lambda(x)=>false}", "N2101"),
+        ("func make()->func(int)->int{return lambda(x)=>x}func main(){let g=make();let n=g(false)}", "N2101"),
+        ("func make()->func()->int{let x=[1];return lambda[take x]()=>x[0]}func main(){let g=make();let bad=g[0]}", "N1102"),
+        ("func make()->func()->int{if true{return [1]}let x=[2];return lambda[take x]()=>x[0]}", "N1102"),
+    ] {
+        let result = invoke(source);
+        assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
+        assert!(String::from_utf8_lossy(&result.stderr).contains(code), "{source}: {result:?}");
     }
 }
 

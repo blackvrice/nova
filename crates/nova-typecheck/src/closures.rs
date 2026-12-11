@@ -2,24 +2,63 @@ use crate::{Checker, DefinitionKind, HirId, HirKind, Resolution};
 use nova_hir::{Module, PassingMode};
 use std::collections::{BTreeMap, BTreeSet};
 
+// A single return site identifies the concrete closure body without a dynamic
+// dispatch table. Never rewrite a function with an alternative return path.
+fn returned_lambda(module: &Module, item: HirId) -> Option<(HirId, HirId)> {
+    let node = module.node(item)?;
+    let HirKind::Function { parameters, .. } = node.kind else {
+        return None;
+    };
+    let signature = node.children[parameters];
+    if module.node(signature)?.kind != HirKind::FunctionType
+        || module.is_template_node(item)
+        || module.method_owner(item).is_some()
+        || module.specialization_template(item).is_some()
+    {
+        return None;
+    }
+    let body = module.node(*node.children.last()?)?;
+    let (&last, prefix) = body.children.split_last()?;
+    let returned = module.node(last)?;
+    if returned.kind != HirKind::Return {
+        return None;
+    }
+    let literal = module.ungroup(*returned.children.first()?);
+    if !matches!(module.node(literal)?.kind, HirKind::Lambda { .. }) {
+        return None;
+    }
+    let mut pending = prefix.to_vec();
+    while let Some(id) = pending.pop() {
+        let nested = module.node(id)?;
+        match nested.kind {
+            HirKind::Return => return None,
+            HirKind::Lambda { .. } => {}
+            _ => pending.extend_from_slice(&nested.children),
+        }
+    }
+    Some((literal, signature))
+}
+
 /// The signature supplies missing types. Passing modes are part of the source
 /// contract and must agree even when the type itself is omitted.
 pub(super) fn lambda_annotations(module: &Module) -> BTreeMap<HirId, Result<(), &'static str>> {
     let mut annotations = BTreeMap::new();
-    for node in module.nodes() {
-        if !matches!(
-            node.kind,
+    for (index, node) in module.nodes().iter().enumerate() {
+        let (literal, signature) = match node.kind {
             HirKind::Binding {
                 has_type: true,
                 mutable: false,
                 constant: false,
                 ..
+            } => (module.ungroup(node.children[1]), node.children[0]),
+            HirKind::Function { .. } => {
+                let Some(pair) = returned_lambda(module, HirId(index)) else {
+                    continue;
+                };
+                pair
             }
-        ) {
-            continue;
-        }
-        let signature = node.children[0];
-        let literal = module.ungroup(node.children[1]);
+            _ => continue,
+        };
         let lambda = &module.nodes()[literal.0];
         let HirKind::Lambda { captures, .. } = lambda.kind else {
             continue;
@@ -58,8 +97,14 @@ pub(super) fn lift_static_lambdas(
     let mut heads = BTreeMap::new();
     let mut bindings = BTreeMap::new();
     let mut blocks = BTreeMap::new();
+    let mut factories = BTreeMap::new();
     for (i, node) in module.nodes().iter().enumerate() {
         match node.kind {
+            HirKind::Function { .. } => {
+                if let Some((literal, _)) = returned_lambda(module, HirId(i)) {
+                    factories.insert(literal, HirId(i));
+                }
+            }
             HirKind::Call => {
                 heads.insert(module.ungroup(node.children[0]), HirId(i));
             }
@@ -94,7 +139,7 @@ pub(super) fn lift_static_lambdas(
     }
     let mut changed = false;
     let mut lifted = BTreeSet::new();
-    for (&literal, captures) in &resolved.captures {
+    'lambdas: for (&literal, captures) in &resolved.captures {
         let node = &module.nodes()[literal.0];
         let HirKind::Lambda {
             captures: count, ..
@@ -120,7 +165,7 @@ pub(super) fn lift_static_lambdas(
         {
             continue;
         }
-        let mut site = None;
+        let mut site = nova_hir::LambdaSite::Direct;
         let calls = if let Some(&call) = heads.get(&literal) {
             vec![(literal, call)]
         } else if let Some(&(statement, binding)) = bindings.get(&literal) {
@@ -130,7 +175,7 @@ pub(super) fn lift_static_lambdas(
                 let Some(&block) = blocks.get(&statement) else {
                     continue;
                 };
-                site = Some((block, statement));
+                site = nova_hir::LambdaSite::Local { block, statement };
             }
             let calls = uses.remove(&binding.0).unwrap_or_default();
             if !calls.iter().all(|id| heads.contains_key(id)) {
@@ -140,6 +185,38 @@ pub(super) fn lift_static_lambdas(
                 lifted.insert(binding.0);
             }
             calls.into_iter().map(|id| (id, heads[&id])).collect()
+        } else if let Some(&function) = factories.get(&literal) {
+            if !matches!(annotations.get(&literal), Some(Ok(())))
+                || environment.len() > 1
+                || environment.iter().any(|c| c.mode != PassingMode::Take)
+            {
+                continue;
+            }
+            let Some(factory) = resolved.declaration_ids[function.0] else {
+                continue;
+            };
+            let mut storage = BTreeMap::new();
+            let mut calls = Vec::new();
+            for head in uses.get(&factory.0).into_iter().flatten() {
+                let Some(call) = heads.get(head) else {
+                    continue 'lambdas;
+                };
+                let Some(&(statement, instance)) = bindings.get(call) else {
+                    continue 'lambdas;
+                };
+                if module.is_template_node(statement) {
+                    continue 'lambdas;
+                }
+                for &reference in uses.get(&instance.0).into_iter().flatten() {
+                    let Some(&invoke) = heads.get(&reference) else {
+                        continue 'lambdas;
+                    };
+                    storage.insert(reference, statement);
+                    calls.push((reference, invoke));
+                }
+            }
+            site = nova_hir::LambdaSite::Returned { function, storage };
+            calls
         } else {
             continue;
         };
