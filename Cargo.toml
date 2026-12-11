@@ -10,6 +10,7 @@ members = [
     "crates/nova-hir",
     "crates/nova-resolve",
     "crates/nova-types",
+    "crates/nova-runtime",
     "crates/nova-typecheck",
     "crates/nova-mir",
     "crates/nova-codegen",

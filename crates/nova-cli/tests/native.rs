@@ -1347,7 +1347,8 @@ fn foreign_c_round_trip_preserves_scalars_pointers_and_ownership() {
         include_str!("../../../tools/tests/fixtures/stage-e/bridge.cpp"),
     )
     .unwrap();
-    std::fs::write(root.join("host.rs"), include_str!("../runtime/stage_a.rs")).unwrap();
+    let host = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tools/tests/fixtures/stage-e/bridge.rs");
     let run = |command: &mut Command| {
         let result = command.current_dir(&root).output().unwrap();
         assert!(result.status.success(), "{command:?}: {result:?}");
@@ -1385,20 +1386,22 @@ fn foreign_c_round_trip_preserves_scalars_pointers_and_ownership() {
             "shim.obj",
         ]));
         run(
-            Command::new(std::env::var_os("NOVA_RUSTC").unwrap_or_else(|| "rustc".into())).args([
-                "--edition=2021",
-                "host.rs",
-                "-C",
-                "panic=abort",
-                "-C",
-                "link-arg=bridge.obj",
-                "-C",
-                "link-arg=shim.obj",
-                "-C",
-                "link-arg=api.obj",
-                "-o",
-                "host.exe",
-            ]),
+            Command::new(std::env::var_os("NOVA_RUSTC").unwrap_or_else(|| "rustc".into()))
+                .arg(&host)
+                .arg(format!("-Copt-level={}", &level[2..]))
+                .args([
+                    "--edition=2021",
+                    "-C",
+                    "panic=abort",
+                    "-C",
+                    "link-arg=bridge.obj",
+                    "-C",
+                    "link-arg=shim.obj",
+                    "-C",
+                    "link-arg=api.obj",
+                    "-o",
+                    "host.exe",
+                ]),
         );
         run(&mut Command::new(root.join("host.exe")));
     }

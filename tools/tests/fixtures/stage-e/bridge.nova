@@ -9,6 +9,15 @@ foreign c Host {
     func host_apply(step: int8, callback: func(*change void, int8) -> int32, ctx: *change void) -> int32
     func host_step(ctx: *change void, step: int8) -> int32
     func host_attempt(mode: int32) -> int32
+    func host_parallel(callback: func(int32) -> int32) -> int32
+}
+
+@symbol("bridge_square")
+public pure func square(value: int32) -> int32 { return value * value }
+
+@symbol("bridge_parallel")
+public func parallel() -> int32 {
+    unsafe { return Host::host_parallel(square) }
 }
 
 @symbol("bridge_i8")

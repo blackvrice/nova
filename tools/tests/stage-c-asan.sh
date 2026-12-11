@@ -57,7 +57,7 @@ for optimization in 0 2; do
         -Zsanitizer=address -Zexternal-clangrt -Cpanic=abort "-Copt-level=$optimization" \
         "-Clinker=$clang" -Clink-arg=-fsanitize=address "-Clink-arg=$prefix.nova.o" \
         "-Clink-arg=$prefix.host.o" "-Clink-arg=$prefix.shim.o" -Clink-arg=-lstdc++ \
-        -o "$prefix" "$repo/crates/nova-cli/runtime/stage_a.rs"
+        -o "$prefix" "$bridge.rs"
     ASAN_OPTIONS=halt_on_error=1:detect_leaks=1:detect_stack_use_after_return=1 \
         timeout --kill-after=5s 40s "$prefix"
     printf 'C bridge O%s passed\n' "$optimization"

@@ -189,11 +189,25 @@ target/nova-shared-tests.exe shared_tests
 
 Linux에서는 `bash tools/tests/stage-c-asan.sh tools/tests/fixtures/stage-d/shared.nova`로 런타임 검사와 실행 예제를 AddressSanitizer의 `-O0`과 `-O2`에서 확인한다. 참조 횟수의 원자적 갱신은 공유값 자체의 변경을 동기화하지 않는다. 강한 참조로 만든 순환은 자동으로 수집하지 않는다.
 
+### 스레드 런타임
+
+T029의 [플랫폼 런타임](crates/nova-runtime/src/lib.rs)은 작업을 한 번 실행하고 종료 대기에 사용한 핸들을 소비한다. 잠금 안에서 작업이 조기 반환해도 잠금을 해제한다. 빌린 데이터나 원시 주소를 작업으로 넘기거나 잠금에 종속된 참조를 밖으로 반환하는 Rust 예제는 컴파일에 실패해야 한다. 이 검사는 호스트 경계를 대상으로 한다. Nova의 공개 스레드 생성·잠금 API는 아직 제공하지 않는다.
+
+[원자 연산](crates/nova-runtime/src/atomic.rs)은 부호 있는 정수와 부호 없는 정수의 8·16·32·64비트 폭을 지원한다. 읽기에는 Relaxed·Acquire·SeqCst, 쓰기에는 Relaxed·Release·SeqCst만 허용한다. 비교 교환이 실패했을 때의 메모리 순서는 읽기에 유효해야 하며 성공했을 때보다 강할 수 없다. 잘못된 순서는 값을 변경하기 전에 거부한다.
+
+[네이티브 호스트](tools/tests/fixtures/stage-e/bridge.rs)는 정수만 받는 [Nova 콜백](tools/tests/fixtures/stage-e/bridge.nova)을 8개 스레드에서 호출한다. 각 스레드는 잠금 안에서 제곱값을 합계에 더하고 Release로 완료를 알린다. 종료 대기 후 Acquire로 각 완료 표시와 합계 204를 확인한다. 이 예제에서 작업 스레드로 전달하는 함수는 공유 상태를 읽거나 변경하지 않는다.
+
+```powershell
+cargo test --offline -p nova-runtime
+cargo test --offline -p nova-runtime --release
+cargo test --offline -p nova-cli --test native foreign_c_round_trip -- --ignored
+```
+
 ### 스레드 타입 판정
 
 컴파일러 내부의 `Checked::thread_safety`는 소유권 이전(`Sendable`)과 읽기 빌림의 공유(`Shareable`) 가능성을 각각 계산한다. 스칼라에서 시작해 구조체·튜플의 필드와 열거형의 모든 페이로드를 검사한다. 여기에는 `Option`과 `Result`도 포함된다. `var` 필드의 변경은 독점 접근을 요구하므로 읽기 공유가 가능하다. 사용자 `drop`이 있는 값은 소멸자 실행 위치를 분석하기 전까지 소유권 이전을 거부하고, 필드가 허용하면 읽기 공유를 허용한다.
 
-현재 `Array`와 `String`은 원자적이지 않은 참조 카운트를 쓰므로 두 판정에서 모두 거부한다. 빌린 뷰와 현재의 함수 타입도 두 판정에서 거부한다. 오류 타입은 안전성 거부와 구분된다. 이 테스트는 T029 중 타입 판정을 다루며, 스레드 실행·잠금·원자 연산은 별도 수용 검사가 필요하다.
+현재 `Array`와 `String`은 원자적이지 않은 참조 카운트를 쓰므로 두 판정에서 모두 거부한다. 빌린 뷰와 원시 포인터, 현재의 함수 타입도 두 판정에서 거부한다. 오류 타입은 안전성 거부와 구분된다. 스레드 실행·잠금·원자 연산은 [스레드 런타임](#스레드-런타임)에서 별도로 검증한다.
 
 ```powershell
 cargo test -p nova-typecheck --offline --test frontend thread_safety_predicates
