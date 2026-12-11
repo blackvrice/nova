@@ -225,17 +225,19 @@ impl Checker<'_> {
                         &format!("unknown {subject} label"),
                         Some(declaration.span),
                     );
-                    let labels = declaration_parameters
-                        .iter()
+                    let mut visible_labels = declaration_parameters.iter().filter_map(|p| {
+                        let (HirKind::Parameter { name, .. } | HirKind::Field { name, .. }) =
+                            self.module.nodes()[p.0].kind
+                        else {
+                            return None;
+                        };
+                        self.module
+                            .symbol(name)
+                            .filter(|label| !label.starts_with('$'))
+                    });
+                    let labels = visible_labels
+                        .by_ref()
                         .take(8)
-                        .filter_map(|p| {
-                            let (HirKind::Parameter { name, .. } | HirKind::Field { name, .. }) =
-                                self.module.nodes()[p.0].kind
-                            else {
-                                return None;
-                            };
-                            self.module.symbol(name)
-                        })
                         .collect::<Vec<_>>()
                         .join(", ");
                     self.result
@@ -245,7 +247,7 @@ impl Checker<'_> {
                         .notes
                         .push(format!(
                             "known {subject} labels: {labels}{}",
-                            if parameters > 8 {
+                            if visible_labels.next().is_some() {
                                 ", ... (see declaration)"
                             } else {
                                 ""

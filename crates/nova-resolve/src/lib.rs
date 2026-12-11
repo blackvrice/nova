@@ -774,6 +774,21 @@ pub fn resolve(module: &Module) -> Resolved {
                     }
                 }
                 HirKind::Name(name) | HirKind::Capture { name, .. } => {
+                    if let Some(binding) = module.captured_local(id) {
+                        result.references[id.0] = Some(match result.declaration_ids[binding.0] {
+                            Some(def) => Resolution::Definition(def),
+                            None => {
+                                result.diagnostics.push(diagnostic(
+                                    4202,
+                                    node.span,
+                                    "captured binding is outside its scope",
+                                    Some(module.nodes()[binding.0].span),
+                                ));
+                                Resolution::Error
+                            }
+                        });
+                        continue;
+                    }
                     let spelling = module.symbol(name).expect("reference symbol exists");
                     let mut current = Some(scope);
                     let mut found = None;

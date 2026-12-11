@@ -1,4 +1,7 @@
 result24
 number9
 resource4
+capture16
+nested27
+again15
 drop4

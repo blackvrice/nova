@@ -27,14 +27,14 @@ pub fn specialize(mut module: Module) -> Result<Specialized, CheckError> {
     let starting_nodes = module.nodes().len();
     let mut round = 0;
     loop {
-        let mut resolved = nova_resolve::resolve(&module);
+        let resolved = nova_resolve::resolve(&module);
+        let mut checked = check(&module, &resolved)?;
         if !resolved.captures.is_empty()
             && resolved.diagnostics.is_empty()
-            && crate::closures::lift_static_lambdas(&mut module, &resolved)?
+            && crate::closures::lift_static_lambdas(&mut module, &resolved, &checked.read_captures)?
         {
-            resolved = nova_resolve::resolve(&module);
+            continue;
         }
-        let mut checked = check(&module, &resolved)?;
         if !checked.implementation_activations.is_empty() {
             for instance in checked.implementation_activations {
                 module

@@ -1762,7 +1762,10 @@ impl Builder<'_> {
                         HirKind::Boolean(value) => {
                             self.values[id.0] = Some(Operand::Constant(Constant::Bool(*value)))
                         }
-                        HirKind::Unit => {
+                        HirKind::Unit | HirKind::ClosureEnvironment => {
+                            // A captured place which can move needs the same initialization
+                            // check at creation as an ordinary read, even without a call.
+                            work.extend(node.children.iter().rev().copied().map(Work::Expression));
                             self.values[id.0] = Some(Operand::Constant(Constant::Unit))
                         }
                         HirKind::Name(_) => {

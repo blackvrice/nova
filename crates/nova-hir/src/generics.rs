@@ -503,7 +503,7 @@ impl Module {
         id
     }
 
-    fn append_specialization_type(
+    pub(super) fn append_specialization_type(
         &mut self,
         ty: &SpecializationType,
         span: Span,

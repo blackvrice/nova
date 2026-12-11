@@ -8,6 +8,7 @@ use std::fmt::{self, Write};
 mod closures;
 mod generics;
 mod interface_syntax;
+pub use closures::ReadCapture;
 pub use generics::{BuiltinType, SpecializationType};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
@@ -196,7 +197,9 @@ pub enum HirKind {
     BoundType(HirId),
     BuiltinType(BuiltinType),
     UnitType,
-    InferredReturn,
+    InferredReturn(HirId),
+    /// Validate borrowed bindings at closure construction, even for unused closures.
+    ClosureEnvironment,
     Block,
     Binding {
         name: SymbolId,
@@ -340,6 +343,7 @@ pub struct MethodSource {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Module {
     method_sources: HashMap<usize, MethodSource>,
+    captured_locals: HashMap<HirId, HirId>,
     generics: generics::Generics,
     interface_nodes: std::collections::BTreeSet<HirId>,
     nodes: Vec<HirNode>,
@@ -489,6 +493,7 @@ impl Module {
         }
         let mut out = Self {
             method_sources: HashMap::new(),
+            captured_locals: HashMap::new(),
             generics: Default::default(),
             interface_nodes: Default::default(),
             nodes: vec![],
@@ -1586,6 +1591,7 @@ pub fn lower(
     }
     let mut module = Module {
         method_sources: HashMap::new(),
+        captured_locals: HashMap::new(),
         generics: Default::default(),
         interface_nodes: Default::default(),
         nodes: vec![],

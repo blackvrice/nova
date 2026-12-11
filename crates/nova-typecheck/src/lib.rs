@@ -111,6 +111,7 @@ pub struct Checked {
     pub const_destructuring_values: Vec<ConstEvaluation>,
     pub diagnostics: Vec<Diagnostic>,
     specialization_requests: Vec<generics::Request>,
+    read_captures: std::collections::BTreeMap<HirId, Vec<nova_hir::ReadCapture>>,
     conditional_methods: std::collections::BTreeSet<HirId>,
     implementation_activations: Vec<HirId>,
     upstream_errors: bool,
@@ -490,6 +491,7 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
             .collect(),
         diagnostics: resolved.diagnostics.clone(),
         specialization_requests: vec![],
+        read_captures: Default::default(),
         conditional_methods: Default::default(),
         implementation_activations: vec![],
         upstream_errors: module.has_errors(),
@@ -592,7 +594,7 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
                     checker.report(
                         1102,
                         keyword,
-                        "lambda requires a capture-free direct call or immutable local binding",
+                        "lambda requires a direct call or immutable local binding with supported captures",
                         None,
                     );
                 }
@@ -620,10 +622,13 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
     checker.check_globals();
     checker.check_defaults();
     let mut items = module.semantic_items();
-    // A lifted lambda can only refer to enclosing locals through a capture.
-    // Check the noncapturing functions before callers consume their inferred results.
-    if items.iter().any(|&item| module.is_lifted_lambda(item)) {
-        items.sort_by_key(|&item| !module.is_lifted_lambda(item));
+    // Literal IDs are in postorder. Nested lambdas and earlier local callees
+    // precede their callers even when a later pass lifted them.
+    if items
+        .iter()
+        .any(|&item| module.lifted_literal(item).is_some())
+    {
+        items.sort_by_key(|&item| module.lifted_literal(item).unwrap_or(HirId(usize::MAX)));
     }
     for item in items {
         if module.is_template_node(item) {
@@ -650,7 +655,7 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
         checker.current_specialization = module
             .specialization_template(instance)
             .map(|template| (instance, template));
-        checker.lambda_returns = module.is_lifted_lambda(item).then(Vec::new);
+        checker.lambda_returns = module.lifted_literal(item).map(|_| Vec::new());
         checker.walk(body, context);
         if let Some(returns) = checker.lambda_returns.take() {
             return_type = checker.infer_lambda_result(item, return_id, returns);
@@ -684,6 +689,7 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
             checker.set(HirId(index), Type::Unit);
         }
     }
+    checker.collect_read_captures();
     checker.check_span_uses();
     checker.check_tuple_limit();
     checker.check_sum_limit();
@@ -781,7 +787,7 @@ impl Checker<'_> {
     fn type_syntax_atom(&mut self, id: HirId) -> TypeId {
         let node = &self.module.nodes()[id.0];
         let ty = match node.kind {
-            HirKind::UnitType | HirKind::InferredReturn => Type::Unit,
+            HirKind::UnitType | HirKind::InferredReturn(_) => Type::Unit,
             HirKind::BoundType(declaration) => self.nominal_type(declaration),
             HirKind::TypeName(name) => {
                 match self.module.symbol(name).expect("type symbol exists") {
@@ -2091,7 +2097,7 @@ impl Checker<'_> {
             HirKind::Character(_) => self.set(id, Type::Char),
             HirKind::String(_) => self.set(id, Type::String),
             HirKind::Boolean(_) => self.set(id, Type::Bool),
-            HirKind::Unit => self.set(id, Type::Unit),
+            HirKind::Unit | HirKind::ClosureEnvironment => self.set(id, Type::Unit),
             HirKind::Name(_) => {
                 if let Some(Resolution::Definition(def)) = self.resolved.references[id.0] {
                     let ty = self.result.definition_types[def.0];

@@ -4,8 +4,8 @@ struct Resource {
 }
 
 func relay<T>(x: T) -> T {
-    let identity = lambda (item: T) => item
-    return identity(x)
+    let get = lambda () => x
+    return get()
 }
 
 func main() {
@@ -28,4 +28,18 @@ func main() {
     let original = Resource(4)
     let moved = pass(take original)
     if relay(true) { print("resource{relay(moved.id)}") }
+
+    let base = 10
+    let addBase = lambda [base, moved](n: int) => base + moved.id + n
+    if true {
+        let base = 100
+        let moved = false
+        print("capture{addBase(n: 2)}")
+    }
+    let nested = lambda (delta: int) => {
+        let read = lambda () => delta + base
+        return addBase(read())
+    }
+    print("nested{nested(3)}")
+    print("again{addBase(1)}")
 }

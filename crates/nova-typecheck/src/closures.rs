@@ -6,13 +6,14 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(super) fn lift_static_lambdas(
     module: &mut Module,
     resolved: &nova_resolve::Resolved,
+    environments: &BTreeMap<HirId, Vec<nova_hir::ReadCapture>>,
 ) -> Result<bool, crate::CheckError> {
-    let mut heads = BTreeSet::new();
+    let mut heads = BTreeMap::new();
     let mut bindings = BTreeMap::new();
     for (i, node) in module.nodes().iter().enumerate() {
         match node.kind {
             HirKind::Call => {
-                heads.insert(module.ungroup(node.children[0]));
+                heads.insert(module.ungroup(node.children[0]), HirId(i));
             }
             HirKind::Binding {
                 constant: false,
@@ -38,30 +39,57 @@ pub(super) fn lift_static_lambdas(
     let mut lifted = BTreeSet::new();
     for (&literal, captures) in &resolved.captures {
         let node = &module.nodes()[literal.0];
-        if !captures.iter().all(|capture| {
+        let HirKind::Lambda {
+            captures: count, ..
+        } = node.kind
+        else {
+            continue;
+        };
+        let environment = if captures.iter().all(|capture| {
             capture.mode == PassingMode::Read && lifted.contains(&capture.definition.0)
-        }) || module.is_template_node(literal)
-            || !matches!(node.kind, HirKind::Lambda { captures: 0, .. })
-            || node.children[..node.children.len() - 1]
+        }) && count == 0
+        {
+            &[][..]
+        } else if let Some(captures) = environments.get(&literal) {
+            captures.as_slice()
+        } else {
+            continue;
+        };
+        if module.is_template_node(literal)
+            || node.children[count..node.children.len() - 1]
                 .iter()
                 .any(|p| module.nodes()[p.0].children.is_empty())
         {
             continue;
         }
-        let calls = if heads.contains(&literal) {
-            vec![literal]
+        let calls = if let Some(&call) = heads.get(&literal) {
+            vec![(literal, call)]
         } else if let Some(binding) = bindings.get(&literal) {
             let calls = uses.remove(&binding.0).unwrap_or_default();
-            if !calls.iter().all(|id| heads.contains(id)) {
+            if !calls.iter().all(|id| heads.contains_key(id)) {
                 continue;
             }
-            lifted.insert(binding.0);
-            calls
+            if environment.is_empty() {
+                lifted.insert(binding.0);
+            }
+            calls.into_iter().map(|id| (id, heads[&id])).collect()
         } else {
             continue;
         };
         module
-            .lift_static_lambda(literal, &calls)
+            .lift_static_lambda(literal, &calls, environment, |id| {
+                let Resolution::Definition(def) =
+                    resolved.references.get(id.0).copied().flatten()?
+                else {
+                    return None;
+                };
+                match resolved.definitions[def.0].kind {
+                    DefinitionKind::Local(binding) | DefinitionKind::Parameter(binding) => {
+                        Some(binding)
+                    }
+                    _ => None,
+                }
+            })
             .map_err(|_| crate::CheckError::InvalidResolution)?;
         changed = true;
     }
@@ -69,6 +97,47 @@ pub(super) fn lift_static_lambdas(
 }
 
 impl Checker<'_> {
+    pub(super) fn collect_read_captures(&mut self) {
+        for (&literal, captures) in &self.resolved.captures {
+            if captures.is_empty() || self.module.is_template_node(literal) {
+                continue;
+            }
+            let mut budget = crate::generics::MAX_TYPE_ARGUMENT_NODES;
+            let environment = captures
+                .iter()
+                .map(|capture| {
+                    let def = &self.resolved.definitions[capture.definition.0];
+                    if capture.mode != PassingMode::Read || def.mutable {
+                        return None;
+                    }
+                    let binding = match def.kind {
+                        DefinitionKind::Local(id) | DefinitionKind::Parameter(id) => id,
+                        _ => return None,
+                    };
+                    let name = match self.module.nodes()[capture.source.0].kind {
+                        HirKind::Name(name) | HirKind::Capture { name, .. } => name,
+                        _ => return None,
+                    };
+                    let ty = self.ty(self.result.definition_types[capture.definition.0]);
+                    if matches!(ty, crate::Type::Span(_))
+                        || nova_types::span_pair_element(ty, &self.result.structs).is_some()
+                    {
+                        return None;
+                    }
+                    Some(nova_hir::ReadCapture {
+                        binding,
+                        name,
+                        source: capture.source,
+                        ty: self.specialization_type(ty, 0, &mut budget)?,
+                    })
+                })
+                .collect::<Option<Vec<_>>>();
+            if let Some(environment) = environment {
+                self.result.read_captures.insert(literal, environment);
+            }
+        }
+    }
+
     pub(super) fn infer_lambda_result(
         &mut self,
         function: HirId,
