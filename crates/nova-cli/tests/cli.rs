@@ -482,6 +482,52 @@ fn doc_includes_local_modules_but_excludes_dependency_exports() {
 }
 
 #[test]
+fn primitive_methods_validate_argument_types_and_preserve_checked_operators() {
+    let root = directory();
+    let file = root.join("primitive.nova");
+    let path = file.to_str().unwrap();
+    for (expression, code) in [
+        ("n.checkedAdd()", "N2201"),
+        ("n.wrappingAdd(1,2)", "N2201"),
+        ("n.checkedSub(amount: 1)", "N1102"),
+        ("n.checkedMul(false)", "N2101"),
+        ("n.wrappingSub(wide)", "N2101"),
+        ("n.checkedAdd", "N1102"),
+        ("n.isNaN()", "N2101"),
+        ("n.toString(1)", "N2201"),
+        ("true.isAscii()", "N2101"),
+        ("f.checkedMul(f)", "N2101"),
+    ] {
+        std::fs::write(
+            &file,
+            format!("func run(n:int8,wide:int64,f:float32){{let x={expression}}}"),
+        )
+        .unwrap();
+        let result = run(&["check", path]);
+        assert_eq!(result.status.code(), Some(1), "{expression}: {result:?}");
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains(code),
+            "{expression}: {result:?}"
+        );
+    }
+    std::fs::write(
+        &file,
+        "const TOP:uint64=18446744073709551615\nfunc f()->bool{return TOP.checkedAdd(1) exists}",
+    )
+    .unwrap();
+    let result = run(&["emit-ir", path]);
+    assert!(result.status.success(), "{result:?}");
+    let ir = String::from_utf8(result.stdout).unwrap();
+    assert!(ir.contains("declare { i64, i1 } @llvm.uadd.with.overflow.i64"));
+    assert!(ir.contains("call { i64, i1 } @llvm.uadd.with.overflow.i64"));
+    std::fs::write(&file, "func op(x:int8)->int8{return x+1}").unwrap();
+    let result = run(&["emit-ir", path]);
+    let ir = String::from_utf8(result.stdout).unwrap();
+    assert!(ir.contains("call void @nova_panic") && ir.contains("llvm.sadd.with.overflow.i8"));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn utf8_string_methods_use_unsigned_indices_and_direct_read_calls() {
     let root = directory();
     let file = root.join("string.nova");

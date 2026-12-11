@@ -1,0 +1,13 @@
+overflow
+overflow
+overflow
+-20
+-128 127 -2
+0
+false
+true false NaN
+false true inf
+-0/0
+한
+false
+true

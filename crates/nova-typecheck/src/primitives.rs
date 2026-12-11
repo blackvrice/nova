@@ -1,0 +1,151 @@
+//! Read-only methods on built-in value types.
+use crate::Checker;
+use nova_hir::{HirId, HirKind, SymbolId};
+use nova_source::Span;
+use nova_syntax::Symbol;
+use nova_types::{SumFamily, SumKey, Type};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PrimitiveMethod {
+    ByteLength,
+    IsEmpty,
+    ScalarAt,
+    Concat,
+    Checked(Symbol),
+    Wrapping(Symbol),
+    IsNan,
+    IsInfinite,
+    Abs,
+    IsAscii,
+    ToString,
+}
+
+impl PrimitiveMethod {
+    pub(super) fn argument(self, receiver: Type) -> Option<Type> {
+        match self {
+            Self::ScalarAt => Some(Type::UInt64),
+            Self::Concat => Some(Type::String),
+            Self::Checked(_) | Self::Wrapping(_) => Some(receiver),
+            _ => None,
+        }
+    }
+
+    fn lookup(ty: Type, name: &str) -> Option<Self> {
+        Some(match name {
+            "byteLength" if ty == Type::String => Self::ByteLength,
+            "isEmpty" if ty == Type::String => Self::IsEmpty,
+            "scalarAt" if ty == Type::String => Self::ScalarAt,
+            "concat" if ty == Type::String => Self::Concat,
+            "toString" if ty.numeric() || matches!(ty, Type::Char | Type::Bool) => Self::ToString,
+            "checkedAdd" if ty.integer().is_some() => Self::Checked(Symbol::Plus),
+            "checkedSub" if ty.integer().is_some() => Self::Checked(Symbol::Minus),
+            "checkedMul" if ty.integer().is_some() => Self::Checked(Symbol::Star),
+            "wrappingAdd" if ty.integer().is_some() => Self::Wrapping(Symbol::Plus),
+            "wrappingSub" if ty.integer().is_some() => Self::Wrapping(Symbol::Minus),
+            "wrappingMul" if ty.integer().is_some() => Self::Wrapping(Symbol::Star),
+            "isNaN" if ty.float().is_some() => Self::IsNan,
+            "isInfinite" if ty.float().is_some() => Self::IsInfinite,
+            "abs" if ty.float().is_some() => Self::Abs,
+            "isAscii" if ty == Type::Char => Self::IsAscii,
+            _ => return None,
+        })
+    }
+}
+
+impl Checker<'_> {
+    pub(super) fn primitive_projection(
+        &mut self,
+        id: HirId,
+        name: SymbolId,
+        span: Span,
+        direct: bool,
+        ty: Type,
+    ) {
+        let method = self
+            .module
+            .symbol(name)
+            .and_then(|name| PrimitiveMethod::lookup(ty, name));
+        let Some(method) = method else {
+            if ty == Type::String {
+                self.report(2001, span, "unknown string method", None);
+            } else {
+                self.report(
+                    2101,
+                    if direct {
+                        self.module.nodes()[id.0].span
+                    } else {
+                        span
+                    },
+                    "unknown scalar method",
+                    None,
+                );
+            }
+            self.set(id, Type::Error);
+            return;
+        };
+        if !direct {
+            self.report(1102, span, "primitive methods require a direct call", None);
+            self.set(id, Type::Error);
+            return;
+        }
+        self.result.primitive_methods.insert(id, method);
+        self.set(id, Type::Function);
+    }
+
+    pub(super) fn finish_primitive_call(&mut self, id: HirId) {
+        let node = &self.module.nodes()[id.0];
+        let head = node.children[0];
+        let method = self.result.primitive_methods[&head];
+        let receiver = self.module.nodes()[head.0].children[0];
+        let ty = self.ty(self.result.type_table[receiver.0]);
+        if node.children.len() != 1 + usize::from(method.argument(ty).is_some()) {
+            self.report(
+                2201,
+                node.span,
+                "incorrect argument count for primitive method",
+                None,
+            );
+            self.set(id, Type::Error);
+            return;
+        }
+        if let Some(&arg) = node.children.get(1) {
+            let argument = &self.module.nodes()[arg.0];
+            if matches!(argument.kind, HirKind::NamedArgument { .. }) {
+                self.report(
+                    1102,
+                    argument.span,
+                    "primitive methods require positional arguments",
+                    None,
+                );
+                self.set(id, Type::Error);
+                return;
+            }
+            if self.ty(self.result.type_table[arg.0]) == Type::Error {
+                self.set(id, Type::Error);
+                return;
+            }
+        }
+        let result = match method {
+            PrimitiveMethod::ByteLength => Type::UInt64,
+            PrimitiveMethod::IsEmpty
+            | PrimitiveMethod::IsAscii
+            | PrimitiveMethod::IsNan
+            | PrimitiveMethod::IsInfinite => Type::Bool,
+            PrimitiveMethod::ScalarAt | PrimitiveMethod::Checked(_) => self.intern_sum(
+                id,
+                SumKey {
+                    family: SumFamily::Option,
+                    arguments: vec![if method == PrimitiveMethod::ScalarAt {
+                        Type::Char
+                    } else {
+                        ty
+                    }],
+                },
+                true,
+            ),
+            PrimitiveMethod::Concat | PrimitiveMethod::ToString => Type::String,
+            PrimitiveMethod::Wrapping(_) | PrimitiveMethod::Abs => ty,
+        };
+        self.set(id, result);
+    }
+}

@@ -2,6 +2,28 @@
 
 Windows 테스트 명령은 저장소 루트의 PowerShell에서 실행한다. Rust/MSVC와 Native용 LLVM 21.1.8이 필요하다.
 
+## 기본 타입 메서드
+
+```powershell
+nova test examples/primitives.nova
+nova test examples/primitives.nova --profile release
+```
+
+[예제](examples/primitives.nova)에는 정수 경계, NaN·무한대·음수 0, 한글이 포함된다.
+아래 메서드는 모두 값을 읽으며 `pure` 함수에서도 호출할 수 있다.
+
+| 수신자 | 호출 | 결과 |
+|---|---|---|
+| 부호 있는 정수와 없는 정수 8·16·32·64비트 | `checkedAdd`, `checkedSub`, `checkedMul` | 같은 폭의 계산 결과를 담은 `Option`, 오버플로면 `none` |
+| 같은 정수형 | `wrappingAdd`, `wrappingSub`, `wrappingMul` | 수신자 비트 폭에서 순환한 같은 타입의 정수 |
+| `float32`, `float64` | `isNaN()`, `isInfinite()`, `abs()` | NaN 여부, 양·음의 무한대 여부, 부호 비트를 지운 절댓값 |
+| `char` | `isAscii()` | 스칼라 값이 0~127이면 `true` |
+| 정수·실수·문자·불리언 | `toString()` | 문자열 보간과 동일한 표기의 소유 문자열 |
+
+산술 메서드는 수신자 타입에 맞는 위치 인자 하나를 받는다. 일반 연산자 `+`, `-`, `*`의 정수 오버플로 중단 동작은 유지한다.
+산술과 분류는 O(1)이며 문자열 변환은 출력 길이에 비례한다.
+Windows 네이티브 테스트 `primitive_methods_match_wrapping_and_checked_integer_boundaries`는 128비트 정수로 계산한 결과와 48개 입력의 두 방식 출력을 비교한다.
+
 ## UTF-8 문자열 조회와 연결
 
 ```powershell

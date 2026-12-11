@@ -44,6 +44,40 @@ fn body_named<'a>(module: &'a Module, name: &str) -> &'a Body {
 }
 
 #[test]
+fn integer_intrinsics_require_matching_operands_and_an_arithmetic_operation() {
+    for checked in [true, false] {
+        for invalid_op in [true, false] {
+            let source = if checked {
+                "func f(x:int8)->Option<int8>{return x.checkedAdd(1)}"
+            } else {
+                "func f(x:int8)->int8{return x.wrappingMul(2)}"
+            };
+            let mut module = pass(source);
+            let (op, rhs) = module.bodies[0]
+                .blocks
+                .iter_mut()
+                .flat_map(|b| &mut b.statements)
+                .find_map(|s| match &mut s.kind {
+                    StatementKind::Assign(
+                        _,
+                        Rvalue::IntegerChecked(op, _, rhs, _) | Rvalue::IntegerWrapping(op, _, rhs),
+                    ) => Some((op, rhs)),
+                    _ => None,
+                })
+                .unwrap();
+            if invalid_op {
+                *op = Symbol::Slash;
+            } else {
+                *rhs = Operand::Constant(Constant::Int32(1));
+            }
+            assert!(validate(&module)
+                .iter()
+                .any(|e| e.violation == Violation::InvalidType));
+        }
+    }
+}
+
+#[test]
 fn scalar_lookup_requires_string_uint64_and_option_char() {
     for invalid in 0..3 {
         let mut module = pass("func f(s:string, n:uint64)->Option<char>{return s.scalarAt(n)}");

@@ -1,7 +1,7 @@
 use crate::*;
 use nova_hir::{HirKind, Module as HirModule, PassingMode};
 use nova_resolve::{DefId, DefinitionKind, Resolution, Resolved};
-use nova_typecheck::{ArrayMethod, Checked, ConstEvaluation, SharedMethod, StringMethod};
+use nova_typecheck::{ArrayMethod, Checked, ConstEvaluation, PrimitiveMethod, SharedMethod};
 use std::collections::BTreeMap;
 use std::fmt;
 
@@ -1999,7 +1999,11 @@ impl Builder<'_> {
                                 }
                                 continue;
                             }
-                            if self.checked.string_methods.contains_key(&node.children[0]) {
+                            if self
+                                .checked
+                                .primitive_methods
+                                .contains_key(&node.children[0])
+                            {
                                 work.extend(
                                     node.children[1..]
                                         .iter()
@@ -2434,18 +2438,44 @@ impl Builder<'_> {
                             Rvalue::PointerIsNull(self.value(recv)?)
                         }
                         HirKind::Call
-                            if self.checked.string_methods.contains_key(&node.children[0]) =>
+                            if self
+                                .checked
+                                .primitive_methods
+                                .contains_key(&node.children[0]) =>
                         {
                             let head = node.children[0];
                             let receiver = self.value(self.hir.nodes()[head.0].children[0])?;
-                            match self.checked.string_methods[&head] {
-                                StringMethod::ByteLength => Rvalue::StringByteLength(receiver),
-                                StringMethod::IsEmpty => Rvalue::StringIsEmpty(receiver),
-                                StringMethod::Concat => Rvalue::Interpolate(vec![
+                            match self.checked.primitive_methods[&head] {
+                                PrimitiveMethod::Checked(op) => {
+                                    let Some(Type::Enum(option)) =
+                                        self.checked.types.get(self.checked.type_table[id.0])
+                                    else {
+                                        return Err(LoweringError::InvalidAnalysis);
+                                    };
+                                    Rvalue::IntegerChecked(
+                                        op,
+                                        receiver,
+                                        self.value(node.children[1])?,
+                                        option,
+                                    )
+                                }
+                                PrimitiveMethod::Wrapping(op) => Rvalue::IntegerWrapping(
+                                    op,
+                                    receiver,
+                                    self.value(node.children[1])?,
+                                ),
+                                PrimitiveMethod::IsNan => Rvalue::FloatIsNan(receiver),
+                                PrimitiveMethod::IsInfinite => Rvalue::FloatIsInfinite(receiver),
+                                PrimitiveMethod::Abs => Rvalue::FloatAbs(receiver),
+                                PrimitiveMethod::IsAscii => Rvalue::CharIsAscii(receiver),
+                                PrimitiveMethod::ToString => Rvalue::Interpolate(vec![receiver]),
+                                PrimitiveMethod::ByteLength => Rvalue::StringByteLength(receiver),
+                                PrimitiveMethod::IsEmpty => Rvalue::StringIsEmpty(receiver),
+                                PrimitiveMethod::Concat => Rvalue::Interpolate(vec![
                                     receiver,
                                     self.value(node.children[1])?,
                                 ]),
-                                StringMethod::ScalarAt => {
+                                PrimitiveMethod::ScalarAt => {
                                     let Some(Type::Enum(option)) =
                                         self.checked.types.get(self.checked.type_table[id.0])
                                     else {

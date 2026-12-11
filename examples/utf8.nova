@@ -16,9 +16,10 @@ func replace(change text: string) -> string {
     return "!"
 }
 func main() {
-    let empty = ""
     let prefix = "A한"
-    let text = join(prefix, "🙂é")
+    let samples = ["", join(prefix, "🙂é")]
+    let empty = samples[0]
+    let text = samples[1]
     print("bytes={text.byteLength()} empty={text.isEmpty()}")
     print("empty={empty.isEmpty()} bytes={empty.byteLength()}")
     show(text, 0)

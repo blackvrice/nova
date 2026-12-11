@@ -198,6 +198,7 @@ pub fn emit_ir(
         .chain(mir.bodies.iter().flat_map(|b| b.locals.iter().map(|l| l.ty)))
         .any(|ty| ty != Type::Int32 && ty.integer().is_some())
         || mir.bodies.iter().flat_map(|b| &b.blocks).flat_map(|b| &b.statements).any(|s| {
+            matches!(&s.kind, StatementKind::Assign(_, Rvalue::IntegerChecked(..))) ||
             matches!(&s.kind, StatementKind::Assign(_, Rvalue::Interpolate(parts)) if parts.iter().any(|p| matches!(p, Operand::Constant(Constant::Integer(_)))))
         });
     emitter.output.push_str("declare void @nova_panic(i32, i32, i32, i32) noreturn\ndeclare void @nova_print(ptr, i64, i32, i32, i32)\ndeclare void @nova_format_int(ptr, i32, i32, i32, i32)\n");
@@ -1324,14 +1325,18 @@ impl Emitter<'_> {
         right: &str,
         source: SourceInfo,
     ) -> String {
+        let (value, overflow) = self.overflowing(op, type_, left, right);
+        self.guard(&overflow, if type_ == Type::Int32 { 1 } else { 3 }, source);
+        value
+    }
+    fn overflowing(&mut self, op: &str, type_: Type, left: &str, right: &str) -> (String, String) {
         let kind = type_.integer().expect("verified integer arithmetic");
         let llvm = ty(type_);
         let sign = if kind.signed() { "s" } else { "u" };
         let pair = self.instruction(format!("call {{ {llvm}, i1 }} @llvm.{sign}{op}.with.overflow.{llvm}({llvm} {left}, {llvm} {right})"));
         let value = self.instruction(format!("extractvalue {{ {llvm}, i1 }} {pair}, 0"));
         let overflow = self.instruction(format!("extractvalue {{ {llvm}, i1 }} {pair}, 1"));
-        self.guard(&overflow, if type_ == Type::Int32 { 1 } else { 3 }, source);
-        value
+        (value, overflow)
     }
     fn checked_cast(
         &mut self,
@@ -1910,6 +1915,84 @@ impl Emitter<'_> {
                             statement.source,
                         );
                         Some((Type::Shared(*payload), value))
+                    }
+                    Rvalue::IntegerChecked(op, left, right, _)
+                    | Rvalue::IntegerWrapping(op, left, right) => {
+                        let (input, left) = self.operand(body, left);
+                        let (_, right) = self.operand(body, right);
+                        let instruction = match op {
+                            Symbol::Plus => "add",
+                            Symbol::Minus => "sub",
+                            Symbol::Star => "mul",
+                            _ => unreachable!("validated integer method"),
+                        };
+                        if let Rvalue::IntegerChecked(_, _, _, option) = rvalue {
+                            let (value, overflow) =
+                                self.overflowing(instruction, input, &left, &right);
+                            let variant = |index| nova_types::VariantId {
+                                enumeration: *option,
+                                index,
+                            };
+                            let some = self.enum_value(variant(0), vec![(input, value)]);
+                            let none = self.enum_value(variant(1), vec![]);
+                            let result = Type::Enum(*option);
+                            let llvm = ty(result);
+                            Some((
+                                result,
+                                self.instruction(format!(
+                                    "select i1 {overflow}, {llvm} {none}, {llvm} {some}"
+                                )),
+                            ))
+                        } else {
+                            // Plain LLVM arithmetic has modulo semantics without nsw/nuw.
+                            Some((
+                                input,
+                                self.instruction(format!(
+                                    "{instruction} {} {left}, {right}",
+                                    ty(input)
+                                )),
+                            ))
+                        }
+                    }
+                    Rvalue::FloatIsNan(op) | Rvalue::FloatIsInfinite(op) | Rvalue::FloatAbs(op) => {
+                        let (input, x) = self.operand(body, op);
+                        let bits = input.float().expect("validated float method").bits();
+                        let raw = self.instruction(format!("bitcast {} {x} to i{bits}", ty(input)));
+                        let mask = (1u64 << (bits - 1)) - 1;
+                        let magnitude = self.instruction(format!("and i{bits} {raw}, {mask}"));
+                        if matches!(rvalue, Rvalue::FloatAbs(_)) {
+                            Some((
+                                input,
+                                self.instruction(format!(
+                                    "bitcast i{bits} {magnitude} to {}",
+                                    ty(input)
+                                )),
+                            ))
+                        } else {
+                            let infinity = if bits == 32 {
+                                u64::from(f32::INFINITY.to_bits())
+                            } else {
+                                f64::INFINITY.to_bits()
+                            };
+                            let test = if matches!(rvalue, Rvalue::FloatIsNan(_)) {
+                                "ugt"
+                            } else {
+                                "eq"
+                            };
+                            Some((
+                                Type::Bool,
+                                self.instruction(format!(
+                                    "icmp {test} i{bits} {magnitude}, {infinity}"
+                                )),
+                            ))
+                        }
+                    }
+                    Rvalue::CharIsAscii(op) => {
+                        let (_, x) = self.operand(body, op);
+                        Some((
+                            Type::Bool,
+                            self.instruction(format!("icmp ult i32 {x}, 128")),
+                        ))
                     }
                     Rvalue::StringByteLength(op) | Rvalue::StringIsEmpty(op) => {
                         let (_, string) = self.operand(body, op);

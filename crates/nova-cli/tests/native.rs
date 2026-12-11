@@ -1761,6 +1761,55 @@ fn utf8_methods_read_scalars_without_consuming_string_owners() {
     );
 }
 
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn primitive_methods_match_wrapping_and_checked_integer_boundaries() {
+    check_stage_d_profiles(
+        include_str!("../../../examples/primitives.nova"),
+        include_bytes!("../../../examples/primitives.stdout.txt"),
+    );
+    let mut source = String::new();
+    let mut calls = String::new();
+    let mut expected = String::new();
+    for width in [8, 16, 32, 64] {
+        for signed in [true, false] {
+            let name = if signed {
+                format!("int{width}")
+            } else {
+                format!("uint{width}")
+            };
+            let modulus = 1i128 << width;
+            let min = if signed { -modulus / 2 } else { 0 };
+            let max = min + modulus - 1;
+            source.push_str(&format!("func test{name}() {{\n"));
+            for (n, (left, op, right, answer)) in [
+                (max, "Add", 1, max + 1),
+                (min, "Sub", 1, min - 1),
+                (max, "Mul", 2, max * 2),
+                (min, "Add", 1, min + 1),
+                (max, "Sub", 1, max - 1),
+                (min, "Mul", 1, min),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                source.push_str(&format!("let a{n}:{name}={left}\nprint(a{n}.wrapping{op}({right}).toString())\nmatch a{n}.checked{op}({right}) {{ Option::Some(v)=>{{print(v.toString())}}, none=>{{print(\"none\")}} }}\n"));
+                let wrapped = min + (answer - min).rem_euclid(modulus);
+                expected.push_str(&format!("{wrapped}\n"));
+                if (min..=max).contains(&answer) {
+                    expected.push_str(&format!("{answer}\n"));
+                } else {
+                    expected.push_str("none\n");
+                }
+            }
+            source.push_str("}\n");
+            calls.push_str(&format!("test{name}()\n"));
+        }
+    }
+    source.push_str(&format!("func main(){{\n{calls}}}"));
+    check_stage_d_profiles(&source, expected.as_bytes());
+}
+
 fn check_stage_d_profiles(source: &str, expected: &[u8]) {
     for profile in ["debug", "release"] {
         let result = program_profile(source, profile);

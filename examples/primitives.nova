@@ -1,0 +1,37 @@
+pure func product(x: int8, y: int8) -> Option<int8> {
+    return x.checkedMul(y)
+}
+func show(value: Option<int8>) {
+    match value {
+        Option::Some(n) => {
+            print(n.toString())
+        }
+        none => {
+            print("overflow")
+        }
+    }
+}
+func main() {
+    let bounds: Array<int8> = [127, -128]
+    let hi = bounds[0]
+    let lo = bounds[1]
+    show(hi.checkedAdd(1))
+    show(lo.checkedSub(1))
+    show(product(hi, 2))
+    show(product(-4, 5))
+    print("{hi.wrappingAdd(1)} {lo.wrappingSub(1)} {hi.wrappingMul(2)}")
+    let u: uint64 = 18446744073709551615
+    print(u.wrappingAdd(1).toString())
+    let valid = u.checkedMul(2) exists
+    print(valid.toString())
+    let nan: float32 = 0.0 / 0.0
+    let inf: float64 = -1.0 / 0.0
+    let zero: float64 = -0.0
+    print("{nan.isNaN()} {nan.isInfinite()} {nan.abs()}")
+    print("{inf.isNaN()} {inf.isInfinite()} {inf.abs()}")
+    print(zero.toString().concat("/").concat(zero.abs().toString()))
+    let letter = '한'
+    print(letter.toString())
+    print(letter.isAscii().toString())
+    print('Z'.isAscii().toString())
+}

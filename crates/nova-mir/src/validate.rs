@@ -872,6 +872,48 @@ impl Validator<'_> {
 
     fn rvalue_type(&mut self, body: &Body, value: &Rvalue) -> Option<Type> {
         match value {
+            Rvalue::IntegerChecked(op, left, right, _)
+            | Rvalue::IntegerWrapping(op, left, right) => {
+                let ty = self.operand_type(body, left);
+                let other = self.operand_type(body, right);
+                if !matches!(op, Symbol::Plus | Symbol::Minus | Symbol::Star)
+                    || ty.and_then(Type::integer).is_none()
+                    || ty != other
+                {
+                    self.report(Violation::InvalidType);
+                    return None;
+                }
+                if let Rvalue::IntegerChecked(_, _, _, option) = value {
+                    if !self.module.sums.get(option).is_some_and(|key| {
+                        key.family == nova_types::SumFamily::Option
+                            && key.arguments == [ty.unwrap()]
+                    }) {
+                        self.report(Violation::InvalidType);
+                        return None;
+                    }
+                    Some(Type::Enum(*option))
+                } else {
+                    ty
+                }
+            }
+            Rvalue::FloatAbs(op) | Rvalue::FloatIsNan(op) | Rvalue::FloatIsInfinite(op) => {
+                let ty = self.operand_type(body, op);
+                if ty.and_then(Type::float).is_none() {
+                    self.report(Violation::InvalidType);
+                    return None;
+                }
+                if matches!(value, Rvalue::FloatAbs(_)) {
+                    ty
+                } else {
+                    Some(Type::Bool)
+                }
+            }
+            Rvalue::CharIsAscii(op) => {
+                if self.operand_type(body, op) != Some(Type::Char) {
+                    self.report(Violation::InvalidType);
+                }
+                Some(Type::Bool)
+            }
             Rvalue::StringByteLength(op) | Rvalue::StringIsEmpty(op) => {
                 if self.operand_type(body, op) != Some(Type::String) {
                     self.report(Violation::InvalidType);
@@ -2379,6 +2421,10 @@ impl Validator<'_> {
                     | Rvalue::Upgrade(op, _)
                     | Rvalue::SharedGet(op)
                     | Rvalue::PointerIsNull(op)
+                    | Rvalue::FloatAbs(op)
+                    | Rvalue::FloatIsNan(op)
+                    | Rvalue::FloatIsInfinite(op)
+                    | Rvalue::CharIsAscii(op)
                     | Rvalue::StringByteLength(op)
                     | Rvalue::StringIsEmpty(op)
                     | Rvalue::ArrayLength(op)
@@ -2391,7 +2437,9 @@ impl Validator<'_> {
                     Rvalue::TakePayload(root, _) => {
                         read(self, &state, &Operand::Place(*root), before)
                     }
-                    Rvalue::StringScalarAt(left, right, _)
+                    Rvalue::IntegerChecked(_, left, right, _)
+                    | Rvalue::IntegerWrapping(_, left, right)
+                    | Rvalue::StringScalarAt(left, right, _)
                     | Rvalue::Binary(_, left, right)
                     | Rvalue::CheckedIndex(left, right) => {
                         read(self, &state, left, before);
