@@ -1,7 +1,7 @@
 use crate::generics::{Pattern, MAX_TYPE_ARGUMENT_NODES};
 use crate::{Checker, DefId, DefinitionKind, HirId, HirKind, Resolution, Span, Type, TypeId};
 use nova_hir::{BuiltinType, PassingMode, SpecializationType, SymbolId, Visibility};
-use nova_types::StructId;
+use nova_types::{EnumId, StructId};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
@@ -193,8 +193,10 @@ impl Checker<'_> {
             );
         }
         for (index, def) in self.resolved.definitions.iter().enumerate() {
-            let DefinitionKind::Struct(declaration) = def.kind else {
-                continue;
+            let (declaration, owner) = match def.kind {
+                DefinitionKind::Struct(declaration) => (declaration, Type::Struct(StructId(index))),
+                DefinitionKind::Enum(declaration) => (declaration, Type::Enum(EnumId(index))),
+                _ => continue,
             };
             let node = &self.module.nodes()[declaration.0];
             let Some(clause) = node.children.iter().find(|&&child| {
@@ -250,7 +252,7 @@ impl Checker<'_> {
                 }
                 let contract = self.interfaces[&interface.0].clone();
                 if contract.valid && self.result.structs[&StructId(index)].layout.is_some() {
-                    if let Some(witness) = self.check_implementation(index, &contract, types, span)
+                    if let Some(witness) = self.check_implementation(owner, &contract, types, span)
                     {
                         self.result
                             .interface_implementations
@@ -318,13 +320,14 @@ impl Checker<'_> {
 
     fn check_implementation(
         &mut self,
-        owner: usize,
+        owner: Type,
         contract: &Interface,
         arguments: Vec<TypeId>,
         span: Span,
     ) -> Option<Witness> {
         let mut methods = BTreeMap::new();
-        let self_type = self.result.types.intern(Type::Struct(StructId(owner)));
+        let self_type = self.result.types.intern(owner);
+        let owner = owner.aggregate().expect("nominal implementation owner").0;
         let mut variables: Vec<_> = arguments
             .into_iter()
             .map(Some)
@@ -541,6 +544,7 @@ impl Checker<'_> {
             let name = &self.resolved.definitions[bound.interface.0].name;
             let actual = match ty {
                 Type::Struct(id) => self.result.structs[&id].name.clone(),
+                Type::Enum(id) => self.result.enums[&id].name.clone(),
                 _ => format!("{ty:?}"),
             };
             self.report(

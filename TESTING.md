@@ -80,6 +80,8 @@ bash tools/tests/stage-c-asan.sh tools/tests/fixtures/stage-d/generics.nova
 
 `type WithCount<T> = (T, int)`처럼 타입 매개변수가 있는 별칭은 선언 모듈에서 오른쪽 타입을 해석한다. `WithCount<bool>`은 `(bool, int)`로 정규화된다. 제네릭 함수 서명과 인터페이스 제약에서도 별칭의 오른쪽 타입을 기준으로 추론하고 검사한다. 테스트는 모듈 간 이름 충돌, 별칭 순환, 인자 개수, 전개 한도를 검증한다.
 
+열거형은 메서드가 없는 인터페이스를 `implements`로 선언할 수 있다. 실행 예제는 타입 인자가 있는 열거형 제약을 검사하고, 제네릭 함수를 거친 열거형을 `match`로 분해해 페이로드를 확인한다.
+
 ```powershell
 cargo test -p nova-cli --offline --test cli interface
 cargo test -p nova-cli --offline --test cli generic_aliases

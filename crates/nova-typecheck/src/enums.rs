@@ -53,7 +53,11 @@ impl Checker<'_> {
                 }
                 invalid.insert(sid);
             }
-            for (index, &variant) in node.children.iter().enumerate() {
+            let children =
+                node.children.iter().copied().filter(|id| {
+                    !matches!(self.module.nodes()[id.0].kind, HirKind::Implements { .. })
+                });
+            for (index, variant) in children.enumerate() {
                 let v = &self.module.nodes()[variant.0];
                 let HirKind::Variant { name, name_span } = v.kind else {
                     invalid.insert(sid);

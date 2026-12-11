@@ -1804,6 +1804,7 @@ fn interfaces_prove_explicit_implementations_and_constrained_calls() {
     assert!(dump.contains("name: \"consume$mono"), "{dump}");
     assert_eq!(dump.matches("name: \"decode$mono").count(), 2);
     assert_eq!(dump.matches("name: \"tagged$mono").count(), 2);
+    assert_eq!(dump.matches("name: \"preserve$mono").count(), 1);
     for (source, code, message) in [
         ("interface I{func value(self)->int}struct S implements I{}", "N2101", "implementation is missing method value"),
         ("interface I{func value(change self)->int}struct S implements I{func value(self)->int{return 1}}", "N2101", "interface receiver mode does not match"),
@@ -1830,6 +1831,10 @@ fn interfaces_prove_explicit_implementations_and_constrained_calls() {
         ("interface I<T>{}type Tag=(int,bool);func f<S>(x:S) where S implements I<Tag> + I<(int,bool)> {}", "N2002", "duplicate interface constraint"),
         ("interface I<T>{}struct S implements I<int>{}func f<S,T>(x:S,v:T) where S implements I<T> {}func main(){f(S(),true)}", "N2101", "S does not implement I"),
         ("interface I<T>{func value(self)->T}struct S implements I<int>{func value(self)->int{return 1}}func f<S,T>(x:S)->T where S implements I<T>{return x.value()}func main(){let n=f(S())}", "N2101", "cannot infer type argument T"),
+        ("interface I<T>{}enum E implements I<int>,I<int>{A}", "N2002", "duplicate interface implementation"),
+        ("interface I<T>{}enum E implements I<int>{A}func f<S>(x:S) where S implements I<bool> {}func main(){f(E::A())}", "N2101", "E does not implement I"),
+        ("interface I{func value(self)->int}enum E implements I{A}", "N2101", "implementation is missing method value"),
+        ("interface I{}enum E implements I{}", "N1102", "empty enums are outside P14"),
     ] {
         let result = invoke(source, "check");
         assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");

@@ -22,6 +22,9 @@ interface Tagged<T> {
     func tag(self) -> int
 }
 
+interface EventKind {}
+interface Flagged<T> {}
+
 type Count = int
 type PairTag<T> = Option<(T, bool)>
 type WithCount<T> = (T, Count)
@@ -54,6 +57,11 @@ struct BoolDecoder implements Decoder<bool> {
 
 struct Tag implements Tagged<PairTag<int>>, Tagged<Option<(bool, bool)>> {
     func tag(self) -> int { return 4 }
+}
+
+enum Event implements EventKind, Flagged<Count> {
+    Ready
+    Data(int)
 }
 
 func read<T>(value: T) -> int where T implements Readable {
@@ -90,6 +98,10 @@ func tagged<S, T>(value: S, marker: T) -> int where S implements Tagged<PairTag<
     return value.tag()
 }
 
+func preserve<S, T>(event: S, marker: T) -> S where S implements EventKind + Flagged<T> {
+    return event
+}
+
 func main() {
     var value = Counter(2)
     let changed = update(change value, 5)
@@ -105,4 +117,8 @@ func main() {
         print("decoded{decodeNumber(NumberDecoder())}")
     }
     print("tags{tagged(Tag(), 2)}/{tagged(Tag(), true)}")
+    match preserve(Event::Data(21), 5) {
+        Event::Ready() => {},
+        Event::Data(n) => { print("event{n}") }
+    }
 }

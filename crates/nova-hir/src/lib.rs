@@ -2653,9 +2653,10 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
         NodeKind::Import { .. } => {
             kinds.len() >= 2 && kinds.iter().all(|k| *k == NodeKind::ImportSegment)
         }
-        NodeKind::Enum { .. } => kinds
-            .iter()
-            .all(|k| matches!(k, NodeKind::Variant { .. } | NodeKind::Error)),
+        NodeKind::Enum { .. } => kinds.iter().enumerate().all(|(index, kind)| {
+            matches!(kind, NodeKind::Variant { .. } | NodeKind::Error)
+                || index == 0 && matches!(kind, NodeKind::Implements { .. })
+        }),
         NodeKind::Variant { .. } => kinds.iter().all(|k| ty(*k)),
         NodeKind::VariantPath { .. }
         | NodeKind::Binder { .. }

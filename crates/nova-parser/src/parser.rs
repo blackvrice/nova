@@ -208,8 +208,9 @@ impl<'a> Parser<'a> {
     fn enum_declaration(&mut self) -> AstNodeId {
         let start = self.bump().span.start();
         let name = self.expect(TokenKind::Identifier).span;
+        let mut variants: Vec<_> = self.implements_clause().into_iter().collect();
+        let first_variant = variants.len();
         self.open(TokenKind::LeftBrace);
-        let mut variants = vec![];
         while !matches!(
             self.kind(),
             TokenKind::RightBrace
@@ -297,7 +298,7 @@ impl<'a> Parser<'a> {
             }
         }
         self.close(TokenKind::RightBrace);
-        if variants.is_empty() {
+        if variants.len() == first_variant {
             self.report(1102, name, "empty enums are outside P14");
         }
         self.node(
@@ -772,16 +773,7 @@ impl<'a> Parser<'a> {
     fn structure(&mut self) -> AstNodeId {
         let start = self.bump().span.start();
         let name = self.expect(TokenKind::Identifier).span;
-        let mut fields = vec![];
-        if self.kind() == TokenKind::Keyword(Keyword::Implements) {
-            let keyword = self.bump().span;
-            let interfaces = self.interface_names(TokenKind::Comma);
-            fields.push(self.node(
-                NodeKind::Implements { keyword },
-                keyword.start(),
-                interfaces,
-            ));
-        }
+        let mut fields: Vec<_> = self.implements_clause().into_iter().collect();
         self.open(TokenKind::LeftBrace);
         while !matches!(self.kind(), TokenKind::RightBrace | TokenKind::Eof) {
             if matches!(
@@ -1205,6 +1197,19 @@ impl<'a> Parser<'a> {
             }
         }
         names
+    }
+
+    fn implements_clause(&mut self) -> Option<AstNodeId> {
+        if self.kind() != TokenKind::Keyword(Keyword::Implements) {
+            return None;
+        }
+        let keyword = self.bump().span;
+        let interfaces = self.interface_names(TokenKind::Comma);
+        Some(self.node(
+            NodeKind::Implements { keyword },
+            keyword.start(),
+            interfaces,
+        ))
     }
 
     fn where_clause(&mut self) -> AstNodeId {
