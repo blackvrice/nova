@@ -3,7 +3,7 @@ use crate::Checker;
 use nova_hir::{HirId, HirKind, SymbolId};
 use nova_source::Span;
 use nova_syntax::Symbol;
-use nova_types::{ClockOp, IntKind, SumFamily, SumKey, Type, VariantId};
+use nova_types::{ClockOp, IntKind, SumFamily, SumKey, Type, TypeId, VariantId};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PrimitiveMethod {
@@ -21,6 +21,9 @@ pub enum PrimitiveMethod {
     RandomNext,
     FileOpen,
     FileClose,
+    FileRead(TypeId),
+    FileWrite(TypeId),
+    FileFlush,
     Concat,
     Checked(Symbol),
     Wrapping(Symbol),
@@ -53,6 +56,8 @@ impl PrimitiveMethod {
             Self::ScalarAt => [Some(Type::UInt64), None],
             Self::SliceBytes => [Some(Type::UInt64); 2],
             Self::FileOpen => [Some(Type::String), Some(Type::Enum(nova_types::FILE_MODE))],
+            Self::FileRead(byte) => [Some(Type::Span(byte)), None],
+            Self::FileWrite(byte) => [Some(Type::ReadOnlySpan(byte)), None],
             Self::Concat | Self::ParseInteger(_) | Self::EnvironmentGet => {
                 [Some(Type::String), None]
             }
@@ -160,6 +165,18 @@ impl Checker<'_> {
         ty: Type,
     ) {
         let method = self.module.symbol(name).and_then(|name| {
+            if ty == Type::File {
+                return match name {
+                    "read" => Some(PrimitiveMethod::FileRead(
+                        self.result.types.intern(Type::UInt8),
+                    )),
+                    "write" => Some(PrimitiveMethod::FileWrite(
+                        self.result.types.intern(Type::UInt8),
+                    )),
+                    "flush" => Some(PrimitiveMethod::FileFlush),
+                    _ => None,
+                };
+            }
             if let Type::Enum(enumeration) = ty {
                 let index = match (self.result.sums.get(&enumeration)?.family, name) {
                     (SumFamily::Option, "isSome") | (SumFamily::Result, "isSuccess") => 0,
@@ -328,11 +345,15 @@ impl Checker<'_> {
                     true,
                 )
             }
-            PrimitiveMethod::FileOpen | PrimitiveMethod::FileClose => {
-                let success = if method == PrimitiveMethod::FileOpen {
-                    Type::File
-                } else {
-                    Type::Unit
+            PrimitiveMethod::FileOpen
+            | PrimitiveMethod::FileClose
+            | PrimitiveMethod::FileRead(_)
+            | PrimitiveMethod::FileWrite(_)
+            | PrimitiveMethod::FileFlush => {
+                let success = match method {
+                    PrimitiveMethod::FileOpen => Type::File,
+                    PrimitiveMethod::FileRead(_) | PrimitiveMethod::FileWrite(_) => Type::UInt64,
+                    _ => Type::Unit,
                 };
                 let error = self.prelude_enum(nova_types::IO_ERROR);
                 self.intern_sum(

@@ -288,6 +288,19 @@ nova test examples/random_seeded.nova --profile release
 네이티브 회귀 검사는 임시 경로를 전달해 디버그·릴리스에서 한글 경로, 미존재 파일, 명시적 닫기와 스코프 정리를 검증한다.
 예제는 인수로 받은 경로에 파일을 만든다.
 
+### 파일 바이트 읽기와 쓰기
+
+| 호출 | 결과 |
+|---|---|
+| `file.read(buffer: Span<uint8>)` | 읽은 바이트 수 또는 `IoError::ReadFailed` |
+| `file.write(buffer: ReadOnlySpan<uint8>)` | 기록한 바이트 수 또는 `IoError::WriteFailed` |
+| `file.flush()` | 파일 내용을 동기화한 결과 또는 `IoError::FlushFailed` |
+
+읽기와 쓰기는 한 번에 처리한 바이트 수를 반환한다. 길이가 있는 버퍼의 읽기가 0을 반환하면 파일 끝이다.
+오류는 분류와 OS 코드로 보고하며 파일 경로나 바이트 내용을 오류에 담지 않는다.
+검증에서는 NUL과 한글·이모지가 포함된 파일, 부분 읽기와 EOF, 읽기 전용 파일에 대한 쓰기 실패를 검사한다.
+Linux에서는 비차단 소켓을 이용한 부분 쓰기와 낮은 권한으로 파일을 열 때의 `PermissionDenied`를 확인한다.
+
 ## Linux x64 네이티브 검증
 
 Linux x86_64 GNU 환경에서 Rust, 시스템 링커와 Clang 21.1.8로 빌드한다. `NOVA_CLANG`은 실행 파일 경로나 명령 이름이다.

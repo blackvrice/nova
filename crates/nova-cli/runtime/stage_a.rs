@@ -1387,6 +1387,86 @@ pub unsafe extern "C" fn nova_file_close(owner: *mut NovaFile) -> u64 {
     result.err().map_or(0, packed_io_error)
 }
 
+unsafe fn with_file<T>(
+    owner: *mut NovaFile,
+    operation: impl FnOnce(&mut std::fs::File) -> io::Result<T>,
+) -> io::Result<T> {
+    let invalid = || io::Error::from(io::ErrorKind::InvalidInput);
+    let owner = unsafe { owner.as_ref() }.ok_or_else(invalid)?;
+    let mut file = owner.file.borrow_mut();
+    operation(file.as_mut().ok_or_else(invalid)?)
+}
+
+fn file_buffer_length(buffer: *const u8, length: u64, file: u32, start: u32, end: u32) -> usize {
+    if length > isize::MAX as u64 || (length != 0 && buffer.is_null()) {
+        fatal("invalid File byte buffer", file, start, end);
+    }
+    length as usize
+}
+
+unsafe fn file_count(out: *mut u64, result: io::Result<usize>) -> u64 {
+    match result {
+        Ok(count) => {
+            unsafe { out.write(count as u64) };
+            0
+        }
+        Err(error) => packed_io_error(error),
+    }
+}
+
+/// # Safety
+/// The file must be live, the destination must be exclusively borrowed, and the
+/// count output must be writable and disjoint from the destination.
+#[no_mangle]
+pub unsafe extern "C" fn nova_file_read(
+    out: *mut u64,
+    owner: *mut NovaFile,
+    buffer: *mut u8,
+    length: u64,
+    file: u32,
+    start: u32,
+    end: u32,
+) -> u64 {
+    use std::io::Read;
+    let length = file_buffer_length(buffer, length, file, start, end);
+    let data = if length == 0 {
+        &mut []
+    } else {
+        unsafe { std::slice::from_raw_parts_mut(buffer, length) }
+    };
+    unsafe { file_count(out, with_file(owner, |file| file.read(data))) }
+}
+
+/// # Safety
+/// The file and source bytes must be live. The count output must be writable and disjoint.
+#[no_mangle]
+pub unsafe extern "C" fn nova_file_write(
+    out: *mut u64,
+    owner: *mut NovaFile,
+    buffer: *const u8,
+    length: u64,
+    file: u32,
+    start: u32,
+    end: u32,
+) -> u64 {
+    let length = file_buffer_length(buffer, length, file, start, end);
+    let data = if length == 0 {
+        &[]
+    } else {
+        unsafe { std::slice::from_raw_parts(buffer, length) }
+    };
+    unsafe { file_count(out, with_file(owner, |file| file.write(data))) }
+}
+
+/// # Safety
+/// The file must be live.
+#[no_mangle]
+pub unsafe extern "C" fn nova_file_flush(owner: *mut NovaFile) -> u64 {
+    unsafe { with_file(owner, |file| file.sync_all()) }
+        .err()
+        .map_or(0, packed_io_error)
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn nova_print(ptr: *const u8, len: u64, file: u32, start: u32, end: u32) {
     let value = unsafe {
@@ -1763,6 +1843,35 @@ fn main() {
 mod tests {
     use super::*;
     use std::cell::RefCell;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn file_write_reports_a_short_send_without_retrying() {
+        use std::os::{fd::OwnedFd, unix::net::UnixStream};
+
+        let (sender, _receiver) = UnixStream::pair().unwrap();
+        sender.set_nonblocking(true).unwrap();
+        let file = std::fs::File::from(OwnedFd::from(sender));
+        let mut owner = NovaFile {
+            references: std::cell::Cell::new(1),
+            file: RefCell::new(Some(file)),
+        };
+        let bytes = vec![61; 8 * 1024 * 1024];
+        let mut count = 0;
+        let status = unsafe {
+            nova_file_write(
+                &mut count,
+                &mut owner,
+                bytes.as_ptr(),
+                bytes.len() as u64,
+                0,
+                0,
+                0,
+            )
+        };
+        assert_eq!(status, 0);
+        assert!((1..bytes.len() as u64).contains(&count), "{count}");
+    }
 
     #[test]
     fn file_close_releases_the_os_resource_even_with_a_retained_snapshot() {

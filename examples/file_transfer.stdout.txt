@@ -1,0 +1,5 @@
+wrote 9
+read 9 eof 0
+71 65 0 237 98 72
+write failure
+closed true

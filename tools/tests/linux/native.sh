@@ -53,12 +53,31 @@ for profile in debug release; do
     "$nova" run ../../examples/file_lifecycle.nova --profile "$profile" -- "한글 파일 $profile.txt" >file.actual
     cmp ../../examples/file_lifecycle.stdout.txt file.actual
     test -f "한글 파일 $profile.txt"
+    "$nova" run ../../examples/file_transfer.nova --profile "$profile" -- "한글 바이트 $profile.bin" >transfer.actual
+    cmp ../../examples/file_transfer.stdout.txt transfer.actual
     for state in miss hit; do
         "$nova" run --manifest-path packages/app/nova.toml --locked --offline --profile "$profile" -v >actual 2>cache.log
         grep -Fx "object cache: $state" cache.log
         test "$(cat actual)" = result42
     done
 done
+mkdir permission-case
+printf 'test data\n' >permission-case/blocked
+chmod 000 permission-case/blocked
+cat >permission-case/check.nova <<'NOVA'
+func main() {
+    match File::open("permission-case/blocked", FileMode::Read) {
+        Result::Error(IoError::OpenFailed(IoErrorKind::PermissionDenied, _)) => { print("permission denied") }
+        _ => { print("unexpected result") }
+    }
+}
+NOVA
+"$nova" build permission-case/check.nova -o permission-case/check
+if [ "$(id -u)" -eq 0 ]; then
+    test "$(runuser -u nobody -- ./permission-case/check)" = 'permission denied'
+else
+    test "$(./permission-case/check)" = 'permission denied'
+fi
 for dir in packages/app/target/nova-build-v1/*; do
     test -x "$dir/nova-program"
     readelf -h "$dir/module.o" | grep -F ELF64

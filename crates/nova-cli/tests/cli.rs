@@ -1047,6 +1047,39 @@ fn file_handles_transfer_ownership_and_report_io_effects() {
 }
 
 #[test]
+fn file_transfers_check_byte_borrows_and_effects() {
+    let root = directory();
+    let file = root.join("file_transfer.nova");
+    let path = file.to_str().unwrap();
+    std::fs::write(&file, include_str!("../../../examples/file_transfer.nova")).unwrap();
+    let output = run(&["emit-ir", path, "--executable"]);
+    assert!(output.status.success(), "{output:?}");
+    let ir = String::from_utf8(output.stdout).unwrap();
+    for name in ["read", "write", "flush"] {
+        assert!(ir.contains(&format!("call i64 @nova_file_{name}(")));
+    }
+    for (source, code) in [
+        ("func f(file:File, s:ReadOnlySpan<uint8>){let n=file.read(s)}", "N2101"),
+        ("func f(file:File, s:ReadOnlySpan<int>){let n=file.write(s)}", "N2101"),
+        ("func f(file:File){let n=file.flush(1)}", "N2201"),
+        ("pure func f(file:File){let n=file.flush()}", "N3301"),
+        (
+            "func f(file:File,s:Span<uint8>){let (left,right)=s.splitAt(1);let n=file.read(s);let byte=left[0]}",
+            "N4201",
+        ),
+    ] {
+        std::fs::write(&file, source).unwrap();
+        let output = run(&["check", path, "--diagnostic-format", "json"]);
+        assert_eq!(output.status.code(), Some(1), "{source}: {output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(code),
+            "{source}: {output:?}"
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn test_preflights_all_fixtures_and_never_executes_bins_as_tests() {
     let root = directory();
     let invoke = |args: &[&str]| {

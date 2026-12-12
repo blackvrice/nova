@@ -587,7 +587,7 @@ impl Checker<'_> {
             return;
         }
         if ty.numeric()
-            || matches!(ty, Type::String | Type::Char | Type::Bool)
+            || matches!(ty, Type::String | Type::Char | Type::Bool | Type::File)
             || matches!(ty, Type::Enum(id) if self.result.sums.contains_key(&id))
         {
             self.primitive_projection(id, name, span, direct, ty);

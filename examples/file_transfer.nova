@@ -1,0 +1,39 @@
+func writeBytes(path: string) -> Result<uint64, IoError> {
+    let output = try File::open(path, FileMode::Write)
+    let source = "A\0한🙂"
+    let count = try output.write(source.bytes())
+    try output.flush()
+    try File::close(take output)
+    return Result::Success(count)
+}
+
+func readBytes(path: string) -> Result<(), IoError> {
+    let input = try File::open(path, FileMode::Read)
+    var storage: Array<uint8> = [71, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 72]
+    let buffer = storage.asSpan()
+    let body = buffer.slice(1, 11)
+    let count = try input.read(body)
+    let eof = try input.read(body)
+    print("read {count} eof {eof}")
+    print("{storage[0]} {storage[1]} {storage[2]} {storage[3]} {storage[10]} {storage[11]}")
+    let text = "write attempt"
+    match input.write(text.bytes()) {
+        Result::Error(IoError::WriteFailed(_, _)) => { print("write failure") }
+        _ => { print("unexpected write") }
+    }
+    return File::close(take input)
+}
+
+func main() {
+    let paths = args()
+    if paths.length() == 0 {
+        print("provide a test path")
+        return
+    }
+    let path = paths[0]
+    match writeBytes(path) {
+        Result::Success(count) => { print("wrote {count}") }
+        Result::Error(_) => { print("unexpected write") }
+    }
+    print("closed {readBytes(path).isSuccess()}")
+}

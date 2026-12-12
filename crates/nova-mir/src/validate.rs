@@ -496,6 +496,13 @@ struct Validator<'a> {
     source: Option<SourceInfo>,
 }
 impl Validator<'_> {
+    fn valid_io_result(&self, result: nova_types::EnumId, success: Type) -> bool {
+        self.module.sums.get(&result).is_some_and(|key| {
+            key.family == nova_types::SumFamily::Result
+                && key.arguments == [success, Type::Enum(nova_types::IO_ERROR)]
+        })
+    }
+
     fn check_call_types(
         &mut self,
         body: &Body,
@@ -1066,22 +1073,36 @@ impl Validator<'_> {
             Rvalue::FileOpen(path, mode, result) => {
                 if self.operand_type(body, path) != Some(Type::String)
                     || self.operand_type(body, mode) != Some(Type::Enum(nova_types::FILE_MODE))
-                    || !self.module.sums.get(result).is_some_and(|key| {
-                        key.family == nova_types::SumFamily::Result
-                            && key.arguments == [Type::File, Type::Enum(nova_types::IO_ERROR)]
-                    })
+                    || !self.valid_io_result(*result, Type::File)
                 {
                     self.report(Violation::InvalidType);
                     return None;
                 }
                 Some(Type::Enum(*result))
             }
-            Rvalue::FileClose(file, result) => {
+            Rvalue::FileClose(file, result) | Rvalue::FileFlush(file, result) => {
                 if self.operand_type(body, file) != Some(Type::File)
-                    || !self.module.sums.get(result).is_some_and(|key| {
-                        key.family == nova_types::SumFamily::Result
-                            && key.arguments == [Type::Unit, Type::Enum(nova_types::IO_ERROR)]
-                    })
+                    || !self.valid_io_result(*result, Type::Unit)
+                {
+                    self.report(Violation::InvalidType);
+                    return None;
+                }
+                Some(Type::Enum(*result))
+            }
+            Rvalue::FileRead(file, buffer, result) | Rvalue::FileWrite(file, buffer, result) => {
+                let expected_mutable = matches!(value, Rvalue::FileRead(..));
+                let valid_buffer = match self.operand_type(body, buffer) {
+                    Some(Type::Span(element)) if expected_mutable => {
+                        self.module.array_element(element) == Some(Type::UInt8)
+                    }
+                    Some(Type::ReadOnlySpan(element)) if !expected_mutable => {
+                        self.module.array_element(element) == Some(Type::UInt8)
+                    }
+                    _ => false,
+                };
+                if self.operand_type(body, file) != Some(Type::File)
+                    || !valid_buffer
+                    || !self.valid_io_result(*result, Type::UInt64)
                 {
                     self.report(Violation::InvalidType);
                     return None;
@@ -2249,6 +2270,8 @@ impl Validator<'_> {
             | Rvalue::Project(Operand::Place(place), _)
             | Rvalue::ArrayLength(Operand::Place(place))
             | Rvalue::RandomFillSecure(Operand::Place(place), _)
+            | Rvalue::FileRead(_, Operand::Place(place), _)
+            | Rvalue::FileWrite(_, Operand::Place(place), _)
             | Rvalue::WriteSpan(place, _, _)
                 if is_span(place.0) =>
             {
@@ -2602,6 +2625,7 @@ impl Validator<'_> {
                     | Rvalue::RandomSeeded(op)
                     | Rvalue::RandomNext(op, _)
                     | Rvalue::FileClose(op, _)
+                    | Rvalue::FileFlush(op, _)
                     | Rvalue::ArrayLength(op)
                     | Rvalue::ArrayCapacity(op)
                     | Rvalue::Project(op, _)
@@ -2617,6 +2641,8 @@ impl Validator<'_> {
                     | Rvalue::StringScalarAt(left, right, _)
                     | Rvalue::Binary(_, left, right)
                     | Rvalue::FileOpen(left, right, _)
+                    | Rvalue::FileRead(left, right, _)
+                    | Rvalue::FileWrite(left, right, _)
                     | Rvalue::CheckedIndex(left, right) => {
                         read(self, &state, left, before);
                         read(self, &state, right, before);

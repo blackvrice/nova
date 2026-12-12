@@ -183,6 +183,9 @@ pub fn emit_ir(
             "declare void @nova_file_element_release(ptr)\n",
             "declare i64 @nova_file_open(ptr, ptr, i64, i32, i32, i32, i32)\n",
             "declare i64 @nova_file_close(ptr)\n",
+            "declare i64 @nova_file_read(ptr, ptr, ptr, i64, i32, i32, i32)\n",
+            "declare i64 @nova_file_write(ptr, ptr, ptr, i64, i32, i32, i32)\n",
+            "declare i64 @nova_file_flush(ptr)\n",
         ));
     }
     if mir.array_source().is_some()
@@ -1790,6 +1793,12 @@ impl Emitter<'_> {
                 ) {
                     self.line(format!("%file.open.{bb}.{s} = alloca ptr"));
                 }
+                if matches!(
+                    statement.kind,
+                    StatementKind::Assign(_, Rvalue::FileRead(..) | Rvalue::FileWrite(..))
+                ) {
+                    self.line(format!("%file.count.{bb}.{s} = alloca i64"));
+                }
             }
         }
         let transferred = self
@@ -2457,6 +2466,37 @@ impl Emitter<'_> {
                             &status,
                             (Type::Unit, "zeroinitializer".into()),
                             1,
+                        ))
+                    }
+                    Rvalue::FileRead(file, buffer, result)
+                    | Rvalue::FileWrite(file, buffer, result) => {
+                        let (function, error) = if matches!(rvalue, Rvalue::FileRead(..)) {
+                            ("nova_file_read", 2)
+                        } else {
+                            ("nova_file_write", 3)
+                        };
+                        let (_, owner) = self.operand(body, file);
+                        let (_, buffer) = self.operand(body, buffer);
+                        let ptr = self.instruction(format!("extractvalue %Span {buffer}, 0"));
+                        let len = self.instruction(format!("extractvalue %Span {buffer}, 1"));
+                        let out = format!("%file.count.{bb}.{s}");
+                        self.line(format!("store i64 0, ptr {out}"));
+                        let status = self.instruction(format!(
+                            "call i64 @{function}(ptr {out}, ptr {owner}, ptr {ptr}, i64 {len}, {})",
+                            Self::location(statement.source)
+                        ));
+                        let count = self.instruction(format!("load i64, ptr {out}"));
+                        Some(self.file_result(*result, &status, (Type::UInt64, count), error))
+                    }
+                    Rvalue::FileFlush(file, result) => {
+                        let (_, owner) = self.operand(body, file);
+                        let status =
+                            self.instruction(format!("call i64 @nova_file_flush(ptr {owner})"));
+                        Some(self.file_result(
+                            *result,
+                            &status,
+                            (Type::Unit, "zeroinitializer".into()),
+                            4,
                         ))
                     }
                     Rvalue::PointerIsNull(op) => {

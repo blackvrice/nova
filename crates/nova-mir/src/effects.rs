@@ -192,10 +192,12 @@ impl Effects {
                     | Rvalue::EnvironmentGet(..)
                     | Rvalue::Clock(..)
                     | Rvalue::FileOpen(..)
-                    | Rvalue::FileClose(..) => {
+                    | Rvalue::FileClose(..)
+                    | Rvalue::FileWrite(..)
+                    | Rvalue::FileFlush(..) => {
                         self.record(Effect::Io(caller), statement.source);
                     }
-                    Rvalue::RandomFillSecure(buffer, _) => {
+                    Rvalue::RandomFillSecure(buffer, _) | Rvalue::FileRead(_, buffer, _) => {
                         self.record(Effect::Io(caller), statement.source);
                         if let Operand::Place(root) = buffer {
                             self.record(write(*root), statement.source);

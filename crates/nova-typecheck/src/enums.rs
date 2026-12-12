@@ -80,6 +80,9 @@ impl Checker<'_> {
                         &[
                             ("OpenFailed", &[kind, Type::Int32]),
                             ("CloseFailed", &[kind, Type::Int32]),
+                            ("ReadFailed", &[kind, Type::Int32]),
+                            ("WriteFailed", &[kind, Type::Int32]),
+                            ("FlushFailed", &[kind, Type::Int32]),
                         ],
                     )
                 }

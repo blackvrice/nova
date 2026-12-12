@@ -2603,6 +2603,31 @@ impl Builder<'_> {
                                         result,
                                     )
                                 }
+                                operation @ (PrimitiveMethod::FileRead(_)
+                                | PrimitiveMethod::FileWrite(_)
+                                | PrimitiveMethod::FileFlush) => {
+                                    let Some(Type::Enum(result)) =
+                                        self.checked.types.get(self.checked.type_table[id.0])
+                                    else {
+                                        return Err(LoweringError::InvalidAnalysis);
+                                    };
+                                    match operation {
+                                        PrimitiveMethod::FileRead(_) => Rvalue::FileRead(
+                                            receiver,
+                                            self.value(node.children[1])?,
+                                            result,
+                                        ),
+                                        PrimitiveMethod::FileWrite(_) => Rvalue::FileWrite(
+                                            receiver,
+                                            self.value(node.children[1])?,
+                                            result,
+                                        ),
+                                        PrimitiveMethod::FileFlush => {
+                                            Rvalue::FileFlush(receiver, result)
+                                        }
+                                        _ => return Err(LoweringError::InvalidAnalysis),
+                                    }
+                                }
                             }
                         }
                         HirKind::Call if self.checked.foreign_calls.contains_key(&id) => {

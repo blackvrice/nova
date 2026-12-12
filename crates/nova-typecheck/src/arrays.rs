@@ -657,8 +657,14 @@ impl Checker<'_> {
                     HirKind::Call => {
                         (index > 0 && self.result.calls[parent].is_some())
                             || (index == 1
-                                && self.result.primitive_methods.get(&node.children[0])
-                                    == Some(&crate::PrimitiveMethod::RandomFillSecure))
+                                && matches!(
+                                    self.result.primitive_methods.get(&node.children[0]),
+                                    Some(
+                                        crate::PrimitiveMethod::RandomFillSecure
+                                            | crate::PrimitiveMethod::FileRead(_)
+                                            | crate::PrimitiveMethod::FileWrite(_)
+                                    )
+                                ))
                     }
                     HirKind::Index => index == 0,
                     HirKind::Projection { .. } => {
