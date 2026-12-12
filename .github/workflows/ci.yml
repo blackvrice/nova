@@ -104,6 +104,7 @@ jobs:
       - run: cargo test -p nova-cli --test runtime_faults
       - run: cargo test -p nova-codegen-llvm --test emission -- --ignored --test-threads=1
       - run: cargo test -p nova-cli --test native -- --ignored --test-threads=1
+      - run: cargo test --locked --offline -p nova-cli --test native_profiles -- --ignored
       - name: Verify offline Windows installation and checksums
         shell: pwsh
         run: ./tools/tests/windows-release.ps1

@@ -6,6 +6,7 @@ rustc --version
 cargo build --locked --offline -p nova-cli
 cargo test --locked --offline -p nova-cli --test lsp
 cargo test --locked --offline -p nova-cli --test native_linux -- --ignored process_streams_return_broken_pipe_on_linux
+cargo test --locked --offline -p nova-cli --test native_profiles -- --ignored
 install_root=$(mktemp -d "$PWD/target/linux-install.XXXXXXXX")
 cargo install --locked --offline --path crates/nova-cli --root "$install_root" --target-dir target
 nova="$install_root/bin/nova"
