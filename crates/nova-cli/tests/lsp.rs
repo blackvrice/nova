@@ -152,6 +152,83 @@ fn lsp_tracks_unsaved_utf16_edits_and_discards_older_document_versions() {
 }
 
 #[test]
+fn lsp_completes_visible_names_in_latest_incomplete_buffer() {
+    let root = workspace();
+    let path = root.join("completion.nova");
+    std::fs::write(&path, "func main() { let diskOnly = 0 }").unwrap();
+    let uri = uri(&path);
+    let first = "func main() {\r\n    let 이전 = 1\r\n    print(\"🙂\"); print(이";
+    let second = "func main() {\r\n    let 현재 = 1\r\n    print(\"🙂\"); print(현";
+    let destructuring = "    let (left, right) = (현재, 2)";
+    let valid = format!("{second}재)\r\n{destructuring}\r\n    let later = 2\r\n}}");
+    let selection = json!({
+        "textDocument":{"uri":uri},
+        "position":{"line":2,"character":second.lines().last().unwrap().encode_utf16().count()}
+    });
+    let replace = |version, text: &str| {
+        notify(
+            "textDocument/didChange",
+            json!({"textDocument":{"uri":uri,"version":version},"contentChanges":[{"text":text}]}),
+        )
+    };
+    let frames = messages(vec![
+        request(1, "initialize", json!({})),
+        open(&uri, 1, first),
+        request(2, "textDocument/completion", selection.clone()),
+        replace(2, second),
+        request(3, "textDocument/completion", selection.clone()),
+        request(
+            4,
+            "textDocument/prepareRename",
+            json!({"textDocument":{"uri":uri},"position":{"line":1,"character":8}}),
+        ),
+        replace(3, &valid),
+        request(5, "textDocument/completion", selection),
+        request(
+            6,
+            "textDocument/completion",
+            json!({
+                "textDocument":{"uri":uri},
+                "position":{"line":3,"character":destructuring.find("현재").unwrap()}
+            }),
+        ),
+        request(7, "shutdown", Value::Null),
+        notify("exit", Value::Null),
+    ]);
+    let labels = |items: &Value| {
+        items
+            .as_array()
+            .expect("completion items")
+            .iter()
+            .map(|item| item["label"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    for (id, expected) in [(2, "이전"), (3, "현재")] {
+        let partial = result(&frames, id);
+        assert_eq!(partial["isIncomplete"], true, "{frames:?}");
+        let names = labels(&partial["items"]);
+        assert!(names.iter().any(|name| name == expected), "{names:?}");
+        assert!(!names.iter().any(|name| name == "diskOnly"), "{names:?}");
+        assert!(
+            names
+                .iter()
+                .all(|name| !["이전", "현재"].contains(&name.as_str()) || name == expected),
+            "{names:?}"
+        );
+    }
+    assert_eq!(result(&frames, 4), &Value::Null);
+    let names = labels(result(&frames, 5));
+    assert!(names.iter().any(|name| name == "현재"), "{names:?}");
+    assert!(!names.iter().any(|name| name == "later"), "{names:?}");
+    let in_initializer = labels(result(&frames, 6));
+    assert!(in_initializer.iter().any(|name| name == "현재"));
+    assert!(in_initializer
+        .iter()
+        .all(|name| !["left", "right"].contains(&name.as_str())));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn lsp_rename_returns_versioned_edits_and_rejects_scope_collisions() {
     let root = workspace();
     let path = root.join("rename.nova");

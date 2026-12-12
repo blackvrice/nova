@@ -90,13 +90,25 @@ pub(super) struct Symbols {
 }
 impl Symbols {
     pub(super) fn new(loaded: nova_driver::Loaded) -> Option<Self> {
-        let module = loaded.module?;
+        Some(Self::from_module(loaded.sources, loaded.module?))
+    }
+
+    pub(super) fn recover_completion(sources: SourceDatabase) -> Option<Self> {
+        let file = nova_source::FileId::from_raw(0);
+        let lexed = nova_lexer::lex(&sources, file).ok()?;
+        let parsed =
+            nova_parser::parse(&sources, file, &nova_lexer::normalize_ends(&lexed.tokens)).ok()?;
+        let module = nova_hir::lower(&sources, &parsed.arena, parsed.root).ok()?;
+        Some(Self::from_module(sources, module))
+    }
+
+    fn from_module(sources: SourceDatabase, module: Module) -> Self {
         let resolved = nova_resolve::resolve(&module);
-        Some(Self {
-            sources: loaded.sources,
+        Self {
+            sources,
             module,
             resolved,
-        })
+        }
     }
 
     pub(super) fn byte(&self, position: Utf16Position) -> Option<usize> {
@@ -311,7 +323,12 @@ impl Symbols {
         let mut names = std::collections::BTreeSet::new();
         while let Some(ScopeId(index)) = scope {
             let current = &self.resolved.scopes[index];
-            names.extend(current.definitions.keys());
+            names.extend(current.definitions.iter().filter_map(|(name, id)| {
+                let visible = !self.resolved.definitions[id.0]
+                    .visible_after
+                    .is_some_and(|span| span.file() == unit.file && byte < span.end());
+                visible.then_some(name)
+            }));
             names.extend(current.types.keys());
             scope = current.parent;
         }

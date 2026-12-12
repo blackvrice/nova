@@ -188,7 +188,15 @@ impl Server {
             return self.formatting(&path);
         }
         let position = analysis::position(params.get("position")?)?;
-        let symbols = analysis::Symbols::new(self.load(&path).ok()?)?;
+        let loaded = self.load(&path).ok()?;
+        if method == "textDocument/completion" && loaded.module.is_none() {
+            let symbols = analysis::Symbols::recover_completion(loaded.sources)?;
+            return Some(json!({
+                "isIncomplete": true,
+                "items": symbols.completion(symbols.byte(position)?)
+            }));
+        }
+        let symbols = analysis::Symbols::new(loaded)?;
         let byte = symbols.byte(position)?;
         match method {
             "textDocument/hover" => symbols.hover(byte),

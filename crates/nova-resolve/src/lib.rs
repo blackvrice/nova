@@ -30,6 +30,8 @@ pub struct Definition {
     pub kind: DefinitionKind,
     pub span: Option<Span>,
     pub scope: ScopeId,
+    /// Sequential bindings enter the scope after their entire declaration.
+    pub visible_after: Option<Span>,
     /// True only for P04 local var declarations; parameters and let are Read.
     pub mutable: bool,
     pub constant: bool,
@@ -161,6 +163,7 @@ pub fn resolve(module: &Module) -> Resolved {
         kind: DefinitionKind::BuiltinPrint,
         span: None,
         scope: ScopeId(0),
+        visible_after: None,
         mutable: false,
         constant: false,
     });
@@ -349,6 +352,7 @@ pub fn resolve(module: &Module) -> Resolved {
                 kind: DefinitionKind::Function(member),
                 span: Some(span),
                 scope,
+                visible_after: None,
                 mutable: false,
                 constant: false,
             });
@@ -644,11 +648,12 @@ pub fn resolve(module: &Module) -> Resolved {
                     continue;
                 }
                 Work::Declare(id, scope) => {
+                    let declaration = &module.nodes()[id.0];
                     if let HirKind::DestructuringBinding {
                         mutable, constant, ..
-                    } = module.nodes()[id.0].kind
+                    } = declaration.kind
                     {
-                        let mut work = vec![module.nodes()[id.0].children[0]];
+                        let mut work = vec![declaration.children[0]];
                         while let Some(pattern) = work.pop() {
                             let node = &module.nodes()[pattern.0];
                             result.node_scopes[pattern.0] = Some(scope);
@@ -662,8 +667,10 @@ pub fn resolve(module: &Module) -> Resolved {
                                     pattern,
                                 );
                                 if let Some(def) = result.declaration_ids[pattern.0] {
-                                    result.definitions[def.0].mutable = mutable;
-                                    result.definitions[def.0].constant = constant;
+                                    let definition = &mut result.definitions[def.0];
+                                    definition.mutable = mutable;
+                                    definition.constant = constant;
+                                    definition.visible_after = Some(declaration.span);
                                 }
                             }
                             work.extend(node.children.iter().rev().copied());
@@ -671,8 +678,12 @@ pub fn resolve(module: &Module) -> Resolved {
                         continue;
                     }
                     if let HirKind::Binding {
-                        name, name_span, ..
-                    } = module.nodes()[id.0].kind
+                        name,
+                        name_span,
+                        mutable,
+                        constant,
+                        ..
+                    } = declaration.kind
                     {
                         declare(
                             &mut result,
@@ -683,14 +694,10 @@ pub fn resolve(module: &Module) -> Resolved {
                             id,
                         );
                         if let Some(def) = result.declaration_ids[id.0] {
-                            result.definitions[def.0].mutable = matches!(
-                                module.nodes()[id.0].kind,
-                                HirKind::Binding { mutable: true, .. }
-                            );
-                            result.definitions[def.0].constant = matches!(
-                                module.nodes()[id.0].kind,
-                                HirKind::Binding { constant: true, .. }
-                            );
+                            let definition = &mut result.definitions[def.0];
+                            definition.mutable = mutable;
+                            definition.constant = constant;
+                            definition.visible_after = Some(declaration.span);
                         }
                     }
                     continue;
@@ -829,6 +836,7 @@ pub fn resolve(module: &Module) -> Resolved {
                             kind: DefinitionKind::BuiltinArgs,
                             span: None,
                             scope: ScopeId(0),
+                            visible_after: None,
                             mutable: false,
                             constant: false,
                         });
@@ -925,6 +933,7 @@ fn declare(
         kind,
         span: Some(span),
         scope,
+        visible_after: None,
         mutable: false,
         constant: false,
     });

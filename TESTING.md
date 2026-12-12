@@ -90,6 +90,11 @@ cargo test --offline --locked -p nova-cli --test lsp
 [Microsoft의 LSP 3.17 명세](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/)
 
 이름 해석이 가능한 소스에서 자동 완성, 커서 위치의 정의 이동과 참조 조회, 기호 종류와 이름 표시를 지원한다.
+파싱 오류가 있어도 편집 중인 파일을 복구할 수 있으면 현재 버퍼의 기호로 부분 자동 완성을 제공한다.
+편집기가 다음 입력에 후보를 다시 요청할 수 있도록 `isIncomplete`를 설정한다. 지역 바인딩은 초기화를 포함한
+선언 전체가 끝난 위치부터 후보에 들어간다. CRLF와 이모지가 포함된 미저장 버퍼를 연이어 편집하며 이 동작을 검증한다.
+[Microsoft의 LSP 자동 완성 명세](https://github.com/microsoft/language-server-protocol/blob/gh-pages/_specifications/lsp/3.17/language/completion.md)
+
 일반 지역 변수는 이름을 바꿀 수 있다. 편집 요청에 현재 문서 버전을 넣으며, 새 이름이 다른 지역 변수를
 가리키게 하거나 기존 참조를 가리면 거부한다. 모듈 전체 이름 변경과 매개변수·캡처 변수 이름 변경은 후속 범위다.
 
