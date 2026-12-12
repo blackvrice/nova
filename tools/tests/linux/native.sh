@@ -50,6 +50,9 @@ for profile in debug release; do
     env -u NOVA_TEST_ENV_UNSET NOVA_TEST_ENV_PRESENT='한🙂' NOVA_TEST_ENV_EMPTY='' \
         NOVA_TEST_ENV_NONUNICODE="$(printf '\377')" \
         "$nova" test ../../examples/environment.nova --profile "$profile"
+    "$nova" run ../../examples/file_lifecycle.nova --profile "$profile" -- "한글 파일 $profile.txt" >file.actual
+    cmp ../../examples/file_lifecycle.stdout.txt file.actual
+    test -f "한글 파일 $profile.txt"
     for state in miss hit; do
         "$nova" run --manifest-path packages/app/nova.toml --locked --offline --profile "$profile" -v >actual 2>cache.log
         grep -Fx "object cache: $state" cache.log

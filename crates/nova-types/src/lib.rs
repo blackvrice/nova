@@ -11,6 +11,7 @@ pub use enumeration::{
     SumRegistry, VariantId, BOUNDARY_ERROR, DURATION, ENV_ERROR, INSTANT, PARSE_ERROR,
     RANDOM_ERROR, RANDOM_STATE, TIMESTAMP, UTF8_ERROR,
 };
+pub use enumeration::{FILE_MODE, IO_ERROR, IO_ERROR_KIND};
 mod float;
 mod integer;
 mod thread_safety;
@@ -36,6 +37,7 @@ pub enum Type {
     Bool,
     Char,
     String,
+    File,
     Function,
     Struct(StructId),
     Tuple(StructId),

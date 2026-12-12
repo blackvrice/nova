@@ -51,7 +51,9 @@ impl Effects {
             if !seen.insert(ty) {
                 continue;
             }
-            if let Some(id) = ty.aggregate() {
+            if ty == Type::File {
+                self.record(Effect::Io(caller), source);
+            } else if let Some(id) = ty.aggregate() {
                 if let Some(drop) = module.destructor(id) {
                     self.link(Effect::Io(drop.0), Effect::Io(caller), Some(source));
                 }
@@ -68,9 +70,6 @@ impl Effects {
     // Union the possibly owned slots at joins so a move on just one branch cannot
     // hide cleanup on another. Use the same transfer rules as MIR validation.
     fn collect_cleanup(&mut self, module: &Module, body: &Body) {
-        if module.destructors.is_empty() {
-            return;
-        }
         let caller = body.callee.0;
         let signature = &module.callees[caller];
         let tracked = body
@@ -168,7 +167,6 @@ impl Effects {
     }
 
     fn collect(&mut self, module: &Module, body: &Body, bodies: &[Option<&Body>]) {
-        self.collect_cleanup(module, body);
         let caller = body.callee.0;
         let signature = &module.callees[caller];
         let write = |place: Place| Effect::Write(caller, place.0);
@@ -190,7 +188,11 @@ impl Effects {
                     self.record(write(*dest), statement.source);
                 }
                 match value {
-                    Rvalue::ForeignCall(..) | Rvalue::EnvironmentGet(..) | Rvalue::Clock(..) => {
+                    Rvalue::ForeignCall(..)
+                    | Rvalue::EnvironmentGet(..)
+                    | Rvalue::Clock(..)
+                    | Rvalue::FileOpen(..)
+                    | Rvalue::FileClose(..) => {
                         self.record(Effect::Io(caller), statement.source);
                     }
                     Rvalue::RandomFillSecure(buffer, _) => {
@@ -285,7 +287,11 @@ pub(super) fn check(hir: &nova_hir::Module, module: &Module) -> Vec<PurityError>
         return vec![];
     }
     let mut effects = Effects::default();
+    let has_cleanup_effects = !module.destructors.is_empty() || module.has_file_handles();
     for body in &module.bodies {
+        if has_cleanup_effects {
+            effects.collect_cleanup(module, body);
+        }
         effects.collect(module, body, &bodies);
     }
     effects.propagate();

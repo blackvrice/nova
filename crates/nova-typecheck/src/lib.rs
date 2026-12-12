@@ -1634,12 +1634,17 @@ impl Checker<'_> {
                         self.set(head, Type::Function);
                         self.result.primitive_methods.insert(head, method);
                         let argument = self.static_argument_type(method);
-                        let expected = Some(self.result.types.intern(argument));
+                        let arguments = method.arguments(argument);
                         for (index, &child) in node.children[1..].iter().enumerate().rev() {
+                            let expected = arguments
+                                .get(index)
+                                .copied()
+                                .flatten()
+                                .map(|ty| self.result.types.intern(ty));
                             pending.push(Work::Enter(
                                 child,
                                 Context {
-                                    expected: if index == 0 { expected } else { None },
+                                    expected,
                                     expected_span: None,
                                     direct_callee: false,
                                     ..context

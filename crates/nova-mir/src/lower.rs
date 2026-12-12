@@ -1209,7 +1209,7 @@ impl Builder<'_> {
         let drop = match self.body.locals[place.0 .0].ty {
             Type::Array(_) => Rvalue::DropArray(place),
             Type::String => Rvalue::DropString(place),
-            Type::Shared(_) | Type::Weak(_) => Rvalue::DropHandle(place),
+            Type::Shared(_) | Type::Weak(_) | Type::File => Rvalue::DropHandle(place),
             Type::Enum(id) => match self.checked.sums.get(&id).map(|sum| sum.family) {
                 Some(nova_types::SumFamily::Option) => Rvalue::DropOption(place),
                 Some(nova_types::SumFamily::Result) => Rvalue::DropResult(place),
@@ -2512,6 +2512,16 @@ impl Builder<'_> {
                                     Some(state),
                                     Some(Type::Tuple(pair)),
                                 ) => Rvalue::RandomNext(state, pair),
+                                (
+                                    PrimitiveMethod::FileOpen,
+                                    Some(path),
+                                    Some(Type::Enum(result)),
+                                ) => Rvalue::FileOpen(path, self.value(node.children[2])?, result),
+                                (
+                                    PrimitiveMethod::FileClose,
+                                    Some(file),
+                                    Some(Type::Enum(result)),
+                                ) => Rvalue::FileClose(file, result),
                                 _ => return Err(LoweringError::InvalidAnalysis),
                             }
                         }
@@ -2531,6 +2541,8 @@ impl Builder<'_> {
                                 | PrimitiveMethod::RandomFillSecure
                                 | PrimitiveMethod::RandomSeeded
                                 | PrimitiveMethod::RandomNext
+                                | PrimitiveMethod::FileOpen
+                                | PrimitiveMethod::FileClose
                                 | PrimitiveMethod::ParseInteger(_) => {
                                     return Err(LoweringError::InvalidAnalysis);
                                 }

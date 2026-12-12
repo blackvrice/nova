@@ -15,6 +15,9 @@ pub const DURATION: EnumId = EnumId(usize::MAX - 5);
 pub const TIMESTAMP: EnumId = EnumId(usize::MAX - 6);
 pub const RANDOM_ERROR: EnumId = EnumId(usize::MAX - 7);
 pub const RANDOM_STATE: EnumId = EnumId(usize::MAX - 8);
+pub const FILE_MODE: EnumId = EnumId(usize::MAX - 9);
+pub const IO_ERROR_KIND: EnumId = EnumId(usize::MAX - 10);
+pub const IO_ERROR: EnumId = EnumId(usize::MAX - 11);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ClockOp {

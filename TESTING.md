@@ -273,6 +273,21 @@ nova test examples/random_seeded.nova
 nova test examples/random_seeded.nova --profile release
 ```
 
+## 파일 열기와 닫기
+
+`File::open(path, mode)`는 `Result<File, IoError>`를 반환한다. `FileMode::Read`는
+기존 파일을 열고, `Write`는 새 파일을 만들거나 기존 파일을 비운다. `Append`는
+새 파일을 만들거나 기존 내용을 보존한다.
+
+`File`은 이동하는 소유 타입이다. `File::close(take handle)`은 파일을 소비하고
+닫기 오류를 반환한다. 스코프가 끝날 때도 남아 있는 파일을 닫는다.
+`IoError`는 실패한 연산을 variant로, 오류 분류와 OS 코드를 페이로드로 담는다.
+운영체제 호출 전에 거부한 빈 경로나 NUL이 든 경로의 OS 코드는 0이다.
+파일을 여는 함수와 파일 정리로 I/O가 일어나는 함수는 `pure`에 사용할 수 없다. [Rust 파일 열기 옵션](https://doc.rust-lang.org/std/fs/struct.OpenOptions.html)·[Linux close](https://man7.org/linux/man-pages/man2/close.2.html)·[Windows CloseHandle](https://learn.microsoft.com/en-us/windows/win32/api/handleapi/nf-handleapi-closehandle)
+
+네이티브 회귀 검사는 임시 경로를 전달해 디버그·릴리스에서 한글 경로, 미존재 파일, 명시적 닫기와 스코프 정리를 검증한다.
+예제는 인수로 받은 경로에 파일을 만든다.
+
 ## Linux x64 네이티브 검증
 
 Linux x86_64 GNU 환경에서 Rust, 시스템 링커와 Clang 21.1.8로 빌드한다. `NOVA_CLANG`은 실행 파일 경로나 명령 이름이다.

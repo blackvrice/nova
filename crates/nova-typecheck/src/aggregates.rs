@@ -73,6 +73,9 @@ impl Checker<'_> {
             .failed_types
             .contains(self.module.symbol(name).expect("type symbol"))
         {
+            if self.module.symbol(name) == Some("File") {
+                return Type::File;
+            }
             if let Some(ty) = self.prelude_enum_named(name) {
                 return ty;
             }
@@ -371,6 +374,7 @@ impl Checker<'_> {
                         | Type::Weak(_)
                         | Type::RawPointer { .. }
                         | Type::String
+                        | Type::File
                 )
             {
                 self.report(

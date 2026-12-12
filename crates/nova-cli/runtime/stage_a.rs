@@ -1226,6 +1226,167 @@ pub unsafe extern "C" fn nova_random_fill_secure(
     fill_random_using(destination, (file, start, end), system_random)
 }
 
+pub struct NovaFile {
+    references: std::cell::Cell<usize>,
+    file: std::cell::RefCell<Option<std::fs::File>>,
+}
+
+fn packed_io_error(error: io::Error) -> u64 {
+    let kind = match error.kind() {
+        io::ErrorKind::InvalidInput => 1,
+        io::ErrorKind::NotFound => 2,
+        io::ErrorKind::PermissionDenied => 3,
+        io::ErrorKind::AlreadyExists => 4,
+        io::ErrorKind::Interrupted => 5,
+        _ => 6,
+    };
+    let native = error.raw_os_error().unwrap_or(0) as u32;
+    (u64::from(native) << 32) | kind
+}
+
+/// # Safety
+/// A non-null pointer must name a live file owner.
+#[no_mangle]
+pub unsafe extern "C" fn nova_file_retain(owner: *mut NovaFile) {
+    if let Some(owner) = unsafe { owner.as_ref() } {
+        let references = owner
+            .references
+            .get()
+            .checked_add(1)
+            .unwrap_or_else(|| std::process::abort());
+        owner.references.set(references);
+    }
+}
+
+unsafe fn release_file(owner: *mut NovaFile) {
+    if let Some(allocation) = unsafe { owner.as_ref() } {
+        let references = allocation.references.get();
+        if references == 1 {
+            unsafe {
+                std::ptr::drop_in_place(owner);
+                std::alloc::dealloc(owner.cast(), std::alloc::Layout::new::<NovaFile>());
+            }
+        } else {
+            allocation.references.set(references - 1);
+        }
+    }
+}
+
+/// # Safety
+/// The slot must hold a live reference to a file or null.
+#[no_mangle]
+pub unsafe extern "C" fn nova_file_element_retain(slot: *mut *mut NovaFile) {
+    unsafe { nova_file_retain(slot.read()) };
+}
+
+/// # Safety
+/// The slot must hold a file reference the caller relinquishes or null.
+#[no_mangle]
+pub unsafe extern "C" fn nova_file_element_release(slot: *mut *mut NovaFile) {
+    unsafe { release_file(slot.read()) };
+}
+
+/// # Safety
+/// The path must be a live UTF-8 buffer. The output must be writable and disjoint.
+#[no_mangle]
+pub unsafe extern "C" fn nova_file_open(
+    out: *mut *mut NovaFile,
+    path: *const u8,
+    length: u64,
+    mode: u32,
+    file: u32,
+    start: u32,
+    end: u32,
+) -> u64 {
+    let path = unsafe {
+        bytes(
+            NovaString {
+                ptr: path,
+                len: length,
+                owner: std::ptr::null_mut(),
+            },
+            file,
+            start,
+            end,
+        )
+    };
+    if path.is_empty() || path.contains(&0) {
+        return packed_io_error(io::ErrorKind::InvalidInput.into());
+    }
+    let path =
+        std::str::from_utf8(path).unwrap_or_else(|_| fatal("invalid UTF-8 path", file, start, end));
+    let mut options = std::fs::OpenOptions::new();
+    match mode {
+        0 => options.read(true),
+        1 => options.write(true).create(true).truncate(true),
+        2 => options.append(true).create(true),
+        _ => return packed_io_error(io::ErrorKind::InvalidInput.into()),
+    };
+    let value = match options.open(path) {
+        Ok(value) => value,
+        Err(error) => return packed_io_error(error),
+    };
+    let owner =
+        unsafe { std::alloc::alloc(std::alloc::Layout::new::<NovaFile>()) }.cast::<NovaFile>();
+    if owner.is_null() {
+        fatal("File allocation failed", file, start, end);
+    }
+    unsafe {
+        owner.write(NovaFile {
+            references: std::cell::Cell::new(1),
+            file: std::cell::RefCell::new(Some(value)),
+        });
+        out.write(owner);
+    }
+    0
+}
+
+#[cfg(target_os = "linux")]
+fn close_file(file: std::fs::File) -> io::Result<()> {
+    use std::os::fd::IntoRawFd;
+    extern "C" {
+        fn close(fd: i32) -> i32;
+    }
+    // Linux releases the fd even when close reports an I/O error.
+    if unsafe { close(file.into_raw_fd()) } == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+#[cfg(windows)]
+fn close_file(file: std::fs::File) -> io::Result<()> {
+    use std::os::windows::io::IntoRawHandle;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CloseHandle(handle: *mut std::ffi::c_void) -> i32;
+    }
+    if unsafe { CloseHandle(file.into_raw_handle()) } != 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn close_file(file: std::fs::File) -> io::Result<()> {
+    drop(file);
+    Err(io::ErrorKind::Unsupported.into())
+}
+
+/// # Safety
+/// The caller relinquishes a live reference to the file.
+#[no_mangle]
+pub unsafe extern "C" fn nova_file_close(owner: *mut NovaFile) -> u64 {
+    let file = unsafe { owner.as_ref() }.and_then(|owner| owner.file.borrow_mut().take());
+    let result = file
+        .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))
+        .and_then(close_file);
+    unsafe { release_file(owner) };
+    result.err().map_or(0, packed_io_error)
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn nova_print(ptr: *const u8, len: u64, file: u32, start: u32, end: u32) {
     let value = unsafe {
@@ -1602,6 +1763,39 @@ fn main() {
 mod tests {
     use super::*;
     use std::cell::RefCell;
+
+    #[test]
+    fn file_close_releases_the_os_resource_even_with_a_retained_snapshot() {
+        let name = format!(
+            "nova-file-close-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+        let path = std::env::temp_dir().join(name);
+        let path_text = path.to_str().unwrap();
+        let mut owner = std::ptr::null_mut();
+        unsafe {
+            let status = nova_file_open(
+                &mut owner,
+                path_text.as_ptr(),
+                path_text.len() as u64,
+                1,
+                0,
+                0,
+                0,
+            );
+            assert_eq!(status, 0);
+            nova_file_retain(owner);
+            assert_eq!(nova_file_close(owner), 0);
+            assert!((*owner).file.borrow().is_none());
+            assert_eq!((*owner).references.get(), 1);
+            release_file(owner);
+        }
+        std::fs::remove_file(path).unwrap();
+    }
 
     #[test]
     fn random_failure_preserves_the_destination_even_after_a_partial_fill() {

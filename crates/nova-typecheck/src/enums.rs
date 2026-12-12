@@ -6,6 +6,7 @@ use nova_types::{
     BOUNDARY_ERROR, DURATION, ENV_ERROR, INSTANT, PARSE_ERROR, RANDOM_ERROR, RANDOM_STATE,
     TIMESTAMP, UTF8_ERROR,
 };
+use nova_types::{FILE_MODE, IO_ERROR, IO_ERROR_KIND};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -27,6 +28,9 @@ impl Checker<'_> {
             "Timestamp" => TIMESTAMP,
             "RandomError" => RANDOM_ERROR,
             "RandomState" => RANDOM_STATE,
+            "FileMode" => FILE_MODE,
+            "IoErrorKind" => IO_ERROR_KIND,
+            "IoError" => IO_ERROR,
             _ => return None,
         };
         Some(self.prelude_enum(id))
@@ -54,6 +58,31 @@ impl Checker<'_> {
                 TIMESTAMP => ("Timestamp", &[("UnixMilliseconds", &[Type::Int64])]),
                 RANDOM_ERROR => ("RandomError", &[("OsFailure", &[Type::Int32])]),
                 RANDOM_STATE => ("RandomState", &[("State", &[Type::UInt64])]),
+                FILE_MODE => (
+                    "FileMode",
+                    &[("Read", &[]), ("Write", &[]), ("Append", &[])],
+                ),
+                IO_ERROR_KIND => (
+                    "IoErrorKind",
+                    &[
+                        ("InvalidInput", &[]),
+                        ("NotFound", &[]),
+                        ("PermissionDenied", &[]),
+                        ("AlreadyExists", &[]),
+                        ("Interrupted", &[]),
+                        ("Other", &[]),
+                    ],
+                ),
+                IO_ERROR => {
+                    let kind = self.prelude_enum(IO_ERROR_KIND);
+                    (
+                        "IoError",
+                        &[
+                            ("OpenFailed", &[kind, Type::Int32]),
+                            ("CloseFailed", &[kind, Type::Int32]),
+                        ],
+                    )
+                }
                 _ => unreachable!("unknown prelude enum"),
             };
             let mut shape = EnumShape {

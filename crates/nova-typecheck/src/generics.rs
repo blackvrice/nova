@@ -753,6 +753,10 @@ impl Checker<'_> {
         ready: bool,
     ) -> TypeId {
         let ty = match (kind, arguments) {
+            (BuiltinType::File, &[]) => Type::File,
+            (BuiltinType::FileMode, &[]) => self.prelude_enum(nova_types::FILE_MODE),
+            (BuiltinType::IoErrorKind, &[]) => self.prelude_enum(nova_types::IO_ERROR_KIND),
+            (BuiltinType::IoError, &[]) => self.prelude_enum(nova_types::IO_ERROR),
             (BuiltinType::BoundaryError, &[]) => self.prelude_enum(nova_types::BOUNDARY_ERROR),
             (BuiltinType::Utf8Error, &[]) => self.prelude_enum(nova_types::UTF8_ERROR),
             (BuiltinType::ParseError, &[]) => self.prelude_enum(nova_types::PARSE_ERROR),
@@ -847,6 +851,7 @@ impl Checker<'_> {
             Type::Bool => "bool",
             Type::Char => "char",
             Type::String => "string",
+            Type::File => return Some(SpecializationType::Builtin(BuiltinType::File, vec![])),
             Type::Int8 => "int8",
             Type::Int16 => "int16",
             Type::Int32 => "int32",
@@ -892,6 +897,18 @@ impl Checker<'_> {
                     BuiltinType::RandomState,
                     vec![],
                 ));
+            }
+            Type::Enum(nova_types::FILE_MODE) => {
+                return Some(SpecializationType::Builtin(BuiltinType::FileMode, vec![]));
+            }
+            Type::Enum(nova_types::IO_ERROR_KIND) => {
+                return Some(SpecializationType::Builtin(
+                    BuiltinType::IoErrorKind,
+                    vec![],
+                ));
+            }
+            Type::Enum(nova_types::IO_ERROR) => {
+                return Some(SpecializationType::Builtin(BuiltinType::IoError, vec![]));
             }
             Type::Struct(_) | Type::Enum(_) => {
                 let id = ty.aggregate()?.0;

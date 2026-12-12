@@ -19,6 +19,8 @@ pub enum PrimitiveMethod {
     RandomFillSecure,
     RandomSeeded,
     RandomNext,
+    FileOpen,
+    FileClose,
     Concat,
     Checked(Symbol),
     Wrapping(Symbol),
@@ -41,6 +43,8 @@ impl PrimitiveMethod {
                 | Self::RandomFillSecure
                 | Self::RandomSeeded
                 | Self::RandomNext
+                | Self::FileOpen
+                | Self::FileClose
         )
     }
 
@@ -48,6 +52,7 @@ impl PrimitiveMethod {
         match self {
             Self::ScalarAt => [Some(Type::UInt64), None],
             Self::SliceBytes => [Some(Type::UInt64); 2],
+            Self::FileOpen => [Some(Type::String), Some(Type::Enum(nova_types::FILE_MODE))],
             Self::Concat | Self::ParseInteger(_) | Self::EnvironmentGet => {
                 [Some(Type::String), None]
             }
@@ -57,6 +62,7 @@ impl PrimitiveMethod {
             | Self::Clock(ClockOp::Elapsed)
             | Self::RandomFillSecure
             | Self::RandomSeeded
+            | Self::FileClose
             | Self::RandomNext => [Some(receiver), None],
             _ => [None; 2],
         }
@@ -110,6 +116,8 @@ impl Checker<'_> {
             "fillSecure" if owner == "Random" => Some(PrimitiveMethod::RandomFillSecure),
             "seeded" if owner == "Random" => Some(PrimitiveMethod::RandomSeeded),
             "next" if owner == "Random" => Some(PrimitiveMethod::RandomNext),
+            "open" if owner == "File" => Some(PrimitiveMethod::FileOpen),
+            "close" if owner == "File" => Some(PrimitiveMethod::FileClose),
             "parse" => Some(PrimitiveMethod::ParseInteger(match owner {
                 "int8" => IntKind::I8,
                 "int16" => IntKind::I16,
@@ -134,6 +142,11 @@ impl Checker<'_> {
             PrimitiveMethod::RandomFillSecure => Type::Span(self.result.types.intern(Type::UInt8)),
             PrimitiveMethod::RandomSeeded => Type::UInt64,
             PrimitiveMethod::RandomNext => self.prelude_enum(nova_types::RANDOM_STATE),
+            PrimitiveMethod::FileOpen => {
+                self.prelude_enum(nova_types::FILE_MODE);
+                Type::String
+            }
+            PrimitiveMethod::FileClose => Type::File,
             _ => unreachable!("primitive instance method"),
         }
     }
@@ -224,6 +237,26 @@ impl Checker<'_> {
                 return;
             }
         }
+        let take_message = match method {
+            PrimitiveMethod::FromUtf8 => Some("string::fromUtf8 requires explicit take"),
+            PrimitiveMethod::FileClose => Some("File::close requires explicit take"),
+            _ => None,
+        };
+        if let Some(message) = take_message.filter(|_| {
+            !matches!(
+                self.module.nodes()[self.module.ungroup(node.children[1]).0].kind,
+                HirKind::Take { .. }
+            )
+        }) {
+            self.report(
+                2201,
+                self.module.nodes()[node.children[1].0].span,
+                message,
+                None,
+            );
+            self.set(id, Type::Error);
+            return;
+        }
         let result = match method {
             PrimitiveMethod::ByteLength => Type::UInt64,
             PrimitiveMethod::Bytes => {
@@ -263,21 +296,6 @@ impl Checker<'_> {
             ),
             PrimitiveMethod::Concat | PrimitiveMethod::ToString => Type::String,
             PrimitiveMethod::SliceBytes | PrimitiveMethod::FromUtf8 => {
-                if method == PrimitiveMethod::FromUtf8
-                    && !matches!(
-                        self.module.nodes()[self.module.ungroup(node.children[1]).0].kind,
-                        HirKind::Take { .. }
-                    )
-                {
-                    self.report(
-                        2201,
-                        self.module.nodes()[node.children[1].0].span,
-                        "string::fromUtf8 requires explicit take",
-                        None,
-                    );
-                    self.set(id, Type::Error);
-                    return;
-                }
                 let error = self.prelude_enum(if method == PrimitiveMethod::SliceBytes {
                     nova_types::BOUNDARY_ERROR
                 } else {
@@ -306,6 +324,22 @@ impl Checker<'_> {
                     SumKey {
                         family: SumFamily::Result,
                         arguments: vec![Type::Unit, error],
+                    },
+                    true,
+                )
+            }
+            PrimitiveMethod::FileOpen | PrimitiveMethod::FileClose => {
+                let success = if method == PrimitiveMethod::FileOpen {
+                    Type::File
+                } else {
+                    Type::Unit
+                };
+                let error = self.prelude_enum(nova_types::IO_ERROR);
+                self.intern_sum(
+                    id,
+                    SumKey {
+                        family: SumFamily::Result,
+                        arguments: vec![success, error],
                     },
                     true,
                 )

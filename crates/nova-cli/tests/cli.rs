@@ -1009,6 +1009,44 @@ fn seeded_random_preserves_nominal_state_and_is_pure() {
 }
 
 #[test]
+fn file_handles_transfer_ownership_and_report_io_effects() {
+    let root = directory();
+    let file = root.join("file.nova");
+    let path = file.to_str().unwrap();
+    std::fs::write(&file, include_str!("../../../examples/file_lifecycle.nova")).unwrap();
+    let output = run(&["emit-ir", path, "--executable"]);
+    assert!(output.status.success(), "{output:?}");
+    let ir = String::from_utf8(output.stdout).unwrap();
+    assert!(ir.contains("call i64 @nova_file_open") && ir.contains("call i64 @nova_file_close"));
+    assert!(ir.contains("call void @nova_file_element_release"));
+
+    for (source, code) in [
+        ("func f(){let r=File::open(\"name\")}", "N2201"),
+        ("func f(){let r=File::open(\"name\", 99)}", "N2101"),
+        ("func f(take file:File){let r=File::close(file)}", "N2201"),
+        ("func f(file:File){let r=File::close(take file)}", "N4201"),
+        (
+            "func f(take file:File){let a=File::close(take file);let b=File::close(take file)}",
+            "N4101",
+        ),
+        ("pure func f(take file: File) {}", "N3301"),
+        (
+            "pure func f(){let r=File::open(\"name\", FileMode::Read)}",
+            "N3301",
+        ),
+    ] {
+        std::fs::write(&file, source).unwrap();
+        let output = run(&["check", path, "--diagnostic-format", "json"]);
+        assert_eq!(output.status.code(), Some(1), "{source}: {output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(code),
+            "{source}: {output:?}"
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn test_preflights_all_fixtures_and_never_executes_bins_as_tests() {
     let root = directory();
     let invoke = |args: &[&str]| {

@@ -20,6 +20,10 @@ pub enum BuiltinType {
     Timestamp,
     RandomError,
     RandomState,
+    File,
+    FileMode,
+    IoErrorKind,
+    IoError,
 }
 
 /// Canonical type arguments refer to declaration HIR IDs, not names in the caller's scope.

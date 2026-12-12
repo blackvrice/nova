@@ -222,6 +222,8 @@ pub enum Rvalue {
     RandomFillSecure(Operand, nova_types::EnumId),
     RandomSeeded(Operand),
     RandomNext(Operand, nova_types::StructId),
+    FileOpen(Operand, Operand, nova_types::EnumId),
+    FileClose(Operand, nova_types::EnumId),
     Project(Operand, FieldId),
     /// Whole-root reconstruction through a checked mutable field path.
     Update(Operand, Vec<FieldId>, Operand),
@@ -468,6 +470,22 @@ impl Module {
 
     pub fn has_shared_handles(&self) -> bool {
         !self.shared_payloads.is_empty()
+    }
+
+    pub fn has_file_handles(&self) -> bool {
+        self.array_elements
+            .values()
+            .chain(self.shared_payloads.values())
+            .any(|&ty| ty == Type::File)
+            || self
+                .structs
+                .values()
+                .any(|shape| shape.fields.iter().any(|field| field.ty == Type::File))
+            || self
+                .bodies
+                .iter()
+                .flat_map(|body| &body.locals)
+                .any(|local| local.ty == Type::File)
     }
 
     pub fn array_types(&self) -> impl Iterator<Item = Type> + '_ {

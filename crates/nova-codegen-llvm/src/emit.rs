@@ -176,6 +176,15 @@ pub fn emit_ir(
             "declare void @nova_weak_element_release(ptr)\n",
         ));
     }
+    if mir.has_file_handles() {
+        emitter.output.push_str(concat!(
+            "declare void @nova_file_retain(ptr)\n",
+            "declare void @nova_file_element_retain(ptr)\n",
+            "declare void @nova_file_element_release(ptr)\n",
+            "declare i64 @nova_file_open(ptr, ptr, i64, i32, i32, i32, i32)\n",
+            "declare i64 @nova_file_close(ptr)\n",
+        ));
+    }
     if mir.array_source().is_some()
         || mir.bodies.iter().any(|body| {
             body.locals
@@ -392,7 +401,7 @@ fn ty(ty: Type) -> String {
         Type::Float32 => "float".into(),
         Type::Float64 => "double".into(),
         Type::Bool => "i1".into(),
-        Type::Shared(_) | Type::Weak(_) | Type::RawPointer { .. } => "ptr".into(),
+        Type::Shared(_) | Type::Weak(_) | Type::File | Type::RawPointer { .. } => "ptr".into(),
         Type::String => "%String".into(),
         Type::Array(_) => "%Array".into(),
         Type::ReadOnlySpan(_) | Type::Span(_) => "%Span".into(),
@@ -513,6 +522,7 @@ impl Emitter<'_> {
             Type::Shared(_) => format!("@nova_shared_element_{operation}"),
             Type::Weak(_) => format!("@nova_weak_element_{operation}"),
             Type::String => format!("@nova_string_element_{operation}"),
+            Type::File => format!("@nova_file_element_{operation}"),
             Type::Enum(id) => format!("@nova_{operation}_enum_{}", id.0),
             Type::Struct(id) | Type::Tuple(id) => format!("@nova_{operation}_product_{}", id.0),
             _ => unreachable!("verified array owner"),
@@ -839,6 +849,7 @@ impl Emitter<'_> {
             Type::Array(_) => self.retain_array(value),
             Type::Shared(_) => self.line(format!("call ptr @nova_shared_clone(ptr {value})")),
             Type::Weak(_) => self.line(format!("call ptr @nova_weak_clone(ptr {value})")),
+            Type::File => self.line(format!("call void @nova_file_retain(ptr {value})")),
             Type::String => {
                 let owner = self.instruction(format!("extractvalue %String {value}, 2"));
                 self.line(format!("call void @nova_string_retain(ptr {owner})"));
@@ -1371,6 +1382,12 @@ impl Emitter<'_> {
         fields: Vec<(Type, String)>,
     ) -> String {
         let t = ty(Type::Enum(variant.enumeration));
+        if fields.is_empty() {
+            return self.instruction(format!(
+                "insertvalue {t} zeroinitializer, i32 {}, 0",
+                variant.index
+            ));
+        }
         let scratch = format!("%enum.tmp.{}", variant.enumeration.0);
         // Initialize opaque storage before any whole-value Copy. Only active
         // payload fields are ever interpreted with their semantic LLVM types.
@@ -1423,6 +1440,37 @@ impl Emitter<'_> {
             self.instruction(format!(
                 "select i1 {ok}, {llvm} {success}, {llvm} {failure}"
             )),
+        )
+    }
+
+    fn file_result(
+        &mut self,
+        result: nova_types::EnumId,
+        status: &str,
+        success: (Type, String),
+        operation: usize,
+    ) -> (Type, String) {
+        let ok = self.instruction(format!("icmp eq i64 {status}, 0"));
+        let kind = self.instruction(format!("trunc i64 {status} to i32"));
+        let kind = self.instruction(format!("sub i32 {kind}, 1"));
+        let kind = self.instruction(format!("select i1 {ok}, i32 0, i32 {kind}"));
+        let kind_type = Type::Enum(nova_types::IO_ERROR_KIND);
+        let kind = self.instruction(format!(
+            "insertvalue {} zeroinitializer, i32 {kind}, 0",
+            ty(kind_type)
+        ));
+        let raw = self.instruction(format!("lshr i64 {status}, 32"));
+        let raw = self.instruction(format!("trunc i64 {raw} to i32"));
+        let variant = VariantId {
+            enumeration: nova_types::IO_ERROR,
+            index: operation,
+        };
+        let error = self.enum_value(variant, vec![(kind_type, kind), (Type::Int32, raw)]);
+        self.sum_value(
+            result,
+            &ok,
+            success,
+            Some((Type::Enum(variant.enumeration), error)),
         )
     }
     fn empty_error_variant(
@@ -1735,6 +1783,12 @@ impl Emitter<'_> {
                     StatementKind::Assign(_, Rvalue::IntegerParse(..))
                 ) {
                     self.line(format!("%integer.parse.{bb}.{s} = alloca i64"));
+                }
+                if matches!(
+                    statement.kind,
+                    StatementKind::Assign(_, Rvalue::FileOpen(..))
+                ) {
+                    self.line(format!("%file.open.{bb}.{s} = alloca ptr"));
                 }
             }
         }
@@ -2377,6 +2431,34 @@ impl Emitter<'_> {
                         ));
                         Some((result, tuple))
                     }
+                    Rvalue::FileOpen(path, mode, result) => {
+                        let (_, path) = self.operand(body, path);
+                        let (mode_type, mode) = self.operand(body, mode);
+                        let mode =
+                            self.instruction(format!("extractvalue {} {mode}, 0", ty(mode_type)));
+                        let ptr = self.instruction(format!("extractvalue %String {path}, 0"));
+                        let len = self.instruction(format!("extractvalue %String {path}, 1"));
+                        let out = format!("%file.open.{bb}.{s}");
+                        self.line(format!("store ptr null, ptr {out}"));
+                        let status = self.instruction(format!(
+                            "call i64 @nova_file_open(ptr {out}, ptr {ptr}, i64 {len}, i32 {mode}, {})",
+                            Self::location(statement.source)
+                        ));
+                        let owner = self.instruction(format!("load ptr, ptr {out}"));
+                        Some(self.file_result(*result, &status, (Type::File, owner), 0))
+                    }
+                    Rvalue::FileClose(file, result) => {
+                        let (_, owner) = self.operand(body, file);
+                        self.clear_owner(Type::File, file);
+                        let status =
+                            self.instruction(format!("call i64 @nova_file_close(ptr {owner})"));
+                        Some(self.file_result(
+                            *result,
+                            &status,
+                            (Type::Unit, "zeroinitializer".into()),
+                            1,
+                        ))
+                    }
                     Rvalue::PointerIsNull(op) => {
                         let (_, value) = self.operand(body, op);
                         Some((
@@ -2715,6 +2797,7 @@ impl Emitter<'_> {
                             | Rvalue::StringSliceBytes(..)
                             | Rvalue::StringFromUtf8(..)
                             | Rvalue::EnvironmentGet(..)
+                            | Rvalue::FileOpen(..)
                     );
                     if self.mir.needs_drop(type_) {
                         if !creates_owner {

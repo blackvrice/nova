@@ -37,7 +37,7 @@ pub fn needs_drop(ty: Type, types: &StructRegistry) -> bool {
     let Some(root) = ty.aggregate() else {
         return matches!(
             ty,
-            Type::Array(_) | Type::String | Type::Shared(_) | Type::Weak(_)
+            Type::Array(_) | Type::String | Type::File | Type::Shared(_) | Type::Weak(_)
         );
     };
     let mut pending = vec![root];
@@ -53,7 +53,7 @@ pub fn needs_drop(ty: Type, types: &StructRegistry) -> bool {
             for field in &shape.fields {
                 if matches!(
                     field.ty,
-                    Type::Array(_) | Type::String | Type::Shared(_) | Type::Weak(_)
+                    Type::Array(_) | Type::String | Type::File | Type::Shared(_) | Type::Weak(_)
                 ) {
                     return true;
                 }
@@ -98,14 +98,14 @@ fn contains_owner(
     destructors: bool,
 ) -> bool {
     if ty.aggregate().is_none() && !matches!(ty, Type::Array(_)) {
-        return handles && ty.shared_payload().is_some();
+        return handles && (ty.shared_payload().is_some() || ty == Type::File);
     }
     let mut pending = vec![ty];
     let mut aggregates = std::collections::BTreeSet::new();
     let mut arrays = std::collections::BTreeSet::new();
     while let Some(ty) = pending.pop() {
         match ty {
-            Type::Shared(_) | Type::Weak(_) if handles => return true,
+            Type::Shared(_) | Type::Weak(_) | Type::File if handles => return true,
             Type::Array(id) if arrays.insert(id) => pending.extend(array_element(id)),
             ty => {
                 if let Some(shape) = ty
@@ -228,7 +228,7 @@ pub fn layout(fields: &[StructField], types: &StructRegistry) -> Result<StructLa
             // Both private x64 layouts contain three 8-byte fields.
             Type::Array(_) | Type::String => (24, 8, 0, 0),
             // Both supported targets use one opaque 64-bit handle.
-            Type::Shared(_) | Type::Weak(_) | Type::RawPointer { .. } => (8, 8, 0, 0),
+            Type::Shared(_) | Type::Weak(_) | Type::File | Type::RawPointer { .. } => (8, 8, 0, 0),
             t if t.integer().is_some() => {
                 let n = t.integer().ok_or(index)?.bits() as usize / 8;
                 (n, n, 0, 0)

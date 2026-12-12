@@ -471,7 +471,10 @@ fn value_type(mut ty: Type, module: &Module) -> bool {
     }
     ty.numeric()
         || matches!(ty, Type::RawPointer { pointee, .. } if module.pointer_pointees.contains(&pointee))
-        || matches!(ty, Type::Unit | Type::Bool | Type::Char | Type::String)
+        || matches!(
+            ty,
+            Type::Unit | Type::Bool | Type::Char | Type::String | Type::File
+        )
         || ty.aggregate().is_some_and(|id| {
             module.aggregate_type(id) == ty
                 && module.structs.get(&id).is_some_and(|s| s.layout.is_some())
@@ -1060,6 +1063,31 @@ impl Validator<'_> {
                 }
                 Some(Type::Tuple(*pair))
             }
+            Rvalue::FileOpen(path, mode, result) => {
+                if self.operand_type(body, path) != Some(Type::String)
+                    || self.operand_type(body, mode) != Some(Type::Enum(nova_types::FILE_MODE))
+                    || !self.module.sums.get(result).is_some_and(|key| {
+                        key.family == nova_types::SumFamily::Result
+                            && key.arguments == [Type::File, Type::Enum(nova_types::IO_ERROR)]
+                    })
+                {
+                    self.report(Violation::InvalidType);
+                    return None;
+                }
+                Some(Type::Enum(*result))
+            }
+            Rvalue::FileClose(file, result) => {
+                if self.operand_type(body, file) != Some(Type::File)
+                    || !self.module.sums.get(result).is_some_and(|key| {
+                        key.family == nova_types::SumFamily::Result
+                            && key.arguments == [Type::Unit, Type::Enum(nova_types::IO_ERROR)]
+                    })
+                {
+                    self.report(Violation::InvalidType);
+                    return None;
+                }
+                Some(Type::Enum(*result))
+            }
             Rvalue::PointerIsNull(op) => {
                 if !matches!(self.operand_type(body, op), Some(Type::RawPointer { .. })) {
                     self.report(Violation::InvalidType);
@@ -1333,7 +1361,7 @@ impl Validator<'_> {
             }
             Rvalue::DropHandle(place) => {
                 let ty = self.place_type(body, *place);
-                if !matches!(ty, Some(Type::Shared(_) | Type::Weak(_))) {
+                if !matches!(ty, Some(Type::Shared(_) | Type::Weak(_) | Type::File)) {
                     self.report(Violation::InvalidType);
                 }
                 ty
@@ -2573,6 +2601,7 @@ impl Validator<'_> {
                     | Rvalue::RandomFillSecure(op, _)
                     | Rvalue::RandomSeeded(op)
                     | Rvalue::RandomNext(op, _)
+                    | Rvalue::FileClose(op, _)
                     | Rvalue::ArrayLength(op)
                     | Rvalue::ArrayCapacity(op)
                     | Rvalue::Project(op, _)
@@ -2587,6 +2616,7 @@ impl Validator<'_> {
                     | Rvalue::IntegerWrapping(_, left, right)
                     | Rvalue::StringScalarAt(left, right, _)
                     | Rvalue::Binary(_, left, right)
+                    | Rvalue::FileOpen(left, right, _)
                     | Rvalue::CheckedIndex(left, right) => {
                         read(self, &state, left, before);
                         read(self, &state, right, before);
@@ -2828,6 +2858,7 @@ pub(super) fn stored_owners<'a>(
         | Rvalue::ArrayUpdate(_, _, value)
         | Rvalue::ArrayUpdatePath(_, _, value)
         | Rvalue::StringFromUtf8(value, _)
+        | Rvalue::FileClose(value, _)
         | Rvalue::UpdatePlace(_, _, value) => std::slice::from_ref(value),
         _ => &[],
     };

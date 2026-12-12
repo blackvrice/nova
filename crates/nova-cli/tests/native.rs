@@ -1912,6 +1912,28 @@ fn seeded_random_matches_golden_sequences_in_both_profiles() {
     );
 }
 
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn file_handles_open_unicode_paths_and_close_in_both_profiles() {
+    for profile in ["debug", "release"] {
+        let output = program_profile_with(
+            include_str!("../../../examples/file_lifecycle.nova"),
+            profile,
+            |command| {
+                command.args(["--", "한글 파일.txt"]);
+            },
+        );
+        assert!(
+            output.status.success() && output.stderr.is_empty(),
+            "{output:?}"
+        );
+        assert_eq!(
+            output.stdout,
+            include_bytes!("../../../examples/file_lifecycle.stdout.txt")
+        );
+    }
+}
+
 fn check_stage_d_profiles(source: &str, expected: &[u8]) {
     for profile in ["debug", "release"] {
         let result = program_profile(source, profile);

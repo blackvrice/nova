@@ -1,0 +1,32 @@
+func openAndClose(path: string, mode: FileMode) -> Result<(), IoError> {
+    let handle = try File::open(path, mode)
+    return File::close(take handle)
+}
+
+func openAndDrop(path: string) -> Result<(), IoError> {
+    let handle = try File::open(path, FileMode::Read)
+    return Result::Success(())
+}
+
+func report(result: Result<(), IoError>) {
+    match result {
+        Result::Success(_) => { print("ok") }
+        Result::Error(IoError::OpenFailed(IoErrorKind::NotFound, _)) => { print("missing") }
+        Result::Error(IoError::OpenFailed(IoErrorKind::InvalidInput, _)) => { print("invalid") }
+        Result::Error(_) => { print("unexpected") }
+    }
+}
+
+func main() {
+    let paths = args()
+    if paths.length() == 0 {
+        print("provide a test path")
+        return
+    }
+    let path = paths[0]
+    report(openAndClose(path.concat(".missing"), FileMode::Read))
+    report(openAndClose(path, FileMode::Write))
+    report(openAndDrop(path))
+    report(openAndClose(path, FileMode::Append))
+    report(openAndClose("a\0b", FileMode::Read))
+}
