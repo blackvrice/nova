@@ -935,6 +935,47 @@ pub unsafe extern "C" fn nova_string_scalar_at(
     text.chars().nth(index as usize).map_or(u32::MAX, u32::from)
 }
 
+/// Zero means success. One and two map to the BoundaryError variants.
+///
+/// # Safety
+/// The input must be a live UTF-8 buffer. The output must be writable and disjoint.
+#[no_mangle]
+pub unsafe extern "C" fn nova_string_slice_bytes(
+    out: *mut NovaString,
+    ptr: *const u8,
+    len: u64,
+    first: u64,
+    last: u64,
+    file: u32,
+    start: u32,
+    end: u32,
+) -> u32 {
+    if first > last || last > len {
+        return 1;
+    }
+    let data = unsafe {
+        bytes(
+            NovaString {
+                ptr,
+                len,
+                owner: std::ptr::null_mut(),
+            },
+            file,
+            start,
+            end,
+        )
+    };
+    let (first, last) = (first as usize, last as usize);
+    let boundary = |at| data.get(at).map_or(true, |byte: &u8| byte & 0xc0 != 0x80);
+    if !boundary(first) || !boundary(last) {
+        return 2;
+    }
+    let mut value = allocate(last - first, file, start, end);
+    value.extend_from_slice(&data[first..last]);
+    unsafe { out.write(own_string(value, file, start, end)) };
+    0
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn nova_print(ptr: *const u8, len: u64, file: u32, start: u32, end: u32) {
     let value = unsafe {

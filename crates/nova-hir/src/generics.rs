@@ -11,6 +11,7 @@ pub enum BuiltinType {
     Span,
     Option,
     Result,
+    BoundaryError,
 }
 
 /// Canonical type arguments refer to declaration HIR IDs, not names in the caller's scope.

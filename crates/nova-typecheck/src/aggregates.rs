@@ -73,6 +73,9 @@ impl Checker<'_> {
             .failed_types
             .contains(self.module.symbol(name).expect("type symbol"))
         {
+            if self.module.symbol(name) == Some("BoundaryError") {
+                return self.boundary_error();
+            }
             self.report(
                 2001,
                 self.module.nodes()[id.0].span,

@@ -11,6 +11,7 @@ pub enum PrimitiveMethod {
     Bytes,
     IsEmpty,
     ScalarAt,
+    SliceBytes,
     Concat,
     Checked(Symbol),
     Wrapping(Symbol),
@@ -23,12 +24,13 @@ pub enum PrimitiveMethod {
 }
 
 impl PrimitiveMethod {
-    pub(super) fn argument(self, receiver: Type) -> Option<Type> {
+    pub(super) fn arguments(self, receiver: Type) -> [Option<Type>; 2] {
         match self {
-            Self::ScalarAt => Some(Type::UInt64),
-            Self::Concat => Some(Type::String),
-            Self::Checked(_) | Self::Wrapping(_) => Some(receiver),
-            _ => None,
+            Self::ScalarAt => [Some(Type::UInt64), None],
+            Self::SliceBytes => [Some(Type::UInt64); 2],
+            Self::Concat => [Some(Type::String), None],
+            Self::Checked(_) | Self::Wrapping(_) => [Some(receiver), None],
+            _ => [None; 2],
         }
     }
 
@@ -38,6 +40,7 @@ impl PrimitiveMethod {
             "bytes" if ty == Type::String => Self::Bytes,
             "isEmpty" if ty == Type::String => Self::IsEmpty,
             "scalarAt" if ty == Type::String => Self::ScalarAt,
+            "sliceBytes" if ty == Type::String => Self::SliceBytes,
             "concat" if ty == Type::String => Self::Concat,
             "toString" if ty.numeric() || matches!(ty, Type::Char | Type::Bool) => Self::ToString,
             "checkedAdd" if ty.integer().is_some() => Self::Checked(Symbol::Plus),
@@ -111,7 +114,7 @@ impl Checker<'_> {
         let method = self.result.primitive_methods[&head];
         let receiver = self.module.nodes()[head.0].children[0];
         let ty = self.ty(self.result.type_table[receiver.0]);
-        if node.children.len() != 1 + usize::from(method.argument(ty).is_some()) {
+        if node.children.len() != 1 + method.arguments(ty).into_iter().flatten().count() {
             self.report(
                 2201,
                 node.span,
@@ -121,7 +124,7 @@ impl Checker<'_> {
             self.set(id, Type::Error);
             return;
         }
-        if let Some(&arg) = node.children.get(1) {
+        for &arg in &node.children[1..] {
             let argument = &self.module.nodes()[arg.0];
             if matches!(argument.kind, HirKind::NamedArgument { .. }) {
                 self.report(
@@ -176,6 +179,17 @@ impl Checker<'_> {
                 true,
             ),
             PrimitiveMethod::Concat | PrimitiveMethod::ToString => Type::String,
+            PrimitiveMethod::SliceBytes => {
+                let error = self.boundary_error();
+                self.intern_sum(
+                    id,
+                    SumKey {
+                        family: SumFamily::Result,
+                        arguments: vec![Type::String, error],
+                    },
+                    true,
+                )
+            }
             PrimitiveMethod::Wrapping(_) | PrimitiveMethod::Abs => ty,
         };
         self.set(id, result);

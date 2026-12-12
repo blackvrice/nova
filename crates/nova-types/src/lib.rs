@@ -8,7 +8,7 @@ pub use aggregate::{
 mod enumeration;
 pub use enumeration::{
     enum_layout, EnumId, EnumRegistry, EnumShape, EnumVariant, SumFamily, SumKey, SumRegistry,
-    VariantId,
+    VariantId, BOUNDARY_ERROR,
 };
 mod float;
 mod integer;

@@ -42,7 +42,7 @@ for profile in debug release; do
     "$nova" build ../../examples/hello.nova -o "안녕 $profile" --profile "$profile"
     test -x "안녕 $profile"
     test "$(./"안녕 $profile")" = 'Hello, Nova'
-    "$nova" test math.nova ../../examples/utf8.nova ../../examples/primitives.nova ../../examples/sums.nova ../../examples/string_bytes.nova ../../tools/tests/fixtures/stage-d/*.nova --profile "$profile" --jobs 2
+    "$nova" test math.nova ../../examples/utf8.nova ../../examples/primitives.nova ../../examples/sums.nova ../../examples/string_bytes.nova ../../examples/string_slice.nova ../../tools/tests/fixtures/stage-d/*.nova --profile "$profile" --jobs 2
     for state in miss hit; do
         "$nova" run --manifest-path packages/app/nova.toml --locked --offline --profile "$profile" -v >actual 2>cache.log
         grep -Fx "object cache: $state" cache.log

@@ -1,0 +1,9 @@
+한🙂 [7, 237]
+empty
+empty
+range
+range
+boundary
+boundary
+boundary
+nul [1, 0]

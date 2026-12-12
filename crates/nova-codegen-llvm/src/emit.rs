@@ -77,6 +77,22 @@ pub fn emit_ir(
             .output
             .push_str("declare i32 @nova_string_scalar_at(ptr, i64, i64, i32, i32, i32)\n");
     }
+    if mir
+        .bodies
+        .iter()
+        .flat_map(|b| &b.blocks)
+        .flat_map(|b| &b.statements)
+        .any(|s| {
+            matches!(
+                s.kind,
+                StatementKind::Assign(_, Rvalue::StringSliceBytes(..))
+            )
+        })
+    {
+        emitter.output.push_str(
+            "declare i32 @nova_string_slice_bytes(ptr, ptr, i64, i64, i64, i32, i32, i32)\n",
+        );
+    }
     if mir.structs.values().any(|shape| shape.class) {
         emitter.output.push_str(concat!(
             "declare ptr @nova_class_new(i64, i64, ptr, i32, i32, i32)\n",
@@ -1583,6 +1599,12 @@ impl Emitter<'_> {
                         self.line(format!("%part.{bb}.{s}.{part} = getelementptr [{} x %String], ptr %parts.{bb}.{s}, i32 0, i32 {part}",parts.len()));
                     }
                 }
+                if matches!(
+                    statement.kind,
+                    StatementKind::Assign(_, Rvalue::StringSliceBytes(..))
+                ) {
+                    self.line(format!("%slice.{bb}.{s} = alloca %String"));
+                }
             }
         }
         let transferred = self
@@ -2045,6 +2067,42 @@ impl Emitter<'_> {
                             result,
                             self.instruction(format!(
                                 "select i1 {found}, {llvm} {some}, {llvm} {none}"
+                            )),
+                        ))
+                    }
+                    Rvalue::StringSliceBytes(op, first, last, result) => {
+                        let (_, string) = self.operand(body, op);
+                        let (_, first) = self.operand(body, first);
+                        let (_, last) = self.operand(body, last);
+                        let ptr = self.instruction(format!("extractvalue %String {string}, 0"));
+                        let len = self.instruction(format!("extractvalue %String {string}, 1"));
+                        let out = format!("%slice.{bb}.{s}");
+                        self.line(format!("store %String zeroinitializer, ptr {out}"));
+                        let status = self.instruction(format!(
+                            "call i32 @nova_string_slice_bytes(ptr {out}, ptr {ptr}, i64 {len}, i64 {first}, i64 {last}, {})",
+                            Self::location(statement.source)
+                        ));
+                        let ok = self.instruction(format!("icmp eq i32 {status}, 0"));
+                        let boundary = self.instruction(format!("icmp eq i32 {status}, 2"));
+                        let error_tag = self.instruction(format!("zext i1 {boundary} to i32"));
+                        let error_type = Type::Enum(nova_types::BOUNDARY_ERROR);
+                        let error = self.instruction(format!(
+                            "insertvalue {} zeroinitializer, i32 {error_tag}, 0",
+                            ty(error_type)
+                        ));
+                        let string = self.instruction(format!("load %String, ptr {out}"));
+                        let variant = |index| nova_types::VariantId {
+                            enumeration: *result,
+                            index,
+                        };
+                        let success = self.enum_value(variant(0), vec![(Type::String, string)]);
+                        let failure = self.enum_value(variant(1), vec![(error_type, error)]);
+                        let result = Type::Enum(*result);
+                        let llvm = ty(result);
+                        Some((
+                            result,
+                            self.instruction(format!(
+                                "select i1 {ok}, {llvm} {success}, {llvm} {failure}"
                             )),
                         ))
                     }

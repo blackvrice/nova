@@ -945,6 +945,21 @@ impl Validator<'_> {
                 }
                 Some(Type::Enum(*option))
             }
+            Rvalue::StringSliceBytes(op, start, end, result) => {
+                if self.operand_type(body, op) != Some(Type::String)
+                    || self.operand_type(body, start) != Some(Type::UInt64)
+                    || self.operand_type(body, end) != Some(Type::UInt64)
+                    || !self.module.sums.get(result).is_some_and(|key| {
+                        key.family == nova_types::SumFamily::Result
+                            && key.arguments
+                                == [Type::String, Type::Enum(nova_types::BOUNDARY_ERROR)]
+                    })
+                {
+                    self.report(Violation::InvalidType);
+                    return None;
+                }
+                Some(Type::Enum(*result))
+            }
             Rvalue::PointerIsNull(op) => {
                 if !matches!(self.operand_type(body, op), Some(Type::RawPointer { .. })) {
                     self.report(Violation::InvalidType);
@@ -2476,6 +2491,11 @@ impl Validator<'_> {
                         read(self, &state, &Operand::Place(*array), before);
                         read(self, &state, index, before);
                         read(self, &state, value, before);
+                    }
+                    Rvalue::StringSliceBytes(string, start, end, _) => {
+                        read(self, &state, string, before);
+                        read(self, &state, start, before);
+                        read(self, &state, end, before);
                     }
                     Rvalue::ArrayUpdatePath(array, indices, value) => {
                         read(self, &state, &Operand::Place(*array), before);

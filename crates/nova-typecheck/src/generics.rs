@@ -753,6 +753,7 @@ impl Checker<'_> {
         ready: bool,
     ) -> TypeId {
         let ty = match (kind, arguments) {
+            (BuiltinType::BoundaryError, &[]) => self.boundary_error(),
             (BuiltinType::Array, &[element]) => Type::Array(element),
             (BuiltinType::Pointer { mutable }, &[pointee]) => {
                 let element = self.ty(pointee);
@@ -848,6 +849,12 @@ impl Checker<'_> {
             Type::UInt64 => "uint64",
             Type::Float32 => "float32",
             Type::Float64 => "float64",
+            Type::Enum(nova_types::BOUNDARY_ERROR) => {
+                return Some(SpecializationType::Builtin(
+                    BuiltinType::BoundaryError,
+                    vec![],
+                ));
+            }
             Type::Struct(_) | Type::Enum(_) => {
                 let id = ty.aggregate()?.0;
                 if let Some(sum) = self.result.sums.get(&EnumId(id)) {

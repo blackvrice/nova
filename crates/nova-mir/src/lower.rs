@@ -2514,6 +2514,19 @@ impl Builder<'_> {
                                         option,
                                     )
                                 }
+                                PrimitiveMethod::SliceBytes => {
+                                    let Some(Type::Enum(result)) =
+                                        self.checked.types.get(self.checked.type_table[id.0])
+                                    else {
+                                        return Err(LoweringError::InvalidAnalysis);
+                                    };
+                                    Rvalue::StringSliceBytes(
+                                        receiver,
+                                        self.value(node.children[1])?,
+                                        self.value(node.children[2])?,
+                                        result,
+                                    )
+                                }
                             }
                         }
                         HirKind::Call if self.checked.foreign_calls.contains_key(&id) => {

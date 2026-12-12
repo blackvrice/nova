@@ -1311,24 +1311,34 @@ impl Checker<'_> {
                     let primitive = self.result.primitive_methods.get(&head).copied();
                     if array.is_some() || primitive.is_some() {
                         let receiver = self.module.nodes()[head.0].children[0];
-                        let expected = match array {
+                        let primitive_arguments = primitive.map(|method| {
+                            method.arguments(self.ty(self.result.type_table[receiver.0]))
+                        });
+                        let array_argument = match array {
                             Some(ArrayMethod::Push) => {
                                 self.array_element(Some(self.result.type_table[receiver.0]))
                             }
                             Some(ArrayMethod::Reserve) => {
                                 Some(self.result.types.intern(Type::UInt64))
                             }
-                            _ => primitive
-                                .and_then(|method| {
-                                    method.argument(self.ty(self.result.type_table[receiver.0]))
-                                })
-                                .map(|ty| self.result.types.intern(ty)),
+                            _ => None,
                         };
                         for (index, &child) in node.children[1..].iter().enumerate().rev() {
+                            let expected = if let Some(arguments) = primitive_arguments {
+                                arguments
+                                    .get(index)
+                                    .copied()
+                                    .flatten()
+                                    .map(|ty| self.result.types.intern(ty))
+                            } else if index == 0 {
+                                array_argument
+                            } else {
+                                None
+                            };
                             pending.push(Work::Enter(
                                 child,
                                 Context {
-                                    expected: if index == 0 { expected } else { None },
+                                    expected,
                                     expected_span: Some(self.module.nodes()[receiver.0].span),
                                     direct_callee: false,
                                     ..cx

@@ -1,0 +1,42 @@
+pure func cut(text: string, first: uint64, last: uint64) -> Result<string, BoundaryError> {
+    let value = try text.sliceBytes(first, last)
+    return Result::Success(value)
+}
+
+pure func identity<T>(value: T) -> T { return value }
+
+func show(result: Result<string, BoundaryError>) {
+    match result {
+        Result::Success(text) => {
+            let bytes = text.bytes()
+            if bytes.length() == 0 {
+                print("empty")
+            } else if bytes[0] == 0 {
+                print("nul [{bytes.length()}, {bytes[0]}]")
+            } else {
+                print("{text} [{bytes.length()}, {bytes[0]}]")
+            }
+        }
+        Result::Error(error) => {
+            match identity(error) {
+                BoundaryError::InvalidRange => { print("range") }
+                BoundaryError::NotCharBoundary => { print("boundary") }
+            }
+        }
+    }
+}
+
+func main() {
+    var source = "A한🙂".concat("é")
+    let slice = cut(source, 1, 8)
+    source = "changed"
+    show(slice)
+    show(cut(source, 7, 7))
+    show("".sliceBytes(0, 0))
+    show("x".sliceBytes(1, 0))
+    show("x".sliceBytes(0, 18446744073709551615))
+    show("한🙂".sliceBytes(1, 3))
+    show("한🙂".sliceBytes(0, 6))
+    show("한🙂".sliceBytes(4, 4))
+    show("a\0b".sliceBytes(1, 2))
+}

@@ -41,6 +41,7 @@ jobs:
           bash tools/tests/stage-c-asan.sh
           examples/utf8.nova
           examples/string_bytes.nova
+          examples/string_slice.nova
           examples/primitives.nova
           tools/tests/fixtures/stage-d/generics.nova
           tools/tests/fixtures/stage-d/interfaces.nova

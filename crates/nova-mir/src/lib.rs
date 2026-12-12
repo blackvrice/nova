@@ -214,6 +214,7 @@ pub enum Rvalue {
     StringByteLength(Operand),
     StringIsEmpty(Operand),
     StringScalarAt(Operand, Operand, nova_types::EnumId),
+    StringSliceBytes(Operand, Operand, Operand, nova_types::EnumId),
     Project(Operand, FieldId),
     /// Whole-root reconstruction through a checked mutable field path.
     Update(Operand, Vec<FieldId>, Operand),

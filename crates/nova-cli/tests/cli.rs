@@ -782,6 +782,11 @@ fn utf8_string_methods_use_unsigned_indices_and_direct_read_calls() {
         ("s.scalarAt(1, 2)", "N2201"),
         ("s.scalarAt(false)", "N2101"),
         ("s.scalarAt(index: 1)", "N1102"),
+        ("s.sliceBytes(0)", "N2201"),
+        ("s.sliceBytes(0, 1, 2)", "N2201"),
+        ("s.sliceBytes(false, 2)", "N2101"),
+        ("s.sliceBytes(0, false)", "N2101"),
+        ("s.sliceBytes(0, last: 2)", "N1102"),
         ("s.concat(1)", "N2101"),
         ("s.concat()", "N2201"),
         ("s.scalarAt", "N1102"),
@@ -795,6 +800,14 @@ fn utf8_string_methods_use_unsigned_indices_and_direct_read_calls() {
             "{body}: {output:?}"
         );
     }
+    std::fs::write(
+        &file,
+        "enum BoundaryError { Local }\nfunc local() -> BoundaryError { return BoundaryError::Local }\nfunc f(s: string) -> Result<string, BoundaryError> { return s.sliceBytes(0, 0) }",
+    )
+    .unwrap();
+    let output = run(&["check", path]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("N2101"));
     std::fs::remove_dir_all(root).unwrap();
 }
 

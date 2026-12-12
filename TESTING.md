@@ -139,7 +139,7 @@ nova test examples/utf8.nova --profile release
 ```
 
 [예제](examples/utf8.nova)는 한글·이모지·결합 문자·NUL을 포함한다.
-네 메서드는 모두 읽기 전용이며 `pure` 함수에서도 쓸 수 있다.
+표의 메서드는 모두 읽기 전용이며 `pure` 함수에서도 쓸 수 있다.
 
 | 호출 | 반환값 | 비용 |
 |---|---|---|
@@ -147,9 +147,10 @@ nova test examples/utf8.nova --profile release
 | `s.isEmpty()` | 빈 문자열 여부 `bool` | O(1) |
 | `s.scalarAt(i)` | 0부터 시작하는 `uint64` 위치의 `Option<char>`, 범위 밖은 `none` | O(바이트 수) |
 | `s.concat(t)` | 두 원본을 유지하고 연결한 소유 문자열 | O(두 문자열의 총 바이트 수) |
+| `s.sliceBytes(start, end)` | 두 `uint64` 바이트 위치 사이의 복사본 또는 `BoundaryError` | O(복사한 바이트 수) |
 
 `"A한🙂é"`는 11바이트, 유니코드 스칼라 5개다. 마지막 `e`와 결합 악센트 U+0301을 각각 3번과 4번에서 읽는다.
-화면에서 한 글자로 보이는 묶음을 조회하는 기능과 바이트 경계 슬라이스는 아직 제공하지 않는다.
+화면에서 한 글자로 보이는 묶음을 조회하는 기능은 아직 제공하지 않는다.
 `s[i]` 형식의 문자열 인덱스도 지원하지 않는다.
 
 ### 문자열의 바이트 뷰
@@ -162,6 +163,18 @@ nova test examples/utf8.nova --profile release
 ```powershell
 nova test examples/string_bytes.nova
 nova test examples/string_bytes.nova --profile release
+```
+
+### UTF-8 바이트 범위 복사
+
+`sliceBytes`는 끝 위치를 제외한다. `start > end` 또는 `end > byteLength()`이면
+`Result::Error(BoundaryError::InvalidRange)`를 반환한다. 범위 안에서도 UTF-8 문자의
+중간을 가리키는 위치가 있으면 `BoundaryError::NotCharBoundary`를 반환한다.
+올바른 경계의 빈 범위는 빈 문자열이다. 성공 시 복사본을 소유하므로 원본을 바꾼 뒤에도 사용할 수 있다.
+
+```powershell
+nova test examples/string_slice.nova
+nova test examples/string_slice.nova --profile release
 ```
 
 ## Linux x64 네이티브 검증

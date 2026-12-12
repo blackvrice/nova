@@ -1,8 +1,9 @@
 use crate::Checker;
-use nova_hir::{HirId, HirKind};
+use nova_hir::{HirId, HirKind, SymbolId};
 use nova_resolve::DefinitionKind;
 use nova_types::{
     EnumId, EnumShape, EnumVariant, StructField, StructId, StructShape, Type, VariantId,
+    BOUNDARY_ERROR,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -14,6 +15,38 @@ pub enum MatchPattern {
 }
 
 impl Checker<'_> {
+    pub(super) fn boundary_error(&mut self) -> Type {
+        let sid = StructId(BOUNDARY_ERROR.0);
+        if !self.result.enums.contains_key(&BOUNDARY_ERROR) {
+            let mut shape = EnumShape {
+                name: "BoundaryError".into(),
+                variants: ["InvalidRange", "NotCharBoundary"]
+                    .into_iter()
+                    .map(|name| EnumVariant {
+                        name: name.into(),
+                        fields: vec![],
+                        layout: None,
+                    })
+                    .collect(),
+            };
+            let layout = nova_types::enum_layout(&mut shape, &self.result.structs)
+                .expect("BoundaryError has two empty variants");
+            self.result.structs.insert(
+                sid,
+                StructShape {
+                    name: shape.name.clone(),
+                    fields: vec![],
+                    class: false,
+                    user_drop: false,
+                    layout: Some(layout),
+                },
+            );
+            self.result.enums.insert(BOUNDARY_ERROR, shape);
+            self.result.field_sources.insert(sid, vec![]);
+        }
+        Type::Enum(BOUNDARY_ERROR)
+    }
+
     pub(super) fn enum_limit(&mut self, span: nova_source::Span, message: &str) {
         self.report(8901, span, message, None);
         self.result
@@ -182,6 +215,10 @@ impl Checker<'_> {
                 .failed_types
                 .contains(self.module.symbol(owner).expect("type name"))
             {
+                if self.module.symbol(owner) == Some("BoundaryError") {
+                    self.boundary_error();
+                    return self.find_variant(id, BOUNDARY_ERROR, name, name_span);
+                }
                 self.report(2001, owner_span, "undefined Enum type", None);
             }
             return None;
@@ -233,6 +270,16 @@ impl Checker<'_> {
         } else {
             EnumId(def.0)
         };
+        self.find_variant(id, enumeration, name, name_span)
+    }
+
+    fn find_variant(
+        &mut self,
+        id: HirId,
+        enumeration: EnumId,
+        name: SymbolId,
+        name_span: nova_source::Span,
+    ) -> Option<VariantId> {
         let shape = &self.result.enums[&enumeration];
         let Some(index) = shape
             .variants
