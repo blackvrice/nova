@@ -95,5 +95,21 @@ test -z "$(find packages/app/target/nova-build-v1 -mindepth 1 -print -quit)"
 test -s packages/app/nova.lock
 cargo uninstall --offline --root "$install_root" nova-cli
 test ! -e "$nova"
-(cd "$install_root/release" && sha256sum -c SHA256SUMS)
+archive=nova-linux-x64-gnu.tar.gz
+(
+    cd "$install_root"
+    tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
+        -C release -cf nova-linux-x64-gnu.tar SHA256SUMS nova version.json
+    gzip -n nova-linux-x64-gnu.tar
+    sha256sum "$archive" >"$archive.sha256"
+    sha256sum -c "$archive.sha256"
+    mkdir unpacked
+    tar -xf "$archive" -C unpacked
+    cd unpacked
+    sha256sum -c SHA256SUMS
+    ./nova version --format json >version.actual
+    cmp version.json version.actual
+    cp ../../../examples/hello.nova hello.nova
+    test "$(./nova run hello.nova --profile release)" = 'Hello, Nova'
+)
 printf '%s\n' 'Linux x86_64 GNU native checks and offline installation passed'

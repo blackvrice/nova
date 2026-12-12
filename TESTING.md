@@ -54,8 +54,9 @@ nova version --format json
 Windows 스크립트와 [Linux 검증](#linux-x64-네이티브-검증)은 각각 새 경로에 `cargo install --locked --offline`으로 Nova를 설치한다.
 설치된 바이너리로 예제를 실행하고 복사한 바이너리와 `version.json`의 SHA-256을 `SHA256SUMS`에 기록한다.
 `cargo uninstall --offline` 뒤 설치 파일이 사라지고 검증용 사본과 체크섬이 일치하는지 확인한다.
-Windows는 `target/windows-release-*/release`에, Linux는 검증 컨테이너 안의 `target/linux-install.*/release`에 결과를 둔다.
+Windows는 `target/windows-release-*/nova-windows-x64-msvc.zip`을, Linux는 검증 컨테이너의 `target/linux-install.*/nova-linux-x64-gnu.tar.gz`를 생성한다. 압축 파일 옆에 SHA-256 파일을 만들고, 새 디렉터리에 압축을 풀어 내부 파일의 체크섬과 버전 정보를 확인한 뒤 Hello 예제를 실행한다.
 Rust 1.80.0에서는 `cargo check --locked --offline --workspace --all-features`를 별도 검사한다.
+[릴리스 준비 상태](docs/development-v0.1/RELEASE_STATUS.md)
 
 ## 린트 규칙
 
