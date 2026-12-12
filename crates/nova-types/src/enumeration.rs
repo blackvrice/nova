@@ -10,6 +10,26 @@ pub const BOUNDARY_ERROR: EnumId = EnumId(usize::MAX);
 pub const UTF8_ERROR: EnumId = EnumId(usize::MAX - 1);
 pub const PARSE_ERROR: EnumId = EnumId(usize::MAX - 2);
 pub const ENV_ERROR: EnumId = EnumId(usize::MAX - 3);
+pub const INSTANT: EnumId = EnumId(usize::MAX - 4);
+pub const DURATION: EnumId = EnumId(usize::MAX - 5);
+pub const TIMESTAMP: EnumId = EnumId(usize::MAX - 6);
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ClockOp {
+    MonotonicNow,
+    WallNow,
+    Elapsed,
+}
+
+impl ClockOp {
+    pub const fn result(self) -> EnumId {
+        match self {
+            Self::MonotonicNow => INSTANT,
+            Self::WallNow => TIMESTAMP,
+            Self::Elapsed => DURATION,
+        }
+    }
+}
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
 pub struct VariantId {
     pub enumeration: EnumId,

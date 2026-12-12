@@ -43,7 +43,7 @@ for profile in debug release; do
     test -x "안녕 $profile"
     test "$(./"안녕 $profile")" = 'Hello, Nova'
     "$nova" test math.nova ../../examples/utf8.nova ../../examples/primitives.nova ../../examples/sums.nova \
-        ../../examples/integer_parse.nova \
+        ../../examples/integer_parse.nova ../../examples/clock.nova \
         ../../examples/string_bytes.nova ../../examples/string_slice.nova ../../examples/string_from_utf8.nova \
         ../../tools/tests/fixtures/stage-d/*.nova --profile "$profile" --jobs 2
     env -u NOVA_TEST_ENV_UNSET NOVA_TEST_ENV_PRESENT='한🙂' NOVA_TEST_ENV_EMPTY='' \

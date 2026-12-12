@@ -232,6 +232,23 @@ Linux에서는 벤치마크 프로세스 자체의 최대 RSS도 기록한다. �
 Windows 네이티브 회귀 검사와 Linux 오프라인 검증 스크립트가 테스트 전용 환경 변수를 설정한다.
 두 프로필에서 빈 값과 미설정, 한글·이모지, 잘못된 OS 인코딩을 검증한다.
 
+## 시계와 경과 시간
+
+| 호출 | 반환값 |
+|---|---|
+| `Clock::monotonicNow()` | 현재 프로세스에서 경과 시간을 잴 때 쓰는 `Instant` |
+| `Clock::elapsed(start)` | `Duration::Nanoseconds(uint64)` |
+| `Clock::wallNow()` | Unix 기준 시각을 나타내는 `Timestamp::UnixMilliseconds(int64)` |
+
+경과 시간 계산은 단조 시계만 사용한다. `Instant`의 내부 값은 프로그램에서 직접 만들거나 읽을 수 없다.
+시스템 시각은 조정될 수 있으며 Unix 기준 이전의 시각은 음수 밀리초로 표현한다.
+세 호출은 외부 상태를 읽으므로 `pure` 함수에서 사용할 수 없다. [Rust 단조 시계](https://doc.rust-lang.org/std/time/struct.Instant.html)·[Rust 시스템 시계](https://doc.rust-lang.org/std/time/struct.SystemTime.html)
+
+```sh
+nova test examples/clock.nova
+nova test examples/clock.nova --profile release
+```
+
 ## Linux x64 네이티브 검증
 
 Linux x86_64 GNU 환경에서 Rust, 시스템 링커와 Clang 21.1.8로 빌드한다. `NOVA_CLANG`은 실행 파일 경로나 명령 이름이다.

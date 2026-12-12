@@ -1108,6 +1108,37 @@ pub unsafe extern "C" fn nova_environment_get(
 }
 
 #[no_mangle]
+pub extern "C" fn nova_clock_monotonic_now() -> u64 {
+    use std::sync::{atomic::AtomicU64, OnceLock};
+    use std::time::Instant;
+
+    static ORIGIN: OnceLock<Instant> = OnceLock::new();
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    let origin = *ORIGIN.get_or_init(Instant::now);
+    let nanos = Instant::now().saturating_duration_since(origin).as_nanos();
+    let ticks = u64::try_from(nanos).unwrap_or(u64::MAX);
+    ticks.max(LAST.fetch_max(ticks, Ordering::Relaxed))
+}
+
+#[no_mangle]
+pub extern "C" fn nova_clock_elapsed(start: u64) -> u64 {
+    nova_clock_monotonic_now().saturating_sub(start)
+}
+
+fn unix_milliseconds(time: std::time::SystemTime) -> i64 {
+    let millis = match time.duration_since(std::time::UNIX_EPOCH) {
+        Ok(delta) => delta.as_millis() as i128,
+        Err(delta) => -(delta.duration().as_nanos().div_ceil(1_000_000) as i128),
+    };
+    millis.clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64
+}
+
+#[no_mangle]
+pub extern "C" fn nova_clock_wall_now() -> i64 {
+    unix_milliseconds(std::time::SystemTime::now())
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn nova_print(ptr: *const u8, len: u64, file: u32, start: u32, end: u32) {
     let value = unsafe {
         bytes(
@@ -1483,6 +1514,20 @@ fn main() {
 mod tests {
     use super::*;
     use std::cell::RefCell;
+
+    #[test]
+    fn clock_values_keep_monotonic_and_signed_wall_domains_separate() {
+        use std::time::{Duration, UNIX_EPOCH};
+
+        let start = nova_clock_monotonic_now();
+        let first = nova_clock_elapsed(start);
+        let later_wall = unix_milliseconds(UNIX_EPOCH + Duration::from_millis(12));
+        let earlier_wall = unix_milliseconds(UNIX_EPOCH - Duration::from_nanos(100));
+        assert_eq!((later_wall, earlier_wall), (12, -1));
+        assert_eq!(unix_milliseconds(UNIX_EPOCH), 0);
+        assert!(nova_clock_elapsed(start) >= first);
+        assert_eq!(nova_clock_elapsed(u64::MAX), 0);
+    }
 
     #[test]
     fn argument_strings_release_only_after_the_last_array_owner() {

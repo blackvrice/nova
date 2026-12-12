@@ -3,7 +3,7 @@ use nova_hir::{HirId, HirKind, SymbolId};
 use nova_resolve::DefinitionKind;
 use nova_types::{
     EnumId, EnumShape, EnumVariant, StructField, StructId, StructShape, Type, VariantId,
-    BOUNDARY_ERROR, ENV_ERROR, PARSE_ERROR, UTF8_ERROR,
+    BOUNDARY_ERROR, DURATION, ENV_ERROR, INSTANT, PARSE_ERROR, TIMESTAMP, UTF8_ERROR,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -21,6 +21,9 @@ impl Checker<'_> {
             "Utf8Error" => UTF8_ERROR,
             "ParseError" => PARSE_ERROR,
             "EnvError" => ENV_ERROR,
+            "Instant" => INSTANT,
+            "Duration" => DURATION,
+            "Timestamp" => TIMESTAMP,
             _ => return None,
         };
         Some(self.prelude_enum(id))
@@ -43,6 +46,9 @@ impl Checker<'_> {
                     "EnvError",
                     &[("InvalidName", &[]), ("InvalidEncoding", &[])],
                 ),
+                INSTANT => ("Instant", &[("MonotonicTicks", &[Type::UInt64])]),
+                DURATION => ("Duration", &[("Nanoseconds", &[Type::UInt64])]),
+                TIMESTAMP => ("Timestamp", &[("UnixMilliseconds", &[Type::Int64])]),
                 _ => unreachable!("unknown prelude enum"),
             };
             let mut shape = EnumShape {
@@ -318,6 +324,10 @@ impl Checker<'_> {
         name: SymbolId,
         name_span: nova_source::Span,
     ) -> Option<VariantId> {
+        if enumeration == INSTANT {
+            self.report(2101, name_span, "Instant has no public variants", None);
+            return None;
+        }
         let shape = &self.result.enums[&enumeration];
         let Some(index) = shape
             .variants

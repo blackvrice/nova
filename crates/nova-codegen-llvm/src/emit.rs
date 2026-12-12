@@ -4,7 +4,7 @@ use nova_codegen::{
 };
 use nova_mir::*;
 use nova_syntax::Symbol;
-use nova_types::Type;
+use nova_types::{ClockOp, Type, VariantId};
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
@@ -125,6 +125,19 @@ pub fn emit_ir(
         emitter
             .output
             .push_str("declare i32 @nova_environment_get(ptr, ptr, i64, i32, i32, i32)\n");
+    }
+    if mir
+        .bodies
+        .iter()
+        .flat_map(|b| &b.blocks)
+        .flat_map(|b| &b.statements)
+        .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::Clock(..))))
+    {
+        emitter.output.push_str(concat!(
+            "declare i64 @nova_clock_monotonic_now()\n",
+            "declare i64 @nova_clock_wall_now()\n",
+            "declare i64 @nova_clock_elapsed(i64)\n",
+        ));
     }
     if mir.structs.values().any(|shape| shape.class) {
         emitter.output.push_str(concat!(
@@ -1358,6 +1371,22 @@ impl Emitter<'_> {
         }
         self.instruction(format!("load {t}, ptr {scratch}"))
     }
+    fn enum_payload(&mut self, value: &str, variant: VariantId, at: usize) -> (Type, String) {
+        let enumeration = variant.enumeration;
+        let scratch = format!("%enum.tmp.{}", enumeration.0);
+        let llvm = ty(Type::Enum(enumeration));
+        self.line(format!("store {llvm} {value}, ptr {scratch}"));
+        let storage =
+            self.instruction(format!("getelementptr {llvm}, ptr {scratch}, i32 0, i32 1"));
+        let field = self.instruction(format!(
+            "getelementptr %nova_variant_{}_{}, ptr {storage}, i32 0, i32 {at}",
+            enumeration.0, variant.index
+        ));
+        let type_ = self.mir.enums[&enumeration].variants[variant.index].fields[at].ty;
+        let value = self.instruction(format!("load {}, ptr {field}", ty(type_)));
+        (type_, value)
+    }
+
     fn sum_value(
         &mut self,
         result: nova_types::EnumId,
@@ -1746,20 +1775,8 @@ impl Emitter<'_> {
                         Some((Type::Enum(v.enumeration), self.enum_value(*v, fields)))
                     }
                     Rvalue::EnumPayload(receiver, v, at) => {
-                        let (t, value) = self.operand(body, receiver);
-                        let scratch = format!("%enum.tmp.{}", v.enumeration.0);
-                        self.line(format!("store {} {value}, ptr {scratch}", ty(t)));
-                        let storage = self.instruction(format!(
-                            "getelementptr {}, ptr {scratch}, i32 0, i32 1",
-                            ty(t)
-                        ));
-                        let field = self.instruction(format!(
-                            "getelementptr %nova_variant_{}_{}, ptr {storage}, i32 0, i32 {at}",
-                            v.enumeration.0, v.index
-                        ));
-                        let ft = self.mir.enums[&v.enumeration].variants[v.index].fields[*at].ty;
-                        let value = self.instruction(format!("load {}, ptr {field}", ty(ft)));
-                        Some((ft, value))
+                        let (_, value) = self.operand(body, receiver);
+                        Some(self.enum_payload(&value, *v, *at))
                     }
                     Rvalue::TakePayload(root, path) => {
                         self.take_payload(*root, path, *destination, body.locals[destination.0].ty);
@@ -2246,6 +2263,39 @@ impl Emitter<'_> {
                         let value = self.sum_value(option, &present, (Type::String, string), None);
                         let error = self.empty_error_variant(&status, nova_types::ENV_ERROR, 3);
                         Some(self.sum_value(*result, &ok, value, Some(error)))
+                    }
+                    Rvalue::Clock(operation, argument) => {
+                        let (type_, call) = match (operation, argument) {
+                            (ClockOp::MonotonicNow, None) => {
+                                (Type::UInt64, "call i64 @nova_clock_monotonic_now()".into())
+                            }
+                            (ClockOp::WallNow, None) => {
+                                (Type::Int64, "call i64 @nova_clock_wall_now()".into())
+                            }
+                            (ClockOp::Elapsed, Some(argument)) => {
+                                let (_, start) = self.operand(body, argument);
+                                let variant = VariantId {
+                                    enumeration: nova_types::INSTANT,
+                                    index: 0,
+                                };
+                                let (_, ticks) = self.enum_payload(&start, variant, 0);
+                                (
+                                    Type::UInt64,
+                                    format!("call i64 @nova_clock_elapsed(i64 {ticks})"),
+                                )
+                            }
+                            _ => unreachable!("verified clock operation"),
+                        };
+                        let value = self.instruction(call);
+                        let enumeration = operation.result();
+                        let variant = VariantId {
+                            enumeration,
+                            index: 0,
+                        };
+                        Some((
+                            Type::Enum(enumeration),
+                            self.enum_value(variant, vec![(type_, value)]),
+                        ))
                     }
                     Rvalue::PointerIsNull(op) => {
                         let (_, value) = self.operand(body, op);

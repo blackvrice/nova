@@ -1,0 +1,16 @@
+func elapsedNanos(start: Instant) -> uint64 {
+    match Clock::elapsed(start) {
+        Duration::Nanoseconds(value) => { return value }
+    }
+}
+
+func main() {
+    let start = Clock::monotonicNow()
+    let before = elapsedNanos(start)
+    let wall: Timestamp = Clock::wallNow()
+    match wall {
+        Timestamp::UnixMilliseconds(_) => { print("wall sampled") }
+    }
+    let samples = [before, elapsedNanos(start)]
+    print("monotonic {samples[1] >= samples[0]}")
+}

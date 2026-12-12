@@ -2472,16 +2472,20 @@ impl Builder<'_> {
                             else {
                                 return Err(LoweringError::InvalidAnalysis);
                             };
-                            let argument = self.value(node.children[1])?;
-                            match self.checked.primitive_methods[&node.children[0]] {
-                                PrimitiveMethod::FromUtf8 => {
+                            let argument =
+                                node.children.get(1).map(|&id| self.value(id)).transpose()?;
+                            match (self.checked.primitive_methods[&node.children[0]], argument) {
+                                (PrimitiveMethod::FromUtf8, Some(argument)) => {
                                     Rvalue::StringFromUtf8(argument, result)
                                 }
-                                PrimitiveMethod::ParseInteger(kind) => {
+                                (PrimitiveMethod::ParseInteger(kind), Some(argument)) => {
                                     Rvalue::IntegerParse(argument, kind, result)
                                 }
-                                PrimitiveMethod::EnvironmentGet => {
+                                (PrimitiveMethod::EnvironmentGet, Some(argument)) => {
                                     Rvalue::EnvironmentGet(argument, result)
+                                }
+                                (PrimitiveMethod::Clock(operation), argument) => {
+                                    Rvalue::Clock(operation, argument)
                                 }
                                 _ => return Err(LoweringError::InvalidAnalysis),
                             }
@@ -2498,6 +2502,7 @@ impl Builder<'_> {
                                 PrimitiveMethod::Bytes
                                 | PrimitiveMethod::FromUtf8
                                 | PrimitiveMethod::EnvironmentGet
+                                | PrimitiveMethod::Clock(_)
                                 | PrimitiveMethod::ParseInteger(_) => {
                                     return Err(LoweringError::InvalidAnalysis);
                                 }

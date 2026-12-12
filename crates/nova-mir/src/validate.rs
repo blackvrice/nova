@@ -1004,6 +1004,23 @@ impl Validator<'_> {
                 }
                 Some(Type::Enum(*result))
             }
+            Rvalue::Clock(operation, argument) => {
+                let valid = match (operation, argument) {
+                    (nova_types::ClockOp::Elapsed, Some(start)) => {
+                        self.operand_type(body, start) == Some(Type::Enum(nova_types::INSTANT))
+                    }
+                    (nova_types::ClockOp::MonotonicNow | nova_types::ClockOp::WallNow, None) => {
+                        true
+                    }
+                    _ => false,
+                };
+                let result = operation.result();
+                if !valid || !self.module.enums.contains_key(&result) {
+                    self.report(Violation::InvalidType);
+                    return None;
+                }
+                Some(Type::Enum(result))
+            }
             Rvalue::PointerIsNull(op) => {
                 if !matches!(self.operand_type(body, op), Some(Type::RawPointer { .. })) {
                     self.report(Violation::InvalidType);
@@ -2512,6 +2529,7 @@ impl Validator<'_> {
                     | Rvalue::StringFromUtf8(op, _)
                     | Rvalue::IntegerParse(op, _, _)
                     | Rvalue::EnvironmentGet(op, _)
+                    | Rvalue::Clock(_, Some(op))
                     | Rvalue::ArrayLength(op)
                     | Rvalue::ArrayCapacity(op)
                     | Rvalue::Project(op, _)
@@ -2592,7 +2610,8 @@ impl Validator<'_> {
                     | Rvalue::DropProduct(_)
                     | Rvalue::DropEnum(_)
                     | Rvalue::DropHandle(_)
-                    | Rvalue::DropString(_) => {}
+                    | Rvalue::DropString(_)
+                    | Rvalue::Clock(_, None) => {}
                     Rvalue::Take(source) => {
                         read(self, &state, &Operand::Place(*source), before);
                         clear(&mut state, source.0);

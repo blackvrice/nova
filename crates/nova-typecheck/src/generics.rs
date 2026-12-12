@@ -757,6 +757,9 @@ impl Checker<'_> {
             (BuiltinType::Utf8Error, &[]) => self.prelude_enum(nova_types::UTF8_ERROR),
             (BuiltinType::ParseError, &[]) => self.prelude_enum(nova_types::PARSE_ERROR),
             (BuiltinType::EnvError, &[]) => self.prelude_enum(nova_types::ENV_ERROR),
+            (BuiltinType::Instant, &[]) => self.prelude_enum(nova_types::INSTANT),
+            (BuiltinType::Duration, &[]) => self.prelude_enum(nova_types::DURATION),
+            (BuiltinType::Timestamp, &[]) => self.prelude_enum(nova_types::TIMESTAMP),
             (BuiltinType::Array, &[element]) => Type::Array(element),
             (BuiltinType::Pointer { mutable }, &[pointee]) => {
                 let element = self.ty(pointee);
@@ -866,6 +869,15 @@ impl Checker<'_> {
             }
             Type::Enum(nova_types::ENV_ERROR) => {
                 return Some(SpecializationType::Builtin(BuiltinType::EnvError, vec![]));
+            }
+            Type::Enum(nova_types::INSTANT) => {
+                return Some(SpecializationType::Builtin(BuiltinType::Instant, vec![]));
+            }
+            Type::Enum(nova_types::DURATION) => {
+                return Some(SpecializationType::Builtin(BuiltinType::Duration, vec![]));
+            }
+            Type::Enum(nova_types::TIMESTAMP) => {
+                return Some(SpecializationType::Builtin(BuiltinType::Timestamp, vec![]));
             }
             Type::Struct(_) | Type::Enum(_) => {
                 let id = ty.aggregate()?.0;

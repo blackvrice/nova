@@ -925,6 +925,37 @@ fn environment_lookup_has_a_nominal_result_and_an_observable_effect() {
 }
 
 #[test]
+fn clock_types_separate_wall_time_from_elapsed_time() {
+    let root = directory();
+    let file = root.join("clock.nova");
+    let path = file.to_str().unwrap();
+    std::fs::write(&file, include_str!("../../../examples/clock.nova")).unwrap();
+    let emitted = run(&["emit-ir", path, "--executable"]);
+    assert!(emitted.status.success(), "{emitted:?}");
+    let ir = String::from_utf8(emitted.stdout).unwrap();
+    for symbol in ["monotonic_now", "wall_now", "elapsed"] {
+        assert!(ir.contains(&format!("call i64 @nova_clock_{symbol}(")));
+    }
+    for (source, code) in [
+        ("func f(){let v=Clock::wallNow(0)}", "N2201"),
+        ("func f(){let v=Clock::elapsed()}", "N2201"),
+        ("func f(){let v=Clock::elapsed(Clock::wallNow())}", "N2101"),
+        ("func f(){let v=Instant::MonotonicTicks(0)}", "N2101"),
+        ("pure func f(){let v=Clock::monotonicNow()}", "N3301"),
+        ("pure func f(x:Instant){let v=Clock::elapsed(x)}", "N3301"),
+    ] {
+        std::fs::write(&file, source).unwrap();
+        let output = run(&["check", path, "--diagnostic-format", "json"]);
+        assert_eq!(output.status.code(), Some(1), "{source}: {output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(code),
+            "{source}: {output:?}"
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn test_preflights_all_fixtures_and_never_executes_bins_as_tests() {
     let root = directory();
     let invoke = |args: &[&str]| {

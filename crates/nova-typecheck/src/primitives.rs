@@ -3,7 +3,7 @@ use crate::Checker;
 use nova_hir::{HirId, HirKind, SymbolId};
 use nova_source::Span;
 use nova_syntax::Symbol;
-use nova_types::{IntKind, SumFamily, SumKey, Type, VariantId};
+use nova_types::{ClockOp, IntKind, SumFamily, SumKey, Type, VariantId};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PrimitiveMethod {
@@ -15,6 +15,7 @@ pub enum PrimitiveMethod {
     FromUtf8,
     ParseInteger(IntKind),
     EnvironmentGet,
+    Clock(ClockOp),
     Concat,
     Checked(Symbol),
     Wrapping(Symbol),
@@ -30,7 +31,7 @@ impl PrimitiveMethod {
     pub fn is_static(self) -> bool {
         matches!(
             self,
-            Self::FromUtf8 | Self::ParseInteger(_) | Self::EnvironmentGet
+            Self::FromUtf8 | Self::ParseInteger(_) | Self::EnvironmentGet | Self::Clock(_)
         )
     }
 
@@ -41,7 +42,10 @@ impl PrimitiveMethod {
             Self::Concat | Self::ParseInteger(_) | Self::EnvironmentGet => {
                 [Some(Type::String), None]
             }
-            Self::Checked(_) | Self::Wrapping(_) | Self::FromUtf8 => [Some(receiver), None],
+            Self::Checked(_)
+            | Self::Wrapping(_)
+            | Self::FromUtf8
+            | Self::Clock(ClockOp::Elapsed) => [Some(receiver), None],
             _ => [None; 2],
         }
     }
@@ -86,6 +90,11 @@ impl Checker<'_> {
         match self.module.symbol(name)? {
             "fromUtf8" if owner == "string" => Some(PrimitiveMethod::FromUtf8),
             "get" if owner == "Env" => Some(PrimitiveMethod::EnvironmentGet),
+            "monotonicNow" if owner == "Clock" => {
+                Some(PrimitiveMethod::Clock(ClockOp::MonotonicNow))
+            }
+            "wallNow" if owner == "Clock" => Some(PrimitiveMethod::Clock(ClockOp::WallNow)),
+            "elapsed" if owner == "Clock" => Some(PrimitiveMethod::Clock(ClockOp::Elapsed)),
             "parse" => Some(PrimitiveMethod::ParseInteger(match owner {
                 "int8" => IntKind::I8,
                 "int16" => IntKind::I16,
@@ -105,6 +114,8 @@ impl Checker<'_> {
         match method {
             PrimitiveMethod::FromUtf8 => self.byte_array_type(),
             PrimitiveMethod::ParseInteger(_) | PrimitiveMethod::EnvironmentGet => Type::String,
+            PrimitiveMethod::Clock(ClockOp::Elapsed) => self.prelude_enum(nova_types::INSTANT),
+            PrimitiveMethod::Clock(_) => Type::Unit,
             _ => unreachable!("primitive instance method"),
         }
     }
@@ -264,6 +275,7 @@ impl Checker<'_> {
                 )
             }
             PrimitiveMethod::Wrapping(_) | PrimitiveMethod::Abs => ty,
+            PrimitiveMethod::Clock(op) => self.prelude_enum(op.result()),
             PrimitiveMethod::ParseInteger(kind) => {
                 let error = self.prelude_enum(nova_types::PARSE_ERROR);
                 self.intern_sum(

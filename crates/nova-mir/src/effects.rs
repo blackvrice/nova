@@ -190,7 +190,7 @@ impl Effects {
                     self.record(write(*dest), statement.source);
                 }
                 match value {
-                    Rvalue::ForeignCall(..) | Rvalue::EnvironmentGet(..) => {
+                    Rvalue::ForeignCall(..) | Rvalue::EnvironmentGet(..) | Rvalue::Clock(..) => {
                         self.record(Effect::Io(caller), statement.source);
                     }
                     Rvalue::ArrayPop(root, _)
