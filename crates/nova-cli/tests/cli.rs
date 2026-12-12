@@ -812,6 +812,52 @@ fn utf8_string_methods_use_unsigned_indices_and_direct_read_calls() {
 }
 
 #[test]
+fn utf8_decoding_requires_owned_bytes() {
+    let root = directory();
+    let file = root.join("decode.nova");
+    let path = file.to_str().unwrap();
+    let source = include_str!("../../../examples/string_from_utf8.nova");
+    std::fs::write(&file, source).unwrap();
+    let emitted = run(&["emit-ir", path, "--executable"]);
+    assert!(emitted.status.success(), "{emitted:?}");
+    assert!(String::from_utf8_lossy(&emitted.stdout).contains("call i64 @nova_string_from_utf8"));
+
+    for (source, code) in [
+        (
+            "func f(){let a: Array<uint8> = [1];let r=string::fromUtf8(a)}",
+            "N2201",
+        ),
+        (
+            "func f(){let a: Array<int> = [1];let r=string::fromUtf8(take a)}",
+            "N2101",
+        ),
+        (
+            "func f(a:Array<uint8>){let r=string::fromUtf8(take a)}",
+            "N4201",
+        ),
+        (
+            "func f(){let a: Array<uint8> = [1];let r=string::fromUtf8(take a);let n=a.length()}",
+            "N4101",
+        ),
+        (
+            "func f(){let a: Array<uint8> = [1];let data=a.asReadOnlySpan();let r=string::fromUtf8(take a);let n=data[0]}",
+            "N4201",
+        ),
+        ("func f(){let r=string::fromUtf8()}", "N2201"),
+        ("func f(){let r=string::fromUtf8}", "N1102"),
+    ] {
+        std::fs::write(&file, source).unwrap();
+        let output = run(&["check", path, "--diagnostic-format", "json"]);
+        assert_eq!(output.status.code(), Some(1), "{source}: {output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(code),
+            "{source}: {output:?}"
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn test_preflights_all_fixtures_and_never_executes_bins_as_tests() {
     let root = directory();
     let invoke = |args: &[&str]| {

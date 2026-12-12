@@ -2014,8 +2014,10 @@ impl Builder<'_> {
                                         .copied()
                                         .map(Work::Expression),
                                 );
-                                let recv = self.hir.nodes()[node.children[0].0].children[0];
-                                work.push(Work::Expression(recv));
+                                if *method != PrimitiveMethod::FromUtf8 {
+                                    let recv = self.hir.nodes()[node.children[0].0].children[0];
+                                    work.push(Work::Expression(recv));
+                                }
                                 continue;
                             }
                             if self.checked.pointer_null_tests.contains(&node.children[0]) {
@@ -2459,6 +2461,17 @@ impl Builder<'_> {
                             Rvalue::BorrowString(Place(owner), element)
                         }
                         HirKind::Call
+                            if self.checked.primitive_methods.get(&node.children[0])
+                                == Some(&PrimitiveMethod::FromUtf8) =>
+                        {
+                            let Some(Type::Enum(result)) =
+                                self.checked.types.get(self.checked.type_table[id.0])
+                            else {
+                                return Err(LoweringError::InvalidAnalysis);
+                            };
+                            Rvalue::StringFromUtf8(self.value(node.children[1])?, result)
+                        }
+                        HirKind::Call
                             if self
                                 .checked
                                 .primitive_methods
@@ -2467,7 +2480,7 @@ impl Builder<'_> {
                             let head = node.children[0];
                             let receiver = self.value(self.hir.nodes()[head.0].children[0])?;
                             match self.checked.primitive_methods[&head] {
-                                PrimitiveMethod::Bytes => {
+                                PrimitiveMethod::Bytes | PrimitiveMethod::FromUtf8 => {
                                     return Err(LoweringError::InvalidAnalysis);
                                 }
                                 PrimitiveMethod::Checked(op) => {

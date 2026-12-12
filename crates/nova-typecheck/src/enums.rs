@@ -3,7 +3,7 @@ use nova_hir::{HirId, HirKind, SymbolId};
 use nova_resolve::DefinitionKind;
 use nova_types::{
     EnumId, EnumShape, EnumVariant, StructField, StructId, StructShape, Type, VariantId,
-    BOUNDARY_ERROR,
+    BOUNDARY_ERROR, UTF8_ERROR,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -15,36 +15,68 @@ pub enum MatchPattern {
 }
 
 impl Checker<'_> {
-    pub(super) fn boundary_error(&mut self) -> Type {
-        let sid = StructId(BOUNDARY_ERROR.0);
-        if !self.result.enums.contains_key(&BOUNDARY_ERROR) {
+    pub(super) fn prelude_enum_named(&mut self, name: SymbolId) -> Option<Type> {
+        let id = match self.module.symbol(name)? {
+            "BoundaryError" => BOUNDARY_ERROR,
+            "Utf8Error" => UTF8_ERROR,
+            _ => return None,
+        };
+        Some(self.prelude_enum(id))
+    }
+
+    pub(super) fn prelude_enum(&mut self, id: EnumId) -> Type {
+        let sid = StructId(id.0);
+        if !self.result.enums.contains_key(&id) {
+            let (name, variants): (&str, &[(&str, &[Type])]) = match id {
+                BOUNDARY_ERROR => (
+                    "BoundaryError",
+                    &[("InvalidRange", &[]), ("NotCharBoundary", &[])],
+                ),
+                UTF8_ERROR => (
+                    "Utf8Error",
+                    &[("InvalidBytes", &[Type::UInt64, self.byte_array_type()])],
+                ),
+                _ => unreachable!("unknown prelude enum"),
+            };
             let mut shape = EnumShape {
-                name: "BoundaryError".into(),
-                variants: ["InvalidRange", "NotCharBoundary"]
-                    .into_iter()
-                    .map(|name| EnumVariant {
+                name: name.into(),
+                variants: variants
+                    .iter()
+                    .map(|&(name, fields)| EnumVariant {
                         name: name.into(),
-                        fields: vec![],
+                        fields: fields
+                            .iter()
+                            .enumerate()
+                            .map(|(index, &ty)| StructField {
+                                name: index.to_string(),
+                                ty,
+                                mutable: false,
+                            })
+                            .collect(),
                         layout: None,
                     })
                     .collect(),
             };
             let layout = nova_types::enum_layout(&mut shape, &self.result.structs)
-                .expect("BoundaryError has two empty variants");
+                .expect("valid built-in enum layout");
             self.result.structs.insert(
                 sid,
                 StructShape {
                     name: shape.name.clone(),
-                    fields: vec![],
+                    fields: shape
+                        .variants
+                        .iter()
+                        .flat_map(|v| v.fields.iter().cloned())
+                        .collect(),
                     class: false,
                     user_drop: false,
                     layout: Some(layout),
                 },
             );
-            self.result.enums.insert(BOUNDARY_ERROR, shape);
+            self.result.enums.insert(id, shape);
             self.result.field_sources.insert(sid, vec![]);
         }
-        Type::Enum(BOUNDARY_ERROR)
+        Type::Enum(id)
     }
 
     pub(super) fn enum_limit(&mut self, span: nova_source::Span, message: &str) {
@@ -215,9 +247,8 @@ impl Checker<'_> {
                 .failed_types
                 .contains(self.module.symbol(owner).expect("type name"))
             {
-                if self.module.symbol(owner) == Some("BoundaryError") {
-                    self.boundary_error();
-                    return self.find_variant(id, BOUNDARY_ERROR, name, name_span);
+                if let Some(Type::Enum(enumeration)) = self.prelude_enum_named(owner) {
+                    return self.find_variant(id, enumeration, name, name_span);
                 }
                 self.report(2001, owner_span, "undefined Enum type", None);
             }

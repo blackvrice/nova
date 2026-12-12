@@ -1,0 +1,10 @@
+한🙂 [7, 237]
+empty
+nul 2
+invalid 1 3 255
+A?B
+original 255
+invalid 1 3 226
+invalid 0 2 192
+invalid 0 3 237
+invalid 0 4 244

@@ -753,7 +753,8 @@ impl Checker<'_> {
         ready: bool,
     ) -> TypeId {
         let ty = match (kind, arguments) {
-            (BuiltinType::BoundaryError, &[]) => self.boundary_error(),
+            (BuiltinType::BoundaryError, &[]) => self.prelude_enum(nova_types::BOUNDARY_ERROR),
+            (BuiltinType::Utf8Error, &[]) => self.prelude_enum(nova_types::UTF8_ERROR),
             (BuiltinType::Array, &[element]) => Type::Array(element),
             (BuiltinType::Pointer { mutable }, &[pointee]) => {
                 let element = self.ty(pointee);
@@ -854,6 +855,9 @@ impl Checker<'_> {
                     BuiltinType::BoundaryError,
                     vec![],
                 ));
+            }
+            Type::Enum(nova_types::UTF8_ERROR) => {
+                return Some(SpecializationType::Builtin(BuiltinType::Utf8Error, vec![]));
             }
             Type::Struct(_) | Type::Enum(_) => {
                 let id = ty.aggregate()?.0;

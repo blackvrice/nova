@@ -42,6 +42,7 @@ jobs:
           examples/utf8.nova
           examples/string_bytes.nova
           examples/string_slice.nova
+          examples/string_from_utf8.nova
           examples/primitives.nova
           tools/tests/fixtures/stage-d/generics.nova
           tools/tests/fixtures/stage-d/interfaces.nova

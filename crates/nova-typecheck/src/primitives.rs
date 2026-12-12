@@ -12,6 +12,7 @@ pub enum PrimitiveMethod {
     IsEmpty,
     ScalarAt,
     SliceBytes,
+    FromUtf8,
     Concat,
     Checked(Symbol),
     Wrapping(Symbol),
@@ -29,7 +30,7 @@ impl PrimitiveMethod {
             Self::ScalarAt => [Some(Type::UInt64), None],
             Self::SliceBytes => [Some(Type::UInt64); 2],
             Self::Concat => [Some(Type::String), None],
-            Self::Checked(_) | Self::Wrapping(_) => [Some(receiver), None],
+            Self::Checked(_) | Self::Wrapping(_) | Self::FromUtf8 => [Some(receiver), None],
             _ => [None; 2],
         }
     }
@@ -59,6 +60,17 @@ impl PrimitiveMethod {
 }
 
 impl Checker<'_> {
+    pub(super) fn byte_array_type(&mut self) -> Type {
+        Type::Array(self.result.types.intern(Type::UInt8))
+    }
+
+    pub(super) fn is_from_utf8(&self, id: HirId) -> bool {
+        matches!(self.module.nodes()[id.0].kind, HirKind::VariantPath { owner, name, .. }
+            if self.module.symbol(owner) == Some("string")
+            && self.module.symbol(name) == Some("fromUtf8")
+            && self.type_definition(id, owner).is_none())
+    }
+
     pub(super) fn primitive_projection(
         &mut self,
         id: HirId,
@@ -112,8 +124,12 @@ impl Checker<'_> {
         let node = &self.module.nodes()[id.0];
         let head = node.children[0];
         let method = self.result.primitive_methods[&head];
-        let receiver = self.module.nodes()[head.0].children[0];
-        let ty = self.ty(self.result.type_table[receiver.0]);
+        let ty = if method == PrimitiveMethod::FromUtf8 {
+            self.byte_array_type()
+        } else {
+            let receiver = self.module.nodes()[head.0].children[0];
+            self.ty(self.result.type_table[receiver.0])
+        };
         if node.children.len() != 1 + method.arguments(ty).into_iter().flatten().count() {
             self.report(
                 2201,
@@ -145,7 +161,7 @@ impl Checker<'_> {
             PrimitiveMethod::ByteLength => Type::UInt64,
             PrimitiveMethod::Bytes => {
                 use nova_resolve::{DefinitionKind, Resolution};
-                let receiver = self.module.ungroup(receiver);
+                let receiver = self.module.ungroup(self.module.nodes()[head.0].children[0]);
                 let local = matches!(self.resolved.references[receiver.0], Some(Resolution::Definition(def))
                     if matches!(self.resolved.definitions[def.0].kind, DefinitionKind::Local(_) | DefinitionKind::Parameter(_))
                     && !self.resolved.definitions[def.0].constant);
@@ -179,8 +195,27 @@ impl Checker<'_> {
                 true,
             ),
             PrimitiveMethod::Concat | PrimitiveMethod::ToString => Type::String,
-            PrimitiveMethod::SliceBytes => {
-                let error = self.boundary_error();
+            PrimitiveMethod::SliceBytes | PrimitiveMethod::FromUtf8 => {
+                if method == PrimitiveMethod::FromUtf8
+                    && !matches!(
+                        self.module.nodes()[self.module.ungroup(node.children[1]).0].kind,
+                        HirKind::Take { .. }
+                    )
+                {
+                    self.report(
+                        2201,
+                        self.module.nodes()[node.children[1].0].span,
+                        "string::fromUtf8 requires explicit take",
+                        None,
+                    );
+                    self.set(id, Type::Error);
+                    return;
+                }
+                let error = self.prelude_enum(if method == PrimitiveMethod::SliceBytes {
+                    nova_types::BOUNDARY_ERROR
+                } else {
+                    nova_types::UTF8_ERROR
+                });
                 self.intern_sum(
                     id,
                     SumKey {

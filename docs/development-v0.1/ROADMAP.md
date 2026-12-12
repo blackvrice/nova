@@ -18,7 +18,7 @@ T033·T043에서 정수의 checked·wrapping 덧셈·뺄셈·곱셈, 실수의 N
 
 T033·T042에서 문자열의 `byteLength`, `isEmpty`, `scalarAt`, `concat`을 지원한다. 결합 문자와 범위 초과, 조회와 연결 후의 원본 수명을 검증한다. [UTF-8 문자열 조회와 연결](../../TESTING.md#utf-8-문자열-조회와-연결)
 
-문자열의 `bytes()`에서 읽기 전용 UTF-8 바이트 뷰를 제공한다. 부분 뷰와 원본의 수명을 함께 검증한다. `sliceBytes`는 UTF-8 경계와 범위를 검사한 뒤 소유 복사본을 반환한다. `fromUtf8`은 후속 범위다. [문자열의 바이트 뷰](../../TESTING.md#문자열의-바이트-뷰)·[UTF-8 바이트 범위 복사](../../TESTING.md#utf-8-바이트-범위-복사)
+문자열의 `bytes()`에서 읽기 전용 UTF-8 바이트 뷰를 제공한다. 부분 뷰와 원본의 수명을 함께 검증한다. `sliceBytes`는 UTF-8 경계와 범위를 검사한 뒤 소유 복사본을 반환한다. `string::fromUtf8`은 전체 바이트 배열을 검사하고 오류 시 원래 배열과 오류 위치를 반환한다. [문자열의 바이트 뷰](../../TESTING.md#문자열의-바이트-뷰)·[UTF-8 바이트 범위 복사](../../TESTING.md#utf-8-바이트-범위-복사)·[UTF-8 바이트 배열 변환](../../TESTING.md#utf-8-바이트-배열-변환)
 
 T038의 Linux x64 GNU 호스트에서 `nova build`, `run`, `test`와 패키지 캐시·정리를 지원한다. Clang 21.1.8로 두 프로필을 검사한다. AArch64 네이티브 빌드는 미지원이다. [Linux x64 네이티브 검증](../../TESTING.md#linux-x64-네이티브-검증)
 

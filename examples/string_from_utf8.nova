@@ -1,0 +1,60 @@
+pure func decode(take data: Array<uint8>) -> Result<string, Utf8Error> {
+    let text = try string::fromUtf8(take data)
+    return Result::Success(text)
+}
+
+func report(take decoded: Result<string, Utf8Error>) {
+    match take decoded {
+        Result::Success(text) => {
+            let bytes = text.bytes()
+            if bytes.length() == 0 {
+                print("empty")
+            } else if bytes[0] == 0 {
+                print("nul {bytes.length()}")
+            } else {
+                print("{text} [{bytes.length()}, {bytes[0]}]")
+            }
+        }
+        Result::Error(error) => {
+            match take error {
+                Utf8Error::InvalidBytes(offset, original) => {
+                    print("invalid {offset} {original.length()} {original[offset]}")
+                    if original.length() == 3 && offset == 1 && original[offset] == 255 {
+                        var repaired = take original
+                        repaired[offset] = 63
+                        match decode(take repaired) {
+                            Result::Success(text) => { print(text) }
+                            Result::Error(_) => { print("repair failed") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+func show(take data: Array<uint8>) {
+    let decoded = decode(take data)
+    report(take decoded)
+}
+
+func main() {
+    let valid: Array<uint8> = [237, 149, 156, 240, 159, 153, 130]
+    let empty: Array<uint8> = []
+    let nul: Array<uint8> = [0, 65]
+    let invalid: Array<uint8> = [65, 255, 66]
+    let truncated: Array<uint8> = [65, 226, 130]
+    let overlong: Array<uint8> = [192, 128]
+    let surrogate: Array<uint8> = [237, 160, 128]
+    let tooHigh: Array<uint8> = [244, 144, 128, 128]
+    let original = invalid.clone()
+    show(take valid)
+    show(take empty)
+    show(take nul)
+    show(take invalid)
+    print("original {original[1]}")
+    show(take truncated)
+    show(take overlong)
+    show(take surrogate)
+    show(take tooHigh)
+}

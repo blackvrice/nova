@@ -1630,6 +1630,26 @@ impl Checker<'_> {
                     ) =>
                 {
                     let head = node.children[0];
+                    if self.is_from_utf8(head) {
+                        self.set(head, Type::Function);
+                        self.result
+                            .primitive_methods
+                            .insert(head, PrimitiveMethod::FromUtf8);
+                        let bytes = self.byte_array_type();
+                        let expected = Some(self.result.types.intern(bytes));
+                        for (index, &child) in node.children[1..].iter().enumerate().rev() {
+                            pending.push(Work::Enter(
+                                child,
+                                Context {
+                                    expected: if index == 0 { expected } else { None },
+                                    expected_span: None,
+                                    direct_callee: false,
+                                    ..context
+                                },
+                            ));
+                        }
+                        continue;
+                    }
                     if self.is_shared_new(head) {
                         self.set(head, Type::Function);
                         self.result.shared_methods[head.0] = Some(SharedMethod::New);
@@ -2190,6 +2210,15 @@ impl Checker<'_> {
                 }
             }
             HirKind::None => self.finish_sum_value(id, context.expected),
+            HirKind::VariantPath { .. } if self.is_from_utf8(id) => {
+                self.report(
+                    1102,
+                    node.span,
+                    "string::fromUtf8 requires a direct call",
+                    None,
+                );
+                self.set(id, Type::Error);
+            }
             HirKind::VariantPath { .. }
                 if self.sum_head(id).is_some() && !context.direct_callee =>
             {

@@ -960,6 +960,19 @@ impl Validator<'_> {
                 }
                 Some(Type::Enum(*result))
             }
+            Rvalue::StringFromUtf8(bytes, result) => {
+                if !matches!(self.operand_type(body, bytes), Some(Type::Array(element))
+                    if self.module.array_element(element) == Some(Type::UInt8))
+                    || !self.module.sums.get(result).is_some_and(|key| {
+                        key.family == nova_types::SumFamily::Result
+                            && key.arguments == [Type::String, Type::Enum(nova_types::UTF8_ERROR)]
+                    })
+                {
+                    self.report(Violation::InvalidType);
+                    return None;
+                }
+                Some(Type::Enum(*result))
+            }
             Rvalue::PointerIsNull(op) => {
                 if !matches!(self.operand_type(body, op), Some(Type::RawPointer { .. })) {
                     self.report(Violation::InvalidType);
@@ -2465,6 +2478,7 @@ impl Validator<'_> {
                     | Rvalue::SumIsVariant(op, _)
                     | Rvalue::StringByteLength(op)
                     | Rvalue::StringIsEmpty(op)
+                    | Rvalue::StringFromUtf8(op, _)
                     | Rvalue::ArrayLength(op)
                     | Rvalue::ArrayCapacity(op)
                     | Rvalue::Project(op, _)
@@ -2718,6 +2732,7 @@ pub(super) fn stored_owners<'a>(
         | Rvalue::ArrayPush(_, value)
         | Rvalue::ArrayUpdate(_, _, value)
         | Rvalue::ArrayUpdatePath(_, _, value)
+        | Rvalue::StringFromUtf8(value, _)
         | Rvalue::UpdatePlace(_, _, value) => std::slice::from_ref(value),
         _ => &[],
     };

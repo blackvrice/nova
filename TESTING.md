@@ -177,6 +177,19 @@ nova test examples/string_slice.nova
 nova test examples/string_slice.nova --profile release
 ```
 
+### UTF-8 바이트 배열 변환
+
+`string::fromUtf8(take data)`는 `Array<uint8>`의 전체 내용을 검사한다.
+성공하면 별도 저장소를 소유하는 문자열을 반환한다. 실패하면
+`Utf8Error::InvalidBytes(offset, original)`에 첫 잘못된 UTF-8 시퀀스의 바이트 위치와 원래 배열을 담는다.
+`match take`로 배열을 꺼내 수정하고 다시 변환할 수 있다.
+빈 배열, NUL, 한글·이모지, 잘렸거나 허용 범위를 벗어난 시퀀스를 예제에서 검증한다.
+
+```powershell
+nova test examples/string_from_utf8.nova
+nova test examples/string_from_utf8.nova --profile release
+```
+
 ## Linux x64 네이티브 검증
 
 Linux x86_64 GNU 환경에서 Rust, 시스템 링커와 Clang 21.1.8로 빌드한다. `NOVA_CLANG`은 실행 파일 경로나 명령 이름이다.

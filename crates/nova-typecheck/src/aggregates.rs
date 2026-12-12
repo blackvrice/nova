@@ -73,8 +73,8 @@ impl Checker<'_> {
             .failed_types
             .contains(self.module.symbol(name).expect("type symbol"))
         {
-            if self.module.symbol(name) == Some("BoundaryError") {
-                return self.boundary_error();
+            if let Some(ty) = self.prelude_enum_named(name) {
+                return ty;
             }
             self.report(
                 2001,

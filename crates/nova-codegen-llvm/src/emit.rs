@@ -93,6 +93,17 @@ pub fn emit_ir(
             "declare i32 @nova_string_slice_bytes(ptr, ptr, i64, i64, i64, i32, i32, i32)\n",
         );
     }
+    if mir
+        .bodies
+        .iter()
+        .flat_map(|b| &b.blocks)
+        .flat_map(|b| &b.statements)
+        .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::StringFromUtf8(..))))
+    {
+        emitter
+            .output
+            .push_str("declare i64 @nova_string_from_utf8(ptr, ptr, i64, i32, i32, i32)\n");
+    }
     if mir.structs.values().any(|shape| shape.class) {
         emitter.output.push_str(concat!(
             "declare ptr @nova_class_new(i64, i64, ptr, i32, i32, i32)\n",
@@ -1320,6 +1331,28 @@ impl Emitter<'_> {
         }
         self.instruction(format!("load {t}, ptr {scratch}"))
     }
+    fn string_result(
+        &mut self,
+        result: nova_types::EnumId,
+        ok: &str,
+        string: String,
+        error: (Type, String),
+    ) -> (Type, String) {
+        let variant = |index| nova_types::VariantId {
+            enumeration: result,
+            index,
+        };
+        let success = self.enum_value(variant(0), vec![(Type::String, string)]);
+        let failure = self.enum_value(variant(1), vec![error]);
+        let result = Type::Enum(result);
+        let llvm = ty(result);
+        (
+            result,
+            self.instruction(format!(
+                "select i1 {ok}, {llvm} {success}, {llvm} {failure}"
+            )),
+        )
+    }
     fn guard(&mut self, condition: &str, reason: i32, source: SourceInfo) {
         let label = self.next();
         self.line(format!(
@@ -1601,9 +1634,12 @@ impl Emitter<'_> {
                 }
                 if matches!(
                     statement.kind,
-                    StatementKind::Assign(_, Rvalue::StringSliceBytes(..))
+                    StatementKind::Assign(
+                        _,
+                        Rvalue::StringSliceBytes(..) | Rvalue::StringFromUtf8(..)
+                    )
                 ) {
-                    self.line(format!("%slice.{bb}.{s} = alloca %String"));
+                    self.line(format!("%utf8.{bb}.{s} = alloca %String"));
                 }
             }
         }
@@ -2076,7 +2112,7 @@ impl Emitter<'_> {
                         let (_, last) = self.operand(body, last);
                         let ptr = self.instruction(format!("extractvalue %String {string}, 0"));
                         let len = self.instruction(format!("extractvalue %String {string}, 1"));
-                        let out = format!("%slice.{bb}.{s}");
+                        let out = format!("%utf8.{bb}.{s}");
                         self.line(format!("store %String zeroinitializer, ptr {out}"));
                         let status = self.instruction(format!(
                             "call i32 @nova_string_slice_bytes(ptr {out}, ptr {ptr}, i64 {len}, i64 {first}, i64 {last}, {})",
@@ -2091,19 +2127,39 @@ impl Emitter<'_> {
                             ty(error_type)
                         ));
                         let string = self.instruction(format!("load %String, ptr {out}"));
-                        let variant = |index| nova_types::VariantId {
-                            enumeration: *result,
-                            index,
-                        };
-                        let success = self.enum_value(variant(0), vec![(Type::String, string)]);
-                        let failure = self.enum_value(variant(1), vec![(error_type, error)]);
-                        let result = Type::Enum(*result);
-                        let llvm = ty(result);
-                        Some((
-                            result,
-                            self.instruction(format!(
-                                "select i1 {ok}, {llvm} {success}, {llvm} {failure}"
-                            )),
+                        Some(self.string_result(*result, &ok, string, (error_type, error)))
+                    }
+                    Rvalue::StringFromUtf8(bytes, result) => {
+                        let (array_type, array) = self.operand(body, bytes);
+                        let handle = self.instruction(format!("extractvalue %Array {array}, 0"));
+                        let len = self.instruction(format!("extractvalue %Array {array}, 1"));
+                        let out = format!("%utf8.{bb}.{s}");
+                        self.line(format!("store %String zeroinitializer, ptr {out}"));
+                        let offset = self.instruction(format!(
+                            "call i64 @nova_string_from_utf8(ptr {out}, ptr {handle}, i64 {len}, {})",
+                            Self::location(statement.source)
+                        ));
+                        let ok = self.instruction(format!("icmp eq i64 {offset}, -1"));
+                        let consumed =
+                            self.instruction(format!("select i1 {ok}, ptr {handle}, ptr null"));
+                        self.line(format!("call void @nova_array_release(ptr {consumed})"));
+                        let recovered = self.instruction(format!(
+                            "select i1 {ok}, %Array zeroinitializer, %Array {array}"
+                        ));
+                        self.clear_owner(array_type, bytes);
+                        let error = self.enum_value(
+                            nova_types::VariantId {
+                                enumeration: nova_types::UTF8_ERROR,
+                                index: 0,
+                            },
+                            vec![(Type::UInt64, offset), (array_type, recovered)],
+                        );
+                        let string = self.instruction(format!("load %String, ptr {out}"));
+                        Some(self.string_result(
+                            *result,
+                            &ok,
+                            string,
+                            (Type::Enum(nova_types::UTF8_ERROR), error),
                         ))
                     }
                     Rvalue::PointerIsNull(op) => {

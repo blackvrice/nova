@@ -810,7 +810,7 @@ pub unsafe extern "C" fn nova_array_reserve(
         )
     }
 }
-/// Safety: only generated code passes valid, live immutable UTF-8 buffers.
+/// Safety: only generated code passes valid, live immutable byte buffers.
 unsafe fn bytes<'a>(value: NovaString, file: u32, start: u32, end: u32) -> &'a [u8] {
     if value.len > isize::MAX as u64 {
         fatal("String length overflow", file, start, end)
@@ -974,6 +974,41 @@ pub unsafe extern "C" fn nova_string_slice_bytes(
     value.extend_from_slice(&data[first..last]);
     unsafe { out.write(own_string(value, file, start, end)) };
     0
+}
+
+/// Return the first invalid byte sequence's offset, or `u64::MAX` on success.
+///
+/// # Safety
+/// The array must have `len` initialized byte elements and remain live for this call.
+/// The output must be writable and disjoint from the array.
+#[no_mangle]
+pub unsafe extern "C" fn nova_string_from_utf8(
+    out: *mut NovaString,
+    array: *mut u8,
+    len: u64,
+    file: u32,
+    start: u32,
+    end: u32,
+) -> u64 {
+    let data = unsafe {
+        bytes(
+            NovaString {
+                ptr: nova_array_data(array),
+                len,
+                owner: std::ptr::null_mut(),
+            },
+            file,
+            start,
+            end,
+        )
+    };
+    if let Err(error) = std::str::from_utf8(data) {
+        return error.valid_up_to() as u64;
+    }
+    let mut value = allocate(data.len(), file, start, end);
+    value.extend_from_slice(data);
+    unsafe { out.write(own_string(value, file, start, end)) };
+    u64::MAX
 }
 
 #[no_mangle]
