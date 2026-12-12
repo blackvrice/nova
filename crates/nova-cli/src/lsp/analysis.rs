@@ -1,0 +1,325 @@
+use super::path;
+use crate::{frontend_unit, FrontendFailure};
+use nova_diagnostics::{Diagnostic, Severity};
+use nova_hir::{HirId, Module};
+use nova_resolve::{DefId, Resolution, Resolved, ScopeId};
+use nova_source::{SourceDatabase, Span, Utf16Position};
+use serde_json::{json, Value};
+
+pub(super) fn position(value: &Value) -> Option<Utf16Position> {
+    Some(Utf16Position {
+        line: value.get("line")?.as_u64()?.try_into().ok()?,
+        character: value.get("character")?.as_u64()?.try_into().ok()?,
+    })
+}
+
+pub(super) fn render_position(position: Utf16Position) -> Value {
+    json!({"line":position.line, "character":position.character})
+}
+
+pub(super) fn range(sources: &SourceDatabase, span: Span) -> Option<Value> {
+    let file = sources.file(span.file()).ok()?;
+    Some(json!({
+        "start":render_position(file.utf16_position(span.start()).ok()?),
+        "end":render_position(file.utf16_position(span.end()).ok()?)
+    }))
+}
+
+fn location(sources: &SourceDatabase, span: Span) -> Option<Value> {
+    let file = sources.file(span.file()).ok()?;
+    Some(json!({"uri":path::encode(file.path())?, "range":range(sources,span)?}))
+}
+
+pub(super) fn diagnostics(loaded: nova_driver::Loaded) -> (SourceDatabase, Vec<Diagnostic>) {
+    let nova_driver::Loaded {
+        sources,
+        module,
+        mut diagnostics,
+    } = loaded;
+    if let Some(module) = module {
+        match frontend_unit(module) {
+            Ok(_) => (),
+            Err(FrontendFailure::Diagnostics(errors)) => diagnostics.extend(errors),
+            Err(FrontendFailure::Other((_, message))) => {
+                let span = Span::new(nova_source::FileId::from_raw(0), 0, 0).unwrap();
+                diagnostics.push(Diagnostic {
+                    code: nova_diagnostics::DiagnosticCode::new(9001).unwrap(),
+                    severity: Severity::Error,
+                    message,
+                    primary: nova_diagnostics::Label {
+                        span,
+                        message: String::new(),
+                    },
+                    secondary: vec![],
+                    notes: vec![],
+                    suggestions: vec![],
+                });
+            }
+        }
+    }
+    (sources, diagnostics)
+}
+
+pub(super) fn render_diagnostic(sources: &SourceDatabase, diagnostic: Diagnostic) -> Option<Value> {
+    let related: Vec<_> = diagnostic
+        .secondary
+        .iter()
+        .filter_map(|label| {
+            Some(json!({"location":location(sources,label.span)?, "message":label.message}))
+        })
+        .collect();
+    let severity = match diagnostic.severity {
+        Severity::Error => 1,
+        Severity::Warning => 2,
+        Severity::Note => 3,
+    };
+    Some(json!({
+        "range":range(sources,diagnostic.primary.span)?,
+        "code":diagnostic.code.to_string(),
+        "source":"nova",
+        "severity":severity,
+        "message":diagnostic.message,
+        "relatedInformation":related
+    }))
+}
+
+pub(super) struct Symbols {
+    sources: SourceDatabase,
+    module: Module,
+    resolved: Resolved,
+}
+impl Symbols {
+    pub(super) fn new(loaded: nova_driver::Loaded) -> Option<Self> {
+        let module = loaded.module?;
+        let resolved = nova_resolve::resolve(&module);
+        Some(Self {
+            sources: loaded.sources,
+            module,
+            resolved,
+        })
+    }
+
+    pub(super) fn byte(&self, position: Utf16Position) -> Option<usize> {
+        self.sources
+            .file(self.module.units()[0].file)
+            .ok()?
+            .byte_from_utf16(position)
+            .ok()
+    }
+
+    fn selected(&self, byte: usize) -> Option<(DefId, Span)> {
+        let file = self.module.units()[0].file;
+        let contains =
+            |span: Span| span.file() == file && span.start() <= byte && byte < span.end();
+        let direct = self
+            .resolved
+            .definitions
+            .iter()
+            .enumerate()
+            .filter_map(|(index, def)| {
+                let span = def.span?;
+                contains(span).then_some((DefId(index), span))
+            });
+        let references =
+            self.resolved
+                .references
+                .iter()
+                .enumerate()
+                .filter_map(|(index, resolution)| {
+                    let Some(Resolution::Definition(def)) = resolution else {
+                        return None;
+                    };
+                    let span = self.module.node(HirId(index))?.span;
+                    contains(span).then_some((*def, span))
+                });
+        direct
+            .chain(references)
+            .min_by_key(|(_, span)| span.end() - span.start())
+    }
+
+    pub(super) fn definition(&self, byte: usize) -> Option<Value> {
+        let (id, _) = self.selected(byte)?;
+        location(&self.sources, self.resolved.definitions[id.0].span?)
+    }
+
+    pub(super) fn hover(&self, byte: usize) -> Option<Value> {
+        use nova_resolve::DefinitionKind as D;
+        let (id, span) = self.selected(byte)?;
+        let definition = &self.resolved.definitions[id.0];
+        let kind = match definition.kind {
+            D::Function(_) | D::BuiltinPrint | D::BuiltinArgs => "func",
+            D::Struct(_) => "struct",
+            D::Enum(_) => "enum",
+            D::Interface(_) => "interface",
+            D::TypeAlias(_) => "type",
+            D::Parameter(_) => "parameter",
+            D::GlobalConst(_) => "const",
+            D::Local(_) if definition.mutable => "var",
+            D::Local(_) if definition.constant => "const",
+            D::Local(_) => "let",
+        };
+        Some(json!({
+            "contents":{"kind":"plaintext","value":format!("{kind} {}",definition.name)},
+            "range":range(&self.sources,span)?
+        }))
+    }
+
+    pub(super) fn references(&self, byte: usize, include_declaration: bool) -> Option<Value> {
+        let (id, _) = self.selected(byte)?;
+        let declaration = self.resolved.definitions[id.0].span;
+        let spans = include_declaration
+            .then_some(declaration)
+            .flatten()
+            .into_iter()
+            .chain(self.resolved.references.iter().enumerate().filter_map(
+                |(index, resolution)| {
+                    if *resolution != Some(Resolution::Definition(id)) {
+                        return None;
+                    }
+                    Some(self.module.node(HirId(index))?.span)
+                },
+            ));
+        Some(Value::Array(
+            spans
+                .filter_map(|span| location(&self.sources, span))
+                .collect(),
+        ))
+    }
+
+    fn local_binding(&self, byte: usize) -> Option<(DefId, Span)> {
+        let (id, span) = self.selected(byte)?;
+        let nova_resolve::DefinitionKind::Local(declaration) = self.resolved.definitions[id.0].kind
+        else {
+            return None;
+        };
+        if !matches!(
+            self.module.node(declaration)?.kind,
+            nova_hir::HirKind::Binding { .. }
+        ) {
+            return None;
+        }
+        // Explicit capture lists can introduce a second binding in a lambda.
+        if self
+            .resolved
+            .captures
+            .values()
+            .flatten()
+            .any(|capture| capture.definition == id)
+        {
+            return None;
+        }
+        Some((id, span))
+    }
+
+    pub(super) fn prepare_rename(&self, byte: usize) -> Option<Value> {
+        let (id, span) = self.local_binding(byte)?;
+        Some(
+            json!({"range": range(&self.sources, span)?, "placeholder": self.resolved.definitions[id.0].name}),
+        )
+    }
+
+    fn inside(&self, scope: ScopeId, binding: ScopeId) -> bool {
+        let mut current = Some(scope);
+        while let Some(scope) = current {
+            if scope == binding {
+                return true;
+            }
+            current = self.resolved.scopes[scope.0].parent;
+        }
+        false
+    }
+
+    pub(super) fn rename(&self, byte: usize, new_name: &str) -> Result<Vec<Value>, &'static str> {
+        let (id, _) = self
+            .local_binding(byte)
+            .ok_or("rename requires an uncaptured local binding")?;
+        let definition = &self.resolved.definitions[id.0];
+        let declaration = definition.span.ok_or("binding has no source range")?;
+        if new_name == definition.name {
+            return Ok(vec![]);
+        }
+        let mut probe = SourceDatabase::default();
+        let file = probe
+            .add("rename.nova", new_name.to_owned())
+            .map_err(|_| "invalid identifier")?;
+        let lexed = nova_lexer::lex(&probe, file).map_err(|_| "invalid identifier")?;
+        if lexed.has_errors()
+            || lexed.tokens.len() != 2
+            || lexed.tokens[0].kind != nova_syntax::TokenKind::Identifier
+            || new_name == "_"
+        {
+            return Err("new name must be a Nova identifier");
+        }
+        let binding = definition.scope;
+        if self
+            .resolved
+            .scopes
+            .iter()
+            .enumerate()
+            .any(|(index, scope)| {
+                self.inside(ScopeId(index), binding)
+                    && (scope.definitions.contains_key(new_name)
+                        || scope.types.contains_key(new_name))
+            })
+        {
+            return Err("new name collides with a declaration in the binding scope");
+        }
+        let mut spans = vec![declaration];
+        for (index, reference) in self.resolved.references.iter().enumerate() {
+            let Some(Resolution::Definition(target)) = *reference else {
+                continue;
+            };
+            let node = &self.module.nodes()[index];
+            if target == id {
+                if !matches!(node.kind, nova_hir::HirKind::Name(_))
+                    || node.span.file() != declaration.file()
+                    || self.sources.slice(node.span).ok() != Some(definition.name.as_str())
+                {
+                    return Err("reference has no replaceable source name");
+                }
+                spans.push(node.span);
+            } else if self.resolved.definitions[target.0].name == new_name
+                && self.resolved.node_scopes[index].is_some_and(|scope| self.inside(scope, binding))
+            {
+                return Err("new name would shadow a reference in the binding scope");
+            }
+        }
+        spans.sort_unstable_by_key(|span| (span.start(), span.end()));
+        spans.dedup();
+        spans.into_iter().map(|span| {
+            Ok(json!({"range":range(&self.sources, span).ok_or("invalid source range")?, "newText":new_name}))
+        }).collect()
+    }
+
+    pub(super) fn completion(&self, byte: usize) -> Value {
+        let unit = &self.module.units()[0];
+        let innermost = self
+            .module
+            .nodes()
+            .iter()
+            .enumerate()
+            .filter_map(|(index, node)| {
+                let span = node.span;
+                if span.file() != unit.file || !((span.start()..=span.end()).contains(&byte)) {
+                    return None;
+                }
+                Some((span.end() - span.start(), self.resolved.node_scopes[index]?))
+            })
+            .min_by_key(|(length, _)| *length)
+            .map(|(_, scope)| scope);
+        let mut scope = innermost.or(self.resolved.node_scopes[unit.root.0]);
+        let mut names = std::collections::BTreeSet::new();
+        while let Some(ScopeId(index)) = scope {
+            let current = &self.resolved.scopes[index];
+            names.extend(current.definitions.keys());
+            names.extend(current.types.keys());
+            scope = current.parent;
+        }
+        Value::Array(
+            names
+                .into_iter()
+                .map(|label| json!({"label":label}))
+                .collect(),
+        )
+    }
+}

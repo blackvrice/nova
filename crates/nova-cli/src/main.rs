@@ -1,6 +1,7 @@
 mod artifact;
 mod doc;
 mod format;
+mod lsp;
 mod testing;
 use nova_codegen::{
     CodegenBackend, CodegenError, CodegenOptions, CodegenUnit, OptimizationLevel, TargetSpec,
@@ -18,7 +19,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 static DIRECTORY_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 const RUNTIME: &str = include_str!("../runtime/stage_a.rs");
 const DIAGNOSTIC_USAGE: &str = "[--diagnostic-format plain|json]";
-const COMMAND_USAGE: [(&str, &str); 14] = [
+const COMMAND_USAGE: [(&str, &str); 15] = [
+    ("lsp", "nova lsp"),
     ("test", "nova test <file.nova>... [--check] [--profile debug|release] [--timeout-ms <n>] [--jobs <n>]"),
     ("doc", "nova doc <file.nova> [--format html|json] [-o <new-path>]"),
     ("fmt", "nova fmt <file.nova>... [--check]\n       nova fmt - [--check]"),
@@ -39,7 +41,7 @@ const COMMAND_USAGE: [(&str, &str); 14] = [
 ];
 
 fn command_usage(command: &str, usage: &str) -> String {
-    if matches!(command, "lock" | "clean" | "fmt") {
+    if matches!(command, "lock" | "clean" | "fmt" | "lsp") {
         usage.to_owned()
     } else if matches!(command, "tokens" | "ast") {
         format!("{usage} {DIAGNOSTIC_USAGE}")
@@ -102,6 +104,12 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
     if args.len() == 2 && args[1] == "--help" {
         println!("{usage}");
         return Ok(0);
+    }
+    if command == "lsp" {
+        if args.len() != 1 {
+            return Err((2, "usage: nova lsp".into()));
+        }
+        return lsp::run();
     }
     if command == "fmt" {
         return format::execute(&args[1..], &usage);
@@ -740,6 +748,35 @@ fn frontend(
     executable: bool,
     diagnostic_format: RenderFormat,
 ) -> Result<CodegenUnit, Failure> {
+    let unit = match frontend_unit(hir) {
+        Ok(unit) => unit,
+        Err(FrontendFailure::Diagnostics(diagnostics)) => {
+            return Err((1, render(sources, &diagnostics, diagnostic_format)?))
+        }
+        Err(FrontendFailure::Other(error)) => return Err(error),
+    };
+    if executable {
+        if let Err(error) = unit.executable_entry() {
+            if let CodegenError::InvalidEntry {
+                code,
+                message,
+                source: Some(source),
+            } = error
+            {
+                return source_failure(sources, source.span, code, message, diagnostic_format);
+            }
+            return Err(backend_error(error));
+        }
+    }
+    Ok(unit)
+}
+
+enum FrontendFailure {
+    Diagnostics(Vec<Diagnostic>),
+    Other(Failure),
+}
+
+fn frontend_unit(hir: nova_hir::Module) -> Result<CodegenUnit, FrontendFailure> {
     let nova_typecheck::Specialized {
         module: hir,
         resolved,
@@ -750,10 +787,10 @@ fn frontend(
         } else {
             101
         };
-        (code, e.to_string())
+        FrontendFailure::Other((code, e.to_string()))
     })?;
     if checked.has_errors() {
-        return Err((1, render(sources, &checked.diagnostics, diagnostic_format)?));
+        return Err(FrontendFailure::Diagnostics(checked.diagnostics));
     }
     let mir = match nova_mir::lower(&hir, &resolved, &checked, false) {
         Ok(mir) => mir,
@@ -781,7 +818,7 @@ fn frontend(
                     suggestions: vec![],
                 })
                 .collect::<Vec<_>>();
-            return Err((1, render(sources, &diagnostics, diagnostic_format)?));
+            return Err(FrontendFailure::Diagnostics(diagnostics));
         }
         Err(nova_mir::LoweringError::InvalidMir(errors))
             if !errors.is_empty()
@@ -859,25 +896,11 @@ fn frontend(
                     }
                 })
                 .collect();
-            return Err((1, render(sources, &diagnostics, diagnostic_format)?));
+            return Err(FrontendFailure::Diagnostics(diagnostics));
         }
-        Err(error) => return Err((101, error.to_string())),
+        Err(error) => return Err(FrontendFailure::Other((101, error.to_string()))),
     };
-    let unit = CodegenUnit::new(mir).map_err(backend_error)?;
-    if executable {
-        if let Err(error) = unit.executable_entry() {
-            if let CodegenError::InvalidEntry {
-                code,
-                message,
-                source: Some(source),
-            } = error
-            {
-                return source_failure(sources, source.span, code, message, diagnostic_format);
-            }
-            return Err(backend_error(error));
-        }
-    }
-    Ok(unit)
+    CodegenUnit::new(mir).map_err(|error| FrontendFailure::Other(backend_error(error)))
 }
 
 fn source_failure<T>(

@@ -1,0 +1,243 @@
+use serde_json::{json, Value};
+use std::io::{BufRead, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+#[path = "../src/lsp/path.rs"]
+mod file_uri;
+
+fn uri(path: &Path) -> String {
+    let uri = file_uri::encode(path).unwrap();
+    assert_eq!(
+        nova_driver::document_path(&file_uri::decode(&uri).unwrap()).unwrap(),
+        path
+    );
+    uri
+}
+
+fn workspace() -> PathBuf {
+    let time = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let root = std::env::current_dir()
+        .unwrap()
+        .join("../../target/lsp-tests")
+        .join(format!("{}-{time}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    root.canonicalize().unwrap()
+}
+
+fn request(id: u32, method: &str, params: Value) -> Value {
+    json!({"jsonrpc":"2.0","id":id,"method":method,"params":params})
+}
+
+fn notify(method: &str, params: Value) -> Value {
+    json!({"jsonrpc":"2.0","method":method,"params":params})
+}
+
+fn open(uri: &str, version: i64, text: &str) -> Value {
+    notify(
+        "textDocument/didOpen",
+        json!({"textDocument":{"uri":uri,"languageId":"nova","version":version,"text":text}}),
+    )
+}
+
+fn messages(input: Vec<Value>) -> Vec<Value> {
+    let mut process = Command::new(env!("CARGO_BIN_EXE_nova"))
+        .arg("lsp")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .env("NOVA_CLANG", "missing")
+        .spawn()
+        .unwrap();
+    let mut tx = process.stdin.take().unwrap();
+    let writer = std::thread::spawn(move || {
+        for frame in input {
+            let bytes = serde_json::to_vec(&frame).unwrap();
+            write!(tx, "Content-Length: {}\r\n\r\n", bytes.len()).unwrap();
+            tx.write_all(&bytes).unwrap();
+        }
+    });
+    let output = process.wait_with_output().unwrap();
+    writer.join().unwrap();
+    assert!(
+        output.status.success() && output.stderr.is_empty(),
+        "{output:?}"
+    );
+    let mut bytes = output.stdout.as_slice();
+    let mut frames = vec![];
+    while !bytes.is_empty() {
+        let mut header = String::new();
+        bytes.read_line(&mut header).unwrap();
+        let length = header
+            .strip_prefix("Content-Length: ")
+            .unwrap()
+            .trim()
+            .parse::<usize>()
+            .unwrap();
+        header.clear();
+        bytes.read_line(&mut header).unwrap();
+        assert_eq!(header, "\r\n");
+        let mut payload = vec![0; length];
+        bytes.read_exact(&mut payload).unwrap();
+        frames.push(serde_json::from_slice(&payload).unwrap());
+    }
+    frames
+}
+
+fn result(frames: &[Value], id: u32) -> &Value {
+    &frames.iter().find(|m| m["id"] == id).expect("reply")["result"]
+}
+
+#[test]
+fn lsp_tracks_unsaved_utf16_edits_and_discards_older_document_versions() {
+    let root = workspace();
+    let path = root.join("new.nova");
+    let uri = uri(&path);
+    let text = "func main(){print(\"🙂\");oops()}\r\n";
+    let start = text[..text.find("oops").unwrap()].encode_utf16().count();
+    let frames = messages(vec![
+        request(1, "initialize", json!({})),
+        open(&uri, 1, text),
+        notify(
+            "textDocument/didChange",
+            json!({
+                "textDocument":{"uri":uri,"version":2},
+                "contentChanges":[{"range":{"start":{"line":0,"character":start},"end":{"line":0,"character":start+6}},"text":"print(\"ok\")"}]
+            }),
+        ),
+        notify(
+            "textDocument/didChange",
+            json!({
+                "textDocument":{"uri":uri,"version":1},
+                "contentChanges":[{"text":"wrong"}]
+            }),
+        ),
+        request(
+            2,
+            "textDocument/formatting",
+            json!({"textDocument":{"uri":uri},"options":{"tabSize":4,"insertSpaces":true}}),
+        ),
+        notify("textDocument/didClose", json!({"textDocument":{"uri":uri}})),
+        request(3, "shutdown", Value::Null),
+        notify("exit", Value::Null),
+    ]);
+    assert_eq!(
+        result(&frames, 1)["capabilities"]["positionEncoding"],
+        "utf-16"
+    );
+    let published: Vec<_> = frames
+        .iter()
+        .filter(|frame| frame["method"] == "textDocument/publishDiagnostics")
+        .collect();
+    assert_eq!(published.len(), 3, "{frames:?}");
+    assert_eq!(published[0]["params"]["version"], 1);
+    assert_eq!(
+        published[0]["params"]["diagnostics"][0]["range"]["start"],
+        json!({"line":0,"character":start})
+    );
+    assert_eq!(published[1]["params"]["version"], 2);
+    assert_eq!(published[1]["params"]["diagnostics"], json!([]));
+    assert_eq!(published[2]["params"]["diagnostics"], json!([]));
+    let edit = &result(&frames, 2)[0];
+    assert_eq!(edit["range"]["end"], json!({"line":1,"character":0}));
+    assert_eq!(
+        edit["newText"],
+        "func main() {\n    print(\"🙂\");\n    print(\"ok\")\n}\n"
+    );
+    assert!(!path.exists());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn lsp_rename_returns_versioned_edits_and_rejects_scope_collisions() {
+    let root = workspace();
+    let path = root.join("rename.nova");
+    let uri = uri(&path);
+    let code = "func f()->int{ let x=1; let occupied=2; return x+occupied }";
+    let position = json!({"line":0,"character":code.find("x=").unwrap()});
+    let selection = json!({"textDocument":{"uri":uri},"position":position});
+    let rename =
+        |name: &str| json!({"textDocument":{"uri":uri},"position":position,"newName":name});
+    let frames = messages(vec![
+        request(1, "initialize", json!({})),
+        open(&uri, 7, code),
+        request(2, "textDocument/prepareRename", selection),
+        request(3, "textDocument/rename", rename("변수")),
+        request(4, "textDocument/rename", rename("occupied")),
+        request(5, "textDocument/rename", rename("return")),
+        request(6, "shutdown", Value::Null),
+        notify("exit", Value::Null),
+    ]);
+    assert_eq!(result(&frames, 2)["placeholder"], "x");
+    let changes = &result(&frames, 3)["documentChanges"][0];
+    assert_eq!(changes["textDocument"], json!({"uri":uri,"version":7}));
+    assert_eq!(changes["edits"].as_array().unwrap().len(), 2);
+    let usages = changes["edits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["range"]["start"]["character"].as_u64().unwrap() as usize)
+        .collect::<Vec<_>>();
+    assert_eq!(usages, [code.find("x=").unwrap(), code.find("x+").unwrap()]);
+    assert_eq!(changes["edits"][0]["newText"], "변수");
+    for id in [4, 5] {
+        let failure = frames.iter().find(|frame| frame["id"] == id).unwrap();
+        assert_eq!(failure["error"]["code"], -32602);
+    }
+    assert!(!path.exists());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn lsp_uses_unsaved_imports_for_diagnostics_and_navigation() {
+    let root = workspace();
+    let entry = root.join("entry.nova");
+    let helper = root.join("helper.nova");
+    let entry_uri = uri(&entry);
+    let helper_uri = uri(&helper);
+    std::fs::write(&helper, "public func answer() -> int { return 42 }").unwrap();
+    let text = "use helper::answer\nfunc f()->int{let marker=answer();return marker}";
+    let pos = text.lines().nth(1).unwrap().find("answer").unwrap();
+    let selection = json!({"textDocument":{"uri":entry_uri},"position":{"line":1,"character":pos}});
+    let frames = messages(vec![
+        request(1, "initialize", json!({})),
+        open(&entry_uri, 1, text),
+        request(2, "textDocument/definition", selection.clone()),
+        request(3, "textDocument/hover", selection.clone()),
+        request(4, "textDocument/completion", selection.clone()),
+        request(
+            5,
+            "textDocument/references",
+            json!({"textDocument":{"uri":entry_uri},"position":{"line":1,"character":pos},"context":{"includeDeclaration":true}}),
+        ),
+        open(
+            &helper_uri,
+            1,
+            "public func answer() -> bool { return false }",
+        ),
+        request(6, "shutdown", Value::Null),
+        notify("exit", Value::Null),
+    ]);
+    assert_eq!(result(&frames, 2)["uri"], helper_uri);
+    assert_eq!(result(&frames, 3)["contents"]["value"], "func answer");
+    assert!(result(&frames, 4)
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|item| item["label"] == "answer"));
+    assert_eq!(result(&frames, 5).as_array().unwrap().len(), 2);
+    let diagnostics = frames
+        .iter()
+        .rev()
+        .find(|message| message["params"]["uri"] == entry_uri)
+        .unwrap();
+    assert_eq!(diagnostics["params"]["diagnostics"][0]["code"], "N2101");
+    assert_eq!(
+        std::fs::read_to_string(helper).unwrap(),
+        "public func answer() -> int { return 42 }"
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

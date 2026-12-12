@@ -2,6 +2,24 @@
 
 Windows 테스트 명령은 저장소 루트의 PowerShell에서 실행한다. Rust/MSVC와 Native용 LLVM 21.1.8이 필요하다.
 
+## 편집기 언어 서버
+
+편집기의 LSP 실행 명령에 `nova lsp`를 등록한다. 서버가 표준 입출력에서 LSP 3.17 메시지를 주고받는다.
+위치는 0부터 시작하는 줄과 UTF-16 오프셋을 사용한다. 진단과 포맷은 `nova check`와 `nova fmt`의 구현을 공유한다.
+보내는 진단에 문서 버전을 넣고, 이전 버전이 도착하면 무시한다. 열려 있는 Nova 파일은 저장 전에도 같은 모듈 검색에 사용한다.
+기본 모듈 기준은 현재 문서의 디렉터리다. 다른 기준이 필요하면 초기화 요청의 `initializationOptions.sourceRootUri`에
+로컬 디렉터리의 `file://` URI를 입력한다. 패키지 그래프를 통한 편집기 분석은 후속 범위다.
+[Microsoft의 LSP 3.17 명세](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/)
+
+이름 해석이 가능한 소스에서 자동 완성, 커서 위치의 정의 이동과 참조 조회, 기호 종류와 이름 표시를 지원한다.
+일반 지역 변수는 이름을 바꿀 수 있다. 편집 요청에 현재 문서 버전을 넣으며, 새 이름이 다른 지역 변수를
+가리키게 하거나 기존 참조를 가리면 거부한다. 모듈 전체 이름 변경과 매개변수·캡처 변수 이름 변경은 후속 범위다.
+
+```powershell
+cargo build --locked --offline -p nova-cli
+cargo test --locked --offline -p nova-cli --test lsp
+```
+
 ## Option과 Result 상태 조회
 
 `Option<T>`에 `isSome()`과 `isNone()`을, `Result<T, E>`에 `isSuccess()`와 `isError()`를 호출한다.
@@ -77,7 +95,7 @@ Docker가 있는 x86_64 호스트에서는 저장소 루트에서 다음 명령�
 
 ```sh
 docker build --tag nova-verify:llvm-21.1.8 tools/tests/linux
-git archive HEAD Cargo.toml Cargo.lock crates vendor examples tools/tests/fixtures tools/tests/linux |
+git archive HEAD .cargo Cargo.toml Cargo.lock crates vendor examples tools/tests/fixtures tools/tests/linux |
   docker run --rm -i --network none nova-verify:llvm-21.1.8 sh -ec 'tar -xf - && sh tools/tests/linux/native.sh'
 ```
 

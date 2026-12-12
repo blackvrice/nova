@@ -4,6 +4,7 @@ set -eu
 rustc --version
 "$NOVA_CLANG" --version
 cargo build --locked --offline -p nova-cli
+cargo test --locked --offline -p nova-cli --test lsp
 nova="$PWD/target/debug/nova"
 mkdir -p "target/linux smoke/cache"
 export NOVA_OBJECT_CACHE="$PWD/target/linux smoke/cache"

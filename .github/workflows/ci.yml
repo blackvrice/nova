@@ -52,7 +52,7 @@ jobs:
         run: docker build --tag nova-verify:llvm-21.1.8 tools/tests/linux
       - name: Check offline builds, runtime, cache and cleanup
         run: |
-          git archive HEAD Cargo.toml Cargo.lock crates vendor examples tools/tests/fixtures tools/tests/linux |
+          git archive HEAD .cargo Cargo.toml Cargo.lock crates vendor examples tools/tests/fixtures tools/tests/linux |
             docker run --rm -i --network none nova-verify:llvm-21.1.8 sh -ec 'tar -xf - && sh tools/tests/linux/native.sh'
 
   native-windows:

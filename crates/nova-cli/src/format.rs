@@ -83,7 +83,7 @@ pub(super) fn execute(args: &[OsString], usage: &str) -> Result<u8, Failure> {
     Ok(u8::from(changed))
 }
 
-fn format_source(path: &Path, text: &str) -> Result<String, Failure> {
+pub(super) fn format_source(path: &Path, text: &str) -> Result<String, Failure> {
     let original = document(path, text)?;
     let output = layout::print(&original.atoms);
     if text == output {

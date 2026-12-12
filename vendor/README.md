@@ -11,3 +11,10 @@ tests and is included unchanged so frontend builds require no registry access.
 
 Changing the Unicode data version is a language compatibility decision. Do not
 silently update this directory or normalize identifier source spelling.
+
+## Language server JSON
+
+The language server uses `serde_json` 1.0.145. Cargo.lock records the registry checksums, and
+`.cargo/config.toml` directs Cargo to the archived crates in `vendor/crates-io`.
+Cargo checks the per-file checksums of the vendored sources. Each crate retains its
+upstream license. The archived dependencies allow `cargo build --offline --locked`.

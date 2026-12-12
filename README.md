@@ -82,7 +82,7 @@ Copy 원소 배열의 `a.asReadOnlySpan()`은 읽기 전용 지역 뷰를 만듭
 - `nova-codegen`: immutable verified CodegenUnit, Backend trait/Target/Options/Artifact/error 경계.
 - `nova-codegen-llvm`: LLVM 21.1.8 textual IR, checked arithmetic/CFG, verify와 COFF/ELF Object 생성, struct snapshot 인수/out 반환 private ABI.
 - `nova-driver`: root-relative 파일 discovery, exact spelling·canonical root·physical identity, 1,024-module 제한과 결정적 FileId.
-- `nova-cli`: 소스·패키지 검사, 포맷, API 문서, LLVM IR 출력, Windows x64 MSVC와 Linux x64 GNU 빌드·실행·테스트.
+- `nova-cli`: 소스·패키지 검사, 포맷, API 문서, LLVM IR 출력, 편집기 언어 서버, Windows x64 MSVC와 Linux x64 GNU 빌드·실행·테스트.
 
 의존 방향은 `nova-diagnostics → nova-source → nova-core-ids`입니다.
 Lexer의 의존 방향은 `nova-lexer → nova-syntax/nova-source/nova-diagnostics`입니다.

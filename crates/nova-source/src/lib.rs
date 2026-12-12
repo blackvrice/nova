@@ -62,6 +62,13 @@ pub struct Location {
     pub column: usize,
 }
 
+/// Zero-based line and UTF-16 code unit offset for editor requests.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Utf16Position {
+    pub line: usize,
+    pub character: usize,
+}
+
 #[derive(Debug)]
 pub struct LineIndex {
     starts: Vec<usize>,
@@ -132,6 +139,47 @@ impl SourceFile {
         })
     }
 
+    /// Convert a UTF-8 boundary to an editor position. The interior of CRLF
+    /// maps to the end of the preceding line, which has no terminator column.
+    pub fn utf16_position(&self, byte: usize) -> Result<Utf16Position, SourceError> {
+        if !self.text.is_char_boundary(byte) {
+            return Err(SourceError::InvalidSpan);
+        }
+        let starts = &self.line_index().starts;
+        let line = starts.partition_point(|start| *start <= byte) - 1;
+        let start = starts[line];
+        let text = self.line_text(line + 1).ok_or(SourceError::InvalidSpan)?;
+        let prefix = &text[..(byte - start).min(text.len())];
+        Ok(Utf16Position {
+            line,
+            character: prefix.encode_utf16().count(),
+        })
+    }
+
+    /// Resolve a UTF-16 position, clamping columns past the end of a line.
+    /// Reject offsets inside a surrogate pair, which cannot represent a UTF-8 boundary.
+    pub fn byte_from_utf16(&self, position: Utf16Position) -> Result<usize, SourceError> {
+        let start = *self
+            .line_index()
+            .starts
+            .get(position.line)
+            .ok_or(SourceError::InvalidSpan)?;
+        let text = self
+            .line_text(position.line + 1)
+            .ok_or(SourceError::InvalidSpan)?;
+        let mut character = 0;
+        for (byte, scalar) in text.char_indices() {
+            if character == position.character {
+                return Ok(start + byte);
+            }
+            character += scalar.len_utf16();
+            if character > position.character {
+                return Err(SourceError::InvalidSpan);
+            }
+        }
+        Ok(start + text.len())
+    }
+
     pub fn line_text(&self, line: usize) -> Option<&str> {
         let index = line.checked_sub(1)?;
         let starts = &self.line_index().starts;
@@ -189,6 +237,60 @@ impl SourceDatabase {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn utf16_positions_preserve_emoji_mixed_line_endings_and_eof() {
+        let text = "a🙂b\r\n한\r끝\n";
+        let mut db = SourceDatabase::default();
+        let id = db.add("unicode.nova", text.into()).unwrap();
+        let source = db.file(id).unwrap();
+        for (byte, line, character) in [
+            (0, 0, 0),
+            (1, 0, 1),
+            (5, 0, 3),
+            (6, 0, 4),
+            (8, 1, 0),
+            (11, 1, 1),
+            (12, 2, 0),
+            (15, 2, 1),
+            (16, 3, 0),
+        ] {
+            let position = Utf16Position { line, character };
+            assert_eq!(source.utf16_position(byte), Ok(position));
+            assert_eq!(source.byte_from_utf16(position), Ok(byte));
+        }
+        assert_eq!(
+            source.utf16_position(7),
+            Ok(Utf16Position {
+                line: 0,
+                character: 4
+            })
+        );
+        for byte in [2, 3, 4, 9, 10, 13, 14, 17, usize::MAX] {
+            assert_eq!(source.utf16_position(byte), Err(SourceError::InvalidSpan));
+        }
+        assert_eq!(
+            source.byte_from_utf16(Utf16Position {
+                line: 0,
+                character: 2
+            }),
+            Err(SourceError::InvalidSpan)
+        );
+        assert_eq!(
+            source.byte_from_utf16(Utf16Position {
+                line: 0,
+                character: usize::MAX
+            }),
+            Ok(6)
+        );
+        assert_eq!(
+            source.byte_from_utf16(Utf16Position {
+                line: usize::MAX,
+                character: 0
+            }),
+            Err(SourceError::InvalidSpan)
+        );
+    }
 
     #[test]
     fn unicode_byte_spans_and_scalar_columns() {

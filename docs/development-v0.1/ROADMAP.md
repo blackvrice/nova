@@ -1,5 +1,7 @@
 # 문서 동결과 Nova 구현 로드맵
 
+T034에서 `nova lsp`가 UTF-16 위치와 문서 버전을 처리한다. 미저장 모듈의 진단, 포맷, 정의 이동, 참조 조회, 자동 완성, 지역 변수 이름 변경을 검증한다. [편집기 언어 서버](../../TESTING.md#편집기-언어-서버)
+
 T033에서 `Option.isSome()`·`isNone()`과 `Result.isSuccess()`·`isError()`를 지원한다. 상태를 반복 조회한 뒤 소유 페이로드를 사용하는 예제로 수명을 검증한다. [Option과 Result 상태 조회](../../TESTING.md#option과-result-상태-조회)
 
 T033·T043에서 정수의 checked·wrapping 덧셈·뺄셈·곱셈, 실수의 NaN·무한대 판정 및 절댓값, 문자 ASCII 판정과 기본 타입의 문자열 변환을 지원한다. 문자열에서 정수로 파싱하는 API는 후속 범위다. [기본 타입 메서드](../../TESTING.md#기본-타입-메서드)

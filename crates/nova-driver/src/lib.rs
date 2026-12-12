@@ -125,7 +125,11 @@ fn physical_identity(path: &Path) -> Result<PathBuf, InputError> {
 }
 // Verify spelling before canonicalization: case-insensitive Windows lookup is
 // insufficient for Nova's case-sensitive logical module paths.
-fn exact_path(root: &Path, logical: &str) -> Result<PathBuf, InputError> {
+fn exact_path(
+    root: &Path,
+    logical: &str,
+    overlays: &BTreeMap<PathBuf, &str>,
+) -> Result<PathBuf, InputError> {
     let parts = logical.split("::").collect::<Vec<_>>();
     let mut path = root.to_path_buf();
     for (index, part) in parts.iter().enumerate() {
@@ -167,6 +171,16 @@ fn exact_path(root: &Path, logical: &str) -> Result<PathBuf, InputError> {
             }
         }
         if !matched {
+            if index + 1 == parts.len() && !overlays.is_empty() {
+                let parent = std::fs::canonicalize(&path).map_err(input)?;
+                let candidate = parent.join(&name);
+                if candidate.starts_with(root)
+                    && overlays.contains_key(&candidate)
+                    && !candidate.exists()
+                {
+                    return Ok(candidate);
+                }
+            }
             return Err(InputError {
                 code: 2001,
                 message: format!("module {logical} does not exist with exact spelling"),
@@ -195,7 +209,30 @@ fn exact_path(root: &Path, logical: &str) -> Result<PathBuf, InputError> {
 /// Read only modules reached by direct item imports. Entry is FileId 0; other
 /// files are assigned IDs in root-relative UTF-8 byte order after discovery.
 pub fn load(entry: &Path, source_root: Option<&Path>) -> Result<Loaded, InputError> {
-    discover(entry, source_root, None)
+    discover(entry, source_root, None, &BTreeMap::new())
+}
+
+/// Canonicalize a local document, accepting a new file in an existing directory.
+pub fn document_path(path: &Path) -> std::io::Result<PathBuf> {
+    match path.canonicalize() {
+        Ok(path) => Ok(path),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            let parent = path.parent().ok_or(error)?;
+            let name = path.file_name().ok_or(std::io::ErrorKind::InvalidInput)?;
+            Ok(parent.canonicalize()?.join(name))
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// Run normal module discovery with editor buffers taking precedence over
+/// disk contents. Overlay keys are canonical document paths.
+pub fn load_with_overlays(
+    entry: &Path,
+    source_root: Option<&Path>,
+    overlays: &BTreeMap<PathBuf, &str>,
+) -> Result<Loaded, InputError> {
+    discover(entry, source_root, None, overlays)
 }
 
 pub fn load_package(entry: &Path, graph: &package::Graph) -> Result<Loaded, InputError> {
@@ -206,13 +243,14 @@ pub fn load_package(entry: &Path, graph: &package::Graph) -> Result<Loaded, Inpu
     {
         return Err(input("entry is not a root package target"));
     }
-    discover(entry, None, Some(graph))
+    discover(entry, None, Some(graph), &BTreeMap::new())
 }
 
 fn discover(
     entry: &Path,
     source_root: Option<&Path>,
     graph: Option<&package::Graph>,
+    overlays: &BTreeMap<PathBuf, &str>,
 ) -> Result<Loaded, InputError> {
     if entry.extension() != Some(std::ffi::OsStr::new("nova")) {
         return Err(input("input must be a .nova file"));
@@ -227,8 +265,16 @@ fn discover(
     if !root.is_dir() {
         return Err(input("source root is not a directory"));
     }
-    let physical =
-        std::fs::canonicalize(entry).map_err(|e| input(format!("{}: {e}", entry.display())))?;
+    let physical = if overlays.contains_key(entry) {
+        document_path(entry)
+    } else {
+        std::fs::canonicalize(entry)
+    }
+    .map_err(|e| input(format!("{}: {e}", entry.display())))?;
+    let source = |path: &Path| match overlays.get(path) {
+        Some(text) => Ok((*text).to_owned()),
+        None => read_source(path),
+    };
     if !physical.starts_with(&root) {
         return Err(input(format!(
             "{}: entry resolves outside source root",
@@ -254,7 +300,7 @@ fn discover(
         })
         .collect::<Result<Vec<_>, _>>()?
         .join("::");
-    let text = read_source(&physical)?;
+    let text = source(&physical)?;
     let mut discovery = SourceDatabase::default();
     let discovery_id = discovery.add(entry, text.clone()).map_err(internal)?;
     let mut files = BTreeMap::from([(
@@ -268,7 +314,10 @@ fn discover(
             first_use: None,
         },
     )]);
-    let mut physical_paths = BTreeMap::from([(physical_identity(&physical)?, logical.clone())]);
+    let mut physical_paths = BTreeMap::new();
+    if physical.exists() || !overlays.contains_key(&physical) {
+        physical_paths.insert(physical_identity(&physical)?, logical.clone());
+    }
     let mut queue = VecDeque::from([logical.clone()]);
     let mut diagnostics = vec![];
     while let Some(current) = queue.pop_front() {
@@ -348,7 +397,7 @@ fn discover(
                         ),
                     })
                 }
-                None => exact_path(base, &spelling),
+                None => exact_path(base, &spelling, overlays),
             };
             let path = match lookup {
                 Ok(path) => path,
@@ -357,14 +406,18 @@ fn discover(
                     continue;
                 }
             };
-            let identity = match physical_identity(&path) {
-                Ok(identity) => identity,
-                Err(error) => {
-                    diagnostics.push(diagnostic(error.code, node.span, error.message, None));
-                    continue;
+            let identity = if !path.exists() && overlays.contains_key(&path) {
+                None
+            } else {
+                match physical_identity(&path) {
+                    Ok(identity) => Some(identity),
+                    Err(error) => {
+                        diagnostics.push(diagnostic(error.code, node.span, error.message, None));
+                        continue;
+                    }
                 }
             };
-            if let Some(previous) = physical_paths.get(&identity) {
+            if let Some(previous) = identity.as_ref().and_then(|id| physical_paths.get(id)) {
                 diagnostics.push(diagnostic(
                     2002,
                     node.span,
@@ -382,7 +435,7 @@ fn discover(
                 ));
                 continue;
             }
-            let text = match read_source(&path) {
+            let text = match source(&path) {
                 Ok(text) => text,
                 Err(error) => {
                     diagnostics.push(diagnostic(error.code, node.span, error.message, None));
@@ -390,7 +443,9 @@ fn discover(
                 }
             };
             let discovery_id = discovery.add(&path, text.clone()).map_err(internal)?;
-            physical_paths.insert(identity, target.clone());
+            if let Some(identity) = identity {
+                physical_paths.insert(identity, target.clone());
+            }
             files.insert(
                 target.clone(),
                 File {
