@@ -4,8 +4,8 @@
 
 | ID | 현재 검증 근거 | 추가 확인 |
 |---|---|---|
-| T001 | 예약어·문맥 이름과 item import를 검사한다. [Lexer](../../crates/nova-lexer/tests/lexer.rs) · [Parser](../../crates/nova-parser/tests/parser.rs) | 전체 primitive 이름 표와 구현의 자동 대조 |
-| T002 | Unicode·CRLF 위치, 잘린 입력, 유효하지 않은 UTF-8을 검사한다. [Parser](../../crates/nova-parser/tests/parser.rs) · [변형 입력 검사](../../TESTING.md#제한과-변형-입력-검사) | BOM·Unicode·EOF의 조합을 단일 소스 행렬로 확인 |
+| T001 | 예약어·문맥 이름과 item import, 기본 타입 이름과 별칭의 Lexer·이름 해석·타입 검사 결과를 대조한다. [Lexer](../../crates/nova-lexer/tests/lexer.rs) · [Parser](../../crates/nova-parser/tests/parser.rs) · [타입 검사](../../crates/nova-typecheck/tests/frontend.rs) | |
+| T002 | BOM과 Unicode를 포함한 CRLF 소스의 바이트·UTF-16 위치와 EOF, 손상된 UTF-8을 검사한다. [Lexer](../../crates/nova-lexer/tests/lexer.rs) · [Parser](../../crates/nova-parser/tests/parser.rs) · [변형 입력 검사](../../TESTING.md#제한과-변형-입력-검사) | |
 | T003 | 정상 정수·실수 리터럴과 손상된 숫자 토큰을 구분한다. [Lexer](../../crates/nova-lexer/tests/lexer.rs) | |
 | T004 | 중첩 보간, 이스케이프, 열린 구분자와 EOF 위치를 검사한다. [Lexer](../../crates/nova-lexer/tests/lexer.rs) | |
 | T005 | 중첩 주석의 줄바꿈과 닫히지 않은 주석을 검사한다. [Lexer](../../crates/nova-lexer/tests/lexer.rs) | |
@@ -14,7 +14,7 @@
 | T008 | 리터럴 문맥과 8종 정수의 최소·최대 경계를 검사한다. [타입 검사](../../crates/nova-typecheck/tests/frontend.rs) | |
 | T009 | `int32`에서 `float32`로의 암시 변환을 거부하고 `float64` 변환을 검사한다. [타입 검사](../../crates/nova-typecheck/tests/frontend.rs) | |
 | T010 | 오버플로·0으로 나누기·MIN/-1의 중단 위치를 두 프로필에서 검사한다. [Windows 네이티브 테스트](../../crates/nova-cli/tests/native.rs) | |
-| T011 | 동일·다중 파일의 이름 해석과 잘못된 import·중복 정의를 검사한다. [모듈 테스트](../../crates/nova-driver/tests/modules.rs) · [타입 검사](../../crates/nova-typecheck/tests/frontend.rs) | import 순열 전용 행렬 |
+| T011 | 동일·다중 파일의 이름 해석과 잘못된 import·중복 정의를 검사한다. import 순서가 달라도 모듈의 ID와 호출 대상이 일치하는지 대조한다. [모듈 테스트](../../crates/nova-driver/tests/modules.rs) · [타입 검사](../../crates/nova-typecheck/tests/frontend.rs) | |
 | T012 | Bool 조건과 단락 평가, 범위 순회와 루프 정리를 검사한다. [Windows 네이티브 테스트](../../crates/nova-cli/tests/native.rs) · [네이티브 비교](../../crates/nova-cli/tests/native_profiles.rs) | |
 | T013 | Unit main으로 Hello를 실행하고 잘못된 진입점을 빌드 전에 차단한다. [CLI 테스트](../../crates/nova-cli/tests/cli.rs) · [설치 검증](../../TESTING.md#릴리스-설치-검증) | |
 | T014 | 이름 인자 평가 순서와 생략된 기본 인자 평가 시점을 검사한다. [MIR 테스트](../../crates/nova-mir/tests/mir.rs) | 여러 후보 사이의 Pareto 동률 |
@@ -49,7 +49,7 @@
 | T043 | 정수 checked·wrapping, 파싱 경계, NaN·음의 0의 출력을 검사한다. [기본 타입 메서드](../../TESTING.md#기본-타입-메서드) · [Windows 네이티브 테스트](../../crates/nova-cli/tests/native.rs) | |
 | T044 | 알 수 없는 파일·잘못된 UTF-8 경계·EOF 레이블을 검사한다. [소스 테스트](../../crates/nova-source/src/lib.rs) · [진단 테스트](../../crates/nova-diagnostics/src/lib.rs) | |
 | T045 | 소스 분석 캐시와 오브젝트 캐시의 변경 감지, 캐시 비활성화 때의 동등성을 검사한다. [소스 캐시](../../TESTING.md#소스-분석-캐시) · [오브젝트 메타데이터 테스트](../../crates/nova-driver/tests/artifact.rs) | |
-| T046 | 잘못된 CFG·호출·타입·정리를 담은 MIR 변형을 거부하고 출력 결정성을 검사한다. [MIR 테스트](../../crates/nova-mir/tests/mir.rs) | 직렬·병렬 MIR 출력 비교 |
+| T046 | 잘못된 CFG·호출·타입·정리를 담은 MIR 변형을 거부한다. 직렬 빌드와 여덟 병렬 빌드의 MIR 텍스트·그래프가 일치하는지 검사한다. [MIR 테스트](../../crates/nova-mir/tests/mir.rs) | |
 | T047 | 열거형·Bool·튜플의 중첩 패턴, guard와 도달 가능성을 검사한다. [타입 검사](../../crates/nova-typecheck/tests/frontend.rs) · [중첩 패턴 검사](../../TESTING.md#p24-중첩-copy-패턴tuple-match) | |
 | T048 | 생성자 필드 누락·중복 초기화·self 탈출과 부분 초기화 정리를 검사한다. [명시적 생성자](../../TESTING.md#명시적-생성자) | |
 | T049 | 읽기·쓰기·EOF·권한·파일 정리·Unicode 경로와 표준 스트림을 검사한다. [파일 I/O](../../TESTING.md#파일-열기와-닫기) · [표준 입출력](../../TESTING.md#표준-입력출력) | |

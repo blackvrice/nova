@@ -153,6 +153,53 @@ fn unicode_snapshot_and_fixed_version() {
 }
 
 #[test]
+fn bom_unicode_crlf_and_eof_share_original_byte_positions() {
+    use nova_source::{Location, Utf16Position};
+
+    let source = "\u{feff}let 한=\"🙂\"\r\n\u{feff}끝";
+    let (mut sources, lexed) = scan(source);
+    assert_lossless(source, &sources, &lexed);
+    let file = lexed.tokens[0].span.file();
+    assert_eq!(lexed.tokens[0].kind, TokenKind::Whitespace);
+    assert_eq!(lexed.tokens[0].span.end(), 3);
+    assert_eq!(lexed.diagnostics.len(), 1);
+    let diagnostic = &lexed.diagnostics[0];
+    assert_eq!(sources.slice(diagnostic.primary.span), Ok("\u{feff}"));
+    assert_eq!(
+        (
+            diagnostic.primary.span.start(),
+            diagnostic.primary.span.end()
+        ),
+        (19, 22)
+    );
+    let input = sources.file(file).unwrap();
+    assert_eq!(input.location(19), Ok(Location { line: 2, column: 1 }));
+    assert_eq!(
+        input.utf16_position(12),
+        Ok(Utf16Position {
+            line: 0,
+            character: 8
+        })
+    );
+    let eof = lexed.tokens.last().unwrap().span;
+    assert_eq!((eof.start(), eof.end()), (25, 25));
+    assert_eq!(
+        input.utf16_position(eof.start()),
+        Ok(Utf16Position {
+            line: 1,
+            character: 2
+        })
+    );
+    let mut broken = source.as_bytes()[..14].to_vec();
+    broken.push(b'\n');
+    assert_eq!(
+        sources.add_bytes("broken.nova", broken),
+        Err(SourceError::InvalidUtf8)
+    );
+    assert_eq!(sources.file(file).unwrap().text(), source);
+}
+
+#[test]
 fn identifiers_keep_spelling_and_contextual_names() {
     let source = "\u{feff}let café = cafe\u{301}\rself c library int use type lambda";
     let (sources, result) = scan(source);

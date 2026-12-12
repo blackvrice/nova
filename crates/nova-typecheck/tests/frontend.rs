@@ -24,6 +24,51 @@ const INTEGER_CASES: [(&str, Type, i128, i128); 8] = [
 ];
 
 #[test]
+fn canonical_primitive_names_agree_across_lexer_resolver_and_type_checker() {
+    let aliases_and_other_primitives = [
+        ("int", Type::Int32),
+        ("uint", Type::UInt32),
+        ("byte", Type::UInt8),
+        ("float32", Type::Float32),
+        ("float64", Type::Float64),
+        ("float", Type::Float32),
+        ("double", Type::Float64),
+        ("bool", Type::Bool),
+        ("char", Type::Char),
+        ("string", Type::String),
+        ("void", Type::Unit),
+    ];
+    for (name, expected) in INTEGER_CASES
+        .into_iter()
+        .map(|(name, ty, _, _)| (name, ty))
+        .chain(aliases_and_other_primitives)
+    {
+        assert!(nova_resolve::primitive_name(name), "{name}");
+        let mut sources = SourceDatabase::default();
+        let id = sources.add("primitive.nova", name.into()).unwrap();
+        let lexed = lex(&sources, id).unwrap();
+        assert_eq!(lexed.tokens[0].kind, nova_syntax::TokenKind::Identifier);
+        let (_, resolved, checked) = pass(&format!("func probe(value:{name}){{}}"))
+            .semantic
+            .unwrap();
+        let definition = resolved
+            .definitions
+            .iter()
+            .position(|definition| definition.name == "probe")
+            .unwrap();
+        let signature = checked.signatures[definition].as_ref().unwrap();
+        assert_eq!(
+            checked.types.get(signature.parameters[0]),
+            Some(expected),
+            "{name}"
+        );
+    }
+    assert!(nova_resolve::primitive_name("never"));
+    assert_eq!(nova_syntax::Keyword::from_spelling("never"), None);
+    assert_eq!(codes(&frontend("func probe(value:never){}")), ["N1102"]);
+}
+
+#[test]
 fn p09_float_context_peer_precision_and_raw_operation_width() {
     pass(include_str!("../../../examples/floats.nova"));
     for (source, name, expected) in [

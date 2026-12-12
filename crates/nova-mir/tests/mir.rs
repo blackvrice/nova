@@ -35,6 +35,27 @@ fn compile(source: &str) -> Result<Module, LoweringError> {
 fn pass(source: &str) -> Module {
     compile(source).unwrap()
 }
+
+#[test]
+fn mir_text_and_graph_match_serial_and_parallel_compilation() {
+    let source = include_str!("../../../tools/tests/fixtures/stage-c/drop-order.nova");
+    let serial = pass(source);
+    let expected = (serial.dump(), serial.dump_dot());
+    std::thread::scope(|scope| {
+        let workers = (0..8)
+            .map(|_| {
+                scope.spawn(|| {
+                    let module = pass(source);
+                    (module.dump(), module.dump_dot())
+                })
+            })
+            .collect::<Vec<_>>();
+        for worker in workers {
+            assert_eq!(worker.join().unwrap(), expected);
+        }
+    });
+}
+
 fn body_named<'a>(module: &'a Module, name: &str) -> &'a Body {
     module
         .bodies
