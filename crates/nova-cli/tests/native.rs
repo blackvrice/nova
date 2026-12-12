@@ -1855,6 +1855,36 @@ fn string_from_utf8_releases_or_returns_the_input_array() {
     );
 }
 
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+#[cfg(windows)]
+fn environment_get_distinguishes_missing_empty_and_invalid_values() {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::OsStringExt;
+
+    for profile in ["debug", "release"] {
+        let output = program_profile_with(
+            include_str!("../../../examples/environment.nova"),
+            profile,
+            |command| {
+                command
+                    .env("NOVA_TEST_ENV_PRESENT", "한🙂")
+                    .env("NOVA_TEST_ENV_EMPTY", "")
+                    .env_remove("NOVA_TEST_ENV_UNSET")
+                    .env("NOVA_TEST_ENV_NONUNICODE", OsString::from_wide(&[0xd800]));
+            },
+        );
+        assert!(
+            output.status.success() && output.stderr.is_empty(),
+            "{output:?}"
+        );
+        assert_eq!(
+            output.stdout,
+            include_bytes!("../../../examples/environment.stdout.txt")
+        );
+    }
+}
+
 fn check_stage_d_profiles(source: &str, expected: &[u8]) {
     for profile in ["debug", "release"] {
         let result = program_profile(source, profile);
@@ -2465,6 +2495,14 @@ fn program(source: &str) -> std::process::Output {
     program_profile(source, "debug")
 }
 fn program_profile(source: &str, profile: &str) -> std::process::Output {
+    program_profile_with(source, profile, |_| {})
+}
+
+fn program_profile_with(
+    source: &str,
+    profile: &str,
+    configure: impl FnOnce(&mut Command),
+) -> std::process::Output {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../target/native-tests")
         .join(format!(
@@ -2476,15 +2514,16 @@ fn program_profile(source: &str, profile: &str) -> std::process::Output {
     let root = root.canonicalize().unwrap();
     let path = root.join("한글 프로그램.nova");
     std::fs::write(&path, source).unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_nova"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_nova"));
+    command
         .arg("run")
         .arg(path)
         .args(["--profile", profile])
         .current_dir(root)
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+        .stderr(Stdio::piped());
+    configure(&mut command);
+    let mut child = command.spawn().unwrap();
     let started = std::time::Instant::now();
     while child.try_wait().unwrap().is_none() {
         if started.elapsed() > std::time::Duration::from_secs(40) {

@@ -38,6 +38,8 @@ jobs:
       - run: rustup toolchain install nightly --profile minimal
       - run: cargo build --locked -p nova-cli
       - run: >-
+          env -u NOVA_TEST_ENV_UNSET NOVA_TEST_ENV_PRESENT='한🙂' NOVA_TEST_ENV_EMPTY=''
+          NOVA_TEST_ENV_NONUNICODE="$(printf '\377')"
           bash tools/tests/stage-c-asan.sh
           examples/utf8.nova
           examples/string_bytes.nova
@@ -45,6 +47,7 @@ jobs:
           examples/string_from_utf8.nova
           examples/primitives.nova
           examples/integer_parse.nova
+          examples/environment.nova
           tools/tests/fixtures/stage-d/generics.nova
           tools/tests/fixtures/stage-d/interfaces.nova
           tools/tests/fixtures/stage-d/generic-structs.nova

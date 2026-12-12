@@ -1,0 +1,31 @@
+func lookup(name: string) -> Result<Option<string>, EnvError> {
+    let value = try Env::get(name)
+    return Result::Success(value)
+}
+
+func show(name: string) {
+    match lookup(name) {
+        Result::Success(value) => {
+            match value {
+                Option::Some(text) => { print("value [{text}] {text.byteLength()}") }
+                none => { print("missing") }
+            }
+        }
+        Result::Error(error) => {
+            match error {
+                EnvError::InvalidName => { print("invalid name") }
+                EnvError::InvalidEncoding => { print("invalid encoding") }
+            }
+        }
+    }
+}
+
+func main() {
+    show("NOVA_TEST_ENV_PRESENT")
+    show("NOVA_TEST_ENV_EMPTY")
+    show("NOVA_TEST_ENV_UNSET")
+    show("NOVA_TEST_ENV_NONUNICODE")
+    show("")
+    show("a=b")
+    show("a\0b")
+}

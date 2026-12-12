@@ -2480,6 +2480,9 @@ impl Builder<'_> {
                                 PrimitiveMethod::ParseInteger(kind) => {
                                     Rvalue::IntegerParse(argument, kind, result)
                                 }
+                                PrimitiveMethod::EnvironmentGet => {
+                                    Rvalue::EnvironmentGet(argument, result)
+                                }
                                 _ => return Err(LoweringError::InvalidAnalysis),
                             }
                         }
@@ -2494,6 +2497,7 @@ impl Builder<'_> {
                             match self.checked.primitive_methods[&head] {
                                 PrimitiveMethod::Bytes
                                 | PrimitiveMethod::FromUtf8
+                                | PrimitiveMethod::EnvironmentGet
                                 | PrimitiveMethod::ParseInteger(_) => {
                                     return Err(LoweringError::InvalidAnalysis);
                                 }

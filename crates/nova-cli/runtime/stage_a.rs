@@ -1067,6 +1067,46 @@ pub unsafe extern "C" fn nova_integer_parse(
     0
 }
 
+/// Return 0 for a value, 1 for missing, 2 for an invalid name and 3 for non-Unicode data.
+///
+/// # Safety
+/// The name must be a live UTF-8 buffer. The output must be writable and disjoint.
+#[no_mangle]
+pub unsafe extern "C" fn nova_environment_get(
+    out: *mut NovaString,
+    ptr: *const u8,
+    len: u64,
+    file: u32,
+    start: u32,
+    end: u32,
+) -> u32 {
+    let data = unsafe {
+        bytes(
+            NovaString {
+                ptr,
+                len,
+                owner: std::ptr::null_mut(),
+            },
+            file,
+            start,
+            end,
+        )
+    };
+    if data.is_empty() || data.iter().any(|&byte| byte == 0 || byte == b'=') {
+        return 2;
+    }
+    let name = std::str::from_utf8(data)
+        .unwrap_or_else(|_| fatal("invalid UTF-8 string", file, start, end));
+    let Some(value) = std::env::var_os(name) else {
+        return 1;
+    };
+    let Ok(value) = value.into_string() else {
+        return 3;
+    };
+    unsafe { out.write(own_string(value.into_bytes(), file, start, end)) };
+    0
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn nova_print(ptr: *const u8, len: u64, file: u32, start: u32, end: u32) {
     let value = unsafe {

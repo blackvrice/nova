@@ -985,6 +985,25 @@ impl Validator<'_> {
                 }
                 Some(Type::Enum(*result))
             }
+            Rvalue::EnvironmentGet(name, result) => {
+                let valid = self.module.sums.get(result).is_some_and(|key| {
+                    let [Type::Enum(option), Type::Enum(nova_types::ENV_ERROR)] =
+                        key.arguments.as_slice()
+                    else {
+                        return false;
+                    };
+                    key.family == nova_types::SumFamily::Result
+                        && self.module.sums.get(option).is_some_and(|key| {
+                            key.family == nova_types::SumFamily::Option
+                                && key.arguments == [Type::String]
+                        })
+                });
+                if self.operand_type(body, name) != Some(Type::String) || !valid {
+                    self.report(Violation::InvalidType);
+                    return None;
+                }
+                Some(Type::Enum(*result))
+            }
             Rvalue::PointerIsNull(op) => {
                 if !matches!(self.operand_type(body, op), Some(Type::RawPointer { .. })) {
                     self.report(Violation::InvalidType);
@@ -2492,6 +2511,7 @@ impl Validator<'_> {
                     | Rvalue::StringIsEmpty(op)
                     | Rvalue::StringFromUtf8(op, _)
                     | Rvalue::IntegerParse(op, _, _)
+                    | Rvalue::EnvironmentGet(op, _)
                     | Rvalue::ArrayLength(op)
                     | Rvalue::ArrayCapacity(op)
                     | Rvalue::Project(op, _)

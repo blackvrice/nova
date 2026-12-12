@@ -14,6 +14,7 @@ pub enum PrimitiveMethod {
     SliceBytes,
     FromUtf8,
     ParseInteger(IntKind),
+    EnvironmentGet,
     Concat,
     Checked(Symbol),
     Wrapping(Symbol),
@@ -27,14 +28,19 @@ pub enum PrimitiveMethod {
 
 impl PrimitiveMethod {
     pub fn is_static(self) -> bool {
-        matches!(self, Self::FromUtf8 | Self::ParseInteger(_))
+        matches!(
+            self,
+            Self::FromUtf8 | Self::ParseInteger(_) | Self::EnvironmentGet
+        )
     }
 
     pub(super) fn arguments(self, receiver: Type) -> [Option<Type>; 2] {
         match self {
             Self::ScalarAt => [Some(Type::UInt64), None],
             Self::SliceBytes => [Some(Type::UInt64); 2],
-            Self::Concat | Self::ParseInteger(_) => [Some(Type::String), None],
+            Self::Concat | Self::ParseInteger(_) | Self::EnvironmentGet => {
+                [Some(Type::String), None]
+            }
             Self::Checked(_) | Self::Wrapping(_) | Self::FromUtf8 => [Some(receiver), None],
             _ => [None; 2],
         }
@@ -79,6 +85,7 @@ impl Checker<'_> {
         let owner = self.module.symbol(owner)?;
         match self.module.symbol(name)? {
             "fromUtf8" if owner == "string" => Some(PrimitiveMethod::FromUtf8),
+            "get" if owner == "Env" => Some(PrimitiveMethod::EnvironmentGet),
             "parse" => Some(PrimitiveMethod::ParseInteger(match owner {
                 "int8" => IntKind::I8,
                 "int16" => IntKind::I16,
@@ -97,7 +104,7 @@ impl Checker<'_> {
     pub(super) fn static_argument_type(&mut self, method: PrimitiveMethod) -> Type {
         match method {
             PrimitiveMethod::FromUtf8 => self.byte_array_type(),
-            PrimitiveMethod::ParseInteger(_) => Type::String,
+            PrimitiveMethod::ParseInteger(_) | PrimitiveMethod::EnvironmentGet => Type::String,
             _ => unreachable!("primitive instance method"),
         }
     }
@@ -264,6 +271,25 @@ impl Checker<'_> {
                     SumKey {
                         family: SumFamily::Result,
                         arguments: vec![kind.ty(), error],
+                    },
+                    true,
+                )
+            }
+            PrimitiveMethod::EnvironmentGet => {
+                let value = self.intern_sum(
+                    id,
+                    SumKey {
+                        family: SumFamily::Option,
+                        arguments: vec![Type::String],
+                    },
+                    true,
+                );
+                let error = self.prelude_enum(nova_types::ENV_ERROR);
+                self.intern_sum(
+                    id,
+                    SumKey {
+                        family: SumFamily::Result,
+                        arguments: vec![value, error],
                     },
                     true,
                 )

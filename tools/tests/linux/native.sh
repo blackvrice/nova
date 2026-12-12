@@ -46,6 +46,9 @@ for profile in debug release; do
         ../../examples/integer_parse.nova \
         ../../examples/string_bytes.nova ../../examples/string_slice.nova ../../examples/string_from_utf8.nova \
         ../../tools/tests/fixtures/stage-d/*.nova --profile "$profile" --jobs 2
+    env -u NOVA_TEST_ENV_UNSET NOVA_TEST_ENV_PRESENT='한🙂' NOVA_TEST_ENV_EMPTY='' \
+        NOVA_TEST_ENV_NONUNICODE="$(printf '\377')" \
+        "$nova" test ../../examples/environment.nova --profile "$profile"
     for state in miss hit; do
         "$nova" run --manifest-path packages/app/nova.toml --locked --offline --profile "$profile" -v >actual 2>cache.log
         grep -Fx "object cache: $state" cache.log

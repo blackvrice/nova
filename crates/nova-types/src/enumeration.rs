@@ -9,6 +9,7 @@ pub struct EnumId(pub usize);
 pub const BOUNDARY_ERROR: EnumId = EnumId(usize::MAX);
 pub const UTF8_ERROR: EnumId = EnumId(usize::MAX - 1);
 pub const PARSE_ERROR: EnumId = EnumId(usize::MAX - 2);
+pub const ENV_ERROR: EnumId = EnumId(usize::MAX - 3);
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
 pub struct VariantId {
     pub enumeration: EnumId,

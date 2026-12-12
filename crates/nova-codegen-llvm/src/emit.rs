@@ -115,6 +115,17 @@ pub fn emit_ir(
             .output
             .push_str("declare i32 @nova_integer_parse(ptr, ptr, i64, i64, i64, i32, i32, i32)\n");
     }
+    if mir
+        .bodies
+        .iter()
+        .flat_map(|b| &b.blocks)
+        .flat_map(|b| &b.statements)
+        .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::EnvironmentGet(..))))
+    {
+        emitter
+            .output
+            .push_str("declare i32 @nova_environment_get(ptr, ptr, i64, i32, i32, i32)\n");
+    }
     if mir.structs.values().any(|shape| shape.class) {
         emitter.output.push_str(concat!(
             "declare ptr @nova_class_new(i64, i64, ptr, i32, i32, i32)\n",
@@ -1347,19 +1358,19 @@ impl Emitter<'_> {
         }
         self.instruction(format!("load {t}, ptr {scratch}"))
     }
-    fn result_value(
+    fn sum_value(
         &mut self,
         result: nova_types::EnumId,
         ok: &str,
         value: (Type, String),
-        error: (Type, String),
+        alternative: Option<(Type, String)>,
     ) -> (Type, String) {
         let variant = |index| nova_types::VariantId {
             enumeration: result,
             index,
         };
         let success = self.enum_value(variant(0), vec![value]);
-        let failure = self.enum_value(variant(1), vec![error]);
+        let failure = self.enum_value(variant(1), alternative.into_iter().collect());
         let result = Type::Enum(result);
         let llvm = ty(result);
         (
@@ -1373,8 +1384,9 @@ impl Emitter<'_> {
         &mut self,
         status: &str,
         enumeration: nova_types::EnumId,
+        second_status: u32,
     ) -> (Type, String) {
-        let second_variant = self.instruction(format!("icmp eq i32 {status}, 2"));
+        let second_variant = self.instruction(format!("icmp eq i32 {status}, {second_status}"));
         let tag = self.instruction(format!("zext i1 {second_variant} to i32"));
         let type_ = Type::Enum(enumeration);
         let value = self.instruction(format!(
@@ -1666,7 +1678,9 @@ impl Emitter<'_> {
                     statement.kind,
                     StatementKind::Assign(
                         _,
-                        Rvalue::StringSliceBytes(..) | Rvalue::StringFromUtf8(..)
+                        Rvalue::StringSliceBytes(..)
+                            | Rvalue::StringFromUtf8(..)
+                            | Rvalue::EnvironmentGet(..)
                     )
                 ) {
                     self.line(format!("%utf8.{bb}.{s} = alloca %String"));
@@ -2155,9 +2169,10 @@ impl Emitter<'_> {
                             Self::location(statement.source)
                         ));
                         let ok = self.instruction(format!("icmp eq i32 {status}, 0"));
-                        let error = self.empty_error_variant(&status, nova_types::BOUNDARY_ERROR);
+                        let error =
+                            self.empty_error_variant(&status, nova_types::BOUNDARY_ERROR, 2);
                         let string = self.instruction(format!("load %String, ptr {out}"));
-                        Some(self.result_value(*result, &ok, (Type::String, string), error))
+                        Some(self.sum_value(*result, &ok, (Type::String, string), Some(error)))
                     }
                     Rvalue::StringFromUtf8(bytes, result) => {
                         let (array_type, array) = self.operand(body, bytes);
@@ -2185,11 +2200,11 @@ impl Emitter<'_> {
                             vec![(Type::UInt64, offset), (array_type, recovered)],
                         );
                         let string = self.instruction(format!("load %String, ptr {out}"));
-                        Some(self.result_value(
+                        Some(self.sum_value(
                             *result,
                             &ok,
                             (Type::String, string),
-                            (Type::Enum(nova_types::UTF8_ERROR), error),
+                            Some((Type::Enum(nova_types::UTF8_ERROR), error)),
                         ))
                     }
                     Rvalue::IntegerParse(text, kind, result) => {
@@ -2209,8 +2224,28 @@ impl Emitter<'_> {
                         } else {
                             self.instruction(format!("trunc i64 {bits} to {}", ty(kind.ty())))
                         };
-                        let error = self.empty_error_variant(&status, nova_types::PARSE_ERROR);
-                        Some(self.result_value(*result, &ok, (kind.ty(), value), error))
+                        let error = self.empty_error_variant(&status, nova_types::PARSE_ERROR, 2);
+                        Some(self.sum_value(*result, &ok, (kind.ty(), value), Some(error)))
+                    }
+                    Rvalue::EnvironmentGet(name, result) => {
+                        let (_, name) = self.operand(body, name);
+                        let ptr = self.instruction(format!("extractvalue %String {name}, 0"));
+                        let len = self.instruction(format!("extractvalue %String {name}, 1"));
+                        let out = format!("%utf8.{bb}.{s}");
+                        self.line(format!("store %String zeroinitializer, ptr {out}"));
+                        let status = self.instruction(format!(
+                            "call i32 @nova_environment_get(ptr {out}, ptr {ptr}, i64 {len}, {})",
+                            Self::location(statement.source)
+                        ));
+                        let present = self.instruction(format!("icmp eq i32 {status}, 0"));
+                        let ok = self.instruction(format!("icmp ult i32 {status}, 2"));
+                        let Type::Enum(option) = self.mir.sums[result].arguments[0] else {
+                            unreachable!("verified environment lookup result");
+                        };
+                        let string = self.instruction(format!("load %String, ptr {out}"));
+                        let value = self.sum_value(option, &present, (Type::String, string), None);
+                        let error = self.empty_error_variant(&status, nova_types::ENV_ERROR, 3);
+                        Some(self.sum_value(*result, &ok, value, Some(error)))
                     }
                     Rvalue::PointerIsNull(op) => {
                         let (_, value) = self.operand(body, op);
@@ -2549,6 +2584,7 @@ impl Emitter<'_> {
                             | Rvalue::Upgrade(..)
                             | Rvalue::StringSliceBytes(..)
                             | Rvalue::StringFromUtf8(..)
+                            | Rvalue::EnvironmentGet(..)
                     );
                     if self.mir.needs_drop(type_) {
                         if !creates_owner {
