@@ -2475,6 +2475,9 @@ impl Builder<'_> {
                                 argument,
                                 result,
                             ) {
+                                (PrimitiveMethod::ArrayNew, None, Some(Type::Array(element))) => {
+                                    Rvalue::Array(element, vec![])
+                                }
                                 (
                                     PrimitiveMethod::FromUtf8,
                                     Some(argument),
@@ -2539,7 +2542,8 @@ impl Builder<'_> {
                             let head = node.children[0];
                             let receiver = self.value(self.hir.nodes()[head.0].children[0])?;
                             match self.checked.primitive_methods[&head] {
-                                PrimitiveMethod::Bytes
+                                PrimitiveMethod::ArrayNew
+                                | PrimitiveMethod::Bytes
                                 | PrimitiveMethod::FromUtf8
                                 | PrimitiveMethod::EnvironmentGet
                                 | PrimitiveMethod::Clock(_)

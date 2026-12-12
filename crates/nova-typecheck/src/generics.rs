@@ -438,6 +438,7 @@ impl Checker<'_> {
         match node.kind {
             HirKind::None => 2,
             HirKind::Array if node.children.is_empty() => 2,
+            HirKind::Call if node.children.len() == 1 && self.static_primitive_method(node.children[0]) == Some(crate::PrimitiveMethod::ArrayNew) => 2,
             HirKind::VariantPath { owner, .. } if self.module.symbol(owner) == Some("Result") || self.nominal_template(id, owner).is_some() => 2,
             HirKind::Call if matches!(self.module.nodes()[node.children[0].0].kind, HirKind::VariantPath { owner, .. } if self.module.symbol(owner) == Some("Result") || node.children.len() == 1 && self.nominal_template(node.children[0], owner).is_some()) => 2,
             HirKind::Call if node.children.len() == 1 && self.callee_definition(node.children[0]).is_some_and(|id| {

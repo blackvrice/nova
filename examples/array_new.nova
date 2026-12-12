@@ -1,0 +1,19 @@
+pure func emptyRows() -> Array<Array<int>> {
+    return Array::new()
+}
+
+pure func arrayLength<T>(items: Array<T>, sample: T) -> uint64 {
+    return items.length()
+}
+
+func main() {
+    var rows = emptyRows()
+    print("{rows.length()}/{rows.capacity()}/{arrayLength(Array::new(), 42)}")
+    var row: Array<int> = Array::new()
+    row.push(42)
+    rows.push(take row)
+    print("{rows[0][0]}")
+    var units: Array<()> = Array::new()
+    units.push(())
+    print("{units.length()}")
+}

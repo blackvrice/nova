@@ -1,5 +1,5 @@
 //! Read-only methods on built-in value types.
-use crate::Checker;
+use crate::{Checker, Context};
 use nova_hir::{HirId, HirKind, SymbolId};
 use nova_source::Span;
 use nova_syntax::Symbol;
@@ -7,6 +7,7 @@ use nova_types::{ClockOp, IntKind, StreamOp, SumFamily, SumKey, Type, TypeId, Va
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PrimitiveMethod {
+    ArrayNew,
     ByteLength,
     Bytes,
     IsEmpty,
@@ -40,7 +41,8 @@ impl PrimitiveMethod {
     pub fn is_static(self) -> bool {
         matches!(
             self,
-            Self::FromUtf8
+            Self::ArrayNew
+                | Self::FromUtf8
                 | Self::ParseInteger(_)
                 | Self::EnvironmentGet
                 | Self::Clock(_)
@@ -109,6 +111,9 @@ impl Checker<'_> {
         let HirKind::VariantPath { owner, name, .. } = self.module.nodes()[id.0].kind else {
             return None;
         };
+        if self.module.symbol(name) == Some("new") && self.builtin_array(id, owner) {
+            return Some(PrimitiveMethod::ArrayNew);
+        }
         if self.type_definition(id, owner).is_some() {
             return None;
         }
@@ -154,6 +159,7 @@ impl Checker<'_> {
 
     pub(super) fn static_argument_type(&mut self, method: PrimitiveMethod) -> Type {
         match method {
+            PrimitiveMethod::ArrayNew => Type::Unit,
             PrimitiveMethod::FromUtf8 => self.byte_array_type(),
             PrimitiveMethod::ParseInteger(_) | PrimitiveMethod::EnvironmentGet => Type::String,
             PrimitiveMethod::Clock(ClockOp::Elapsed) => self.prelude_enum(nova_types::INSTANT),
@@ -238,7 +244,7 @@ impl Checker<'_> {
         self.set(id, Type::Function);
     }
 
-    pub(super) fn finish_primitive_call(&mut self, id: HirId) {
+    pub(super) fn finish_primitive_call(&mut self, id: HirId, context: Context) {
         let node = &self.module.nodes()[id.0];
         let head = node.children[0];
         let method = self.result.primitive_methods[&head];
@@ -296,6 +302,9 @@ impl Checker<'_> {
             return;
         }
         let result = match method {
+            PrimitiveMethod::ArrayNew => {
+                self.empty_array_type(node.span, context.expected, context.expected_span)
+            }
             PrimitiveMethod::ByteLength => Type::UInt64,
             PrimitiveMethod::Bytes => {
                 use nova_resolve::{DefinitionKind, Resolution};

@@ -4417,6 +4417,37 @@ fn span_returns_extend_the_source_loan_and_reject_local_escapes() {
 }
 
 #[test]
+fn array_new_uses_context_and_preserves_nominal_lookup() {
+    let root = directory();
+    let path = root.join("new-array.nova");
+    let check = |source| {
+        std::fs::write(&path, source).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("check")
+            .arg(&path)
+            .args(["--diagnostic-format", "json"])
+            .output()
+            .unwrap()
+    };
+    for source in [
+        include_str!("../../../examples/array_new.nova"),
+        "enum Array { new } func f()->Array{return Array::new()}",
+    ] {
+        let result = check(source);
+        assert!(result.status.success(), "{source}: {result:?}");
+    }
+    for (source, code) in [
+        ("func f(){let a=Array::new()}", "N2103"),
+        ("func f(){let a:Array<int>=Array::new(1)}", "N2201"),
+        ("func f()->int{return Array::new()}", "N2103"),
+    ] {
+        let result = check(source);
+        assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
+        assert!(String::from_utf8_lossy(&result.stderr).contains(code));
+    }
+}
+
+#[test]
 fn array_clone_keeps_the_source_initialized_and_checks_arity() {
     let root = directory();
     let path = root.join("clone.nova");

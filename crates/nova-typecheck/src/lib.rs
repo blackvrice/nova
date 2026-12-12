@@ -2249,7 +2249,7 @@ impl Checker<'_> {
                     .primitive_methods
                     .contains_key(&node.children[0]) =>
             {
-                self.finish_primitive_call(id);
+                self.finish_primitive_call(id, context);
             }
             HirKind::Call if self.result.shared_methods[node.children[0].0].is_some() => {
                 self.finish_shared_call(id);

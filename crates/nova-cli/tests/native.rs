@@ -986,6 +986,15 @@ fn array_reserve_native_preserves_values_and_checks_overflow() {
 
 #[test]
 #[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn array_new_native_supports_generic_context_nested_owners_and_units() {
+    check_stage_d_profiles(
+        include_str!("../../../examples/array_new.nova"),
+        include_bytes!("../../../examples/array_new.stdout.txt"),
+    );
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
 fn array_growth_native_preserves_prior_values_and_initialized_elements() {
     for profile in ["debug", "release"] {
         let result = program_profile(include_str!("../../../examples/array_growth.nova"), profile);

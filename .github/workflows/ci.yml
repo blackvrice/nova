@@ -51,6 +51,7 @@ jobs:
           examples/clock.nova
           examples/random_secure.nova
           examples/random_seeded.nova
+          examples/array_new.nova
           tools/tests/fixtures/stage-d/generics.nova
           tools/tests/fixtures/stage-d/interfaces.nova
           tools/tests/fixtures/stage-d/generic-structs.nova

@@ -481,11 +481,7 @@ impl Checker<'_> {
         let HirKind::GenericType { name, .. } = node.kind else {
             return None;
         };
-        if self.module.symbol(name) != Some("Array") || self.type_definition(id, name).is_some() {
-            return None;
-        }
-        let scope = self.resolved.node_scopes[self.module.units()[self.module.owner(id)?].root.0]?;
-        if self.resolved.scopes[scope.0].failed_types.contains("Array") {
+        if !self.builtin_array(id, name) {
             return None;
         }
         let [element] = node.children.as_slice() else {
@@ -498,6 +494,17 @@ impl Checker<'_> {
         } else {
             Type::Array(element)
         })
+    }
+
+    pub(super) fn builtin_array(&self, id: HirId, name: SymbolId) -> bool {
+        self.module.symbol(name) == Some("Array")
+            && self.type_definition(id, name).is_none()
+            && self.module.owner(id).is_some_and(|owner| {
+                let root = self.module.units()[owner].root;
+                self.resolved.node_scopes[root.0].is_some_and(|scope| {
+                    !self.resolved.scopes[scope.0].failed_types.contains("Array")
+                })
+            })
     }
 
     pub(super) fn array_element(&self, expected: Option<TypeId>) -> Option<TypeId> {
@@ -515,19 +522,15 @@ impl Checker<'_> {
         expected_span: Option<Span>,
     ) {
         let node = &self.module.nodes()[id.0];
+        if node.children.is_empty() {
+            let ty = self.empty_array_type(node.span, expected, expected_span);
+            self.set(id, ty);
+            return;
+        }
         let element = if let Some(element) = self.array_element(expected) {
             element
         } else {
-            let Some(&first) = node.children.first() else {
-                self.report(
-                    2103,
-                    node.span,
-                    "empty Array requires an expected element type",
-                    expected_span,
-                );
-                self.set(id, Type::Error);
-                return;
-            };
+            let first = node.children[0];
             let types: Vec<_> = node
                 .children
                 .iter()
@@ -566,6 +569,30 @@ impl Checker<'_> {
                 Type::Error
             },
         );
+    }
+
+    pub(super) fn empty_array_type(
+        &mut self,
+        span: Span,
+        expected: Option<TypeId>,
+        expected_span: Option<Span>,
+    ) -> Type {
+        match self
+            .array_element(expected)
+            .map(|element| (element, self.ty(element)))
+        {
+            Some((_, Type::Error)) => Type::Error,
+            Some((element, _)) => Type::Array(element),
+            None => {
+                self.report(
+                    2103,
+                    span,
+                    "empty Array requires an expected element type",
+                    expected_span,
+                );
+                Type::Error
+            }
+        }
     }
 
     pub(super) fn span_type_syntax(&mut self, id: HirId) -> Option<Type> {
