@@ -1,11 +1,13 @@
 //! P03 Stage A LLVM adapter. LLVM IR and tool invocation stay behind NOVA-093.
 mod emit;
+mod object;
 pub mod toolchain;
 pub use emit::{c_abi_signature, emit_ir, IrArtifact};
 use nova_codegen::{
     CodegenBackend, CodegenError, CodegenOptions, CodegenUnit, ObjectArtifact, OptimizationLevel,
     TargetSpec,
 };
+pub use object::object_matches_target;
 use std::ffi::OsString;
 use std::fs::{self, OpenOptions};
 use toolchain::ClangTool;
@@ -25,18 +27,6 @@ impl LlvmBackend {
             });
         }
         Ok(version)
-    }
-}
-
-pub fn object_matches_target(target: TargetSpec, bytes: &[u8]) -> bool {
-    match target {
-        TargetSpec::WindowsX64Msvc => bytes.starts_with(&[0x64, 0x86]),
-        TargetSpec::LinuxX64Gnu => {
-            bytes.starts_with(b"\x7fELF")
-                && bytes.get(4) == Some(&2)
-                && bytes.get(18..20) == Some(&[0x3e, 0][..])
-        }
-        _ => false,
     }
 }
 

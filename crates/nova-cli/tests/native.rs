@@ -1482,6 +1482,19 @@ fn manifest_object_cache_rebuilds_corruption_and_invalidates_transitive_inputs()
     *record.last_mut().unwrap() ^= 1;
     std::fs::write(&path, record).unwrap();
     run(&[], "miss", b"result42\n");
+    let rebuilt = std::fs::read(&path).unwrap();
+    let metadata_end = rebuilt.iter().position(|&byte| byte == b'\n').unwrap() + 1;
+    let (metadata, object) = rebuilt.split_at(metadata_end);
+    let truncated = &object[..2];
+    let hash = nova_driver::package::artifact::hash;
+    let mut record = std::str::from_utf8(metadata)
+        .unwrap()
+        .replace(&hash(object), &hash(truncated))
+        .into_bytes();
+    record.extend_from_slice(truncated);
+    std::fs::write(&path, record).unwrap();
+    run(&[], "miss", b"result42\n");
+    run(&[], "hit", b"result42\n");
     run(&["--profile", "release"], "miss", b"result42\n");
     run(&["--profile", "release"], "hit", b"result42\n");
     std::fs::write(

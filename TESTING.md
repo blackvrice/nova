@@ -478,6 +478,10 @@ Windows x64에서 패키지의 `build`와 `run`은 빌드 디렉터리에 `modul
 
 오브젝트 재사용은 기본적으로 꺼져 있다. `NOVA_OBJECT_CACHE`에 기존 디렉터리의 절대 경로를 지정하면 활성화된다. **본인만 쓸 수 있는 신뢰할 수 있는 디렉터리를 사용한다.** 체크섬은 손상을 감지하지만 오브젝트와 메타데이터를 함께 바꿀 수 있는 작성자를 인증하지 않는다. `--no-cache`는 해당 빌드의 오브젝트 캐시 읽기와 쓰기를 모두 끈다. Git 소스 캐시에는 영향을 주지 않는다.
 
+컴파일러는 캐시의 Windows x64 COFF와 Linux x64 ELF 오브젝트에서 헤더 형식과 섹션 범위를 검사한다.
+COFF의 심볼·재배치 테이블도 파일 범위 안에 있어야 한다. 체크섬이 맞아도 오브젝트가 잘렸으면 새로 컴파일한다.
+[Microsoft COFF 형식](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format) · [ELF 헤더](https://gabi.xinuos.com/elf/02-eheader.html) · [ELF 섹션](https://gabi.xinuos.com/elf/03-sheader.html)
+
 ```powershell
 $env:NOVA_OBJECT_CACHE = (New-Item -ItemType Directory -Force "$env:LOCALAPPDATA/Nova/Cache").FullName
 nova run --manifest-path examples/packages/app/nova.toml --locked --offline -v
