@@ -1,8 +1,109 @@
 use serde_json::Value;
+use std::collections::BTreeMap;
 use std::io::{self, BufRead, Read, Write};
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::{mpsc::SyncSender, Arc, Weak};
 
 const MAX_HEADER: u64 = 8192;
 const MAX_MESSAGE: usize = 16 * 1024 * 1024;
+pub(super) const PENDING_MESSAGES: usize = 4;
+
+const PENDING: u8 = 0;
+const CANCELLED: u8 = 1;
+const REPLIED: u8 = 2;
+
+#[derive(Default)]
+pub(super) struct Cancellation(AtomicU8);
+
+impl Cancellation {
+    fn cancel(&self) {
+        let _ = self
+            .0
+            .compare_exchange(PENDING, CANCELLED, Ordering::AcqRel, Ordering::Acquire);
+    }
+
+    pub(super) fn is_cancelled(&self) -> bool {
+        self.0.load(Ordering::Acquire) == CANCELLED
+    }
+
+    /// Decide which response wins before writing any bytes to stdout.
+    pub(super) fn finish(&self) -> bool {
+        self.0.swap(REPLIED, Ordering::AcqRel) == CANCELLED
+    }
+}
+
+#[derive(Ord, PartialOrd, Eq, PartialEq)]
+enum RequestId {
+    Number(i64),
+    Text(String),
+}
+
+impl RequestId {
+    fn read(value: &Value) -> Option<Self> {
+        value
+            .as_i64()
+            .map(Self::Number)
+            .or_else(|| value.as_str().map(|text| Self::Text(text.into())))
+    }
+}
+
+pub(super) enum Message {
+    Parsed {
+        value: Value,
+        cancellation: Option<Arc<Cancellation>>,
+    },
+    InvalidJson,
+}
+
+pub(super) fn receive(
+    reader: &mut impl BufRead,
+    output: &SyncSender<io::Result<Message>>,
+) -> io::Result<()> {
+    let mut pending = BTreeMap::<RequestId, Weak<Cancellation>>::new();
+    while let Some(bytes) = read(reader)? {
+        let Ok(value) = serde_json::from_slice::<Value>(&bytes) else {
+            if output.send(Ok(Message::InvalidJson)).is_err() {
+                return Ok(());
+            }
+            continue;
+        };
+        pending.retain(|_, token| token.strong_count() != 0);
+        let id = value.get("id");
+        let method = value.get("method").and_then(Value::as_str);
+        let version_ok = value.get("jsonrpc").and_then(Value::as_str) == Some("2.0");
+        if version_ok && id.is_none() && method == Some("$/cancelRequest") {
+            if let Some(token) = value
+                .pointer("/params/id")
+                .and_then(RequestId::read)
+                .and_then(|id| pending.get(&id)?.upgrade())
+            {
+                token.cancel();
+            }
+            continue;
+        }
+        let exit = version_ok && id.is_none() && method == Some("exit");
+        let cancellation = if version_ok && method.is_some() {
+            id.and_then(RequestId::read).map(|id| {
+                let token = Arc::new(Cancellation::default());
+                pending.insert(id, Arc::downgrade(&token));
+                token
+            })
+        } else {
+            None
+        };
+        if output
+            .send(Ok(Message::Parsed {
+                value,
+                cancellation,
+            }))
+            .is_err()
+            || exit
+        {
+            return Ok(());
+        }
+    }
+    Ok(())
+}
 
 fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)

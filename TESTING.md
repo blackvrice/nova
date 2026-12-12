@@ -104,6 +104,10 @@ cargo test --offline --locked -p nova-cli --test lsp
 선언 전체가 끝난 위치부터 후보에 들어간다. CRLF와 이모지가 포함된 미저장 버퍼를 연이어 편집하며 이 동작을 검증한다.
 [Microsoft의 LSP 자동 완성 명세](https://github.com/microsoft/language-server-protocol/blob/gh-pages/_specifications/lsp/3.17/language/completion.md)
 
+편집기의 `$/cancelRequest`는 진행 중인 요청 ID에만 적용된다. 대기 중이면 분석을 건너뛰고, 분석 중이면
+응답을 보내기 전에 결과를 폐기한다. 해당 요청에는 LSP 오류 `-32800`을 한 번 반환한다.
+[Microsoft의 LSP 요청 취소 명세](https://github.com/microsoft/language-server-protocol/blob/gh-pages/_specifications/lsp/3.17/specification.md#cancellation-support)
+
 일반 지역 변수는 이름을 바꿀 수 있다. 편집 요청에 현재 문서 버전을 넣으며, 새 이름이 다른 지역 변수를
 가리키게 하거나 기존 참조를 가리면 거부한다. 모듈 전체 이름 변경과 매개변수·캡처 변수 이름 변경은 후속 범위다.
 

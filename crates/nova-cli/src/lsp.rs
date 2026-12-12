@@ -10,6 +10,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver};
 
 const MAX_DOCUMENT: usize = 8 * 1024 * 1024;
 const MAX_OPEN_BYTES: usize = 64 * 1024 * 1024;
@@ -249,6 +250,37 @@ fn reply(writer: &mut impl Write, id: &Value, result: Value) -> io::Result<()> {
     transport::send(writer, &json!({"jsonrpc":"2.0","id":id,"result":result}))
 }
 
+fn answer(
+    server: &Server,
+    output: &mut impl Write,
+    id: &Value,
+    method: &str,
+    params: &Value,
+    cancellation: &transport::Cancellation,
+) -> io::Result<()> {
+    if cancellation.is_cancelled() {
+        cancellation.finish();
+        return error(output, id, -32800, "Request cancelled");
+    }
+    let result = match method {
+        "textDocument/formatting"
+        | "textDocument/hover"
+        | "textDocument/definition"
+        | "textDocument/references"
+        | "textDocument/completion"
+        | "textDocument/prepareRename" => Ok(server.query(method, params).unwrap_or(Value::Null)),
+        "textDocument/rename" => server.rename(params).map_err(|message| (-32602, message)),
+        _ => Err((-32601, "Method not found")),
+    };
+    if cancellation.finish() {
+        return error(output, id, -32800, "Request cancelled");
+    }
+    match result {
+        Ok(value) => reply(output, id, value),
+        Err((code, message)) => error(output, id, code, message),
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Phase {
     Uninitialized,
@@ -256,11 +288,18 @@ enum Phase {
     Shutdown,
 }
 
-fn serve(input: &mut impl io::BufRead, output: &mut impl Write) -> io::Result<u8> {
+fn serve(
+    input: Receiver<io::Result<transport::Message>>,
+    output: &mut impl Write,
+) -> io::Result<u8> {
     let mut server = Server::default();
     let mut phase = Phase::Uninitialized;
-    while let Some(bytes) = transport::read(input)? {
-        let Ok(message) = serde_json::from_slice::<Value>(&bytes) else {
+    for message in input {
+        let transport::Message::Parsed {
+            value: message,
+            cancellation,
+        } = message?
+        else {
             error(output, &Value::Null, -32700, "Parse error")?;
             continue;
         };
@@ -315,20 +354,14 @@ fn serve(input: &mut impl io::BufRead, output: &mut impl Write) -> io::Result<u8
                         phase = Phase::Shutdown;
                         reply(output, id, Value::Null)?;
                     }
-                    "textDocument/formatting"
-                    | "textDocument/hover"
-                    | "textDocument/definition"
-                    | "textDocument/references"
-                    | "textDocument/completion"
-                    | "textDocument/prepareRename" => {
-                        let result = server.query(method, params).unwrap_or(Value::Null);
-                        reply(output, id, result)?;
-                    }
-                    "textDocument/rename" => match server.rename(params) {
-                        Ok(edit) => reply(output, id, edit)?,
-                        Err(message) => error(output, id, -32602, message)?,
-                    },
-                    _ => error(output, id, -32601, "Method not found")?,
+                    _ => answer(
+                        &server,
+                        output,
+                        id,
+                        method,
+                        params,
+                        cancellation.as_deref().expect("validated request"),
+                    )?,
                 }
             }
             continue;
@@ -366,6 +399,60 @@ fn serve(input: &mut impl io::BufRead, output: &mut impl Write) -> io::Result<u8
 }
 
 pub(super) fn run() -> Result<u8, Failure> {
-    serve(&mut io::stdin().lock(), &mut io::stdout().lock())
+    let (sender, input) = mpsc::sync_channel(transport::PENDING_MESSAGES);
+    std::thread::Builder::new()
+        .name("nova-lsp-input".to_owned())
+        .spawn(move || {
+            if let Err(error) = transport::receive(&mut io::stdin().lock(), &sender) {
+                let _ = sender.send(Err(error));
+            }
+        })
+        .map_err(|error| (3, format!("language server input: {error}")))?;
+    serve(input, &mut io::stdout().lock())
         .map_err(|error| (3, format!("language server I/O: {error}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    #[test]
+    fn cancelled_queued_requests_return_one_error_and_preserve_other_ids() {
+        let request = |id, method| json!({"jsonrpc":"2.0","id":id,"method":method});
+        let notification =
+            |method, params| json!({"jsonrpc":"2.0","method":method,"params":params});
+        let frames = [
+            request(json!(1), "initialize"),
+            request(json!(7), "textDocument/hover"),
+            request(json!("7"), "textDocument/hover"),
+            notification("$/cancelRequest", json!({"id":7})),
+            notification("$/cancelRequest", json!({"id":8})),
+            request(json!(8), "textDocument/completion"),
+            request(json!(9), "shutdown"),
+            notification("exit", Value::Null),
+        ];
+        let mut wire = Vec::new();
+        for frame in &frames {
+            transport::send(&mut wire, frame).unwrap();
+        }
+        let (sender, input) = mpsc::sync_channel(frames.len());
+        transport::receive(&mut Cursor::new(wire), &sender).unwrap();
+        drop(sender);
+        let mut output = Vec::new();
+        assert_eq!(serve(input, &mut output).unwrap(), 0);
+        let mut output = Cursor::new(output);
+        let mut responses = Vec::new();
+        while let Some(bytes) = transport::read(&mut output).unwrap() {
+            responses.push(serde_json::from_slice::<Value>(&bytes).unwrap());
+        }
+        assert_eq!(responses.len(), 5);
+        assert_eq!(responses[1]["id"], 7);
+        assert_eq!(responses[1]["error"]["code"], -32800);
+        assert!(responses[1].get("result").is_none());
+        for (response, id) in [(2, json!("7")), (3, json!(8)), (4, json!(9))] {
+            assert_eq!(responses[response]["id"], id);
+            assert_eq!(responses[response].get("result"), Some(&Value::Null));
+        }
+    }
 }
