@@ -197,12 +197,15 @@ impl Effects {
                     | Rvalue::FileFlush(..) => {
                         self.record(Effect::Io(caller), statement.source);
                     }
-                    Rvalue::RandomFillSecure(buffer, _) | Rvalue::FileRead(_, buffer, _) => {
+                    Rvalue::RandomFillSecure(buffer, _)
+                    | Rvalue::FileRead(_, buffer, _)
+                    | Rvalue::Stream(nova_types::StreamOp::Read, Some(buffer), _) => {
                         self.record(Effect::Io(caller), statement.source);
                         if let Operand::Place(root) = buffer {
                             self.record(write(*root), statement.source);
                         }
                     }
+                    Rvalue::Stream(..) => self.record(Effect::Io(caller), statement.source),
                     Rvalue::ArrayPop(root, _)
                     | Rvalue::ArrayPush(root, _)
                     | Rvalue::ArrayReserve(root, _)

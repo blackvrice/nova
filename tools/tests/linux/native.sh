@@ -5,6 +5,7 @@ rustc --version
 "$NOVA_CLANG" --version
 cargo build --locked --offline -p nova-cli
 cargo test --locked --offline -p nova-cli --test lsp
+cargo test --locked --offline -p nova-cli --test native_linux -- --ignored process_streams_return_broken_pipe_on_linux
 install_root=$(mktemp -d "$PWD/target/linux-install.XXXXXXXX")
 cargo install --locked --offline --path crates/nova-cli --root "$install_root" --target-dir target
 nova="$install_root/bin/nova"
@@ -55,6 +56,10 @@ for profile in debug release; do
     test -f "한글 파일 $profile.txt"
     "$nova" run ../../examples/file_transfer.nova --profile "$profile" -- "한글 바이트 $profile.bin" >transfer.actual
     cmp ../../examples/file_transfer.stdout.txt transfer.actual
+    printf 'A\000한\n' >stream.input
+    "$nova" run ../../examples/streams.nova --profile "$profile" <stream.input >stream.out 2>stream.err
+    cmp ../../examples/streams.stdout.txt stream.out
+    cmp ../../examples/streams.stderr.txt stream.err
     for state in miss hit; do
         "$nova" run --manifest-path packages/app/nova.toml --locked --offline --profile "$profile" -v >actual 2>cache.log
         grep -Fx "object cache: $state" cache.log

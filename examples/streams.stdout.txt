@@ -1,0 +1,2 @@
+stream 한
+input 6 0 77 65 0

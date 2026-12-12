@@ -3,7 +3,7 @@ use crate::Checker;
 use nova_hir::{HirId, HirKind, SymbolId};
 use nova_source::Span;
 use nova_syntax::Symbol;
-use nova_types::{ClockOp, IntKind, SumFamily, SumKey, Type, TypeId, VariantId};
+use nova_types::{ClockOp, IntKind, StreamOp, SumFamily, SumKey, Type, TypeId, VariantId};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PrimitiveMethod {
@@ -24,6 +24,7 @@ pub enum PrimitiveMethod {
     FileRead(TypeId),
     FileWrite(TypeId),
     FileFlush,
+    Stream(StreamOp),
     Concat,
     Checked(Symbol),
     Wrapping(Symbol),
@@ -48,6 +49,7 @@ impl PrimitiveMethod {
                 | Self::RandomNext
                 | Self::FileOpen
                 | Self::FileClose
+                | Self::Stream(_)
         )
     }
 
@@ -68,6 +70,7 @@ impl PrimitiveMethod {
             | Self::RandomFillSecure
             | Self::RandomSeeded
             | Self::FileClose
+            | Self::Stream(StreamOp::Read | StreamOp::Write { .. })
             | Self::RandomNext => [Some(receiver), None],
             _ => [None; 2],
         }
@@ -123,6 +126,17 @@ impl Checker<'_> {
             "next" if owner == "Random" => Some(PrimitiveMethod::RandomNext),
             "open" if owner == "File" => Some(PrimitiveMethod::FileOpen),
             "close" if owner == "File" => Some(PrimitiveMethod::FileClose),
+            "read" if owner == "Stdin" => Some(PrimitiveMethod::Stream(StreamOp::Read)),
+            "write" if matches!(owner, "Stdout" | "Stderr") => {
+                Some(PrimitiveMethod::Stream(StreamOp::Write {
+                    stderr: owner == "Stderr",
+                }))
+            }
+            "flush" if matches!(owner, "Stdout" | "Stderr") => {
+                Some(PrimitiveMethod::Stream(StreamOp::Flush {
+                    stderr: owner == "Stderr",
+                }))
+            }
             "parse" => Some(PrimitiveMethod::ParseInteger(match owner {
                 "int8" => IntKind::I8,
                 "int16" => IntKind::I16,
@@ -152,6 +166,13 @@ impl Checker<'_> {
                 Type::String
             }
             PrimitiveMethod::FileClose => Type::File,
+            PrimitiveMethod::Stream(StreamOp::Read) => {
+                Type::Span(self.result.types.intern(Type::UInt8))
+            }
+            PrimitiveMethod::Stream(StreamOp::Write { .. }) => {
+                Type::ReadOnlySpan(self.result.types.intern(Type::UInt8))
+            }
+            PrimitiveMethod::Stream(StreamOp::Flush { .. }) => Type::Unit,
             _ => unreachable!("primitive instance method"),
         }
     }
@@ -349,10 +370,12 @@ impl Checker<'_> {
             | PrimitiveMethod::FileClose
             | PrimitiveMethod::FileRead(_)
             | PrimitiveMethod::FileWrite(_)
-            | PrimitiveMethod::FileFlush => {
+            | PrimitiveMethod::FileFlush
+            | PrimitiveMethod::Stream(_) => {
                 let success = match method {
                     PrimitiveMethod::FileOpen => Type::File,
                     PrimitiveMethod::FileRead(_) | PrimitiveMethod::FileWrite(_) => Type::UInt64,
+                    PrimitiveMethod::Stream(operation) => operation.value_type(),
                     _ => Type::Unit,
                 };
                 let error = self.prelude_enum(nova_types::IO_ERROR);

@@ -227,6 +227,7 @@ pub enum Rvalue {
     FileRead(Operand, Operand, nova_types::EnumId),
     FileWrite(Operand, Operand, nova_types::EnumId),
     FileFlush(Operand, nova_types::EnumId),
+    Stream(nova_types::StreamOp, Option<Operand>, nova_types::EnumId),
     Project(Operand, FieldId),
     /// Whole-root reconstruction through a checked mutable field path.
     Update(Operand, Vec<FieldId>, Operand),

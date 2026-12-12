@@ -20,6 +20,23 @@ pub use float::{
 };
 pub use integer::{IntKind, IntegerOp, IntegerValue};
 pub use thread_safety::ThreadSafety;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum StreamOp {
+    Read,
+    Write { stderr: bool },
+    Flush { stderr: bool },
+}
+
+impl StreamOp {
+    pub const fn value_type(self) -> Type {
+        match self {
+            Self::Read | Self::Write { .. } => Type::UInt64,
+            Self::Flush { .. } => Type::Unit,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum Type {
     Error,

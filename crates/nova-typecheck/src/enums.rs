@@ -71,6 +71,7 @@ impl Checker<'_> {
                         ("AlreadyExists", &[]),
                         ("Interrupted", &[]),
                         ("Other", &[]),
+                        ("BrokenPipe", &[]),
                     ],
                 ),
                 IO_ERROR => {

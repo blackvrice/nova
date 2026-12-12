@@ -1238,6 +1238,7 @@ fn packed_io_error(error: io::Error) -> u64 {
         io::ErrorKind::PermissionDenied => 3,
         io::ErrorKind::AlreadyExists => 4,
         io::ErrorKind::Interrupted => 5,
+        io::ErrorKind::BrokenPipe => 7,
         _ => 6,
     };
     let native = error.raw_os_error().unwrap_or(0) as u32;
@@ -1397,14 +1398,14 @@ unsafe fn with_file<T>(
     operation(file.as_mut().ok_or_else(invalid)?)
 }
 
-fn file_buffer_length(buffer: *const u8, length: u64, file: u32, start: u32, end: u32) -> usize {
+fn io_buffer_length(buffer: *const u8, length: u64, source: (u32, u32, u32)) -> usize {
     if length > isize::MAX as u64 || (length != 0 && buffer.is_null()) {
-        fatal("invalid File byte buffer", file, start, end);
+        fatal("invalid I/O byte buffer", source.0, source.1, source.2);
     }
     length as usize
 }
 
-unsafe fn file_count(out: *mut u64, result: io::Result<usize>) -> u64 {
+unsafe fn io_count(out: *mut u64, result: io::Result<usize>) -> u64 {
     match result {
         Ok(count) => {
             unsafe { out.write(count as u64) };
@@ -1412,6 +1413,38 @@ unsafe fn file_count(out: *mut u64, result: io::Result<usize>) -> u64 {
         }
         Err(error) => packed_io_error(error),
     }
+}
+
+unsafe fn read_into(
+    out: *mut u64,
+    buffer: *mut u8,
+    length: u64,
+    source: (u32, u32, u32),
+    read: impl FnOnce(&mut [u8]) -> io::Result<usize>,
+) -> u64 {
+    let length = io_buffer_length(buffer, length, source);
+    let data = if length == 0 {
+        &mut []
+    } else {
+        unsafe { std::slice::from_raw_parts_mut(buffer, length) }
+    };
+    unsafe { io_count(out, read(data)) }
+}
+
+unsafe fn write_from(
+    out: *mut u64,
+    buffer: *const u8,
+    length: u64,
+    source: (u32, u32, u32),
+    write: impl FnOnce(&[u8]) -> io::Result<usize>,
+) -> u64 {
+    let length = io_buffer_length(buffer, length, source);
+    let data = if length == 0 {
+        &[]
+    } else {
+        unsafe { std::slice::from_raw_parts(buffer, length) }
+    };
+    unsafe { io_count(out, write(data)) }
 }
 
 /// # Safety
@@ -1428,13 +1461,11 @@ pub unsafe extern "C" fn nova_file_read(
     end: u32,
 ) -> u64 {
     use std::io::Read;
-    let length = file_buffer_length(buffer, length, file, start, end);
-    let data = if length == 0 {
-        &mut []
-    } else {
-        unsafe { std::slice::from_raw_parts_mut(buffer, length) }
-    };
-    unsafe { file_count(out, with_file(owner, |file| file.read(data))) }
+    unsafe {
+        read_into(out, buffer, length, (file, start, end), |data| {
+            with_file(owner, |file| file.read(data))
+        })
+    }
 }
 
 /// # Safety
@@ -1449,13 +1480,11 @@ pub unsafe extern "C" fn nova_file_write(
     start: u32,
     end: u32,
 ) -> u64 {
-    let length = file_buffer_length(buffer, length, file, start, end);
-    let data = if length == 0 {
-        &[]
-    } else {
-        unsafe { std::slice::from_raw_parts(buffer, length) }
-    };
-    unsafe { file_count(out, with_file(owner, |file| file.write(data))) }
+    unsafe {
+        write_from(out, buffer, length, (file, start, end), |data| {
+            with_file(owner, |file| file.write(data))
+        })
+    }
 }
 
 /// # Safety
@@ -1465,6 +1494,58 @@ pub unsafe extern "C" fn nova_file_flush(owner: *mut NovaFile) -> u64 {
     unsafe { with_file(owner, |file| file.sync_all()) }
         .err()
         .map_or(0, packed_io_error)
+}
+
+/// # Safety
+/// The destination must be an exclusive byte buffer. The count output must be disjoint.
+#[no_mangle]
+pub unsafe extern "C" fn nova_stream_read(
+    out: *mut u64,
+    buffer: *mut u8,
+    length: u64,
+    file: u32,
+    start: u32,
+    end: u32,
+) -> u64 {
+    use std::io::Read;
+    unsafe {
+        read_into(out, buffer, length, (file, start, end), |data| {
+            io::stdin().lock().read(data)
+        })
+    }
+}
+
+/// # Safety
+/// The source bytes must remain live. The count output must be writable and disjoint.
+#[no_mangle]
+pub unsafe extern "C" fn nova_stream_write(
+    out: *mut u64,
+    buffer: *const u8,
+    length: u64,
+    stderr: u32,
+    file: u32,
+    start: u32,
+    end: u32,
+) -> u64 {
+    unsafe {
+        write_from(out, buffer, length, (file, start, end), |data| {
+            if stderr != 0 {
+                io::stderr().lock().write(data)
+            } else {
+                io::stdout().lock().write(data)
+            }
+        })
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn nova_stream_flush(stderr: u32) -> u64 {
+    let result = if stderr != 0 {
+        io::stderr().lock().flush()
+    } else {
+        io::stdout().lock().flush()
+    };
+    result.err().map_or(0, packed_io_error)
 }
 
 #[no_mangle]

@@ -2522,6 +2522,11 @@ impl Builder<'_> {
                                     Some(file),
                                     Some(Type::Enum(result)),
                                 ) => Rvalue::FileClose(file, result),
+                                (
+                                    PrimitiveMethod::Stream(operation),
+                                    buffer,
+                                    Some(Type::Enum(result)),
+                                ) => Rvalue::Stream(operation, buffer, result),
                                 _ => return Err(LoweringError::InvalidAnalysis),
                             }
                         }
@@ -2543,6 +2548,7 @@ impl Builder<'_> {
                                 | PrimitiveMethod::RandomNext
                                 | PrimitiveMethod::FileOpen
                                 | PrimitiveMethod::FileClose
+                                | PrimitiveMethod::Stream(_)
                                 | PrimitiveMethod::ParseInteger(_) => {
                                     return Err(LoweringError::InvalidAnalysis);
                                 }

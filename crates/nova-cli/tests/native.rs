@@ -1956,6 +1956,31 @@ fn file_transfers_preserve_binary_data_and_observe_eof() {
     }
 }
 
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn process_streams_preserve_input_bytes_and_separate_outputs() {
+    for profile in ["debug", "release"] {
+        let output = program_profile_with(
+            include_str!("../../../examples/streams.nova"),
+            profile,
+            |command| {
+                let path = command.get_current_dir().unwrap().join("stdin.bin");
+                std::fs::write(&path, "A\0한\n".as_bytes()).unwrap();
+                command.stdin(std::fs::File::open(path).unwrap());
+            },
+        );
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(
+            output.stdout,
+            include_bytes!("../../../examples/streams.stdout.txt")
+        );
+        assert_eq!(
+            output.stderr,
+            include_bytes!("../../../examples/streams.stderr.txt")
+        );
+    }
+}
+
 fn check_stage_d_profiles(source: &str, expected: &[u8]) {
     for profile in ["debug", "release"] {
         let result = program_profile(source, profile);

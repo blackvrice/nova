@@ -301,6 +301,18 @@ nova test examples/random_seeded.nova --profile release
 검증에서는 NUL과 한글·이모지가 포함된 파일, 부분 읽기와 EOF, 읽기 전용 파일에 대한 쓰기 실패를 검사한다.
 Linux에서는 비차단 소켓을 이용한 부분 쓰기와 낮은 권한으로 파일을 열 때의 `PermissionDenied`를 확인한다.
 
+### 표준 입력·출력
+
+`Stdin::read`는 가변 바이트 뷰에 읽고 실제 바이트 수를 반환한다.
+`Stdout::write`와 `Stderr::write`는 읽기 전용 바이트 뷰를 각각의 스트림에 전달한다.
+각 출력의 `flush()`는 버퍼를 비운 결과를 반환한다.
+읽기·쓰기·플러시의 오류에는 파일과 같은 `IoError` 분류를 사용한다.
+Linux의 닫힌 파이프 검사에서는 `BrokenPipe`를 받은 프로그램이 표준 오류에 결과를 출력하고 정상 종료한다.
+
+```sh
+printf 'A\000한\n' | nova run examples/streams.nova
+```
+
 ## Linux x64 네이티브 검증
 
 Linux x86_64 GNU 환경에서 Rust, 시스템 링커와 Clang 21.1.8로 빌드한다. `NOVA_CLANG`은 실행 파일 경로나 명령 이름이다.

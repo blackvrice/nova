@@ -1,0 +1,21 @@
+func transfer() -> Result<(), IoError> {
+    var storage: Array<uint8> = [77, 99, 99, 99, 99, 99, 99, 99, 99]
+    let whole = storage.asSpan()
+    let input = whole.slice(1, 9)
+    let count = try Stdin::read(input)
+    let eof = try Stdin::read(input)
+    let stdout = "stream 한\n"
+    let stderr = "stream log\n"
+    try Stdout::write(stdout.bytes())
+    try Stdout::flush()
+    try Stderr::write(stderr.bytes())
+    try Stderr::flush()
+    print("input {count} {eof} {storage[0]} {storage[1]} {storage[2]}")
+    return Result::Success(())
+}
+
+func main() {
+    if transfer().isError() {
+        print("unexpected stream error")
+    }
+}

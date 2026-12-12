@@ -503,6 +503,15 @@ impl Validator<'_> {
         })
     }
 
+    fn byte_span(&mut self, body: &Body, value: &Operand, mutable: bool) -> bool {
+        let element = match self.operand_type(body, value) {
+            Some(Type::Span(element)) if mutable => element,
+            Some(Type::ReadOnlySpan(element)) if !mutable => element,
+            _ => return false,
+        };
+        self.module.array_element(element) == Some(Type::UInt8)
+    }
+
     fn check_call_types(
         &mut self,
         body: &Body,
@@ -1090,20 +1099,24 @@ impl Validator<'_> {
                 Some(Type::Enum(*result))
             }
             Rvalue::FileRead(file, buffer, result) | Rvalue::FileWrite(file, buffer, result) => {
-                let expected_mutable = matches!(value, Rvalue::FileRead(..));
-                let valid_buffer = match self.operand_type(body, buffer) {
-                    Some(Type::Span(element)) if expected_mutable => {
-                        self.module.array_element(element) == Some(Type::UInt8)
-                    }
-                    Some(Type::ReadOnlySpan(element)) if !expected_mutable => {
-                        self.module.array_element(element) == Some(Type::UInt8)
-                    }
-                    _ => false,
-                };
                 if self.operand_type(body, file) != Some(Type::File)
-                    || !valid_buffer
+                    || !self.byte_span(body, buffer, matches!(value, Rvalue::FileRead(..)))
                     || !self.valid_io_result(*result, Type::UInt64)
                 {
+                    self.report(Violation::InvalidType);
+                    return None;
+                }
+                Some(Type::Enum(*result))
+            }
+            Rvalue::Stream(operation, buffer, result) => {
+                use nova_types::StreamOp;
+                let valid = match (operation, buffer) {
+                    (StreamOp::Read, Some(buffer)) => self.byte_span(body, buffer, true),
+                    (StreamOp::Write { .. }, Some(buffer)) => self.byte_span(body, buffer, false),
+                    (StreamOp::Flush { .. }, None) => true,
+                    _ => false,
+                };
+                if !valid || !self.valid_io_result(*result, operation.value_type()) {
                     self.report(Violation::InvalidType);
                     return None;
                 }
@@ -2272,6 +2285,7 @@ impl Validator<'_> {
             | Rvalue::RandomFillSecure(Operand::Place(place), _)
             | Rvalue::FileRead(_, Operand::Place(place), _)
             | Rvalue::FileWrite(_, Operand::Place(place), _)
+            | Rvalue::Stream(_, Some(Operand::Place(place)), _)
             | Rvalue::WriteSpan(place, _, _)
                 if is_span(place.0) =>
             {
@@ -2626,6 +2640,7 @@ impl Validator<'_> {
                     | Rvalue::RandomNext(op, _)
                     | Rvalue::FileClose(op, _)
                     | Rvalue::FileFlush(op, _)
+                    | Rvalue::Stream(_, Some(op), _)
                     | Rvalue::ArrayLength(op)
                     | Rvalue::ArrayCapacity(op)
                     | Rvalue::Project(op, _)
@@ -2710,7 +2725,8 @@ impl Validator<'_> {
                     | Rvalue::DropEnum(_)
                     | Rvalue::DropHandle(_)
                     | Rvalue::DropString(_)
-                    | Rvalue::Clock(_, None) => {}
+                    | Rvalue::Clock(_, None)
+                    | Rvalue::Stream(_, None, _) => {}
                     Rvalue::Take(source) => {
                         read(self, &state, &Operand::Place(*source), before);
                         clear(&mut state, source.0);

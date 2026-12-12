@@ -663,6 +663,7 @@ impl Checker<'_> {
                                         crate::PrimitiveMethod::RandomFillSecure
                                             | crate::PrimitiveMethod::FileRead(_)
                                             | crate::PrimitiveMethod::FileWrite(_)
+                                            | crate::PrimitiveMethod::Stream(_)
                                     )
                                 ))
                     }
