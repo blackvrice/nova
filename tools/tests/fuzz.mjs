@@ -57,6 +57,9 @@ function checkExpected(result, expected) {
     if (expected === "encoding" && (result.status !== 1 || !result.stderr.includes("N8001"))) {
         throw new Error("invalid UTF-8 needs N8001 and exit 1");
     }
+    if (expected === "budget" && (result.status !== 1 || !result.stderr.includes("parser diagnostic limit"))) {
+        throw new Error("repeated syntax errors need a bounded parser diagnostic summary");
+    }
     if (expected === "nesting" && (result.status !== 1 ||
         (!result.stderr.includes("N1102") && !result.stderr.includes("N8901")))) {
         throw new Error("excess nesting needs a resource-limit diagnostic and exit 1");
@@ -84,6 +87,7 @@ function samples() {
         { kind: "nesting", bytes: Buffer.from("func f()->int{return " + "(".repeat(180) + "1" + ")".repeat(180) + "}") },
         { kind: "reject", bytes: Buffer.from('func f(){ print("unterminated') },
         { kind: "reject", bytes: Buffer.from("func f(){ let x = [1,2 }") },
+        { kind: "budget", bytes: Buffer.from("func broken(){let x=;}\n".repeat(180)) },
         { kind: "encoding", bytes: Buffer.from([0xef, 0xbb, 0xbf, 0xc0, 0x80]) },
     ];
     for (let index = 0; index < count; index++) {

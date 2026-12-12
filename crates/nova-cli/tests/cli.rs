@@ -482,6 +482,68 @@ fn doc_includes_local_modules_but_excludes_dependency_exports() {
 }
 
 #[test]
+fn lexer_and_parser_bound_diagnostics_without_losing_source_recovery() {
+    let root = directory();
+    let file = root.join("bomb.nova");
+    let path = file.to_str().unwrap();
+    let diagnostics = |output: &std::process::Output| {
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        String::from_utf8_lossy(&output.stderr)
+            .lines()
+            .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+            .collect::<Vec<_>>()
+    };
+    for count in [100, 101, 400] {
+        std::fs::write(&file, "§".repeat(count)).unwrap();
+        let output = run(&["tokens", path, "--diagnostic-format", "json"]);
+        let errors = diagnostics(&output);
+        assert_eq!(errors.len(), count.min(101));
+        if count > 100 {
+            let summary = errors.last().unwrap();
+            assert_eq!(summary["code"], "N8901");
+            assert_eq!(summary["primary"]["span"]["start"], 200);
+            assert!(summary["message"]
+                .as_str()
+                .unwrap()
+                .contains(&format!("Suppressed {} additional errors", count - 100)));
+        }
+        let dump = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(
+            dump.lines().filter(|line| line.contains("Error")).count(),
+            count
+        );
+    }
+    let mut source = String::new();
+    for index in 0..250 {
+        source.push_str(&format!("func f{index}(){{let x=;}}\n"));
+    }
+    source.push_str(&format!(
+        "func pattern(x:int){{match x{{{}0{}=>{{}}}}}}\n",
+        "(".repeat(140),
+        ")".repeat(140)
+    ));
+    let recovered = source.len();
+    source.push_str("func recovered() {}");
+    std::fs::write(&file, &source).unwrap();
+    let output = run(&["ast", path, "--diagnostic-format", "json"]);
+    let errors = diagnostics(&output);
+    assert_eq!(errors.len(), 101);
+    assert_eq!(errors[100]["code"], "N8901");
+    assert!(errors[100]["message"]
+        .as_str()
+        .unwrap()
+        .contains("parser diagnostic limit"));
+    let dump = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        dump.lines().any(|line| line.contains("Function")
+            && line.contains(&format!("{recovered}..{}", source.len()))),
+        "{:?}",
+        dump.lines().rev().take(5).collect::<Vec<_>>()
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn lint_levels_keep_source_errors_and_only_fix_collision_free_local_names() {
     let root = directory();
     let file = root.join("main.nova");

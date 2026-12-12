@@ -3,7 +3,7 @@ use super::*;
 impl Parser<'_> {
     pub(super) fn lambda_expression(&mut self) -> AstNodeId {
         let keyword = self.bump().span;
-        let before = self.diagnostics.len();
+        let before = self.diagnostics.count();
         let mut children = Vec::new();
         let explicit = self.kind() == TokenKind::LeftBracket;
         if explicit {
@@ -20,7 +20,7 @@ impl Parser<'_> {
         };
         self.loop_depth = outer_loop;
         children.push(body);
-        if self.diagnostics.len() != before {
+        if self.diagnostics.count() != before {
             return self.node(NodeKind::Error, keyword.start(), children);
         }
         self.node(

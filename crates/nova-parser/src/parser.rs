@@ -2,7 +2,7 @@ mod lambda;
 
 use crate::{Parsed, ParserOptions, SyntheticToken};
 use nova_ast::{Arena, AstNodeId, NodeKind, Visibility};
-use nova_diagnostics::{Diagnostic, DiagnosticCode, Label, Severity};
+use nova_diagnostics::{Label, SourceErrors};
 use nova_source::{FileId, Span};
 use nova_syntax::{Keyword, Symbol, Token, TokenKind};
 
@@ -15,7 +15,7 @@ pub(crate) struct Parser<'a> {
     file: FileId,
     text_len: usize,
     arena: Arena,
-    diagnostics: Vec<Diagnostic>,
+    diagnostics: SourceErrors,
     synthetic: Vec<SyntheticToken>,
     delimiters: Vec<Token>,
     depth: usize,
@@ -40,7 +40,7 @@ impl<'a> Parser<'a> {
             file,
             text_len: text.len(),
             arena: Arena::default(),
-            diagnostics: vec![],
+            diagnostics: SourceErrors::default(),
             synthetic: vec![],
             delimiters: vec![],
             depth: 0,
@@ -103,7 +103,7 @@ impl<'a> Parser<'a> {
         Parsed {
             arena: self.arena,
             root,
-            diagnostics: self.diagnostics,
+            diagnostics: self.diagnostics.finish("parser"),
             synthetic_tokens: self.synthetic,
         }
     }
@@ -147,7 +147,7 @@ impl<'a> Parser<'a> {
     }
     fn c_export(&mut self) -> AstNodeId {
         let start = self.bump().span.start();
-        let before = self.diagnostics.len();
+        let before = self.diagnostics.count();
         self.contextual("symbol");
         self.open(TokenKind::LeftParen);
         let symbol = self.expect(TokenKind::String).span;
@@ -166,7 +166,7 @@ impl<'a> Parser<'a> {
             return self.node(NodeKind::Error, start, vec![]);
         }
         let child = self.function();
-        let kind = if self.diagnostics.len() == before {
+        let kind = if self.diagnostics.count() == before {
             NodeKind::Visible {
                 visibility: Visibility::Public,
                 keyword,
@@ -217,7 +217,7 @@ impl<'a> Parser<'a> {
         )
     }
     fn type_alias(&mut self) -> AstNodeId {
-        let diagnostics = self.diagnostics.len();
+        let diagnostics = self.diagnostics.count();
         let keyword = self.bump().span;
         let name = self.expect(TokenKind::Identifier).span;
         let mut children = vec![];
@@ -228,7 +228,7 @@ impl<'a> Parser<'a> {
             self.report(1101, self.current().span, "expected alias declaration end");
             self.recover_item_tail();
         }
-        let alias = if self.diagnostics.len() == diagnostics {
+        let alias = if self.diagnostics.count() == diagnostics {
             children.push(target);
             self.node(
                 NodeKind::TypeAlias {
@@ -383,7 +383,7 @@ impl<'a> Parser<'a> {
             }
             let before = self.cursor;
             let start = self.current().span.start();
-            let diagnostics_before = self.diagnostics.len();
+            let diagnostics_before = self.diagnostics.count();
             let pattern = self.pattern();
             let mut arm_children = vec![pattern];
             if self.kind() == TokenKind::Keyword(Keyword::If) {
@@ -417,7 +417,7 @@ impl<'a> Parser<'a> {
             let body = self.block();
             arm_children.push(body);
             children.push(self.node(
-                if self.diagnostics.len() == diagnostics_before {
+                if self.diagnostics.count() == diagnostics_before {
                     NodeKind::Arm
                 } else {
                     NodeKind::Error
@@ -464,14 +464,12 @@ impl<'a> Parser<'a> {
                 self.current().span,
                 "P24 pattern nesting limit exceeded",
             );
-            self.diagnostics
-                .last_mut()
-                .expect("depth error")
-                .notes
-                .push(format!(
+            if let Some(diagnostic) = self.diagnostics.last_detail_mut() {
+                diagnostic.notes.push(format!(
                     "configured nesting limit: {}",
                     self.options.max_nesting
                 ));
+            }
             while !matches!(
                 self.kind(),
                 TokenKind::RightParen
@@ -909,10 +907,10 @@ impl<'a> Parser<'a> {
             if self.at_function() {
                 let offset = usize::from(self.kind() == TokenKind::Keyword(Keyword::Pure));
                 let receiver = self.tokens.get(self.cursor + 3 + offset).copied();
-                if self.diagnostics.last().is_some_and(|d| {
-                    d.primary.span == self.current().span
-                        && d.message == "field initializers and unsupported members are outside P12"
-                }) && !receiver.is_some_and(|t| {
+                if self.diagnostics.last_matches(
+                    self.current().span,
+                    "field initializers and unsupported members are outside P12",
+                ) && !receiver.is_some_and(|t| {
                     t.kind == TokenKind::Identifier
                         && self.text.get(t.span.start()..t.span.end()) == Some("self")
                 }) {
@@ -1104,18 +1102,7 @@ impl<'a> Parser<'a> {
             .expect("parent span is constructed to contain every child")
     }
     fn report(&mut self, code: u16, span: Span, message: &str) {
-        self.diagnostics.push(Diagnostic {
-            code: DiagnosticCode::new(code).expect("approved parser diagnostic code"),
-            severity: Severity::Error,
-            message: message.into(),
-            primary: Label {
-                span,
-                message: message.into(),
-            },
-            secondary: vec![],
-            notes: vec![],
-            suggestions: vec![],
-        });
+        self.diagnostics.report(code, span, message);
     }
     fn expect(&mut self, kind: TokenKind) -> Token {
         if self.kind() == kind {
@@ -1125,7 +1112,7 @@ impl<'a> Parser<'a> {
         if self.kind() != TokenKind::Error {
             self.report(1101, span, &format!("expected {kind:?}"));
             if let (Some(diagnostic), Some(open)) =
-                (self.diagnostics.last_mut(), self.delimiters.last())
+                (self.diagnostics.last_detail_mut(), self.delimiters.last())
             {
                 diagnostic.secondary.push(Label {
                     span: open.span,
@@ -1152,7 +1139,7 @@ impl<'a> Parser<'a> {
                 self.current().span,
                 "parser nesting limit exceeded (P01 max_nesting)",
             );
-            if let Some(diagnostic) = self.diagnostics.last_mut() {
+            if let Some(diagnostic) = self.diagnostics.last_detail_mut() {
                 diagnostic.notes.push(format!(
                     "configured nesting limit: {}",
                     self.options.max_nesting
@@ -1250,7 +1237,7 @@ impl<'a> Parser<'a> {
 
     fn foreign(&mut self) -> AstNodeId {
         let start = self.bump().span.start();
-        let before = self.diagnostics.len();
+        let before = self.diagnostics.count();
         self.contextual("c");
         let name = self.expect(TokenKind::Identifier).span;
         self.open(TokenKind::LeftBrace);
@@ -1299,7 +1286,7 @@ impl<'a> Parser<'a> {
         if functions.is_empty() {
             self.report(1102, name, "a foreign block requires at least one function");
         }
-        let kind = if self.diagnostics.len() == before {
+        let kind = if self.diagnostics.count() == before {
             NodeKind::Foreign { name, library }
         } else {
             NodeKind::Error
@@ -1786,7 +1773,7 @@ impl<'a> Parser<'a> {
                     .get(self.cursor + 1)
                     .is_some_and(|token| token.kind == TokenKind::LeftParen) =>
             {
-                let before_errors = self.diagnostics.len();
+                let before_errors = self.diagnostics.count();
                 self.bump();
                 self.open(TokenKind::LeftParen);
                 let mut children = Vec::new();
@@ -1819,7 +1806,7 @@ impl<'a> Parser<'a> {
                 self.close(TokenKind::RightParen);
                 self.expect(TokenKind::Symbol(Symbol::Arrow));
                 children.push(self.type_node_with_comparison(comparison));
-                let kind = if self.diagnostics.len() == before_errors {
+                let kind = if self.diagnostics.count() == before_errors {
                     NodeKind::FunctionType
                 } else {
                     NodeKind::Error
@@ -1922,7 +1909,7 @@ impl<'a> Parser<'a> {
     }
     fn destructuring_binding(&mut self) -> AstNodeId {
         let keyword = self.bump();
-        let before = self.diagnostics.len();
+        let before = self.diagnostics.count();
         let pattern = self.pattern();
         let mut children = vec![pattern];
         let colon = if self.kind() == TokenKind::Colon {
@@ -1954,7 +1941,7 @@ impl<'a> Parser<'a> {
             self.recover_statement();
         }
         let id = self.node(
-            if self.diagnostics.len() == before {
+            if self.diagnostics.count() == before {
                 NodeKind::DestructuringBinding {
                     constant: keyword.kind == TokenKind::Keyword(Keyword::Const),
                     mutable: keyword.kind == TokenKind::Keyword(Keyword::Var),
@@ -2264,7 +2251,7 @@ impl<'a> Parser<'a> {
             if precedence == 5 {
                 if let Some(first) = comparison {
                     self.report(1103, token.span, "comparison operators cannot be chained");
-                    if let Some(diagnostic) = self.diagnostics.last_mut() {
+                    if let Some(diagnostic) = self.diagnostics.last_detail_mut() {
                         diagnostic.secondary.push(Label {
                             span: first,
                             message: "first comparison operator".into(),

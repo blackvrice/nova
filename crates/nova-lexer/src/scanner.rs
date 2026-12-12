@@ -1,5 +1,5 @@
 use crate::Lexed;
-use nova_diagnostics::{Diagnostic, DiagnosticCode, Label, Severity};
+use nova_diagnostics::{Label, SourceErrors};
 use nova_source::{FileId, Span};
 use nova_syntax::{Keyword, Symbol, Token, TokenKind};
 
@@ -24,7 +24,7 @@ pub(crate) struct Scanner<'a> {
     text: &'a str,
     cursor: usize,
     tokens: Vec<Token>,
-    diagnostics: Vec<Diagnostic>,
+    diagnostics: SourceErrors,
     modes: Vec<Mode>,
 }
 
@@ -35,7 +35,7 @@ impl<'a> Scanner<'a> {
             text,
             cursor: 0,
             tokens: Vec::new(),
-            diagnostics: Vec::new(),
+            diagnostics: SourceErrors::default(),
             modes: vec![Mode::Code],
         }
     }
@@ -57,7 +57,7 @@ impl<'a> Scanner<'a> {
         self.emit(TokenKind::Eof, self.cursor, self.cursor);
         Lexed {
             tokens: self.tokens,
-            diagnostics: self.diagnostics,
+            diagnostics: self.diagnostics.finish("lexer"),
         }
     }
 
@@ -74,23 +74,13 @@ impl<'a> Scanner<'a> {
     }
 
     fn error(&mut self, code: u16, start: usize, end: usize, message: &str) {
-        self.diagnostics.push(Diagnostic {
-            code: DiagnosticCode::new(code).expect("lexer codes are in N1xxx"),
-            severity: Severity::Error,
-            message: message.into(),
-            primary: Label {
-                span: self.span(start, end),
-                message: message.into(),
-            },
-            secondary: vec![],
-            notes: vec![],
-            suggestions: vec![],
-        });
+        self.diagnostics
+            .report(code, self.span(start, end), message);
     }
 
     fn unterminated(&mut self, start: usize, end: usize, message: &str) {
         self.error(1003, start, end, message);
-        if let Some(diagnostic) = self.diagnostics.last_mut() {
+        if let Some(diagnostic) = self.diagnostics.last_detail_mut() {
             diagnostic.secondary.push(Label {
                 span: Span::new(self.file, self.text.len(), self.text.len())
                     .expect("EOF is an ordered empty span"),

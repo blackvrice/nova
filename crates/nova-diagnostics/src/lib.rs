@@ -83,6 +83,77 @@ pub struct Diagnostic {
     pub suggestions: Vec<Suggestion>,
 }
 
+/// Bounds retained syntax diagnostics while producers continue recovery.
+#[derive(Default)]
+pub struct SourceErrors {
+    details: Vec<Diagnostic>,
+    count: usize,
+    first_suppressed: Option<Span>,
+    last: Option<(Span, String)>,
+}
+
+impl SourceErrors {
+    const LIMIT: usize = 100;
+
+    pub fn count(&self) -> usize {
+        self.count
+    }
+
+    pub fn report(&mut self, code: u16, span: Span, message: &str) {
+        self.count = self.count.saturating_add(1);
+        let (location, previous) = self.last.get_or_insert((span, String::new()));
+        *location = span;
+        previous.clear();
+        previous.push_str(message);
+        if self.details.len() < Self::LIMIT {
+            self.details.push(Self::diagnostic(code, span, message));
+        } else {
+            self.first_suppressed.get_or_insert(span);
+        }
+    }
+
+    pub fn last_matches(&self, span: Span, message: &str) -> bool {
+        self.last
+            .as_ref()
+            .is_some_and(|(reported, text)| *reported == span && text == message)
+    }
+
+    pub fn last_detail_mut(&mut self) -> Option<&mut Diagnostic> {
+        if self.first_suppressed.is_some() {
+            None
+        } else {
+            self.details.last_mut()
+        }
+    }
+
+    pub fn finish(mut self, phase: &str) -> Vec<Diagnostic> {
+        if let Some(span) = self.first_suppressed {
+            let suppressed = self.count - Self::LIMIT;
+            self.details.push(Self::diagnostic(
+                8901,
+                span,
+                &format!("{phase} diagnostic limit of {} exceeded. Suppressed {suppressed} additional errors.", Self::LIMIT),
+            ));
+        }
+        self.details
+    }
+
+    fn diagnostic(code: u16, span: Span, message: &str) -> Diagnostic {
+        Diagnostic {
+            code: DiagnosticCode::new(code).expect("registered source error code"),
+            severity: Severity::Error,
+            message: message.into(),
+            primary: Label {
+                span,
+                message: message.into(),
+            },
+            secondary: vec![],
+            notes: vec![],
+            suggestions: vec![],
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RenderFormat {
     Plain,
