@@ -8,6 +8,10 @@ rust-version.workspace = true
 name = "nova"
 path = "src/main.rs"
 
+[[bench]]
+name = "conformance"
+harness = false
+
 [dependencies]
 serde_json = "=1.0.145"
 nova-ast.workspace = true

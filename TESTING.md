@@ -203,6 +203,24 @@ nova test examples/string_from_utf8.nova
 nova test examples/string_from_utf8.nova --profile release
 ```
 
+## 성능 기준 측정
+
+Windows와 Linux x64에서 Clang 21.1.8을 사용한다. 마지막 인수는 반복 횟수이며 기본값은 5다.
+
+```sh
+cargo bench --locked --offline -p nova-cli --bench conformance -- 5
+```
+
+벤치마크는 생성한 함수 512개와 제네릭·소유권 예제를 실행한다.
+lexer, END 정규화, parser, HIR, 타입 검사와 단형화, MIR 검증, IR 생성 시간을 각각 기록한다.
+오브젝트 빌드에는 IR 생성과 LLVM 검증이 포함된다. 런타임 컴파일·링크와 실행 시간, 실행 파일 크기도 기록한다.
+모든 실행에서 표준 출력과 종료 코드를 확인한다.
+
+모듈 33개를 새 세션, 재사용 세션, 캐시 비활성 상태에서 읽고 분석 결과가 같은지 확인한다.
+JSON 보고서에 표본, 중앙값, 표준편차, 대상, 도구 버전과 CPU 정보를 담는다.
+Linux에서는 벤치마크 프로세스 자체의 최대 RSS도 기록한다. 외부 컴파일러 프로세스의 메모리는 이 값에 포함되지 않는다.
+새 세션 측정에는 파일 시스템 캐시가 남아 있다. 하드웨어와 도구 버전별로 보고서를 보관한다.
+
 ## Linux x64 네이티브 검증
 
 Linux x86_64 GNU 환경에서 Rust, 시스템 링커와 Clang 21.1.8로 빌드한다. `NOVA_CLANG`은 실행 파일 경로나 명령 이름이다.

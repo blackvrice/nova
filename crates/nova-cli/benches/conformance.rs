@@ -1,0 +1,286 @@
+use nova_codegen::{CodegenBackend, CodegenOptions, CodegenUnit, OptimizationLevel, TargetSpec};
+use nova_codegen_llvm::{emit_ir, toolchain::ClangTool, LlvmBackend};
+use nova_driver::SourceCache;
+use nova_source::SourceDatabase;
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+use std::ffi::{OsStr, OsString};
+use std::fmt::Write;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+type Samples = BTreeMap<&'static str, Vec<f64>>;
+
+fn measure<T>(samples: &mut Samples, phase: &'static str, run: impl FnOnce() -> T) -> T {
+    let start = Instant::now();
+    let result = run();
+    samples
+        .entry(phase)
+        .or_default()
+        .push(start.elapsed().as_secs_f64() * 1000.0);
+    result
+}
+
+fn statistics(samples: Samples) -> Value {
+    json!(samples
+        .into_iter()
+        .map(|(phase, mut values)| {
+            values.sort_by(f64::total_cmp);
+            let count = values.len();
+            let median = (values[(count - 1) / 2] + values[count / 2]) / 2.0;
+            let mean = values.iter().sum::<f64>() / count as f64;
+            let variance = values
+                .iter()
+                .map(|value| (value - mean).powi(2))
+                .sum::<f64>()
+                / count as f64;
+            (
+                phase,
+                json!({ "median_ms": median, "stddev_ms": variance.sqrt(), "samples_ms": values }),
+            )
+        })
+        .collect::<BTreeMap<_, _>>())
+}
+
+struct Native {
+    backend: LlvmBackend,
+    target: TargetSpec,
+    rustc: OsString,
+    runtime: PathBuf,
+}
+
+impl Native {
+    fn link(&self, object: &Path, program: &Path) {
+        let output = Command::new(&self.rustc)
+            .arg(&self.runtime)
+            .args([
+                "--edition=2021",
+                "--target",
+                self.target.triple(),
+                "-Cpanic=abort",
+                "-Copt-level=0",
+            ])
+            .arg(format!("-Clink-arg={}", object.display()))
+            .arg("-o")
+            .arg(program)
+            .output()
+            .expect("run Rust runtime linker");
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+
+fn benchmark_file(
+    native: &Native,
+    directory: &Path,
+    name: &str,
+    text: &str,
+    expected: &[u8],
+    runs: usize,
+) -> Value {
+    let mut samples = Samples::new();
+    let mut sources = SourceDatabase::default();
+    let file = sources
+        .add(directory.join(format!("{name}.nova")), text.to_owned())
+        .unwrap();
+    let mut sizes = Vec::with_capacity(runs);
+    for trial in 0..runs {
+        let lexed = measure(&mut samples, "lex", || {
+            nova_lexer::lex(&sources, file).unwrap()
+        });
+        assert!(!lexed.has_errors(), "{name}: lex diagnostics");
+        let tokens = measure(&mut samples, "normalize", || {
+            nova_lexer::normalize_ends(&lexed.tokens)
+        });
+        let parsed = measure(&mut samples, "parse", || {
+            nova_parser::parse(&sources, file, &tokens).unwrap()
+        });
+        assert!(!parsed.has_errors(), "{name}: parse diagnostics");
+        let hir = measure(&mut samples, "hir", || {
+            nova_hir::lower(&sources, &parsed.arena, parsed.root).unwrap()
+        });
+        let typed = measure(&mut samples, "resolve_check_specialize", || {
+            nova_typecheck::specialize(hir).unwrap()
+        });
+        assert!(
+            !typed.checked.has_errors(),
+            "{name}: {:?}",
+            typed.checked.diagnostics
+        );
+        let unit = measure(&mut samples, "mir_validate", || {
+            CodegenUnit::new(
+                nova_mir::lower(&typed.module, &typed.resolved, &typed.checked, false).unwrap(),
+            )
+            .unwrap()
+        });
+        let ir = measure(&mut samples, "emit_ir", || {
+            emit_ir(&unit, native.target, true).unwrap()
+        });
+        std::hint::black_box(ir);
+        let options = CodegenOptions {
+            object_path: directory.join(format!("{name}-{trial}.o")),
+            optimization: OptimizationLevel::Default,
+            executable: true,
+        };
+        let object = measure(&mut samples, "verified_object_build", || {
+            native
+                .backend
+                .codegen_unit(&unit, &native.target, &options)
+                .unwrap()
+        });
+        let program = directory.join(format!("{name}-{trial}{}", std::env::consts::EXE_SUFFIX));
+        measure(&mut samples, "runtime_compile_link", || {
+            native.link(&object.path, &program)
+        });
+        sizes.push(fs::metadata(&program).unwrap().len());
+        let output = measure(&mut samples, "program_wall", || {
+            Command::new(&program).output().unwrap()
+        });
+        assert!(
+            output.status.success() && output.stderr.is_empty(),
+            "{name}: {output:?}"
+        );
+        assert_eq!(output.stdout, expected, "{name}: stdout differs");
+    }
+    json!({ "name": name, "source_bytes": text.len(), "executable_sizes_bytes": sizes, "phases": statistics(samples) })
+}
+
+fn benchmark_modules(directory: &Path, runs: usize) -> Value {
+    const MODULES: usize = 32;
+    let mut source = String::new();
+    let entry = directory.join("entry.nova");
+    let mut bytes = 0;
+    for module in 0..MODULES {
+        writeln!(source, "use module{module}::value{module}").unwrap();
+        let text = format!("public func value{module}() -> int {{ return {module} }}\n");
+        bytes += text.len();
+        fs::write(directory.join(format!("module{module}.nova")), text).unwrap();
+    }
+    source.push_str("func main() { print(\"{value0()} {value31()}\") }\n");
+    bytes += source.len();
+    fs::write(&entry, source).unwrap();
+    let overlays = BTreeMap::new();
+    let mut samples = Samples::new();
+    for _ in 0..runs {
+        let mut cache = SourceCache::default();
+        let cold = measure(&mut samples, "cold_session_load", || {
+            cache.load(&entry, Some(directory), &overlays).unwrap()
+        });
+        let warm = measure(&mut samples, "warm_session_load", || {
+            cache.load(&entry, Some(directory), &overlays).unwrap()
+        });
+        let uncached = measure(&mut samples, "cache_disabled_load", || {
+            SourceCache::uncached()
+                .load(&entry, Some(directory), &overlays)
+                .unwrap()
+        });
+        assert!(
+            cold.diagnostics.is_empty()
+                && warm.diagnostics.is_empty()
+                && uncached.diagnostics.is_empty()
+        );
+        let module = cold.module.expect("module benchmark must load");
+        assert_eq!(warm.module.as_ref(), Some(&module));
+        assert_eq!(uncached.module.as_ref(), Some(&module));
+        assert_eq!(module.units().len(), MODULES + 1);
+    }
+    json!({ "name": "module_discovery", "modules": MODULES + 1, "source_bytes": bytes, "phases": statistics(samples) })
+}
+
+fn command_version(command: &OsStr) -> String {
+    let output = Command::new(command)
+        .arg("--version")
+        .output()
+        .expect("query tool version");
+    assert!(output.status.success(), "{output:?}");
+    String::from_utf8(output.stdout).unwrap().trim().to_owned()
+}
+
+fn proc_value(path: &str, key: &str) -> Option<String> {
+    fs::read_to_string(path).ok()?.lines().find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        (name.trim() == key).then(|| value.trim().to_owned())
+    })
+}
+
+fn main() {
+    let mut args = std::env::args()
+        .skip(1)
+        .filter(|argument| argument != "--bench");
+    let runs = args.next().map_or(5, |argument| {
+        argument
+            .parse::<usize>()
+            .expect("expected a repetition count")
+    });
+    assert!(
+        (1..=30).contains(&runs) && args.next().is_none(),
+        "expected one repetition count from 1 to 30"
+    );
+    let target = match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("windows", "x86_64") => TargetSpec::WindowsX64Msvc,
+        ("linux", "x86_64") => TargetSpec::LinuxX64Gnu,
+        _ => panic!("native benchmark requires an x86_64 Windows or Linux host"),
+    };
+    let stamps = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let directory =
+        std::env::temp_dir().join(format!("nova-bench-{}-{stamps}", std::process::id()));
+    fs::create_dir(&directory).unwrap();
+    let native = Native {
+        backend: LlvmBackend {
+            clang: ClangTool::new(std::env::var_os("NOVA_CLANG").unwrap_or_else(|| "clang".into())),
+        },
+        target,
+        rustc: std::env::var_os("NOVA_RUSTC").unwrap_or_else(|| "rustc".into()),
+        runtime: Path::new(env!("CARGO_MANIFEST_DIR")).join("runtime/stage_a.rs"),
+    };
+    let clang = native.backend.checked_version().unwrap();
+    let mut large = (0..512)
+        .map(|i| format!("func offset{i}(value: int) -> int {{ return value + {i} }}\n"))
+        .collect::<String>();
+    large.push_str("func main() { var total: int64 = 0; for i in 0 until 400000 { total = total + i }; print(\"{total + offset511(42)}\") }\n");
+    let reports = [
+        benchmark_file(
+            &native,
+            &directory,
+            "large_source",
+            &large,
+            b"79999800553\n",
+            runs,
+        ),
+        benchmark_file(
+            &native,
+            &directory,
+            "generic_ownership",
+            include_str!("../../../tools/tests/fixtures/stage-d/generics.nova"),
+            include_bytes!("../../../tools/tests/fixtures/stage-d/generics.stdout.txt"),
+            runs,
+        ),
+        benchmark_modules(&directory, runs),
+    ];
+    let high_water_kib = proc_value("/proc/self/status", "VmHWM")
+        .and_then(|value| value.split_whitespace().next()?.parse::<u64>().ok());
+    let report = json!({
+        "schema": 1,
+        "target": target.triple(),
+        "cpu": proc_value("/proc/cpuinfo", "model name").or_else(|| std::env::var("PROCESSOR_IDENTIFIER").ok()),
+        "logical_cpus": std::thread::available_parallelism().ok().map(usize::from),
+        "cpu_governor": fs::read_to_string("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor").ok().map(|value| value.trim().to_owned()),
+        "rustc": command_version(&native.rustc),
+        "clang": clang.output.trim(),
+        "object_optimization": "O2",
+        "runtime_optimization": "O0",
+        "repetitions": runs,
+        "benchmark_process_peak_rss_kib": high_water_kib,
+        "cases": reports,
+    });
+    fs::remove_dir_all(&directory).expect("remove this run's temporary files");
+    println!("{}", serde_json::to_string_pretty(&report).unwrap());
+}
