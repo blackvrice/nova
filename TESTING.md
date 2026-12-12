@@ -8,7 +8,8 @@ Windows 테스트 명령은 저장소 루트의 PowerShell에서 실행한다. R
 위치는 0부터 시작하는 줄과 UTF-16 오프셋을 사용한다. 진단과 포맷은 `nova check`와 `nova fmt`의 구현을 공유한다.
 보내는 진단에 문서 버전을 넣고, 이전 버전이 도착하면 무시한다. 열려 있는 Nova 파일은 저장 전에도 같은 모듈 검색에 사용한다.
 기본 모듈 기준은 현재 문서의 디렉터리다. 다른 기준이 필요하면 초기화 요청의 `initializationOptions.sourceRootUri`에
-로컬 디렉터리의 `file://` URI를 입력한다. 패키지 그래프를 통한 편집기 분석은 후속 범위다.
+로컬 디렉터리의 `file://` URI를 입력한다. 패키지 문서는 가장 가까운 `nova.toml`을 찾아 오프라인으로 의존성을 해석한다.
+편집기 분석에도 패키지 별칭과 미저장 의존 모듈이 적용된다.
 [Microsoft의 LSP 3.17 명세](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/)
 
 이름 해석이 가능한 소스에서 자동 완성, 커서 위치의 정의 이동과 참조 조회, 기호 종류와 이름 표시를 지원한다.

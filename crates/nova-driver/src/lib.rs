@@ -246,6 +246,41 @@ pub fn load_package(entry: &Path, graph: &package::Graph) -> Result<Loaded, Inpu
     discover(entry, None, Some(graph), &BTreeMap::new())
 }
 
+/// Analyze a target or a source module under a package target's source root.
+/// Package resolution remains offline and does not publish a lockfile.
+pub fn load_package_document(
+    entry: &Path,
+    manifest: &Path,
+    overlays: &BTreeMap<PathBuf, &str>,
+) -> Result<Loaded, InputError> {
+    let manifest = package::Manifest::read(manifest).map_err(|message| InputError {
+        code: 8101,
+        message,
+    })?;
+    let graph =
+        package::Graph::resolve_with_offline(manifest, true).map_err(|message| InputError {
+            code: 8102,
+            message,
+        })?;
+    let package = &graph.packages[&graph.root];
+    let path = entry.strip_prefix(&package.root).map_err(input)?;
+    if path.components().any(|part| {
+        part.as_os_str()
+            .to_str()
+            .is_some_and(package::excluded_directory)
+    }) {
+        return Err(input("editor document is outside the package source tree"));
+    }
+    let root = package
+        .targets
+        .iter()
+        .filter_map(|target| target.path.parent())
+        .filter(|root| entry.starts_with(root))
+        .max_by_key(|root| root.components().count())
+        .unwrap_or(&package.root);
+    discover(entry, Some(root), Some(&graph), overlays)
+}
+
 fn discover(
     entry: &Path,
     source_root: Option<&Path>,

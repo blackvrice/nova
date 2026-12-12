@@ -192,6 +192,51 @@ fn lsp_rename_returns_versioned_edits_and_rejects_scope_collisions() {
 }
 
 #[test]
+fn lsp_resolves_package_aliases_offline_with_unsaved_dependency_changes() {
+    let root = workspace();
+    let app = root.join("app");
+    let dependency = root.join("library");
+    for package in [&app, &dependency] {
+        std::fs::create_dir_all(package.join("src")).unwrap();
+    }
+    std::fs::write(app.join("nova.toml"), "schema-version = 1\n[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"0.1\"\n[[target]]\nname = \"app\"\nkind = \"bin\"\npath = \"src/main.nova\"\n[dependencies]\nmath = { path = \"../library\" }\n").unwrap();
+    std::fs::write(dependency.join("nova.toml"), "schema-version = 1\n[package]\nname = \"library\"\nversion = \"0.1.0\"\nedition = \"0.1\"\n[[target]]\nname = \"library\"\nkind = \"lib\"\npath = \"src/lib.nova\"\n").unwrap();
+    let main = app.join("src/main.nova");
+    let library = dependency.join("src/lib.nova");
+    let text = "use math::answer\nfunc f()->int{return answer()}\nfunc main(){}";
+    let declaration = "public func answer()->int{return 42}";
+    std::fs::write(&main, text).unwrap();
+    std::fs::write(&library, declaration).unwrap();
+    let main_uri = uri(&main);
+    let library_uri = uri(&library);
+    let character = text.lines().nth(1).unwrap().find("answer").unwrap();
+    let frames = messages(vec![
+        request(1, "initialize", json!({})),
+        open(&main_uri, 1, text),
+        request(
+            2,
+            "textDocument/definition",
+            json!({"textDocument":{"uri":main_uri},"position":{"line":1,"character":character}}),
+        ),
+        open(&library_uri, 1, "public func answer()->bool{return true}"),
+        request(3, "shutdown", Value::Null),
+        notify("exit", Value::Null),
+    ]);
+    assert_eq!(result(&frames, 2)["uri"], library_uri);
+    let published = frames
+        .iter()
+        .filter(|m| {
+            m["method"] == "textDocument/publishDiagnostics" && m["params"]["uri"] == main_uri
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(published[0]["params"]["diagnostics"], json!([]));
+    assert_eq!(published[1]["params"]["diagnostics"][0]["code"], "N2101");
+    assert_eq!(std::fs::read_to_string(library).unwrap(), declaration);
+    assert!(!app.join("nova.lock").exists() && !app.join(".nova-cache").exists());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn lsp_uses_unsaved_imports_for_diagnostics_and_navigation() {
     let root = workspace();
     let entry = root.join("entry.nova");

@@ -48,7 +48,16 @@ impl Server {
             .iter()
             .map(|(path, document)| (path.clone(), document.text.as_str()))
             .collect();
-        nova_driver::load_with_overlays(entry, self.source_root.as_deref(), &overlays)
+        let manifest = entry
+            .ancestors()
+            .skip(1)
+            .map(|dir| dir.join("nova.toml"))
+            .find(|path| std::fs::symlink_metadata(path).is_ok());
+        if let Some(manifest) = manifest {
+            nova_driver::load_package_document(entry, &manifest, &overlays)
+        } else {
+            nova_driver::load_with_overlays(entry, self.source_root.as_deref(), &overlays)
+        }
     }
 
     fn accept(&self, path: &Path, text: &str) -> bool {
