@@ -1,0 +1,356 @@
+//! Lints run after compiler validation. Only edits with independent name
+//! resolution and frontend checks are eligible for writing.
+use crate::{frontend, render, Failure};
+use nova_diagnostics::{
+    Applicability, Diagnostic, DiagnosticCode, Label, RenderFormat, Severity, Suggestion,
+};
+use nova_hir::{HirKind, Module};
+use nova_resolve::{DefinitionKind, Resolution};
+use nova_source::{SourceDatabase, Span};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Rule {
+    UnusedLocal,
+    UnusedImport,
+    Shadow,
+}
+
+impl Rule {
+    fn parse(name: &str) -> Option<Self> {
+        match name {
+            "unused-local" => Some(Self::UnusedLocal),
+            "unused-import" => Some(Self::UnusedImport),
+            "shadow" => Some(Self::Shadow),
+            _ => None,
+        }
+    }
+
+    fn id(self) -> &'static str {
+        match self {
+            Self::UnusedLocal => "unused-local",
+            Self::UnusedImport => "unused-import",
+            Self::Shadow => "shadow",
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Level {
+    Allow,
+    Warn,
+    Deny,
+}
+
+struct Override {
+    scope: Option<String>,
+    rule: Option<Rule>,
+    level: Level,
+}
+
+#[derive(Default)]
+pub(super) struct Policy(Vec<Override>);
+
+impl Policy {
+    pub(super) fn add(&mut self, flag: &str, selector: &str) -> Result<(), String> {
+        let level = match flag {
+            "--allow" => Level::Allow,
+            "--warn" => Level::Warn,
+            "--deny" => Level::Deny,
+            _ => unreachable!("lint policy flag"),
+        };
+        let (scope, rule) = selector
+            .rsplit_once("::")
+            .map_or((None, selector), |(scope, rule)| {
+                (Some(scope.to_owned()), rule)
+            });
+        if scope.as_deref() == Some("") {
+            return Err("lint selector has an empty module".into());
+        }
+        let rule = if rule == "all" {
+            None
+        } else {
+            Some(Rule::parse(rule).ok_or_else(|| format!("unknown lint rule: {rule}"))?)
+        };
+        self.0.push(Override { scope, rule, level });
+        Ok(())
+    }
+
+    fn severity(&self, scope: &str, rule: Rule) -> Option<Severity> {
+        let level = self
+            .0
+            .iter()
+            .filter(|entry| {
+                entry
+                    .scope
+                    .as_deref()
+                    .map_or(true, |module| module == scope)
+                    && entry.rule.map_or(true, |candidate| candidate == rule)
+            })
+            .max_by_key(|entry| (entry.scope.is_some(), entry.rule.is_some()))
+            .map_or(
+                if rule == Rule::Shadow {
+                    Level::Allow
+                } else {
+                    Level::Warn
+                },
+                |entry| entry.level,
+            );
+        match level {
+            Level::Allow => None,
+            Level::Warn => Some(Severity::Warning),
+            Level::Deny => Some(Severity::Error),
+        }
+    }
+}
+
+fn diagnostic(rule: Rule, span: Span, severity: Severity, message: String) -> Diagnostic {
+    Diagnostic {
+        code: DiagnosticCode::new(8302).expect("lint diagnostic"),
+        severity,
+        primary: Label {
+            span,
+            message: rule.id().into(),
+        },
+        message: format!("[{}] {message}", rule.id()),
+        secondary: vec![],
+        notes: vec![],
+        suggestions: vec![],
+    }
+}
+
+fn collect(hir: &Module, policy: &Policy) -> Result<Vec<Diagnostic>, Failure> {
+    let resolved = nova_resolve::resolve(hir);
+    let root_package = &hir.units()[0].package;
+    let modules: BTreeMap<_, _> = hir
+        .units()
+        .iter()
+        .filter(|u| &u.package == root_package)
+        .map(|u| (u.file, u))
+        .collect();
+    for entry in &policy.0 {
+        if let Some(scope) = &entry.scope {
+            if !modules.values().any(|unit| &unit.path == scope) {
+                return Err((2, format!("unknown lint module: {scope}")));
+            }
+        }
+    }
+    let mut names: BTreeMap<_, BTreeSet<&str>> = BTreeMap::new();
+    let mut value_uses = BTreeSet::new();
+    for (index, node) in hir.nodes().iter().enumerate() {
+        let symbol = match node.kind {
+            HirKind::Name(name)
+            | HirKind::TypeName(name)
+            | HirKind::InterfaceName(name)
+            | HirKind::GenericType { name, .. }
+            | HirKind::Capture { name, .. }
+            | HirKind::PatternStruct { name, .. }
+            | HirKind::VariantPath { owner: name, .. }
+            | HirKind::PatternVariant { owner: name, .. } => name,
+            _ => continue,
+        };
+        if let Some(name) = hir.symbol(symbol) {
+            names.entry(node.span.file()).or_default().insert(name);
+            if let Some(Resolution::Definition(def)) = resolved.references[index] {
+                value_uses.insert((node.span.file(), name, def.0));
+            }
+        }
+    }
+    let mut occupied: BTreeMap<_, BTreeSet<String>> = names
+        .iter()
+        .map(|(&file, names)| (file, names.iter().map(|name| (*name).to_owned()).collect()))
+        .collect();
+    for def in &resolved.definitions {
+        if let Some(span) = def.span {
+            occupied
+                .entry(span.file())
+                .or_default()
+                .insert(def.name.clone());
+        }
+    }
+    let used: BTreeSet<_> = resolved
+        .references
+        .iter()
+        .filter_map(|usage| match usage {
+            Some(Resolution::Definition(id)) => Some(id.0),
+            _ => None,
+        })
+        .collect();
+    let mut diagnostics = vec![];
+    for (index, def) in resolved.definitions.iter().enumerate() {
+        let (DefinitionKind::Local(id), Some(span)) = (def.kind, def.span) else {
+            continue;
+        };
+        let Some(unit) = modules.get(&span.file()) else {
+            continue;
+        };
+        if !matches!(hir.nodes()[id.0].kind, HirKind::Binding { .. }) || def.name.starts_with('_') {
+            continue;
+        }
+        if let Some(severity) = policy
+            .severity(&unit.path, Rule::UnusedLocal)
+            .filter(|_| !used.contains(&index))
+        {
+            let mut warning = diagnostic(
+                Rule::UnusedLocal,
+                span,
+                severity,
+                format!("local binding {} is unused", def.name),
+            );
+            let replacement = format!("_{}", def.name);
+            if occupied
+                .entry(span.file())
+                .or_default()
+                .insert(replacement.clone())
+            {
+                warning.suggestions.push(Suggestion {
+                    span,
+                    message: "prefix the unused name with an underscore".into(),
+                    replacement,
+                    applicability: Applicability::MachineApplicable,
+                });
+            }
+            diagnostics.push(warning);
+        }
+        if let Some(severity) = policy.severity(&unit.path, Rule::Shadow) {
+            let mut enclosing = resolved.scopes[def.scope.0].parent;
+            while let Some(scope) = enclosing {
+                let scope = &resolved.scopes[scope.0];
+                if let Some(previous) = scope.definitions.get(&def.name) {
+                    let mut warning = diagnostic(
+                        Rule::Shadow,
+                        span,
+                        severity,
+                        format!("{} shadows an enclosing binding", def.name),
+                    );
+                    if let Some(span) = resolved.definitions[previous.0].span {
+                        warning.secondary.push(Label {
+                            span,
+                            message: "enclosing binding".into(),
+                        });
+                    }
+                    diagnostics.push(warning);
+                    break;
+                }
+                enclosing = scope.parent;
+            }
+        }
+    }
+    for unit in modules.values() {
+        let Some(severity) = policy.severity(&unit.path, Rule::UnusedImport) else {
+            continue;
+        };
+        let scope = resolved.node_scopes[unit.root.0].expect("module scope");
+        let scope = &resolved.scopes[scope.0];
+        let imports = scope
+            .import_spans
+            .iter()
+            .chain(&scope.type_import_spans)
+            .collect::<BTreeMap<_, _>>();
+        for (name, &span) in imports {
+            let referenced = if scope.type_import_spans.contains_key(name) {
+                names
+                    .get(&unit.file)
+                    .is_some_and(|names| names.contains(name.as_str()))
+            } else {
+                scope
+                    .definitions
+                    .get(name)
+                    .is_some_and(|id| value_uses.contains(&(unit.file, name.as_str(), id.0)))
+            };
+            if !name.starts_with('_') && !referenced {
+                diagnostics.push(diagnostic(
+                    Rule::UnusedImport,
+                    span,
+                    severity,
+                    format!("import {name} is unused"),
+                ));
+            }
+        }
+    }
+    diagnostics.sort_by_key(|d| {
+        (
+            d.primary.span.file(),
+            d.primary.span.start(),
+            d.primary.message.clone(),
+        )
+    });
+    Ok(diagnostics)
+}
+
+pub(super) struct Fix<'a> {
+    pub source: &'a Path,
+    pub source_root: Option<&'a Path>,
+    pub graph: Option<&'a nova_driver::package::Graph>,
+}
+
+impl Fix<'_> {
+    fn apply(
+        &self,
+        sources: &SourceDatabase,
+        diagnostics: &[Diagnostic],
+        format: RenderFormat,
+    ) -> Result<Option<(SourceDatabase, Module)>, Failure> {
+        let entry = nova_source::FileId::from_raw(0);
+        let original = sources
+            .file(entry)
+            .map_err(|e| (101, e.to_string()))?
+            .text();
+        let changes: Vec<_> = diagnostics
+            .iter()
+            .flat_map(|d| &d.suggestions)
+            .filter(|s| {
+                s.applicability == Applicability::MachineApplicable && s.span.file() == entry
+            })
+            .collect();
+        if changes.is_empty() {
+            return Ok(None);
+        }
+        let mut replacement = original.to_owned();
+        for change in changes.into_iter().rev() {
+            replacement.replace_range(change.span.start()..change.span.end(), &change.replacement);
+        }
+        let absolute = self.source.canonicalize().map_err(|e| (3, e.to_string()))?;
+        let overlays = BTreeMap::from([(absolute.clone(), replacement.as_str())]);
+        let loaded = match self.graph {
+            Some(graph) => nova_driver::load_package_document(
+                &absolute,
+                &graph.packages[&graph.root].path,
+                &overlays,
+            ),
+            None => nova_driver::load_with_overlays(&absolute, self.source_root, &overlays),
+        }
+        .map_err(|e| (1, e.to_string()))?;
+        let Some(module) = loaded.module else {
+            return Err((1, render(&loaded.sources, &loaded.diagnostics, format)?));
+        };
+        frontend(&loaded.sources, module.clone(), false, format)?;
+        crate::format::replace(self.source, original, &replacement)
+            .map_err(|e| (3, e.to_string()))?;
+        Ok(Some((loaded.sources, module)))
+    }
+}
+
+pub(super) fn run(
+    mut sources: SourceDatabase,
+    hir: Module,
+    policy: &Policy,
+    fix: Option<Fix<'_>>,
+    format: RenderFormat,
+) -> Result<u8, Failure> {
+    frontend(&sources, hir.clone(), false, format)?;
+    let mut diagnostics = collect(&hir, policy)?;
+    if let Some(fix) = fix {
+        if let Some((updated_sources, updated_hir)) = fix.apply(&sources, &diagnostics, format)? {
+            sources = updated_sources;
+            diagnostics = collect(&updated_hir, policy)?;
+        }
+    }
+    if !diagnostics.is_empty() {
+        eprintln!("{}", render(&sources, &diagnostics, format)?);
+    }
+    Ok(u8::from(
+        diagnostics.iter().any(|d| d.severity == Severity::Error),
+    ))
+}

@@ -13,6 +13,19 @@ cp -R ../../examples/packages .
 "$nova" lock --manifest-path packages/app/nova.toml --offline
 "$nova" doc ../../examples/api.nova -o api.html
 grep -F 'Counter::add' api.html >/dev/null
+cat >lint-demo.nova <<'NOVA'
+func report() -> int {
+    print("initializer")
+    return 42
+}
+func main() { let unused = report() }
+NOVA
+"$nova" run lint-demo.nova >lint.before
+"$nova" lint lint-demo.nova --deny unused-local --fix
+"$nova" fmt lint-demo.nova
+"$nova" run lint-demo.nova >lint.after
+cmp lint.before lint.after
+grep -Fx 'initializer' lint.after >/dev/null
 "$nova" test --manifest-path packages/verify/nova.toml --jobs 2 --offline
 "$nova" run ../../examples/arguments.nova -- 'a b' '한글' --flag >args.actual
 printf '3\na b\n한글\n--flag\n' >args.expected

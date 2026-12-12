@@ -124,7 +124,7 @@ fn document<'a>(path: &Path, text: &'a str) -> Result<layout::Document<'a>, Fail
     ))
 }
 
-fn replace(path: &Path, original: &str, output: &str) -> std::io::Result<()> {
+pub(super) fn replace(path: &Path, original: &str, output: &str) -> std::io::Result<()> {
     let meta = fs::symlink_metadata(path)?;
     if !meta.is_file() || meta.permissions().readonly() {
         return Err(std::io::Error::new(

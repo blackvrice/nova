@@ -482,6 +482,103 @@ fn doc_includes_local_modules_but_excludes_dependency_exports() {
 }
 
 #[test]
+fn lint_levels_keep_source_errors_and_only_fix_collision_free_local_names() {
+    let root = directory();
+    let file = root.join("main.nova");
+    let path = file.to_str().unwrap();
+    std::fs::write(
+        root.join("math.nova"),
+        "public func answer()->int{return 42}",
+    )
+    .unwrap();
+    let source = r#"use math::answer
+func sideEffect()->int{print("kept");return 1}
+func main(){let unused=sideEffect();let _blocked=1;let blocked=sideEffect();let answer=0;print("{_blocked}{answer}")}
+"#;
+    std::fs::write(&file, source).unwrap();
+    let warnings = run(&["lint", path, "--diagnostic-format", "json"]);
+    assert!(warnings.status.success(), "{warnings:?}");
+    let messages = String::from_utf8(warnings.stderr).unwrap();
+    let diagnostics = messages
+        .lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(diagnostics.len(), 3);
+    assert_eq!(
+        diagnostics
+            .iter()
+            .filter(|d| d["message"].as_str().unwrap().contains("[unused-local]"))
+            .count(),
+        2
+    );
+    assert!(messages.contains("[unused-import]") && messages.contains("N8302"));
+    let scoped = run(&[
+        "lint",
+        path,
+        "--deny",
+        "all",
+        "--allow",
+        "main::unused-local",
+    ]);
+    assert_eq!(scoped.status.code(), Some(1), "{scoped:?}");
+    assert!(String::from_utf8_lossy(&scoped.stderr).contains("[unused-import]"));
+    assert!(!String::from_utf8_lossy(&scoped.stderr).contains("[unused-local]"));
+    assert_eq!(
+        run(&[
+            "lint",
+            path,
+            "--deny",
+            "unused-local",
+            "--allow",
+            "unused-local",
+            "--allow",
+            "unused-import"
+        ])
+        .status
+        .code(),
+        Some(0)
+    );
+    assert_eq!(
+        run(&["lint", path, "--warn", "typo"]).status.code(),
+        Some(2)
+    );
+    assert_eq!(
+        run(&["lint", path, "--warn", "missing::unused-local"])
+            .status
+            .code(),
+        Some(2)
+    );
+    let shadowed = run(&["lint", path, "--allow", "all", "--deny", "shadow"]);
+    assert_eq!(shadowed.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&shadowed.stderr).contains("answer shadows an enclosing binding")
+    );
+    let fixed = run(&[
+        "lint",
+        path,
+        "--fix",
+        "--allow",
+        "unused-import",
+        "--deny",
+        "unused-local",
+    ]);
+    assert_eq!(fixed.status.code(), Some(1), "{fixed:?}");
+    let after = std::fs::read_to_string(&file).unwrap();
+    assert_eq!(after, source.replace("let unused=", "let _unused="));
+    assert!(String::from_utf8_lossy(&fixed.stderr).contains("local binding blocked is unused"));
+    assert!(!String::from_utf8_lossy(&fixed.stderr).contains("local binding unused is unused"));
+    assert!(run(&["fmt", path]).status.success());
+    assert!(run(&["check", path]).status.success());
+    let broken = "func main(){ let unfinished=unknown() }";
+    std::fs::write(&file, broken).unwrap();
+    let result = run(&["lint", path, "--allow", "all", "--fix"]);
+    assert_eq!(result.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&result.stderr).contains("N2001"));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), broken);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn sum_queries_require_a_supported_family_and_zero_arguments() {
     let root = directory();
     let path = root.join("sums.nova");

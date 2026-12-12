@@ -2,6 +2,24 @@
 
 Windows 테스트 명령은 저장소 루트의 PowerShell에서 실행한다. Rust/MSVC와 Native용 LLVM 21.1.8이 필요하다.
 
+## 린트 규칙
+
+```powershell
+nova lint examples/hello.nova
+nova lint src/main.nova --deny unused-local --allow helper::unused-import
+nova lint src/main.nova --fix
+```
+
+`nova lint`는 소스와 패키지 대상으로 동작한다. `unused-local`과 `unused-import`는 기본 경고이고
+`shadow`는 명시해 켠다. 규칙 이름 또는 `all`을 `--allow`, `--warn`, `--deny`에 전달한다.
+`모듈경로::규칙`으로 범위를 지정하면 전역 설정보다 우선한다. 같은 범위에서는 개별 규칙이 `all`보다 우선하며,
+같은 선택자를 반복하면 마지막 값을 사용한다. 경고와 오류는 표준 오류로 전달하고, 오류가 있으면 종료 코드 1을 반환한다.
+컴파일 오류는 린트 수준과 관계없이 보고한다.
+
+`--fix`는 진입 파일의 미사용 지역 변수 이름에 밑줄을 붙일 수 있다. 초기화식은 그대로 실행된다.
+새 이름이 기존 이름과 충돌하거나 수정이 가져오기와 다른 모듈에 영향을 줄 수 있으면 그대로 둔다.
+변경된 소스를 이름·타입·소유권 검사에 다시 통과시킨 뒤 파일을 교체한다.
+
 ## 소스 분석 캐시
 
 편집기 세션은 경로, 파일 번호와 소스 바이트가 같은 파일의 파싱과 HIR 변환 결과를 재사용한다.

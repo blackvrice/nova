@@ -40,6 +40,7 @@ N8101,package,invalid manifest/lock,field/key,conflict/source,E
 N8102,package,dependency conflict/checksum,dependency/source,resolution chain,E
 N8201,toolchain,toolchain/link failure,tool/Target event,stderr/cause,A~E
 N8301,tooling,lint/config error,source/config,rule origin,E
+N8302,tooling,lint finding,source binding,lint ID and optional suggestion,E
 N8901,resource,resource budget exceeded,construct,budget/chain,A~E
 N9001,ICE,compiler invariant failure,SourceInfo if valid,query/reproduction,A~E
 N9002,ICE,LLVM verify failure,CodegenUnit SourceInfo,IR/reproduction,A~E

@@ -1,6 +1,7 @@
 mod artifact;
 mod doc;
 mod format;
+mod lint;
 mod lsp;
 mod testing;
 use nova_codegen::{
@@ -19,7 +20,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 static DIRECTORY_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 const RUNTIME: &str = include_str!("../runtime/stage_a.rs");
 const DIAGNOSTIC_USAGE: &str = "[--diagnostic-format plain|json]";
-const COMMAND_USAGE: [(&str, &str); 15] = [
+const COMMAND_USAGE: [(&str, &str); 16] = [
+    ("lint", "nova lint <file.nova> [--allow <rule>] [--warn <rule>] [--deny <rule>] [--fix]"),
     ("lsp", "nova lsp"),
     ("test", "nova test <file.nova>... [--check] [--profile debug|release] [--timeout-ms <n>] [--jobs <n>]"),
     ("doc", "nova doc <file.nova> [--format html|json] [-o <new-path>]"),
@@ -153,6 +155,8 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
     let mut normalized_tokens = false;
     let mut mir_dot = None;
     let mut doc_json = None;
+    let mut lint_policy = lint::Policy::default();
+    let mut lint_fix = false;
     let mut mir_function = None;
     let mut diagnostic_format = None;
     let mut optimization = OptimizationLevel::None;
@@ -194,6 +198,7 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
             (_, "--locked") if package => Some(&mut locked),
             (_, "--offline") if package => Some(&mut offline),
             ("test", "--check") => Some(&mut check_tests),
+            ("lint", "--fix") => Some(&mut lint_fix),
             ("build" | "run" | "test", "--no-cache") if package => Some(&mut no_cache),
             ("build" | "run" | "test", "-v") if package => Some(&mut verbose),
             _ => None,
@@ -222,6 +227,7 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
             "--format" if command == "doc" => doc_json.is_some(),
             "--function" if command == "mir" => mir_function.is_some(),
             "--diagnostic-format" => diagnostic_format.is_some(),
+            "--allow" | "--warn" | "--deny" if command == "lint" => false,
             _ => return Err(usage_error(format!("unsupported option: {option}"))),
         };
         if seen {
@@ -230,7 +236,12 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
         let value = remaining
             .next()
             .ok_or_else(|| usage_error(format!("option requires a value: {option}")))?;
-        if flag == "-o" {
+        if command == "lint" && matches!(option.as_ref(), "--allow" | "--warn" | "--deny") {
+            let selector = value
+                .to_str()
+                .ok_or_else(|| usage_error("invalid lint selector".into()))?;
+            lint_policy.add(&option, selector).map_err(usage_error)?;
+        } else if flag == "-o" {
             output = Some(PathBuf::from(value));
         } else if flag == "--package-target" {
             package_target = Some(
@@ -396,6 +407,14 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
         package_graph.as_ref(),
         diagnostic_format,
     )?;
+    if command == "lint" {
+        let fix = lint_fix.then_some(lint::Fix {
+            source: &source,
+            source_root: source_root.as_deref(),
+            graph: package_graph.as_ref(),
+        });
+        return lint::run(sources, hir, &lint_policy, fix, diagnostic_format);
+    }
     if command == "hir" {
         write_stdout(&format!("root {}\n{}", hir.root().0, hir.dump()), "HIR")?;
         return Ok(0);
