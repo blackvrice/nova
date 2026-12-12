@@ -190,10 +190,24 @@ impl Slot<'_> {
             .and_then(|_| file.write_all(object))
             .and_then(|_| file.sync_all());
         drop(file);
-        if let Err(error) = result.and_then(|_| fs::rename(&stage, &self.path)) {
+        if let Err(error) = result.and_then(|_| replace_record(&stage, &self.path)) {
             let _ = fs::remove_file(&stage);
             return Err(error);
         }
         Ok(())
     }
+}
+
+fn replace_record(stage: &Path, destination: &Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    for delay in [1, 2, 4, 8, 16, 32] {
+        match fs::rename(stage, destination) {
+            // A concurrent reader or replacement can temporarily block the rename.
+            Err(error) if matches!(error.raw_os_error(), Some(5 | 32 | 33)) => {
+                std::thread::sleep(std::time::Duration::from_millis(delay));
+            }
+            result => return result,
+        }
+    }
+    fs::rename(stage, destination)
 }
