@@ -3,7 +3,8 @@ use nova_hir::{HirId, HirKind, SymbolId};
 use nova_resolve::DefinitionKind;
 use nova_types::{
     EnumId, EnumShape, EnumVariant, StructField, StructId, StructShape, Type, VariantId,
-    BOUNDARY_ERROR, DURATION, ENV_ERROR, INSTANT, PARSE_ERROR, RANDOM_ERROR, TIMESTAMP, UTF8_ERROR,
+    BOUNDARY_ERROR, DURATION, ENV_ERROR, INSTANT, PARSE_ERROR, RANDOM_ERROR, RANDOM_STATE,
+    TIMESTAMP, UTF8_ERROR,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -25,6 +26,7 @@ impl Checker<'_> {
             "Duration" => DURATION,
             "Timestamp" => TIMESTAMP,
             "RandomError" => RANDOM_ERROR,
+            "RandomState" => RANDOM_STATE,
             _ => return None,
         };
         Some(self.prelude_enum(id))
@@ -51,6 +53,7 @@ impl Checker<'_> {
                 DURATION => ("Duration", &[("Nanoseconds", &[Type::UInt64])]),
                 TIMESTAMP => ("Timestamp", &[("UnixMilliseconds", &[Type::Int64])]),
                 RANDOM_ERROR => ("RandomError", &[("OsFailure", &[Type::Int32])]),
+                RANDOM_STATE => ("RandomState", &[("State", &[Type::UInt64])]),
                 _ => unreachable!("unknown prelude enum"),
             };
             let mut shape = EnumShape {
@@ -326,8 +329,14 @@ impl Checker<'_> {
         name: SymbolId,
         name_span: nova_source::Span,
     ) -> Option<VariantId> {
-        if enumeration == INSTANT {
-            self.report(2101, name_span, "Instant has no public variants", None);
+        if matches!(enumeration, INSTANT | RANDOM_STATE) {
+            let name = &self.result.enums[&enumeration].name;
+            self.report(
+                2101,
+                name_span,
+                &format!("{name} has no public variants"),
+                None,
+            );
             return None;
         }
         let shape = &self.result.enums[&enumeration];

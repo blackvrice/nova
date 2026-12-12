@@ -17,6 +17,8 @@ pub enum PrimitiveMethod {
     EnvironmentGet,
     Clock(ClockOp),
     RandomFillSecure,
+    RandomSeeded,
+    RandomNext,
     Concat,
     Checked(Symbol),
     Wrapping(Symbol),
@@ -37,6 +39,8 @@ impl PrimitiveMethod {
                 | Self::EnvironmentGet
                 | Self::Clock(_)
                 | Self::RandomFillSecure
+                | Self::RandomSeeded
+                | Self::RandomNext
         )
     }
 
@@ -51,7 +55,9 @@ impl PrimitiveMethod {
             | Self::Wrapping(_)
             | Self::FromUtf8
             | Self::Clock(ClockOp::Elapsed)
-            | Self::RandomFillSecure => [Some(receiver), None],
+            | Self::RandomFillSecure
+            | Self::RandomSeeded
+            | Self::RandomNext => [Some(receiver), None],
             _ => [None; 2],
         }
     }
@@ -102,6 +108,8 @@ impl Checker<'_> {
             "wallNow" if owner == "Clock" => Some(PrimitiveMethod::Clock(ClockOp::WallNow)),
             "elapsed" if owner == "Clock" => Some(PrimitiveMethod::Clock(ClockOp::Elapsed)),
             "fillSecure" if owner == "Random" => Some(PrimitiveMethod::RandomFillSecure),
+            "seeded" if owner == "Random" => Some(PrimitiveMethod::RandomSeeded),
+            "next" if owner == "Random" => Some(PrimitiveMethod::RandomNext),
             "parse" => Some(PrimitiveMethod::ParseInteger(match owner {
                 "int8" => IntKind::I8,
                 "int16" => IntKind::I16,
@@ -124,6 +132,8 @@ impl Checker<'_> {
             PrimitiveMethod::Clock(ClockOp::Elapsed) => self.prelude_enum(nova_types::INSTANT),
             PrimitiveMethod::Clock(_) => Type::Unit,
             PrimitiveMethod::RandomFillSecure => Type::Span(self.result.types.intern(Type::UInt8)),
+            PrimitiveMethod::RandomSeeded => Type::UInt64,
+            PrimitiveMethod::RandomNext => self.prelude_enum(nova_types::RANDOM_STATE),
             _ => unreachable!("primitive instance method"),
         }
     }
@@ -284,6 +294,11 @@ impl Checker<'_> {
             }
             PrimitiveMethod::Wrapping(_) | PrimitiveMethod::Abs => ty,
             PrimitiveMethod::Clock(op) => self.prelude_enum(op.result()),
+            PrimitiveMethod::RandomSeeded => self.prelude_enum(nova_types::RANDOM_STATE),
+            PrimitiveMethod::RandomNext => {
+                let state = self.prelude_enum(nova_types::RANDOM_STATE);
+                self.intern_tuple(id, vec![Type::UInt64, state], true)
+            }
             PrimitiveMethod::RandomFillSecure => {
                 let error = self.prelude_enum(nova_types::RANDOM_ERROR);
                 self.intern_sum(

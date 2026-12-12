@@ -1034,6 +1034,32 @@ impl Validator<'_> {
                 }
                 Some(Type::Enum(*result))
             }
+            Rvalue::RandomSeeded(seed) => {
+                if self.operand_type(body, seed) != Some(Type::UInt64)
+                    || !self.module.enums.contains_key(&nova_types::RANDOM_STATE)
+                {
+                    self.report(Violation::InvalidType);
+                    return None;
+                }
+                Some(Type::Enum(nova_types::RANDOM_STATE))
+            }
+            Rvalue::RandomNext(state, pair) => {
+                let state_type = Type::Enum(nova_types::RANDOM_STATE);
+                if self.operand_type(body, state) != Some(state_type)
+                    || !self.module.tuple_ids.contains(pair)
+                    || !self.module.structs.get(pair).is_some_and(|shape| {
+                        shape
+                            .fields
+                            .iter()
+                            .map(|field| field.ty)
+                            .eq([Type::UInt64, state_type])
+                    })
+                {
+                    self.report(Violation::InvalidType);
+                    return None;
+                }
+                Some(Type::Tuple(*pair))
+            }
             Rvalue::PointerIsNull(op) => {
                 if !matches!(self.operand_type(body, op), Some(Type::RawPointer { .. })) {
                     self.report(Violation::InvalidType);
@@ -2545,6 +2571,8 @@ impl Validator<'_> {
                     | Rvalue::EnvironmentGet(op, _)
                     | Rvalue::Clock(_, Some(op))
                     | Rvalue::RandomFillSecure(op, _)
+                    | Rvalue::RandomSeeded(op)
+                    | Rvalue::RandomNext(op, _)
                     | Rvalue::ArrayLength(op)
                     | Rvalue::ArrayCapacity(op)
                     | Rvalue::Project(op, _)

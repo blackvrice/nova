@@ -1,0 +1,17 @@
+pure func sequence(seed: uint64) -> (uint64, uint64, uint64) {
+    let start = Random::seeded(seed)
+    let (first, afterFirst) = Random::next(start)
+    let (second, afterSecond) = Random::next(afterFirst)
+    let (third, _) = Random::next(afterSecond)
+    return (first, second, third)
+}
+
+func main() {
+    let (first, second, third) = sequence(0)
+    let words = [first, second, third]
+    print("{words[0]} {words[1]} {words[2]}")
+    let (again, _) = Random::next(Random::seeded(0))
+    print("same seed {again == first}")
+    let (largestSeed, _) = Random::next(Random::seeded(18446744073709551615))
+    print("{largestSeed}")
+}

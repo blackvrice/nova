@@ -761,6 +761,7 @@ impl Checker<'_> {
             (BuiltinType::Duration, &[]) => self.prelude_enum(nova_types::DURATION),
             (BuiltinType::Timestamp, &[]) => self.prelude_enum(nova_types::TIMESTAMP),
             (BuiltinType::RandomError, &[]) => self.prelude_enum(nova_types::RANDOM_ERROR),
+            (BuiltinType::RandomState, &[]) => self.prelude_enum(nova_types::RANDOM_STATE),
             (BuiltinType::Array, &[element]) => Type::Array(element),
             (BuiltinType::Pointer { mutable }, &[pointee]) => {
                 let element = self.ty(pointee);
@@ -883,6 +884,12 @@ impl Checker<'_> {
             Type::Enum(nova_types::RANDOM_ERROR) => {
                 return Some(SpecializationType::Builtin(
                     BuiltinType::RandomError,
+                    vec![],
+                ));
+            }
+            Type::Enum(nova_types::RANDOM_STATE) => {
+                return Some(SpecializationType::Builtin(
+                    BuiltinType::RandomState,
                     vec![],
                 ));
             }

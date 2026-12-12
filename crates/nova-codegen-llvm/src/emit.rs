@@ -2334,6 +2334,49 @@ impl Emitter<'_> {
                             Some((Type::Enum(error.enumeration), code)),
                         ))
                     }
+                    Rvalue::RandomSeeded(seed) => {
+                        let (_, seed) = self.operand(body, seed);
+                        let variant = VariantId {
+                            enumeration: nova_types::RANDOM_STATE,
+                            index: 0,
+                        };
+                        Some((
+                            Type::Enum(variant.enumeration),
+                            self.enum_value(variant, vec![(Type::UInt64, seed)]),
+                        ))
+                    }
+                    Rvalue::RandomNext(state, result) => {
+                        let (_, state) = self.operand(body, state);
+                        let variant = VariantId {
+                            enumeration: nova_types::RANDOM_STATE,
+                            index: 0,
+                        };
+                        let (_, state) = self.enum_payload(&state, variant, 0);
+                        // SplitMix64 advances and multiplies modulo 2^64.
+                        let next = self
+                            .instruction(format!("add i64 {state}, {}", 0x9e3779b97f4a7c15_u64));
+                        let mut word = next.clone();
+                        for (shift, multiplier) in
+                            [(30, 0xbf58476d1ce4e5b9_u64), (27, 0x94d049bb133111eb_u64)]
+                        {
+                            let shifted = self.instruction(format!("lshr i64 {word}, {shift}"));
+                            let mixed = self.instruction(format!("xor i64 {word}, {shifted}"));
+                            word = self.instruction(format!("mul i64 {mixed}, {multiplier}"));
+                        }
+                        let tail = self.instruction(format!("lshr i64 {word}, 31"));
+                        let draw = self.instruction(format!("xor i64 {word}, {tail}"));
+                        let next = self.enum_value(variant, vec![(Type::UInt64, next)]);
+                        let result = Type::Tuple(*result);
+                        let llvm = ty(result);
+                        let state_llvm = ty(Type::Enum(variant.enumeration));
+                        let tuple = self.instruction(format!(
+                            "insertvalue {llvm} zeroinitializer, i64 {draw}, 0"
+                        ));
+                        let tuple = self.instruction(format!(
+                            "insertvalue {llvm} {tuple}, {state_llvm} {next}, 1"
+                        ));
+                        Some((result, tuple))
+                    }
                     Rvalue::PointerIsNull(op) => {
                         let (_, value) = self.operand(body, op);
                         Some((

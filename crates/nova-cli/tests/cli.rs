@@ -985,6 +985,30 @@ fn secure_random_requires_an_active_mutable_byte_span_and_io() {
 }
 
 #[test]
+fn seeded_random_preserves_nominal_state_and_is_pure() {
+    let root = directory();
+    let file = root.join("seeded.nova");
+    let path = file.to_str().unwrap();
+    std::fs::write(&file, include_str!("../../../examples/random_seeded.nova")).unwrap();
+    let output = run(&["emit-ir", path, "--executable"]);
+    assert!(output.status.success(), "{output:?}");
+    let ir = String::from_utf8(output.stdout).unwrap();
+    assert!(ir.contains("lshr i64") && ir.contains("11400714819323198485"));
+
+    for source in [
+        "func f(){let rng=Random::seeded(-1)}",
+        "func f(){let rng=Random::next(1)}",
+        "func f(){let rng=RandomState::State(1)}",
+        "func f(){let rng=Random::next(Clock::monotonicNow())}",
+    ] {
+        std::fs::write(&file, source).unwrap();
+        let output = run(&["check", path]);
+        assert_eq!(output.status.code(), Some(1), "{source}: {output:?}");
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn test_preflights_all_fixtures_and_never_executes_bins_as_tests() {
     let root = directory();
     let invoke = |args: &[&str]| {

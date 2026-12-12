@@ -261,6 +261,18 @@ nova test examples/random_secure.nova
 nova test examples/random_secure.nova --profile release
 ```
 
+### 시드 기반 난수
+
+`Random::seeded(seed: uint64)`는 `RandomState`를 만든다.
+`Random::next(state)`는 `(uint64, RandomState)`로 다음 값과 새 상태를 돌려준다.
+두 함수는 `pure`에서 사용할 수 있다. 동일한 시드는 Windows와 Linux에서 같은 수열을 만든다.
+상태를 따라가며 재현 가능한 테스트와 시뮬레이션에서 사용한다. [SplitMix64 기준 구현](https://prng.di.unimi.it/splitmix.c)
+
+```sh
+nova test examples/random_seeded.nova
+nova test examples/random_seeded.nova --profile release
+```
+
 ## Linux x64 네이티브 검증
 
 Linux x86_64 GNU 환경에서 Rust, 시스템 링커와 Clang 21.1.8로 빌드한다. `NOVA_CLANG`은 실행 파일 경로나 명령 이름이다.

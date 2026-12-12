@@ -2467,29 +2467,51 @@ impl Builder<'_> {
                                 .get(&node.children[0])
                                 .is_some_and(|method| method.is_static()) =>
                         {
-                            let Some(Type::Enum(result)) =
-                                self.checked.types.get(self.checked.type_table[id.0])
-                            else {
-                                return Err(LoweringError::InvalidAnalysis);
-                            };
+                            let result = self.checked.types.get(self.checked.type_table[id.0]);
                             let argument =
                                 node.children.get(1).map(|&id| self.value(id)).transpose()?;
-                            match (self.checked.primitive_methods[&node.children[0]], argument) {
-                                (PrimitiveMethod::FromUtf8, Some(argument)) => {
-                                    Rvalue::StringFromUtf8(argument, result)
-                                }
-                                (PrimitiveMethod::ParseInteger(kind), Some(argument)) => {
-                                    Rvalue::IntegerParse(argument, kind, result)
-                                }
-                                (PrimitiveMethod::EnvironmentGet, Some(argument)) => {
-                                    Rvalue::EnvironmentGet(argument, result)
-                                }
-                                (PrimitiveMethod::Clock(operation), argument) => {
+                            match (
+                                self.checked.primitive_methods[&node.children[0]],
+                                argument,
+                                result,
+                            ) {
+                                (
+                                    PrimitiveMethod::FromUtf8,
+                                    Some(argument),
+                                    Some(Type::Enum(result)),
+                                ) => Rvalue::StringFromUtf8(argument, result),
+                                (
+                                    PrimitiveMethod::ParseInteger(kind),
+                                    Some(argument),
+                                    Some(Type::Enum(result)),
+                                ) => Rvalue::IntegerParse(argument, kind, result),
+                                (
+                                    PrimitiveMethod::EnvironmentGet,
+                                    Some(argument),
+                                    Some(Type::Enum(result)),
+                                ) => Rvalue::EnvironmentGet(argument, result),
+                                (
+                                    PrimitiveMethod::Clock(operation),
+                                    argument,
+                                    Some(Type::Enum(result)),
+                                ) if result == operation.result() => {
                                     Rvalue::Clock(operation, argument)
                                 }
-                                (PrimitiveMethod::RandomFillSecure, Some(argument)) => {
-                                    Rvalue::RandomFillSecure(argument, result)
-                                }
+                                (
+                                    PrimitiveMethod::RandomFillSecure,
+                                    Some(argument),
+                                    Some(Type::Enum(result)),
+                                ) => Rvalue::RandomFillSecure(argument, result),
+                                (
+                                    PrimitiveMethod::RandomSeeded,
+                                    Some(seed),
+                                    Some(Type::Enum(nova_types::RANDOM_STATE)),
+                                ) => Rvalue::RandomSeeded(seed),
+                                (
+                                    PrimitiveMethod::RandomNext,
+                                    Some(state),
+                                    Some(Type::Tuple(pair)),
+                                ) => Rvalue::RandomNext(state, pair),
                                 _ => return Err(LoweringError::InvalidAnalysis),
                             }
                         }
@@ -2507,6 +2529,8 @@ impl Builder<'_> {
                                 | PrimitiveMethod::EnvironmentGet
                                 | PrimitiveMethod::Clock(_)
                                 | PrimitiveMethod::RandomFillSecure
+                                | PrimitiveMethod::RandomSeeded
+                                | PrimitiveMethod::RandomNext
                                 | PrimitiveMethod::ParseInteger(_) => {
                                     return Err(LoweringError::InvalidAnalysis);
                                 }

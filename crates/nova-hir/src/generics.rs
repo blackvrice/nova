@@ -19,6 +19,7 @@ pub enum BuiltinType {
     Duration,
     Timestamp,
     RandomError,
+    RandomState,
 }
 
 /// Canonical type arguments refer to declaration HIR IDs, not names in the caller's scope.
