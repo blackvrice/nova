@@ -349,6 +349,11 @@ fn ty(ty: Type) -> String {
         _ => unreachable!("verified value type"),
     }
 }
+fn indirect_argument(ty: Type) -> bool {
+    // Keep array argument snapshots separate from the owner slots cleared on take.
+    matches!(ty, Type::Array(_)) || ty.aggregate().is_some()
+}
+
 fn return_ty(t: Type) -> String {
     if matches!(t, Type::Unit) || t.aggregate().is_some() {
         "void".into()
@@ -1508,7 +1513,7 @@ impl Emitter<'_> {
             .map(|(id, &type_)| {
                 if signature.change_parameters.contains(&id) {
                     format!("ptr %arg{id}")
-                } else if type_.aggregate().is_some() {
+                } else if indirect_argument(type_) {
                     format!("ptr readonly %arg{id}")
                 } else {
                     format!("{} %arg{id}", ty(type_))
@@ -1608,7 +1613,7 @@ impl Emitter<'_> {
                 for (index, _) in arguments.iter().enumerate() {
                     let signature = &self.mir.callees[callee.0];
                     let t = signature.parameters[index];
-                    if t.aggregate().is_some() && !signature.change_parameters.contains(&index) {
+                    if indirect_argument(t) && !signature.change_parameters.contains(&index) {
                         self.line(format!("%call.{bb}.{index} = alloca {}", ty(t)));
                     }
                 }
@@ -1651,7 +1656,7 @@ impl Emitter<'_> {
             if signature.change_parameters.contains(&id) {
                 continue;
             }
-            if signature.parameters[id].aggregate().is_some() {
+            if indirect_argument(signature.parameters[id]) {
                 let t = ty(signature.parameters[id]);
                 let v = self.instruction(format!("load {t}, ptr %arg{id}"));
                 if self.mir.needs_drop(signature.parameters[id]) && !transferred.contains(&id) {
@@ -2497,6 +2502,8 @@ impl Emitter<'_> {
                             | Rvalue::HandleClone(_)
                             | Rvalue::Downgrade(_)
                             | Rvalue::Upgrade(..)
+                            | Rvalue::StringSliceBytes(..)
+                            | Rvalue::StringFromUtf8(..)
                     );
                     if self.mir.needs_drop(type_) {
                         if !creates_owner {
@@ -2657,7 +2664,7 @@ impl Emitter<'_> {
                         for (index, (type_, value)) in args.iter().enumerate() {
                             if callee_.change_parameters.contains(&index) {
                                 arguments.push(format!("ptr {value}"));
-                            } else if type_.aggregate().is_some() {
+                            } else if indirect_argument(*type_) {
                                 self.line(format!(
                                     "store {} {value}, ptr %call.{bb}.{index}",
                                     ty(*type_)
