@@ -19,6 +19,8 @@ jobs:
         with:
           node-version: '24'
       - run: node tools/docs/validate-pack.mjs
+      - run: cargo build --locked --offline -p nova-cli
+      - run: node tools/tests/fuzz.mjs target/debug/nova 421031 64
 
   minimum-rust:
     runs-on: ubuntu-24.04

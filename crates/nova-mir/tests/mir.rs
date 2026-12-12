@@ -1127,6 +1127,71 @@ fn validator_rejects_targets_terminators_sources_and_local_ids() {
 }
 
 #[test]
+fn structured_mir_mutations_reject_invalid_control_flow_and_operands_deterministically() {
+    let base = pass(
+        r#"
+func bump(change n:int) { n=n+1 }
+func main() {
+    var n=0
+    while n<3 { bump(change n) }
+    let values = [n,4]
+    if values[0] == 3 { print("ok") } else { print("bad") }
+}
+"#,
+    );
+    let mut seed = 421031_u32;
+    let mut next = |bound: usize| {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        seed as usize % bound
+    };
+    for index in 0..256 {
+        let mut candidate = base.clone();
+        let body_index = next(candidate.bodies.len());
+        let body = &mut candidate.bodies[body_index];
+        let block_index = next(body.blocks.len());
+        let absent_block = BlockId(body.blocks.len() + 1 + next(128));
+        let absent_local = LocalId(body.locals.len() + 1 + next(128));
+        let absent_callee = CalleeId(candidate.callees.len() + 1 + next(128));
+        let block = &mut body.blocks[block_index];
+        let terminator = block.terminator.as_mut().unwrap();
+        let source = terminator.source;
+        match index % 7 {
+            0 => body.entry = absent_block,
+            1 => terminator.kind = TerminatorKind::Goto(absent_block),
+            2 => {
+                terminator.kind = TerminatorKind::Branch {
+                    condition: Operand::Place(Place(absent_local)),
+                    then_block: BlockId(block_index),
+                    else_block: BlockId(block_index),
+                }
+            }
+            3 => block.statements.push(Statement {
+                source,
+                kind: StatementKind::Assign(
+                    Place(absent_local),
+                    Rvalue::Use(Operand::Constant(Constant::Unit)),
+                ),
+            }),
+            4 => {
+                terminator.kind = TerminatorKind::Call {
+                    callee: absent_callee,
+                    arguments: vec![],
+                    destination: Place(absent_local),
+                    target: BlockId(block_index),
+                }
+            }
+            5 => block.terminator = None,
+            _ => terminator.kind = TerminatorKind::Return(Operand::Constant(Constant::Bool(true))),
+        }
+        let errors = validate(&candidate);
+        assert!(!errors.is_empty(), "seed 421031 mutation {index} accepted");
+        assert_eq!(errors, validate(&candidate), "seed 421031 mutation {index}");
+    }
+}
+
+#[test]
 fn validator_rejects_call_arity_types_operators_and_error_type() {
     let base = pass("func main(){print(\"hi\")}");
     let mut module = base.clone();

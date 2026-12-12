@@ -2,6 +2,20 @@
 
 Windows 테스트 명령은 저장소 루트의 PowerShell에서 실행한다. Rust/MSVC와 Native용 LLVM 21.1.8이 필요하다.
 
+## 제한과 변형 입력 검사
+
+```powershell
+cargo build --locked --offline -p nova-cli
+node tools/tests/fuzz.mjs target/debug/nova.exe 421031 64
+cargo test --locked --offline -p nova-mir --test mir structured_mir_mutations
+```
+
+고정 시드로 UTF-8과 줄바꿈이 섞인 정상 프로그램, 잘린 입력, 손상된 UTF-8, 닫히지 않은 주석과 과도한 중첩을 만든다.
+같은 바이트를 두 번 검사해 종료 코드와 진단을 비교한다. 정상 프로그램의 포맷 반복 결과도 비교한다.
+초과 중첩은 컴파일러 진단으로 처리하고, 실행 시간 초과나 비정상 종료는 검사 실패로 처리한다.
+실패하면 `target/fuzz`에 소스와 입력 종류·시드·컴파일러 버전을 보존한다. 같은 실패가 재현되는 범위에서 입력을 줄인다.
+MIR 테스트는 실제 제어 흐름을 포함한 모듈을 256번 변형해 잘못된 블록, 호출과 피연산자의 거부 결과가 일관적인지 검사한다.
+
 ## 컴파일러 호환성 비교
 
 같은 언어 버전에서도 컴파일러의 소스, 빌드 설정 또는 Rust 도구가 바뀌면 빌드 식별자가 달라진다.
