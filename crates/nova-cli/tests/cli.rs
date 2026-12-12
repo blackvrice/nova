@@ -903,6 +903,11 @@ fn usage_options_and_version_are_deterministic() {
     assert!(version.status.success() && version.stderr.is_empty());
     let version: serde_json::Value = serde_json::from_slice(&version.stdout).unwrap();
     assert_eq!(version["compiler_version"], env!("CARGO_PKG_VERSION"));
+    let build = version["compiler_build"].as_str().unwrap();
+    assert_eq!(build.len(), 64);
+    assert!(build
+        .bytes()
+        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)));
     assert_eq!(version["language_version"], "0.1");
     assert_eq!(version["llvm_version"], "21.1.8");
     assert_eq!(version["runtime_abi"], 1);

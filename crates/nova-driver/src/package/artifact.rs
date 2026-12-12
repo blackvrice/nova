@@ -28,6 +28,7 @@ fn identity(package: &PackageIdentity) -> String {
 
 pub struct Inputs<'a> {
     pub compiler: &'a str,
+    pub compiler_build: &'a str,
     pub runtime_abi: u32,
     pub runtime: &'a [u8],
     pub target: &'a str,
@@ -49,6 +50,14 @@ pub struct Artifact {
 
 impl Artifact {
     pub fn new(mut inputs: Inputs<'_>) -> Option<Self> {
+        if inputs.compiler_build.len() != 64
+            || !inputs
+                .compiler_build
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        {
+            return None;
+        }
         let root = inputs.packages.iter().find(|p| p.name == inputs.root)?;
         let mut dependencies: Vec<_> = inputs
             .packages
@@ -68,12 +77,13 @@ impl Artifact {
         }).collect::<Vec<_>>().join(",");
         let prefix = format!(
             concat!(
-                r#"{{"schema_version":1,"kind":"native-object","compiler_version":{},"language_version":"0.1","#,
+                r#"{{"schema_version":1,"kind":"native-object","compiler_version":{},"compiler_build":"{}","language_version":"0.1","#,
                 r#""runtime_abi":{},"runtime_hash":"{}","target":{},"target_name":{},"profile":{},"#,
                 r#""semantic_options_hash":"{}","ir_hash":"{}","toolchain_hash":"{}","#,
                 r#""package_identity":{},"dependencies":[{}],"exports":[{}]"#
             ),
             quote(inputs.compiler),
+            inputs.compiler_build,
             inputs.runtime_abi,
             hash(inputs.runtime),
             quote(inputs.target),

@@ -4,6 +4,7 @@ use std::ffi::OsString;
 use std::fmt::Write;
 
 pub(super) const RUNTIME_ABI: u32 = 1;
+pub(super) const COMPILER_BUILD: &str = env!("NOVA_COMPILER_BUILD");
 
 pub(super) fn platform() -> Option<TargetSpec> {
     if cfg!(all(
@@ -39,6 +40,7 @@ pub(super) fn execute(args: &[OsString]) -> Result<u8, Failure> {
         [flag, format] if flag == "--format" && format == "json" => {
             let mut json = serde_json::json!({
                 "compiler_version": compiler,
+                "compiler_build": COMPILER_BUILD,
                 "language_version": "0.1",
                 "runtime_abi": RUNTIME_ABI,
                 "llvm_version": llvm,

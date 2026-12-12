@@ -61,6 +61,16 @@ jobs:
         run: |
           git archive HEAD .cargo Cargo.toml Cargo.lock crates vendor examples tools/tests/fixtures tools/tests/linux |
             docker run --rm -i --network none nova-verify:llvm-21.1.8 sh -ec 'tar -xf - && sh tools/tests/linux/native.sh'
+      - name: Check compatibility with the previous release candidate
+        run: |
+          baseline=7cfc520dff623b75d17685c08c17a7b6472d4ad5
+          git fetch --no-tags --depth=1 origin "$baseline"
+          git archive --format=tar --output="$RUNNER_TEMP/nova-old.tar" "$baseline" .cargo Cargo.toml Cargo.lock crates vendor
+          git archive HEAD .cargo Cargo.toml Cargo.lock crates vendor examples tools/tests/fixtures tools/tests/compatibility.sh |
+            docker run --rm -i --network none --mount "type=bind,source=$RUNNER_TEMP/nova-old.tar,target=/tmp/old.tar,readonly" \
+              nova-verify:llvm-21.1.8 sh -ec 'mkdir /baseline && tar -xf /tmp/old.tar -C /baseline && tar -xf - &&
+              (cd /baseline && cargo build --locked --offline -p nova-cli) && cargo build --locked --offline -p nova-cli &&
+              sh tools/tests/compatibility.sh /baseline/target/debug/nova /nova/target/debug/nova'
 
   native-windows:
     runs-on: windows-latest

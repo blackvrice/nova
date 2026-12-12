@@ -36,6 +36,7 @@ fn packages() -> Vec<PackageIdentity> {
 fn inputs(packages: &[PackageIdentity]) -> Inputs<'_> {
     Inputs {
         compiler: "0.1",
+        compiler_build: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         runtime_abi: 1,
         runtime: b"runtime",
         target: "x86_64-pc-windows-msvc",
@@ -64,7 +65,7 @@ fn artifact_canonical_metadata_binds_all_semantic_inputs() {
     let mut reordered = inputs(&packages);
     reordered.exports.reverse();
     assert_eq!(Artifact::new(reordered).unwrap().metadata(b"abc"), expected);
-    for n in 0..12 {
+    for n in 0..13 {
         let mut changed = packages.clone();
         if n == 0 {
             changed[0].checksum = "b".repeat(64);
@@ -72,6 +73,10 @@ fn artifact_canonical_metadata_binds_all_semantic_inputs() {
         let mut data = inputs(&changed);
         match n {
             0 => (),
+            12 => {
+                data.compiler_build =
+                    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
             1 => data.compiler = "0.2",
             2 => data.runtime_abi = 2,
             3 => data.runtime = b"runtime2",

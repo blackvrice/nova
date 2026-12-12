@@ -2,6 +2,21 @@
 
 Windows 테스트 명령은 저장소 루트의 PowerShell에서 실행한다. Rust/MSVC와 Native용 LLVM 21.1.8이 필요하다.
 
+## 컴파일러 호환성 비교
+
+같은 언어 버전에서도 컴파일러의 소스, 빌드 설정 또는 Rust 도구가 바뀌면 빌드 식별자가 달라진다.
+`nova version --format json`과 패키지 오브젝트 메타데이터에 `compiler_build`를 기록한다.
+빌드 식별자가 없거나 다른 캐시 기록은 새로 빌드한다.
+
+```sh
+sh tools/tests/compatibility.sh /path/to/old/nova /path/to/new/nova
+```
+
+두 실행 파일 모두 Clang 21.1.8을 사용하는 x86_64 Linux GNU 빌드다.
+비교는 디버그·릴리스의 정상 예제 출력과 정리 순서, 거부된 프로그램의 진단 코드·바이트 범위,
+이전 잠금 파일의 수용 및 유지, 새 오브젝트 생성과 같은 빌드에서의 재사용을 확인한다.
+검증은 새 임시 작업 디렉터리 안의 패키지 사본에서 실행한다.
+
 ## 릴리스 설치 검증
 
 `nova version`은 컴파일러와 언어 버전, 런타임 ABI, LLVM, 최소 Rust 버전과 네이티브 대상을 표시한다.
