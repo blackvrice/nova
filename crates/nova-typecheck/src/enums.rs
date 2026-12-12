@@ -3,7 +3,7 @@ use nova_hir::{HirId, HirKind, SymbolId};
 use nova_resolve::DefinitionKind;
 use nova_types::{
     EnumId, EnumShape, EnumVariant, StructField, StructId, StructShape, Type, VariantId,
-    BOUNDARY_ERROR, UTF8_ERROR,
+    BOUNDARY_ERROR, PARSE_ERROR, UTF8_ERROR,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -19,6 +19,7 @@ impl Checker<'_> {
         let id = match self.module.symbol(name)? {
             "BoundaryError" => BOUNDARY_ERROR,
             "Utf8Error" => UTF8_ERROR,
+            "ParseError" => PARSE_ERROR,
             _ => return None,
         };
         Some(self.prelude_enum(id))
@@ -36,6 +37,7 @@ impl Checker<'_> {
                     "Utf8Error",
                     &[("InvalidBytes", &[Type::UInt64, self.byte_array_type()])],
                 ),
+                PARSE_ERROR => ("ParseError", &[("InvalidInput", &[]), ("OutOfRange", &[])]),
                 _ => unreachable!("unknown prelude enum"),
             };
             let mut shape = EnumShape {

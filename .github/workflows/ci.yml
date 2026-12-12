@@ -44,6 +44,7 @@ jobs:
           examples/string_slice.nova
           examples/string_from_utf8.nova
           examples/primitives.nova
+          examples/integer_parse.nova
           tools/tests/fixtures/stage-d/generics.nova
           tools/tests/fixtures/stage-d/interfaces.nova
           tools/tests/fixtures/stage-d/generic-structs.nova

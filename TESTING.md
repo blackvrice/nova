@@ -131,6 +131,19 @@ nova test examples/primitives.nova --profile release
 산술과 분류는 O(1)이며 문자열 변환은 출력 길이에 비례한다.
 Windows 네이티브 테스트 `primitive_methods_match_wrapping_and_checked_integer_boundaries`는 128비트 정수로 계산한 결과와 48개 입력의 두 방식 출력을 비교한다.
 
+### 고정 폭 정수 파싱
+
+`int8::parse(text)`와 다른 고정 폭 정수의 `parse`는 `Result<T, ParseError>`를 반환한다.
+입력 전체가 선택적인 `+` 또는 `-`와 하나 이상의 ASCII 10진 숫자로 이루어져야 한다.
+공백, 밑줄, NUL, 다른 숫자 문자나 접미사가 있으면 `ParseError::InvalidInput`이다.
+형식이 올바르지만 값이 대상 타입의 범위를 벗어나면 `ParseError::OutOfRange`다.
+`-0`은 부호 없는 타입에서도 0이다. 입력 문자열은 빌려 읽고, 처리 시간은 바이트 수에 비례한다.
+
+```powershell
+nova test examples/integer_parse.nova
+nova test examples/integer_parse.nova --profile release
+```
+
 ## UTF-8 문자열 조회와 연결
 
 ```powershell

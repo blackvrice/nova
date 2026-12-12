@@ -1821,6 +1821,15 @@ fn sum_queries_keep_owned_payloads_live() {
 
 #[test]
 #[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn integer_parse_distinguishes_invalid_input_and_out_of_range() {
+    check_stage_d_profiles(
+        include_str!("../../../examples/integer_parse.nova"),
+        include_bytes!("../../../examples/integer_parse.stdout.txt"),
+    );
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
 fn string_bytes_reads_borrowed_utf8_in_both_profiles() {
     check_stage_d_profiles(
         include_str!("../../../examples/string_bytes.nova"),

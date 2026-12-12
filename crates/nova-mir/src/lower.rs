@@ -2014,7 +2014,7 @@ impl Builder<'_> {
                                         .copied()
                                         .map(Work::Expression),
                                 );
-                                if *method != PrimitiveMethod::FromUtf8 {
+                                if !method.is_static() {
                                     let recv = self.hir.nodes()[node.children[0].0].children[0];
                                     work.push(Work::Expression(recv));
                                 }
@@ -2461,15 +2461,27 @@ impl Builder<'_> {
                             Rvalue::BorrowString(Place(owner), element)
                         }
                         HirKind::Call
-                            if self.checked.primitive_methods.get(&node.children[0])
-                                == Some(&PrimitiveMethod::FromUtf8) =>
+                            if self
+                                .checked
+                                .primitive_methods
+                                .get(&node.children[0])
+                                .is_some_and(|method| method.is_static()) =>
                         {
                             let Some(Type::Enum(result)) =
                                 self.checked.types.get(self.checked.type_table[id.0])
                             else {
                                 return Err(LoweringError::InvalidAnalysis);
                             };
-                            Rvalue::StringFromUtf8(self.value(node.children[1])?, result)
+                            let argument = self.value(node.children[1])?;
+                            match self.checked.primitive_methods[&node.children[0]] {
+                                PrimitiveMethod::FromUtf8 => {
+                                    Rvalue::StringFromUtf8(argument, result)
+                                }
+                                PrimitiveMethod::ParseInteger(kind) => {
+                                    Rvalue::IntegerParse(argument, kind, result)
+                                }
+                                _ => return Err(LoweringError::InvalidAnalysis),
+                            }
                         }
                         HirKind::Call
                             if self
@@ -2480,7 +2492,9 @@ impl Builder<'_> {
                             let head = node.children[0];
                             let receiver = self.value(self.hir.nodes()[head.0].children[0])?;
                             match self.checked.primitive_methods[&head] {
-                                PrimitiveMethod::Bytes | PrimitiveMethod::FromUtf8 => {
+                                PrimitiveMethod::Bytes
+                                | PrimitiveMethod::FromUtf8
+                                | PrimitiveMethod::ParseInteger(_) => {
                                     return Err(LoweringError::InvalidAnalysis);
                                 }
                                 PrimitiveMethod::Checked(op) => {

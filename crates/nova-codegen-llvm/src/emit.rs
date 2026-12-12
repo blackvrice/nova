@@ -104,6 +104,17 @@ pub fn emit_ir(
             .output
             .push_str("declare i64 @nova_string_from_utf8(ptr, ptr, i64, i32, i32, i32)\n");
     }
+    if mir
+        .bodies
+        .iter()
+        .flat_map(|b| &b.blocks)
+        .flat_map(|b| &b.statements)
+        .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::IntegerParse(..))))
+    {
+        emitter
+            .output
+            .push_str("declare i32 @nova_integer_parse(ptr, ptr, i64, i64, i64, i32, i32, i32)\n");
+    }
     if mir.structs.values().any(|shape| shape.class) {
         emitter.output.push_str(concat!(
             "declare ptr @nova_class_new(i64, i64, ptr, i32, i32, i32)\n",
@@ -1336,18 +1347,18 @@ impl Emitter<'_> {
         }
         self.instruction(format!("load {t}, ptr {scratch}"))
     }
-    fn string_result(
+    fn result_value(
         &mut self,
         result: nova_types::EnumId,
         ok: &str,
-        string: String,
+        value: (Type, String),
         error: (Type, String),
     ) -> (Type, String) {
         let variant = |index| nova_types::VariantId {
             enumeration: result,
             index,
         };
-        let success = self.enum_value(variant(0), vec![(Type::String, string)]);
+        let success = self.enum_value(variant(0), vec![value]);
         let failure = self.enum_value(variant(1), vec![error]);
         let result = Type::Enum(result);
         let llvm = ty(result);
@@ -1357,6 +1368,20 @@ impl Emitter<'_> {
                 "select i1 {ok}, {llvm} {success}, {llvm} {failure}"
             )),
         )
+    }
+    fn empty_error_variant(
+        &mut self,
+        status: &str,
+        enumeration: nova_types::EnumId,
+    ) -> (Type, String) {
+        let second_variant = self.instruction(format!("icmp eq i32 {status}, 2"));
+        let tag = self.instruction(format!("zext i1 {second_variant} to i32"));
+        let type_ = Type::Enum(enumeration);
+        let value = self.instruction(format!(
+            "insertvalue {} zeroinitializer, i32 {tag}, 0",
+            ty(type_)
+        ));
+        (type_, value)
     }
     fn guard(&mut self, condition: &str, reason: i32, source: SourceInfo) {
         let label = self.next();
@@ -1645,6 +1670,12 @@ impl Emitter<'_> {
                     )
                 ) {
                     self.line(format!("%utf8.{bb}.{s} = alloca %String"));
+                }
+                if matches!(
+                    statement.kind,
+                    StatementKind::Assign(_, Rvalue::IntegerParse(..))
+                ) {
+                    self.line(format!("%integer.parse.{bb}.{s} = alloca i64"));
                 }
             }
         }
@@ -2124,15 +2155,9 @@ impl Emitter<'_> {
                             Self::location(statement.source)
                         ));
                         let ok = self.instruction(format!("icmp eq i32 {status}, 0"));
-                        let boundary = self.instruction(format!("icmp eq i32 {status}, 2"));
-                        let error_tag = self.instruction(format!("zext i1 {boundary} to i32"));
-                        let error_type = Type::Enum(nova_types::BOUNDARY_ERROR);
-                        let error = self.instruction(format!(
-                            "insertvalue {} zeroinitializer, i32 {error_tag}, 0",
-                            ty(error_type)
-                        ));
+                        let error = self.empty_error_variant(&status, nova_types::BOUNDARY_ERROR);
                         let string = self.instruction(format!("load %String, ptr {out}"));
-                        Some(self.string_result(*result, &ok, string, (error_type, error)))
+                        Some(self.result_value(*result, &ok, (Type::String, string), error))
                     }
                     Rvalue::StringFromUtf8(bytes, result) => {
                         let (array_type, array) = self.operand(body, bytes);
@@ -2160,12 +2185,32 @@ impl Emitter<'_> {
                             vec![(Type::UInt64, offset), (array_type, recovered)],
                         );
                         let string = self.instruction(format!("load %String, ptr {out}"));
-                        Some(self.string_result(
+                        Some(self.result_value(
                             *result,
                             &ok,
-                            string,
+                            (Type::String, string),
                             (Type::Enum(nova_types::UTF8_ERROR), error),
                         ))
+                    }
+                    Rvalue::IntegerParse(text, kind, result) => {
+                        let (_, string) = self.operand(body, text);
+                        let ptr = self.instruction(format!("extractvalue %String {string}, 0"));
+                        let len = self.instruction(format!("extractvalue %String {string}, 1"));
+                        let out = format!("%integer.parse.{bb}.{s}");
+                        self.line(format!("store i64 0, ptr {out}"));
+                        let status = self.instruction(format!(
+                            "call i32 @nova_integer_parse(ptr {out}, ptr {ptr}, i64 {len}, i64 {}, i64 {}, {})",
+                            kind.max(), kind.min().unsigned_abs(), Self::location(statement.source)
+                        ));
+                        let ok = self.instruction(format!("icmp eq i32 {status}, 0"));
+                        let bits = self.instruction(format!("load i64, ptr {out}"));
+                        let value = if kind.bits() == 64 {
+                            bits
+                        } else {
+                            self.instruction(format!("trunc i64 {bits} to {}", ty(kind.ty())))
+                        };
+                        let error = self.empty_error_variant(&status, nova_types::PARSE_ERROR);
+                        Some(self.result_value(*result, &ok, (kind.ty(), value), error))
                     }
                     Rvalue::PointerIsNull(op) => {
                         let (_, value) = self.operand(body, op);

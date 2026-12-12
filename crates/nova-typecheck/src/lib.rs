@@ -1630,13 +1630,11 @@ impl Checker<'_> {
                     ) =>
                 {
                     let head = node.children[0];
-                    if self.is_from_utf8(head) {
+                    if let Some(method) = self.static_primitive_method(head) {
                         self.set(head, Type::Function);
-                        self.result
-                            .primitive_methods
-                            .insert(head, PrimitiveMethod::FromUtf8);
-                        let bytes = self.byte_array_type();
-                        let expected = Some(self.result.types.intern(bytes));
+                        self.result.primitive_methods.insert(head, method);
+                        let argument = self.static_argument_type(method);
+                        let expected = Some(self.result.types.intern(argument));
                         for (index, &child) in node.children[1..].iter().enumerate().rev() {
                             pending.push(Work::Enter(
                                 child,
@@ -2210,11 +2208,11 @@ impl Checker<'_> {
                 }
             }
             HirKind::None => self.finish_sum_value(id, context.expected),
-            HirKind::VariantPath { .. } if self.is_from_utf8(id) => {
+            HirKind::VariantPath { .. } if self.static_primitive_method(id).is_some() => {
                 self.report(
                     1102,
                     node.span,
-                    "string::fromUtf8 requires a direct call",
+                    "static primitive methods require a direct call",
                     None,
                 );
                 self.set(id, Type::Error);

@@ -1,0 +1,45 @@
+func show<T>(result: Result<T, ParseError>) {
+    match result {
+        Result::Success(value) => { print("{value}") }
+        Result::Error(error) => {
+            match error {
+                ParseError::InvalidInput => { print("invalid") }
+                ParseError::OutOfRange => { print("range") }
+            }
+        }
+    }
+}
+
+pure func addOne(text: string) -> Result<int8, ParseError> {
+    let value = try int8::parse(text)
+    return Result::Success(value + 1)
+}
+
+func main() {
+    show(int8::parse("-128"))
+    show(int16::parse("-32768"))
+    show(int::parse("-2147483648"))
+    show(int64::parse("-9223372036854775808"))
+    show(uint8::parse("+255"))
+    show(uint16::parse("65535"))
+    show(uint32::parse("4294967295"))
+    show(uint64::parse("18446744073709551615"))
+    show(addOne("+00041"))
+    show(addOne("128"))
+    show(int8::parse("-129"))
+    show(int64::parse("9223372036854775808"))
+    show(uint64::parse("18446744073709551616"))
+    show(uint8::parse("-1"))
+    show(uint8::parse("-0"))
+    show(uint8::parse(""))
+    show(uint8::parse("+"))
+    show(uint8::parse(" 1"))
+    show(uint8::parse("1_0"))
+    show(uint8::parse("1\0"))
+    show(uint8::parse("１"))
+    show(uint8::parse("184467440737095516168x"))
+    let source = "4".concat("2")
+    show(uint8::parse(source))
+    let bytes = source.bytes()
+    print("{bytes[0]}")
+}

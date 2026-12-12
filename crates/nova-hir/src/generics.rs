@@ -13,6 +13,7 @@ pub enum BuiltinType {
     Result,
     BoundaryError,
     Utf8Error,
+    ParseError,
 }
 
 /// Canonical type arguments refer to declaration HIR IDs, not names in the caller's scope.

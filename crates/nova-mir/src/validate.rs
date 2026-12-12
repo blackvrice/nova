@@ -973,6 +973,18 @@ impl Validator<'_> {
                 }
                 Some(Type::Enum(*result))
             }
+            Rvalue::IntegerParse(text, kind, result) => {
+                if self.operand_type(body, text) != Some(Type::String)
+                    || !self.module.sums.get(result).is_some_and(|key| {
+                        key.family == nova_types::SumFamily::Result
+                            && key.arguments == [kind.ty(), Type::Enum(nova_types::PARSE_ERROR)]
+                    })
+                {
+                    self.report(Violation::InvalidType);
+                    return None;
+                }
+                Some(Type::Enum(*result))
+            }
             Rvalue::PointerIsNull(op) => {
                 if !matches!(self.operand_type(body, op), Some(Type::RawPointer { .. })) {
                     self.report(Violation::InvalidType);
@@ -2479,6 +2491,7 @@ impl Validator<'_> {
                     | Rvalue::StringByteLength(op)
                     | Rvalue::StringIsEmpty(op)
                     | Rvalue::StringFromUtf8(op, _)
+                    | Rvalue::IntegerParse(op, _, _)
                     | Rvalue::ArrayLength(op)
                     | Rvalue::ArrayCapacity(op)
                     | Rvalue::Project(op, _)

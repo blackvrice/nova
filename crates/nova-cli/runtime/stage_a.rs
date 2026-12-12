@@ -1011,6 +1011,62 @@ pub unsafe extern "C" fn nova_string_from_utf8(
     u64::MAX
 }
 
+/// Parse a full decimal value. One is invalid input and two is out of range.
+///
+/// # Safety
+/// The input must be a live UTF-8 buffer. The output must be writable and disjoint.
+#[no_mangle]
+pub unsafe extern "C" fn nova_integer_parse(
+    out: *mut u64,
+    ptr: *const u8,
+    len: u64,
+    positive_max: u64,
+    negative_max: u64,
+    file: u32,
+    start: u32,
+    end: u32,
+) -> u32 {
+    let data = unsafe {
+        bytes(
+            NovaString {
+                ptr,
+                len,
+                owner: std::ptr::null_mut(),
+            },
+            file,
+            start,
+            end,
+        )
+    };
+    let (negative, digits) = match data {
+        [b'-', rest @ ..] => (true, rest),
+        [b'+', rest @ ..] => (false, rest),
+        _ => (false, data),
+    };
+    if digits.is_empty() {
+        return 1;
+    }
+    let mut magnitude = Some(0_u64);
+    for &digit in digits {
+        if !digit.is_ascii_digit() {
+            return 1;
+        }
+        magnitude =
+            magnitude.and_then(|value| value.checked_mul(10)?.checked_add(u64::from(digit - b'0')));
+    }
+    let limit = if negative { negative_max } else { positive_max };
+    let Some(magnitude) = magnitude.filter(|&value| value <= limit) else {
+        return 2;
+    };
+    let bits = if negative {
+        magnitude.wrapping_neg()
+    } else {
+        magnitude
+    };
+    unsafe { out.write(bits) };
+    0
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn nova_print(ptr: *const u8, len: u64, file: u32, start: u32, end: u32) {
     let value = unsafe {

@@ -3,7 +3,7 @@ use crate::Checker;
 use nova_hir::{HirId, HirKind, SymbolId};
 use nova_source::Span;
 use nova_syntax::Symbol;
-use nova_types::{SumFamily, SumKey, Type, VariantId};
+use nova_types::{IntKind, SumFamily, SumKey, Type, VariantId};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PrimitiveMethod {
@@ -13,6 +13,7 @@ pub enum PrimitiveMethod {
     ScalarAt,
     SliceBytes,
     FromUtf8,
+    ParseInteger(IntKind),
     Concat,
     Checked(Symbol),
     Wrapping(Symbol),
@@ -25,11 +26,15 @@ pub enum PrimitiveMethod {
 }
 
 impl PrimitiveMethod {
+    pub fn is_static(self) -> bool {
+        matches!(self, Self::FromUtf8 | Self::ParseInteger(_))
+    }
+
     pub(super) fn arguments(self, receiver: Type) -> [Option<Type>; 2] {
         match self {
             Self::ScalarAt => [Some(Type::UInt64), None],
             Self::SliceBytes => [Some(Type::UInt64); 2],
-            Self::Concat => [Some(Type::String), None],
+            Self::Concat | Self::ParseInteger(_) => [Some(Type::String), None],
             Self::Checked(_) | Self::Wrapping(_) | Self::FromUtf8 => [Some(receiver), None],
             _ => [None; 2],
         }
@@ -64,11 +69,37 @@ impl Checker<'_> {
         Type::Array(self.result.types.intern(Type::UInt8))
     }
 
-    pub(super) fn is_from_utf8(&self, id: HirId) -> bool {
-        matches!(self.module.nodes()[id.0].kind, HirKind::VariantPath { owner, name, .. }
-            if self.module.symbol(owner) == Some("string")
-            && self.module.symbol(name) == Some("fromUtf8")
-            && self.type_definition(id, owner).is_none())
+    pub(super) fn static_primitive_method(&self, id: HirId) -> Option<PrimitiveMethod> {
+        let HirKind::VariantPath { owner, name, .. } = self.module.nodes()[id.0].kind else {
+            return None;
+        };
+        if self.type_definition(id, owner).is_some() {
+            return None;
+        }
+        let owner = self.module.symbol(owner)?;
+        match self.module.symbol(name)? {
+            "fromUtf8" if owner == "string" => Some(PrimitiveMethod::FromUtf8),
+            "parse" => Some(PrimitiveMethod::ParseInteger(match owner {
+                "int8" => IntKind::I8,
+                "int16" => IntKind::I16,
+                "int" | "int32" => IntKind::I32,
+                "int64" => IntKind::I64,
+                "uint8" => IntKind::U8,
+                "uint16" => IntKind::U16,
+                "uint32" => IntKind::U32,
+                "uint64" => IntKind::U64,
+                _ => return None,
+            })),
+            _ => None,
+        }
+    }
+
+    pub(super) fn static_argument_type(&mut self, method: PrimitiveMethod) -> Type {
+        match method {
+            PrimitiveMethod::FromUtf8 => self.byte_array_type(),
+            PrimitiveMethod::ParseInteger(_) => Type::String,
+            _ => unreachable!("primitive instance method"),
+        }
     }
 
     pub(super) fn primitive_projection(
@@ -124,8 +155,8 @@ impl Checker<'_> {
         let node = &self.module.nodes()[id.0];
         let head = node.children[0];
         let method = self.result.primitive_methods[&head];
-        let ty = if method == PrimitiveMethod::FromUtf8 {
-            self.byte_array_type()
+        let ty = if method.is_static() {
+            self.static_argument_type(method)
         } else {
             let receiver = self.module.nodes()[head.0].children[0];
             self.ty(self.result.type_table[receiver.0])
@@ -226,6 +257,17 @@ impl Checker<'_> {
                 )
             }
             PrimitiveMethod::Wrapping(_) | PrimitiveMethod::Abs => ty,
+            PrimitiveMethod::ParseInteger(kind) => {
+                let error = self.prelude_enum(nova_types::PARSE_ERROR);
+                self.intern_sum(
+                    id,
+                    SumKey {
+                        family: SumFamily::Result,
+                        arguments: vec![kind.ty(), error],
+                    },
+                    true,
+                )
+            }
         };
         self.set(id, result);
     }

@@ -8,6 +8,7 @@ pub struct EnumId(pub usize);
 /// Prelude enums live above the range of source and instantiated aggregate IDs.
 pub const BOUNDARY_ERROR: EnumId = EnumId(usize::MAX);
 pub const UTF8_ERROR: EnumId = EnumId(usize::MAX - 1);
+pub const PARSE_ERROR: EnumId = EnumId(usize::MAX - 2);
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
 pub struct VariantId {
     pub enumeration: EnumId,

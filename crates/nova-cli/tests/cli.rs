@@ -762,6 +762,42 @@ fn primitive_methods_validate_argument_types_and_preserve_checked_operators() {
 }
 
 #[test]
+fn integer_parse_checks_string_arguments_and_nominal_errors() {
+    let root = directory();
+    let file = root.join("parse.nova");
+    let path = file.to_str().unwrap();
+    std::fs::write(&file, include_str!("../../../examples/integer_parse.nova")).unwrap();
+    let emitted = run(&["emit-ir", path, "--executable"]);
+    assert!(emitted.status.success(), "{emitted:?}");
+    assert!(String::from_utf8_lossy(&emitted.stdout).contains("call i32 @nova_integer_parse"));
+
+    for (source, code) in [
+        ("func f(){let r=int8::parse()}", "N2201"),
+        ("func f(){let r=int8::parse(8)}", "N2101"),
+        ("func f(){let r=int8::parse(text: \"8\")}", "N1102"),
+        ("func f(){let r=int8::parse(\"8\", \"9\")}", "N2201"),
+        ("func f(){let r=int8::parse}", "N1102"),
+        (
+            "func f() -> Result<uint8, ParseError> { return int8::parse(\"1\") }",
+            "N2101",
+        ),
+        (
+            "enum ParseError { Local }\nfunc f() -> Result<int8, ParseError> { return int8::parse(\"1\") }",
+            "N2101",
+        ),
+    ] {
+        std::fs::write(&file, source).unwrap();
+        let output = run(&["check", path, "--diagnostic-format", "json"]);
+        assert_eq!(output.status.code(), Some(1), "{source}: {output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(code),
+            "{source}: {output:?}"
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn utf8_string_methods_use_unsigned_indices_and_direct_read_calls() {
     let root = directory();
     let file = root.join("string.nova");
