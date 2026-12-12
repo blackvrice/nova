@@ -5,7 +5,13 @@ rustc --version
 "$NOVA_CLANG" --version
 cargo build --locked --offline -p nova-cli
 cargo test --locked --offline -p nova-cli --test lsp
-nova="$PWD/target/debug/nova"
+install_root=$(mktemp -d "$PWD/target/linux-install.XXXXXXXX")
+cargo install --locked --offline --path crates/nova-cli --root "$install_root" --target-dir target
+nova="$install_root/bin/nova"
+mkdir "$install_root/release"
+cp -- "$nova" "$install_root/release/nova"
+"$nova" version --format json >"$install_root/release/version.json"
+(cd "$install_root/release" && sha256sum nova version.json >SHA256SUMS && sha256sum -c SHA256SUMS)
 mkdir -p "target/linux smoke/cache"
 export NOVA_OBJECT_CACHE="$PWD/target/linux smoke/cache"
 cd "target/linux smoke"
@@ -52,4 +58,7 @@ done
 "$nova" clean --manifest-path packages/app/nova.toml
 test -z "$(find packages/app/target/nova-build-v1 -mindepth 1 -print -quit)"
 test -s packages/app/nova.lock
-printf '%s\n' 'Linux x86_64 GNU native checks passed'
+cargo uninstall --offline --root "$install_root" nova-cli
+test ! -e "$nova"
+(cd "$install_root/release" && sha256sum -c SHA256SUMS)
+printf '%s\n' 'Linux x86_64 GNU native checks and offline installation passed'

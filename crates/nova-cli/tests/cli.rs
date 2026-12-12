@@ -899,6 +899,22 @@ fn usage_options_and_version_are_deterministic() {
     assert_eq!(run(&["check", "a.txt"]).status.code(), Some(2));
     assert_eq!(run(&["version"]).status.code(), Some(0));
     assert_eq!(run(&["--version"]).stdout, run(&["version"]).stdout);
+    let version = run(&["version", "--format", "json"]);
+    assert!(version.status.success() && version.stderr.is_empty());
+    let version: serde_json::Value = serde_json::from_slice(&version.stdout).unwrap();
+    assert_eq!(version["compiler_version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(version["language_version"], "0.1");
+    assert_eq!(version["llvm_version"], "21.1.8");
+    assert_eq!(version["runtime_abi"], 1);
+    assert_eq!(version["minimum_rust_version"], "1.80");
+    if let Some(host) = version["native_host"].as_str() {
+        assert!(version["native_targets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|target| target == host));
+    }
+    assert_eq!(run(&["version", "--format", "yaml"]).status.code(), Some(2));
     assert!(String::from_utf8(run(&["--help"]).stdout)
         .unwrap()
         .contains("nova check"));

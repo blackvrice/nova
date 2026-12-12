@@ -4,6 +4,7 @@ mod format;
 mod lint;
 mod lsp;
 mod testing;
+mod version;
 use nova_codegen::{
     CodegenBackend, CodegenError, CodegenOptions, CodegenUnit, OptimizationLevel, TargetSpec,
 };
@@ -81,15 +82,19 @@ fn main() -> ExitCode {
 }
 type Failure = (u8, String);
 fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
-    if args.len() == 1 && (args[0] == "version" || args[0] == "--version") {
-        println!("Nova 0.1 Stage A / LLVM 21.1.8 adapter");
-        return Ok(0);
+    if args
+        .first()
+        .is_some_and(|name| name == "version" || name == "--version")
+    {
+        return version::execute(&args[1..]);
     }
     if args.len() == 1 && (args[0] == "--help" || args[0] == "help") {
         for (command, usage) in COMMAND_USAGE {
             println!("{}", command_usage(command, usage));
         }
-        println!("nova --version\nNOVA_CLANG / NOVA_RUSTC select native tools.");
+        println!(
+            "nova version [--format plain|json]\nNOVA_CLANG / NOVA_RUSTC select native tools."
+        );
         return Ok(0);
     }
     let command = args.first().ok_or((
@@ -572,24 +577,12 @@ impl NativeBuild<'_> {
             no_cache,
             verbose,
         } = self;
-        let target = if cfg!(all(
-            target_os = "windows",
-            target_env = "msvc",
-            target_arch = "x86_64"
-        )) {
-            TargetSpec::WindowsX64Msvc
-        } else if cfg!(all(
-            target_os = "linux",
-            target_env = "gnu",
-            target_arch = "x86_64"
-        )) {
-            TargetSpec::LinuxX64Gnu
-        } else {
-            return Err((
+        let target = version::platform().ok_or_else(|| {
+            (
                 3,
                 "Native run/link requires Windows x64 MSVC or Linux x64 GNU".into(),
-            ));
-        };
+            )
+        })?;
         let linux = target == TargetSpec::LinuxX64Gnu;
         // Entry validation happens before creating any output or invoking tools.
         let ir = emit_ir(unit, target, true).map_err(backend_error)?;

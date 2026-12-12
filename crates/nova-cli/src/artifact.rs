@@ -42,7 +42,7 @@ impl PackageBuild<'_> {
         }
         let artifact = Artifact::new(Inputs {
             compiler: env!("CARGO_PKG_VERSION"),
-            runtime_abi: 1,
+            runtime_abi: super::version::RUNTIME_ABI,
             runtime: RUNTIME.as_bytes(),
             target: target.triple(),
             target_name: self.name,

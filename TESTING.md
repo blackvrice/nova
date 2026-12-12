@@ -2,6 +2,22 @@
 
 Windows 테스트 명령은 저장소 루트의 PowerShell에서 실행한다. Rust/MSVC와 Native용 LLVM 21.1.8이 필요하다.
 
+## 릴리스 설치 검증
+
+`nova version`은 컴파일러와 언어 버전, 런타임 ABI, LLVM, 최소 Rust 버전과 네이티브 대상을 표시한다.
+`nova version --format json`은 같은 정보를 자동 검사에서 읽을 수 있게 출력한다.
+
+```powershell
+nova version --format json
+./tools/tests/windows-release.ps1
+```
+
+Windows 스크립트와 [Linux 검증](#linux-x64-네이티브-검증)은 각각 새 경로에 `cargo install --locked --offline`으로 Nova를 설치한다.
+설치된 바이너리로 예제를 실행하고 복사한 바이너리와 `version.json`의 SHA-256을 `SHA256SUMS`에 기록한다.
+`cargo uninstall --offline` 뒤 설치 파일이 사라지고 검증용 사본과 체크섬이 일치하는지 확인한다.
+Windows는 `target/windows-release-*/release`에, Linux는 검증 컨테이너 안의 `target/linux-install.*/release`에 결과를 둔다.
+Rust 1.80.0에서는 `cargo check --locked --offline --workspace --all-features`를 별도 검사한다.
+
 ## 린트 규칙
 
 ```powershell
