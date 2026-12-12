@@ -1125,6 +1125,15 @@ impl Validator<'_> {
                 }
                 receiver
             }
+            Rvalue::BorrowString(owner, element) => {
+                if self.place_type(body, *owner) != Some(Type::String)
+                    || self.module.array_element(*element) != Some(Type::UInt8)
+                {
+                    self.report(Violation::InvalidType);
+                    return None;
+                }
+                Some(Type::ReadOnlySpan(*element))
+            }
             Rvalue::BorrowArray(owner) | Rvalue::BorrowArrayMut(owner) => {
                 if let Some(Type::Array(element)) = self.place_type(body, *owner) {
                     if matches!(value, Rvalue::BorrowArrayMut(_)) {
@@ -2024,7 +2033,9 @@ impl Validator<'_> {
                     break;
                 };
                 match value {
-                    Rvalue::BorrowArray(owner) | Rvalue::BorrowArrayMut(owner) => {
+                    Rvalue::BorrowArray(owner)
+                    | Rvalue::BorrowArrayMut(owner)
+                    | Rvalue::BorrowString(owner, _) => {
                         let (loan, origin) = first_slice.unwrap_or((cursor, origin));
                         loans.insert(local, loan);
                         origins.insert(
@@ -2212,7 +2223,8 @@ impl Validator<'_> {
                     Rvalue::Take(source)
                     | Rvalue::ArrayPop(source, _)
                     | Rvalue::BorrowChange(source, _)
-                    | Rvalue::BorrowArrayMut(source) => Some(source.0),
+                    | Rvalue::BorrowArrayMut(source)
+                    | Rvalue::DropString(source) => Some(source.0),
                     _ => None,
                 };
                 let read = match value {
@@ -2220,7 +2232,8 @@ impl Validator<'_> {
                     | Rvalue::CheckedIndex(Operand::Place(place), _)
                     | Rvalue::ArrayLength(Operand::Place(place))
                     | Rvalue::ArrayCapacity(Operand::Place(place))
-                    | Rvalue::BorrowArray(place) => Some(place.0),
+                    | Rvalue::BorrowArray(place)
+                    | Rvalue::BorrowString(place, _) => Some(place.0),
                     _ => None,
                 };
                 // Destructuring reads each half from the internal pair while the
@@ -2502,6 +2515,7 @@ impl Validator<'_> {
                     }
                     Rvalue::ArrayPop(array, _)
                     | Rvalue::BorrowArray(array)
+                    | Rvalue::BorrowString(array, _)
                     | Rvalue::BorrowArrayMut(array) => {
                         read(self, &state, &Operand::Place(*array), before)
                     }

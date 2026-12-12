@@ -1268,7 +1268,9 @@ impl Builder<'_> {
                 | Rvalue::BorrowChange(root, _)
                 | Rvalue::ArrayPop(root, _)
                 | Rvalue::BorrowArrayMut(root) => self.access(block, *root, id, true),
-                Rvalue::BorrowArray(root) => self.access(block, *root, id, false),
+                Rvalue::BorrowArray(root) | Rvalue::BorrowString(root, _) => {
+                    self.access(block, *root, id, false)
+                }
                 _ => {}
             }
         }
@@ -1999,11 +2001,12 @@ impl Builder<'_> {
                                 }
                                 continue;
                             }
-                            if self
-                                .checked
-                                .primitive_methods
-                                .contains_key(&node.children[0])
+                            if let Some(method) =
+                                self.checked.primitive_methods.get(&node.children[0])
                             {
+                                if *method == PrimitiveMethod::Bytes {
+                                    continue;
+                                }
                                 work.extend(
                                     node.children[1..]
                                         .iter()
@@ -2438,6 +2441,24 @@ impl Builder<'_> {
                             Rvalue::PointerIsNull(self.value(recv)?)
                         }
                         HirKind::Call
+                            if self.checked.primitive_methods.get(&node.children[0])
+                                == Some(&PrimitiveMethod::Bytes) =>
+                        {
+                            let receiver = self.hir.nodes()[node.children[0].0].children[0];
+                            let (_, def) = local_source(self.hir, self.resolved, receiver)
+                                .ok_or(LoweringError::InvalidAnalysis)?;
+                            let owner = *self
+                                .declarations
+                                .get(&def.0)
+                                .ok_or(LoweringError::InvalidAnalysis)?;
+                            let Some(Type::ReadOnlySpan(element)) =
+                                self.checked.types.get(self.checked.type_table[id.0])
+                            else {
+                                return Err(LoweringError::InvalidAnalysis);
+                            };
+                            Rvalue::BorrowString(Place(owner), element)
+                        }
+                        HirKind::Call
                             if self
                                 .checked
                                 .primitive_methods
@@ -2446,6 +2467,9 @@ impl Builder<'_> {
                             let head = node.children[0];
                             let receiver = self.value(self.hir.nodes()[head.0].children[0])?;
                             match self.checked.primitive_methods[&head] {
+                                PrimitiveMethod::Bytes => {
+                                    return Err(LoweringError::InvalidAnalysis);
+                                }
                                 PrimitiveMethod::Checked(op) => {
                                     let Some(Type::Enum(option)) =
                                         self.checked.types.get(self.checked.type_table[id.0])

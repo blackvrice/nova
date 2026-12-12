@@ -681,6 +681,8 @@ impl Checker<'_> {
                         let source_node = &self.module.nodes()[source.0];
                         source_node.kind == HirKind::Call
                             && (self.result.calls[source.0].is_some()
+                                || self.result.primitive_methods.get(&source_node.children[0])
+                                    == Some(&crate::PrimitiveMethod::Bytes)
                                 || matches!(
                                     self.result.array_methods[source_node.children[0].0],
                                     Some(

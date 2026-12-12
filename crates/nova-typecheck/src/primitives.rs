@@ -8,6 +8,7 @@ use nova_types::{SumFamily, SumKey, Type, VariantId};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PrimitiveMethod {
     ByteLength,
+    Bytes,
     IsEmpty,
     ScalarAt,
     Concat,
@@ -34,6 +35,7 @@ impl PrimitiveMethod {
     fn lookup(ty: Type, name: &str) -> Option<Self> {
         Some(match name {
             "byteLength" if ty == Type::String => Self::ByteLength,
+            "bytes" if ty == Type::String => Self::Bytes,
             "isEmpty" if ty == Type::String => Self::IsEmpty,
             "scalarAt" if ty == Type::String => Self::ScalarAt,
             "concat" if ty == Type::String => Self::Concat,
@@ -138,6 +140,24 @@ impl Checker<'_> {
         }
         let result = match method {
             PrimitiveMethod::ByteLength => Type::UInt64,
+            PrimitiveMethod::Bytes => {
+                use nova_resolve::{DefinitionKind, Resolution};
+                let receiver = self.module.ungroup(receiver);
+                let local = matches!(self.resolved.references[receiver.0], Some(Resolution::Definition(def))
+                    if matches!(self.resolved.definitions[def.0].kind, DefinitionKind::Local(_) | DefinitionKind::Parameter(_))
+                    && !self.resolved.definitions[def.0].constant);
+                if local {
+                    Type::ReadOnlySpan(self.result.types.intern(Type::UInt8))
+                } else {
+                    self.report(
+                        4202,
+                        node.span,
+                        "string byte views require a local string owner",
+                        None,
+                    );
+                    Type::Error
+                }
+            }
             PrimitiveMethod::IsEmpty
             | PrimitiveMethod::IsAscii
             | PrimitiveMethod::IsNan

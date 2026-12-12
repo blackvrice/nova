@@ -482,6 +482,49 @@ fn doc_includes_local_modules_but_excludes_dependency_exports() {
 }
 
 #[test]
+fn string_byte_views_reject_mutation_and_escape_while_the_borrow_is_live() {
+    let root = directory();
+    let file = root.join("view.nova");
+    let path = file.to_str().unwrap();
+    std::fs::write(&file, include_str!("../../../examples/string_bytes.nova")).unwrap();
+    let output = run(&["emit-ir", path, "--executable"]);
+    assert!(output.status.success(), "{output:?}");
+    let ir = String::from_utf8(output.stdout).unwrap();
+    assert!(ir.contains("%Span = type { ptr, i64 }") && ir.contains("extractvalue %String"));
+    for (source, code) in [
+        (
+            r#"func f(){var s="old";let b=s.bytes();s="new";print("{b[0]}")}"#,
+            "N4201",
+        ),
+        (
+            r#"func replace(change s:string){s="new"}func f(){var s="old";let b=s.bytes();replace(change s);print("{b[0]}")}"#,
+            "N4201",
+        ),
+        (
+            r#"func f()->ReadOnlySpan<uint8>{let s="local";return s.bytes()}"#,
+            "N4202",
+        ),
+        (
+            r#"func f(){let b="literal".bytes();print("{b[0]}")}"#,
+            "N4202",
+        ),
+        (
+            r#"func f(){let s="read-only";let b=s.bytes();b[0]=1}"#,
+            "N3004",
+        ),
+    ] {
+        std::fs::write(&file, source).unwrap();
+        let result = run(&["check", path]);
+        assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains(code),
+            "{source}: {result:?}"
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn lexer_and_parser_bound_diagnostics_without_losing_source_recovery() {
     let root = directory();
     let file = root.join("bomb.nova");

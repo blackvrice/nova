@@ -1800,6 +1800,15 @@ impl Emitter<'_> {
                         self.line(format!("store ptr {pointer}, ptr %p{}", destination.0));
                         None
                     }
+                    Rvalue::BorrowString(owner, element) => {
+                        let (_, string) = self.operand(body, &Operand::Place(*owner));
+                        let data = self.instruction(format!("extractvalue %String {string}, 0"));
+                        let length = self.instruction(format!("extractvalue %String {string}, 1"));
+                        Some((
+                            Type::ReadOnlySpan(*element),
+                            self.span_value(&data, &length),
+                        ))
+                    }
                     Rvalue::BorrowArray(owner) | Rvalue::BorrowArrayMut(owner) => {
                         let (Type::Array(element), array) =
                             self.operand(body, &Operand::Place(*owner))

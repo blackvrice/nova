@@ -78,6 +78,32 @@ fn integer_intrinsics_require_matching_operands_and_an_arithmetic_operation() {
 }
 
 #[test]
+fn borrowed_string_mir_requires_a_string_owner_and_byte_element_type() {
+    for wrong_owner in [false, true] {
+        let mut module = pass("func first(s:string)->uint8{let bytes=s.bytes();return bytes[0]}");
+        let (owner, element) = module.bodies[0]
+            .blocks
+            .iter_mut()
+            .flat_map(|b| &mut b.statements)
+            .find_map(|stmt| match &mut stmt.kind {
+                StatementKind::Assign(_, Rvalue::BorrowString(owner, element)) => {
+                    Some((owner, element))
+                }
+                _ => None,
+            })
+            .unwrap();
+        if wrong_owner {
+            *owner = Place(LocalId(usize::MAX));
+        } else {
+            *element = nova_types::TypeInterner::default().intern(Type::Unit);
+        }
+        assert!(validate(&module)
+            .iter()
+            .any(|error| error.violation == Violation::InvalidType));
+    }
+}
+
+#[test]
 fn scalar_lookup_requires_string_uint64_and_option_char() {
     for invalid in 0..3 {
         let mut module = pass("func f(s:string, n:uint64)->Option<char>{return s.scalarAt(n)}");

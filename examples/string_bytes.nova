@@ -1,0 +1,15 @@
+pure func first(s: string) -> uint8 {
+    let data = s.bytes()
+    return data[0]
+}
+func main() {
+    var source = "한🙂".concat("e")
+    let data = source.bytes()
+    let (prefix, suffix) = data.splitAt(3)
+    print("{prefix.length()} {suffix.length()} {prefix[0]} {suffix[0]}")
+    source = "later"
+    print("{first(source)}")
+    let empty = ""
+    let bytes = empty.bytes()
+    print("{bytes.length()}")
+}

@@ -176,6 +176,7 @@ pub enum Rvalue {
     /// Materialize a mutable place address for an upcoming call.
     BorrowChange(Place, Vec<PlaceProjection>),
     BorrowArray(Place),
+    BorrowString(Place, nova_types::TypeId),
     BorrowArrayMut(Place),
     WriteSpan(Place, Operand, Operand),
     SpanSlice(Operand, Operand, Operand),

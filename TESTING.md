@@ -152,6 +152,18 @@ nova test examples/utf8.nova --profile release
 화면에서 한 글자로 보이는 묶음을 조회하는 기능과 바이트 경계 슬라이스는 아직 제공하지 않는다.
 `s[i]` 형식의 문자열 인덱스도 지원하지 않는다.
 
+### 문자열의 바이트 뷰
+
+`s.bytes()`는 지역 변수나 매개변수에 저장된 문자열에서 `ReadOnlySpan<uint8>`을 O(1)에 빌린다.
+바이트 복사 없이 인덱스, `slice`, `splitAt`으로 읽을 수 있다.
+`"한🙂"`의 인덱스 0과 3에서 각각 한글과 이모지의 첫 바이트 237과 240을 읽는다.
+뷰를 마지막으로 읽기 전에 원본을 변경하면 `N4201`이 발생한다. 마지막 사용이 끝나면 원본을 다시 변경할 수 있다.
+
+```powershell
+nova test examples/string_bytes.nova
+nova test examples/string_bytes.nova --profile release
+```
+
 ## Linux x64 네이티브 검증
 
 Linux x86_64 GNU 환경에서 Rust, 시스템 링커와 Clang 21.1.8로 빌드한다. `NOVA_CLANG`은 실행 파일 경로나 명령 이름이다.
