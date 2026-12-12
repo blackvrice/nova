@@ -6,6 +6,7 @@ mod transport;
 use crate::Failure;
 use nova_source::{SourceDatabase, Utf16Position};
 use serde_json::{json, Value};
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -23,6 +24,7 @@ struct Document {
 #[derive(Default)]
 struct Server {
     documents: BTreeMap<PathBuf, Document>,
+    source_cache: RefCell<nova_driver::SourceCache>,
     source_root: Option<PathBuf>,
 }
 
@@ -54,9 +56,13 @@ impl Server {
             .map(|dir| dir.join("nova.toml"))
             .find(|path| std::fs::symlink_metadata(path).is_ok());
         if let Some(manifest) = manifest {
-            nova_driver::load_package_document(entry, &manifest, &overlays)
+            self.source_cache
+                .borrow_mut()
+                .load_package_document(entry, &manifest, &overlays)
         } else {
-            nova_driver::load_with_overlays(entry, self.source_root.as_deref(), &overlays)
+            self.source_cache
+                .borrow_mut()
+                .load(entry, self.source_root.as_deref(), &overlays)
         }
     }
 
@@ -274,6 +280,13 @@ fn serve(input: &mut impl io::BufRead, output: &mut impl Write) -> io::Result<u8
                         .and_then(Value::as_str)
                         .and_then(path::decode)
                         .and_then(|root| root.canonicalize().ok());
+                    if params
+                        .pointer("/initializationOptions/disableSourceCache")
+                        .and_then(Value::as_bool)
+                        == Some(true)
+                    {
+                        server.source_cache = RefCell::new(nova_driver::SourceCache::uncached());
+                    }
                     phase = Phase::Serving;
                     reply(
                         output,

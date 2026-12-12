@@ -2,6 +2,18 @@
 
 Windows 테스트 명령은 저장소 루트의 PowerShell에서 실행한다. Rust/MSVC와 Native용 LLVM 21.1.8이 필요하다.
 
+## 소스 분석 캐시
+
+편집기 세션은 경로, 파일 번호와 소스 바이트가 같은 파일의 파싱과 HIR 변환 결과를 재사용한다.
+모듈 검색, 패키지 의존성, 이름과 타입 검사는 현재 입력으로 계산한다.
+초기화 요청에서 `initializationOptions.disableSourceCache`를 `true`로 지정하면 소스 분석을 매번 새로 수행한다.
+캐시를 켠 경우와 끈 경우에 의존성 변경, 구문 오류 복구와 편집기 응답이 같은지 비교한다.
+
+```powershell
+cargo test --offline --locked -p nova-driver --lib --test modules cache
+cargo test --offline --locked -p nova-cli --test lsp
+```
+
 ## 편집기 언어 서버
 
 편집기의 LSP 실행 명령에 `nova lsp`를 등록한다. 서버가 표준 입출력에서 LSP 3.17 메시지를 주고받는다.

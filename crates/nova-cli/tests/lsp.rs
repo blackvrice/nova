@@ -210,7 +210,7 @@ fn lsp_resolves_package_aliases_offline_with_unsaved_dependency_changes() {
     let main_uri = uri(&main);
     let library_uri = uri(&library);
     let character = text.lines().nth(1).unwrap().find("answer").unwrap();
-    let frames = messages(vec![
+    let mut requests = vec![
         request(1, "initialize", json!({})),
         open(&main_uri, 1, text),
         request(
@@ -221,7 +221,10 @@ fn lsp_resolves_package_aliases_offline_with_unsaved_dependency_changes() {
         open(&library_uri, 1, "public func answer()->bool{return true}"),
         request(3, "shutdown", Value::Null),
         notify("exit", Value::Null),
-    ]);
+    ];
+    let frames = messages(requests.clone());
+    requests[0]["params"] = json!({"initializationOptions":{"disableSourceCache":true}});
+    assert_eq!(messages(requests), frames);
     assert_eq!(result(&frames, 2)["uri"], library_uri);
     let published = frames
         .iter()

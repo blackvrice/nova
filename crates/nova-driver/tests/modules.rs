@@ -50,6 +50,52 @@ fn codes(checked: &nova_typecheck::Checked) -> Vec<String> {
 }
 
 #[test]
+fn session_cache_tracks_changed_exports_imports_overlays_and_diagnostics() {
+    let root = directory().canonicalize().unwrap();
+    let main = root.join("main.nova");
+    let helper = root.join("helper.nova");
+    std::fs::write(
+        &main,
+        "use helper::answer\nfunc value()->int{return answer()}",
+    )
+    .unwrap();
+    std::fs::write(&helper, "public func answer()->int{return 42}").unwrap();
+    let mut session = nova_driver::SourceCache::default();
+    let mut uncached = nova_driver::SourceCache::uncached();
+    let mut overlays = std::collections::BTreeMap::new();
+    let compare = |session: &mut nova_driver::SourceCache,
+                   uncached: &mut nova_driver::SourceCache,
+                   overlays: &std::collections::BTreeMap<PathBuf, &str>| {
+        let actual = session.load(&main, Some(&root), overlays).unwrap();
+        let fresh = uncached.load(&main, Some(&root), overlays).unwrap();
+        assert_eq!(actual.diagnostics, fresh.diagnostics);
+        assert_eq!(actual.module, fresh.module);
+        actual
+    };
+    let original = compare(&mut session, &mut uncached, &overlays);
+    let reused = compare(&mut session, &mut uncached, &overlays);
+    assert_eq!(unit(&original).mir(), unit(&reused).mir());
+    std::fs::write(&helper, "public func answer()->int{return 43}").unwrap();
+    let changed = compare(&mut session, &mut uncached, &overlays);
+    assert_ne!(unit(&original).mir(), unit(&changed).mir());
+    overlays.insert(helper.clone(), "public func answer()->bool{return true}");
+    let edited = compare(&mut session, &mut uncached, &overlays);
+    assert_eq!(codes(&analyzed(&edited).1), ["N2101"]);
+    overlays.insert(helper.clone(), "public func answer(");
+    let invalid = compare(&mut session, &mut uncached, &overlays);
+    assert!(invalid.module.is_none() && !invalid.diagnostics.is_empty());
+    overlays.insert(
+        helper,
+        "use details::n\npublic func answer()->int{return n()}",
+    );
+    overlays.insert(root.join("details.nova"), "public func n()->int{return 9}");
+    let recovered = compare(&mut session, &mut uncached, &overlays);
+    unit(&recovered);
+    assert_eq!(recovered.module.unwrap().units()[1].path, "details");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn cyclic_functions_alias_original_definitions_and_preserve_file_origins() {
     let loaded = fixture(&[
         (

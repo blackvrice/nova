@@ -1,5 +1,7 @@
 //! P11 filesystem discovery. Compiler Core only receives immutable source/HIR.
+mod cache;
 pub mod package;
+pub use cache::SourceCache;
 use nova_ast::NodeKind;
 use nova_diagnostics::{Diagnostic, DiagnosticCode, Label, Severity};
 use nova_hir::Module;
@@ -209,7 +211,7 @@ fn exact_path(
 /// Read only modules reached by direct item imports. Entry is FileId 0; other
 /// files are assigned IDs in root-relative UTF-8 byte order after discovery.
 pub fn load(entry: &Path, source_root: Option<&Path>) -> Result<Loaded, InputError> {
-    discover(entry, source_root, None, &BTreeMap::new())
+    SourceCache::default().load(entry, source_root, &BTreeMap::new())
 }
 
 /// Canonicalize a local document, accepting a new file in an existing directory.
@@ -232,7 +234,19 @@ pub fn load_with_overlays(
     source_root: Option<&Path>,
     overlays: &BTreeMap<PathBuf, &str>,
 ) -> Result<Loaded, InputError> {
-    discover(entry, source_root, None, overlays)
+    SourceCache::default().load(entry, source_root, overlays)
+}
+
+impl SourceCache {
+    /// Load the current graph, reusing unchanged file analysis from this session.
+    pub fn load(
+        &mut self,
+        entry: &Path,
+        source_root: Option<&Path>,
+        overlays: &BTreeMap<PathBuf, &str>,
+    ) -> Result<Loaded, InputError> {
+        discover(entry, source_root, None, overlays, self)
+    }
 }
 
 pub fn load_package(entry: &Path, graph: &package::Graph) -> Result<Loaded, InputError> {
@@ -243,7 +257,13 @@ pub fn load_package(entry: &Path, graph: &package::Graph) -> Result<Loaded, Inpu
     {
         return Err(input("entry is not a root package target"));
     }
-    discover(entry, None, Some(graph), &BTreeMap::new())
+    discover(
+        entry,
+        None,
+        Some(graph),
+        &BTreeMap::new(),
+        &mut SourceCache::default(),
+    )
 }
 
 /// Analyze a target or a source module under a package target's source root.
@@ -253,32 +273,44 @@ pub fn load_package_document(
     manifest: &Path,
     overlays: &BTreeMap<PathBuf, &str>,
 ) -> Result<Loaded, InputError> {
-    let manifest = package::Manifest::read(manifest).map_err(|message| InputError {
-        code: 8101,
-        message,
-    })?;
-    let graph =
-        package::Graph::resolve_with_offline(manifest, true).map_err(|message| InputError {
-            code: 8102,
+    SourceCache::default().load_package_document(entry, manifest, overlays)
+}
+
+impl SourceCache {
+    /// Load the current offline package graph with session-local source reuse.
+    pub fn load_package_document(
+        &mut self,
+        entry: &Path,
+        manifest: &Path,
+        overlays: &BTreeMap<PathBuf, &str>,
+    ) -> Result<Loaded, InputError> {
+        let manifest = package::Manifest::read(manifest).map_err(|message| InputError {
+            code: 8101,
             message,
         })?;
-    let package = &graph.packages[&graph.root];
-    let path = entry.strip_prefix(&package.root).map_err(input)?;
-    if path.components().any(|part| {
-        part.as_os_str()
-            .to_str()
-            .is_some_and(package::excluded_directory)
-    }) {
-        return Err(input("editor document is outside the package source tree"));
+        let graph =
+            package::Graph::resolve_with_offline(manifest, true).map_err(|message| InputError {
+                code: 8102,
+                message,
+            })?;
+        let package = &graph.packages[&graph.root];
+        let path = entry.strip_prefix(&package.root).map_err(input)?;
+        if path.components().any(|part| {
+            part.as_os_str()
+                .to_str()
+                .is_some_and(package::excluded_directory)
+        }) {
+            return Err(input("editor document is outside the package source tree"));
+        }
+        let root = package
+            .targets
+            .iter()
+            .filter_map(|target| target.path.parent())
+            .filter(|root| entry.starts_with(root))
+            .max_by_key(|root| root.components().count())
+            .unwrap_or(&package.root);
+        discover(entry, Some(root), Some(&graph), overlays, self)
     }
-    let root = package
-        .targets
-        .iter()
-        .filter_map(|target| target.path.parent())
-        .filter(|root| entry.starts_with(root))
-        .max_by_key(|root| root.components().count())
-        .unwrap_or(&package.root);
-    discover(entry, Some(root), Some(&graph), overlays)
 }
 
 fn discover(
@@ -286,6 +318,7 @@ fn discover(
     source_root: Option<&Path>,
     graph: Option<&package::Graph>,
     overlays: &BTreeMap<PathBuf, &str>,
+    cache: &mut SourceCache,
 ) -> Result<Loaded, InputError> {
     if entry.extension() != Some(std::ffi::OsStr::new("nova")) {
         return Err(input("input must be a .nova file"));
@@ -357,10 +390,8 @@ fn discover(
     let mut diagnostics = vec![];
     while let Some(current) = queue.pop_front() {
         let file = files[&current].discovery_id;
-        let lexed = nova_lexer::lex(&discovery, file).map_err(internal)?;
-        let parsed =
-            nova_parser::parse(&discovery, file, &nova_lexer::normalize_ends(&lexed.tokens))
-                .map_err(internal)?;
+        let analysis = cache.analyze(&discovery, file)?;
+        let parsed = analysis.syntax();
         for (_, node) in parsed.arena.iter() {
             if !matches!(node.kind, NodeKind::Import { .. }) || node.children.len() < 2 {
                 continue;
@@ -526,14 +557,9 @@ fn discover(
     let mut inputs = vec![];
     for path in order {
         let file = mapping[&files[&path].discovery_id];
-        let lexed = nova_lexer::lex(&sources, file).map_err(internal)?;
-        let parsed = nova_parser::parse(&sources, file, &nova_lexer::normalize_ends(&lexed.tokens))
-            .map_err(internal)?;
-        diagnostics.extend(lexed.diagnostics.iter().cloned());
-        diagnostics.extend(parsed.diagnostics.iter().cloned());
-        if !lexed.has_errors() && !parsed.has_errors() {
-            let mut module =
-                nova_hir::lower(&sources, &parsed.arena, parsed.root).map_err(internal)?;
+        let analysis = cache.analyze(&sources, file)?;
+        diagnostics.extend(analysis.diagnostics().cloned());
+        if let Some(mut module) = analysis.lower(&sources)? {
             if let Some(package) = files[&path].package.as_ref() {
                 module = module
                     .with_package(package.clone(), files[&path].import_targets.clone())
