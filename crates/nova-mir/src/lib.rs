@@ -219,6 +219,7 @@ pub enum Rvalue {
     IntegerParse(Operand, nova_types::IntKind, nova_types::EnumId),
     EnvironmentGet(Operand, nova_types::EnumId),
     Clock(nova_types::ClockOp, Option<Operand>),
+    RandomFillSecure(Operand, nova_types::EnumId),
     Project(Operand, FieldId),
     /// Whole-root reconstruction through a checked mutable field path.
     Update(Operand, Vec<FieldId>, Operand),

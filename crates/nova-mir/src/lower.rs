@@ -2487,6 +2487,9 @@ impl Builder<'_> {
                                 (PrimitiveMethod::Clock(operation), argument) => {
                                     Rvalue::Clock(operation, argument)
                                 }
+                                (PrimitiveMethod::RandomFillSecure, Some(argument)) => {
+                                    Rvalue::RandomFillSecure(argument, result)
+                                }
                                 _ => return Err(LoweringError::InvalidAnalysis),
                             }
                         }
@@ -2503,6 +2506,7 @@ impl Builder<'_> {
                                 | PrimitiveMethod::FromUtf8
                                 | PrimitiveMethod::EnvironmentGet
                                 | PrimitiveMethod::Clock(_)
+                                | PrimitiveMethod::RandomFillSecure
                                 | PrimitiveMethod::ParseInteger(_) => {
                                     return Err(LoweringError::InvalidAnalysis);
                                 }

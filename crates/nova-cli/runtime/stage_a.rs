@@ -1138,6 +1138,94 @@ pub extern "C" fn nova_clock_wall_now() -> i64 {
     unix_milliseconds(std::time::SystemTime::now())
 }
 
+#[cfg(target_os = "linux")]
+fn system_random(mut bytes: &mut [u8]) -> i32 {
+    extern "C" {
+        fn getrandom(buffer: *mut u8, length: usize, flags: u32) -> isize;
+    }
+    while !bytes.is_empty() {
+        let count = unsafe { getrandom(bytes.as_mut_ptr(), bytes.len(), 0) };
+        match count {
+            1.. => bytes = &mut bytes[count as usize..],
+            0 => return -1,
+            _ => {
+                let error = io::Error::last_os_error();
+                if error.kind() != io::ErrorKind::Interrupted {
+                    return error.raw_os_error().unwrap_or(-1);
+                }
+            }
+        }
+    }
+    0
+}
+
+#[cfg(windows)]
+fn system_random(bytes: &mut [u8]) -> i32 {
+    #[link(name = "bcrypt")]
+    extern "system" {
+        fn BCryptGenRandom(algorithm: *mut u8, buffer: *mut u8, length: u32, flags: u32) -> i32;
+    }
+    const BCRYPT_USE_SYSTEM_PREFERRED_RNG: u32 = 2;
+    for chunk in bytes.chunks_mut(u32::MAX as usize) {
+        let status = unsafe {
+            BCryptGenRandom(
+                std::ptr::null_mut(),
+                chunk.as_mut_ptr(),
+                chunk.len() as u32,
+                BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+            )
+        };
+        if status < 0 {
+            return status;
+        }
+    }
+    0
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn system_random(_: &mut [u8]) -> i32 {
+    -1
+}
+
+fn fill_random_using(
+    destination: &mut [u8],
+    source: (u32, u32, u32),
+    fill: impl FnOnce(&mut [u8]) -> i32,
+) -> i32 {
+    if destination.is_empty() {
+        return 0;
+    }
+    let mut pending = allocate(destination.len(), source.0, source.1, source.2);
+    pending.resize(destination.len(), 0);
+    let status = fill(&mut pending);
+    if status == 0 {
+        destination.copy_from_slice(&pending);
+    }
+    status
+}
+
+/// Return zero on success, or the OS error code with the destination intact.
+///
+/// # Safety
+/// The buffer must be exclusively borrowed and contain `length` initialized bytes.
+#[no_mangle]
+pub unsafe extern "C" fn nova_random_fill_secure(
+    buffer: *mut u8,
+    length: u64,
+    file: u32,
+    start: u32,
+    end: u32,
+) -> i32 {
+    if length == 0 {
+        return 0;
+    }
+    if buffer.is_null() || length > isize::MAX as u64 {
+        fatal("invalid random byte buffer", file, start, end);
+    }
+    let destination = unsafe { std::slice::from_raw_parts_mut(buffer, length as usize) };
+    fill_random_using(destination, (file, start, end), system_random)
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn nova_print(ptr: *const u8, len: u64, file: u32, start: u32, end: u32) {
     let value = unsafe {
@@ -1514,6 +1602,27 @@ fn main() {
 mod tests {
     use super::*;
     use std::cell::RefCell;
+
+    #[test]
+    fn random_failure_preserves_the_destination_even_after_a_partial_fill() {
+        let mut bytes = [71, 72, 73, 74];
+        let failed = fill_random_using(&mut bytes, (0, 0, 0), |buffer| {
+            buffer[..2].fill(17);
+            19
+        });
+        assert_eq!(failed, 19);
+        assert_eq!(bytes, [71, 72, 73, 74]);
+        let succeeded = fill_random_using(&mut bytes, (0, 0, 0), |buffer| {
+            buffer.fill(17);
+            0
+        });
+        assert_eq!(succeeded, 0);
+        assert_eq!(bytes, [17; 4]);
+        assert_eq!(
+            fill_random_using(&mut [], (0, 0, 0), |_| panic!("empty fill")),
+            0
+        );
+    }
 
     #[test]
     fn clock_values_keep_monotonic_and_signed_wall_domains_separate() {

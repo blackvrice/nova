@@ -8,8 +8,8 @@ pub use aggregate::{
 mod enumeration;
 pub use enumeration::{
     enum_layout, ClockOp, EnumId, EnumRegistry, EnumShape, EnumVariant, SumFamily, SumKey,
-    SumRegistry, VariantId, BOUNDARY_ERROR, DURATION, ENV_ERROR, INSTANT, PARSE_ERROR, TIMESTAMP,
-    UTF8_ERROR,
+    SumRegistry, VariantId, BOUNDARY_ERROR, DURATION, ENV_ERROR, INSTANT, PARSE_ERROR,
+    RANDOM_ERROR, TIMESTAMP, UTF8_ERROR,
 };
 mod float;
 mod integer;

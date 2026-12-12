@@ -760,6 +760,7 @@ impl Checker<'_> {
             (BuiltinType::Instant, &[]) => self.prelude_enum(nova_types::INSTANT),
             (BuiltinType::Duration, &[]) => self.prelude_enum(nova_types::DURATION),
             (BuiltinType::Timestamp, &[]) => self.prelude_enum(nova_types::TIMESTAMP),
+            (BuiltinType::RandomError, &[]) => self.prelude_enum(nova_types::RANDOM_ERROR),
             (BuiltinType::Array, &[element]) => Type::Array(element),
             (BuiltinType::Pointer { mutable }, &[pointee]) => {
                 let element = self.ty(pointee);
@@ -878,6 +879,12 @@ impl Checker<'_> {
             }
             Type::Enum(nova_types::TIMESTAMP) => {
                 return Some(SpecializationType::Builtin(BuiltinType::Timestamp, vec![]));
+            }
+            Type::Enum(nova_types::RANDOM_ERROR) => {
+                return Some(SpecializationType::Builtin(
+                    BuiltinType::RandomError,
+                    vec![],
+                ));
             }
             Type::Struct(_) | Type::Enum(_) => {
                 let id = ty.aggregate()?.0;

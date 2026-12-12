@@ -13,6 +13,7 @@ pub const ENV_ERROR: EnumId = EnumId(usize::MAX - 3);
 pub const INSTANT: EnumId = EnumId(usize::MAX - 4);
 pub const DURATION: EnumId = EnumId(usize::MAX - 5);
 pub const TIMESTAMP: EnumId = EnumId(usize::MAX - 6);
+pub const RANDOM_ERROR: EnumId = EnumId(usize::MAX - 7);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ClockOp {

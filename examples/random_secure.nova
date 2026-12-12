@@ -1,0 +1,17 @@
+func fill(bytes: Span<uint8>) -> Result<(), RandomError> {
+    try Random::fillSecure(bytes)
+    return Result::Success(())
+}
+
+func main() {
+    var data: Array<uint8> = [11, 0, 0, 0, 22]
+    let whole = data.asSpan()
+    let middle = whole.slice(1, 4)
+    match fill(middle) {
+        Result::Success(_) => { print("filled") }
+        Result::Error(RandomError::OsFailure(code)) => { print("error {code}") }
+    }
+    print("edges {data[0]} {data[4]}")
+    var empty: Array<uint8> = []
+    print("empty {Random::fillSecure(empty.asSpan()).isSuccess()}")
+}

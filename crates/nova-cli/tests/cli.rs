@@ -956,6 +956,35 @@ fn clock_types_separate_wall_time_from_elapsed_time() {
 }
 
 #[test]
+fn secure_random_requires_an_active_mutable_byte_span_and_io() {
+    let root = directory();
+    let file = root.join("random.nova");
+    let path = file.to_str().unwrap();
+    std::fs::write(&file, include_str!("../../../examples/random_secure.nova")).unwrap();
+    let emitted = run(&["emit-ir", path, "--executable"]);
+    assert!(emitted.status.success(), "{emitted:?}");
+    assert!(String::from_utf8_lossy(&emitted.stdout).contains("call i32 @nova_random_fill_secure"));
+    for (source, code) in [
+        ("func f(a:ReadOnlySpan<uint8>){let v=Random::fillSecure(a)}", "N2101"),
+        ("func f(a:Span<int>){let v=Random::fillSecure(a)}", "N2101"),
+        ("pure func f(a:Span<uint8>){let v=Random::fillSecure(a)}", "N3301"),
+        (
+            "func f(a:Span<uint8>){let (left,right)=a.splitAt(1);let v=Random::fillSecure(a);let n=left[0]}",
+            "N4201",
+        ),
+    ] {
+        std::fs::write(&file, source).unwrap();
+        let output = run(&["check", path, "--diagnostic-format", "json"]);
+        assert_eq!(output.status.code(), Some(1), "{source}: {output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(code),
+            "{source}: {output:?}"
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn test_preflights_all_fixtures_and_never_executes_bins_as_tests() {
     let root = directory();
     let invoke = |args: &[&str]| {

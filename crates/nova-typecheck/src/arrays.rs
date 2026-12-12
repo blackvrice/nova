@@ -654,7 +654,12 @@ impl Checker<'_> {
                     HirKind::Parameter { .. } => index == 0,
                     HirKind::Function { parameters, .. } => index <= parameters,
                     HirKind::Return => true,
-                    HirKind::Call => index > 0 && self.result.calls[parent].is_some(),
+                    HirKind::Call => {
+                        (index > 0 && self.result.calls[parent].is_some())
+                            || (index == 1
+                                && self.result.primitive_methods.get(&node.children[0])
+                                    == Some(&crate::PrimitiveMethod::RandomFillSecure))
+                    }
                     HirKind::Index => index == 0,
                     HirKind::Projection { .. } => {
                         matches!(

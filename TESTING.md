@@ -249,6 +249,18 @@ nova test examples/clock.nova
 nova test examples/clock.nova --profile release
 ```
 
+## 운영체제 난수
+
+`Random::fillSecure(buffer)`는 빌린 `Span<uint8>`만 채우고 `Result<(), RandomError>`를 반환한다.
+실패하면 `RandomError::OsFailure(int32)`에 OS 오류를 담고 원래 바이트를 보존한다.
+임시 버퍼의 시간과 메모리 비용은 뷰의 길이에 비례한다. 길이가 0이면 운영체제를 호출하지 않는다.
+`pure` 함수와 읽기 전용 뷰에서는 사용할 수 없다. [Linux getrandom](https://man7.org/linux/man-pages/man2/getrandom.2.html)·[Windows BCryptGenRandom](https://learn.microsoft.com/en-us/windows/win32/api/bcrypt/nf-bcrypt-bcryptgenrandom)
+
+```sh
+nova test examples/random_secure.nova
+nova test examples/random_secure.nova --profile release
+```
+
 ## Linux x64 네이티브 검증
 
 Linux x86_64 GNU 환경에서 Rust, 시스템 링커와 Clang 21.1.8로 빌드한다. `NOVA_CLANG`은 실행 파일 경로나 명령 이름이다.

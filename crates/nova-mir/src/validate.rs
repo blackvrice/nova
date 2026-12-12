@@ -1021,6 +1021,19 @@ impl Validator<'_> {
                 }
                 Some(Type::Enum(result))
             }
+            Rvalue::RandomFillSecure(buffer, result) => {
+                if !matches!(self.operand_type(body, buffer), Some(Type::Span(element))
+                    if self.module.array_element(element) == Some(Type::UInt8))
+                    || !self.module.sums.get(result).is_some_and(|key| {
+                        key.family == nova_types::SumFamily::Result
+                            && key.arguments == [Type::Unit, Type::Enum(nova_types::RANDOM_ERROR)]
+                    })
+                {
+                    self.report(Violation::InvalidType);
+                    return None;
+                }
+                Some(Type::Enum(*result))
+            }
             Rvalue::PointerIsNull(op) => {
                 if !matches!(self.operand_type(body, op), Some(Type::RawPointer { .. })) {
                     self.report(Violation::InvalidType);
@@ -2181,6 +2194,7 @@ impl Validator<'_> {
             | Rvalue::SpanAt(Operand::Place(place), _, _)
             | Rvalue::Project(Operand::Place(place), _)
             | Rvalue::ArrayLength(Operand::Place(place))
+            | Rvalue::RandomFillSecure(Operand::Place(place), _)
             | Rvalue::WriteSpan(place, _, _)
                 if is_span(place.0) =>
             {
@@ -2530,6 +2544,7 @@ impl Validator<'_> {
                     | Rvalue::IntegerParse(op, _, _)
                     | Rvalue::EnvironmentGet(op, _)
                     | Rvalue::Clock(_, Some(op))
+                    | Rvalue::RandomFillSecure(op, _)
                     | Rvalue::ArrayLength(op)
                     | Rvalue::ArrayCapacity(op)
                     | Rvalue::Project(op, _)

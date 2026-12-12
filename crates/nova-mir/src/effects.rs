@@ -193,6 +193,12 @@ impl Effects {
                     Rvalue::ForeignCall(..) | Rvalue::EnvironmentGet(..) | Rvalue::Clock(..) => {
                         self.record(Effect::Io(caller), statement.source);
                     }
+                    Rvalue::RandomFillSecure(buffer, _) => {
+                        self.record(Effect::Io(caller), statement.source);
+                        if let Operand::Place(root) = buffer {
+                            self.record(write(*root), statement.source);
+                        }
+                    }
                     Rvalue::ArrayPop(root, _)
                     | Rvalue::ArrayPush(root, _)
                     | Rvalue::ArrayReserve(root, _)

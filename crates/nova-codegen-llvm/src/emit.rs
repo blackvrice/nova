@@ -139,6 +139,22 @@ pub fn emit_ir(
             "declare i64 @nova_clock_elapsed(i64)\n",
         ));
     }
+    if mir
+        .bodies
+        .iter()
+        .flat_map(|b| &b.blocks)
+        .flat_map(|b| &b.statements)
+        .any(|s| {
+            matches!(
+                s.kind,
+                StatementKind::Assign(_, Rvalue::RandomFillSecure(..))
+            )
+        })
+    {
+        emitter
+            .output
+            .push_str("declare i32 @nova_random_fill_secure(ptr, i64, i32, i32, i32)\n");
+    }
     if mir.structs.values().any(|shape| shape.class) {
         emitter.output.push_str(concat!(
             "declare ptr @nova_class_new(i64, i64, ptr, i32, i32, i32)\n",
@@ -2295,6 +2311,27 @@ impl Emitter<'_> {
                         Some((
                             Type::Enum(enumeration),
                             self.enum_value(variant, vec![(type_, value)]),
+                        ))
+                    }
+                    Rvalue::RandomFillSecure(buffer, result) => {
+                        let (_, span) = self.operand(body, buffer);
+                        let ptr = self.instruction(format!("extractvalue %Span {span}, 0"));
+                        let len = self.instruction(format!("extractvalue %Span {span}, 1"));
+                        let status = self.instruction(format!(
+                            "call i32 @nova_random_fill_secure(ptr {ptr}, i64 {len}, {})",
+                            Self::location(statement.source)
+                        ));
+                        let ok = self.instruction(format!("icmp eq i32 {status}, 0"));
+                        let error = VariantId {
+                            enumeration: nova_types::RANDOM_ERROR,
+                            index: 0,
+                        };
+                        let code = self.enum_value(error, vec![(Type::Int32, status)]);
+                        Some(self.sum_value(
+                            *result,
+                            &ok,
+                            (Type::Unit, "zeroinitializer".into()),
+                            Some((Type::Enum(error.enumeration), code)),
                         ))
                     }
                     Rvalue::PointerIsNull(op) => {

@@ -3,7 +3,7 @@ use nova_hir::{HirId, HirKind, SymbolId};
 use nova_resolve::DefinitionKind;
 use nova_types::{
     EnumId, EnumShape, EnumVariant, StructField, StructId, StructShape, Type, VariantId,
-    BOUNDARY_ERROR, DURATION, ENV_ERROR, INSTANT, PARSE_ERROR, TIMESTAMP, UTF8_ERROR,
+    BOUNDARY_ERROR, DURATION, ENV_ERROR, INSTANT, PARSE_ERROR, RANDOM_ERROR, TIMESTAMP, UTF8_ERROR,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -24,6 +24,7 @@ impl Checker<'_> {
             "Instant" => INSTANT,
             "Duration" => DURATION,
             "Timestamp" => TIMESTAMP,
+            "RandomError" => RANDOM_ERROR,
             _ => return None,
         };
         Some(self.prelude_enum(id))
@@ -49,6 +50,7 @@ impl Checker<'_> {
                 INSTANT => ("Instant", &[("MonotonicTicks", &[Type::UInt64])]),
                 DURATION => ("Duration", &[("Nanoseconds", &[Type::UInt64])]),
                 TIMESTAMP => ("Timestamp", &[("UnixMilliseconds", &[Type::Int64])]),
+                RANDOM_ERROR => ("RandomError", &[("OsFailure", &[Type::Int32])]),
                 _ => unreachable!("unknown prelude enum"),
             };
             let mut shape = EnumShape {

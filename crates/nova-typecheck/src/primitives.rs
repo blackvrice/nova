@@ -16,6 +16,7 @@ pub enum PrimitiveMethod {
     ParseInteger(IntKind),
     EnvironmentGet,
     Clock(ClockOp),
+    RandomFillSecure,
     Concat,
     Checked(Symbol),
     Wrapping(Symbol),
@@ -31,7 +32,11 @@ impl PrimitiveMethod {
     pub fn is_static(self) -> bool {
         matches!(
             self,
-            Self::FromUtf8 | Self::ParseInteger(_) | Self::EnvironmentGet | Self::Clock(_)
+            Self::FromUtf8
+                | Self::ParseInteger(_)
+                | Self::EnvironmentGet
+                | Self::Clock(_)
+                | Self::RandomFillSecure
         )
     }
 
@@ -45,7 +50,8 @@ impl PrimitiveMethod {
             Self::Checked(_)
             | Self::Wrapping(_)
             | Self::FromUtf8
-            | Self::Clock(ClockOp::Elapsed) => [Some(receiver), None],
+            | Self::Clock(ClockOp::Elapsed)
+            | Self::RandomFillSecure => [Some(receiver), None],
             _ => [None; 2],
         }
     }
@@ -95,6 +101,7 @@ impl Checker<'_> {
             }
             "wallNow" if owner == "Clock" => Some(PrimitiveMethod::Clock(ClockOp::WallNow)),
             "elapsed" if owner == "Clock" => Some(PrimitiveMethod::Clock(ClockOp::Elapsed)),
+            "fillSecure" if owner == "Random" => Some(PrimitiveMethod::RandomFillSecure),
             "parse" => Some(PrimitiveMethod::ParseInteger(match owner {
                 "int8" => IntKind::I8,
                 "int16" => IntKind::I16,
@@ -116,6 +123,7 @@ impl Checker<'_> {
             PrimitiveMethod::ParseInteger(_) | PrimitiveMethod::EnvironmentGet => Type::String,
             PrimitiveMethod::Clock(ClockOp::Elapsed) => self.prelude_enum(nova_types::INSTANT),
             PrimitiveMethod::Clock(_) => Type::Unit,
+            PrimitiveMethod::RandomFillSecure => Type::Span(self.result.types.intern(Type::UInt8)),
             _ => unreachable!("primitive instance method"),
         }
     }
@@ -276,6 +284,17 @@ impl Checker<'_> {
             }
             PrimitiveMethod::Wrapping(_) | PrimitiveMethod::Abs => ty,
             PrimitiveMethod::Clock(op) => self.prelude_enum(op.result()),
+            PrimitiveMethod::RandomFillSecure => {
+                let error = self.prelude_enum(nova_types::RANDOM_ERROR);
+                self.intern_sum(
+                    id,
+                    SumKey {
+                        family: SumFamily::Result,
+                        arguments: vec![Type::Unit, error],
+                    },
+                    true,
+                )
+            }
             PrimitiveMethod::ParseInteger(kind) => {
                 let error = self.prelude_enum(nova_types::PARSE_ERROR);
                 self.intern_sum(

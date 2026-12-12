@@ -1894,6 +1894,15 @@ fn clock_measures_non_decreasing_elapsed_time_in_both_profiles() {
     );
 }
 
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn secure_random_fills_only_its_view_in_both_profiles() {
+    check_stage_d_profiles(
+        include_str!("../../../examples/random_secure.nova"),
+        include_bytes!("../../../examples/random_secure.stdout.txt"),
+    );
+}
+
 fn check_stage_d_profiles(source: &str, expected: &[u8]) {
     for profile in ["debug", "release"] {
         let result = program_profile(source, profile);
