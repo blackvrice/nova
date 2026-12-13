@@ -31,6 +31,7 @@ pub(super) fn validate_name(new_name: &str) -> Result<(), &'static str> {
 impl Symbols {
     fn lambda_calls(&self) -> impl Iterator<Item = (HirId, &[HirId])> {
         let file = self.module.units()[0].file;
+        let factories = nova_typecheck::returned_lambda_labels(&self.module);
         self.module.nodes().iter().filter_map(move |node| {
             if node.span.file() != file || node.kind != HirKind::Call {
                 return None;
@@ -51,7 +52,22 @@ impl Symbols {
                     if !matches!(binding.kind, HirKind::Binding { mutable: false, .. }) {
                         return None;
                     }
-                    self.module.ungroup(*binding.children.last()?)
+                    let initializer = self.module.ungroup(*binding.children.last()?);
+                    let value = &self.module.nodes()[initializer.0];
+                    if value.kind == HirKind::Call {
+                        let factory = self.module.ungroup(*value.children.first()?);
+                        let Resolution::Definition(id) = self.resolved.references[factory.0]?
+                        else {
+                            return None;
+                        };
+                        let DefinitionKind::Function(item) = self.resolved.definitions[id.0].kind
+                        else {
+                            return None;
+                        };
+                        *factories.get(&item)?
+                    } else {
+                        initializer
+                    }
                 }
                 _ => return None,
             };
@@ -76,16 +92,6 @@ impl Symbols {
                 .captures
                 .keys()
                 .find(|literal| self.module.nodes()[literal.0].children.contains(&parameter))
-                .filter(|&&literal| {
-                    // A returned closure's labels may be used by callers in other modules.
-                    !self.module.nodes().iter().any(|node| {
-                        node.kind == HirKind::Return
-                            && node
-                                .children
-                                .first()
-                                .is_some_and(|&value| self.module.ungroup(value) == literal)
-                    })
-                })
                 .map(|&literal| (id, span, literal));
         }
         for (literal, arguments) in self.lambda_calls() {
@@ -127,7 +133,13 @@ impl Symbols {
         {
             return Err("new name collides with a lambda capture");
         }
-        let mut edits = self.binding_edits(id, new_name)?;
+        let mut edits = if self.resolved.definitions[id.0].span.map(|span| span.file())
+            == Some(self.module.units()[0].file)
+        {
+            self.binding_edits(id, new_name)?
+        } else {
+            vec![]
+        };
         for (callee, arguments) in self.lambda_calls() {
             if callee == literal {
                 self.label_edits(arguments, old_name, new_name, &mut edits)?;
@@ -261,7 +273,13 @@ impl Symbols {
         byte: usize,
         new_name: &str,
     ) -> Result<Option<Function>, &'static str> {
-        let parameter = self.parameter_at(byte);
+        let parameter = self.parameter_at(byte).or_else(|| {
+            let (id, span, literal) = self.lambda_parameter_at(byte)?;
+            nova_typecheck::returned_lambda_labels(&self.module)
+                .values()
+                .any(|&first| first == literal)
+                .then_some((id, span))
+        });
         let Some((id, _)) = parameter.or_else(|| self.function_at(byte)) else {
             return Ok(None);
         };
@@ -340,6 +358,20 @@ impl Symbols {
             return Ok(vec![]);
         };
         if function.parameter {
+            if let DefinitionKind::Parameter(parameter) = self.resolved.definitions[target.0].kind {
+                if matches!(
+                    self.module.nodes()[parameter.0].kind,
+                    HirKind::LambdaParameter { .. }
+                ) {
+                    let literal = nova_typecheck::returned_lambda_labels(&self.module)
+                        .into_values()
+                        .find(|literal| {
+                            self.module.nodes()[literal.0].children.contains(&parameter)
+                        })
+                        .ok_or("returned lambda label owner changed")?;
+                    return self.lambda_edits(target, literal, new_name);
+                }
+            }
             let owner = self
                 .parameter_owner(target)
                 .ok_or("parameter owner changed")?;

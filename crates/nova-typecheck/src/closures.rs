@@ -38,6 +38,18 @@ fn returned_lambdas(module: &Module, item: HirId) -> Option<(HirId, Vec<HirId>)>
     (!returns.is_empty()).then_some((signature, returns))
 }
 
+/// The first returned literal supplies the caller-visible labels for every branch.
+pub fn returned_lambda_labels(module: &Module) -> BTreeMap<HirId, HirId> {
+    module
+        .semantic_items()
+        .into_iter()
+        .filter_map(|item| {
+            let (_, literals) = returned_lambdas(module, item)?;
+            Some((item, *literals.first()?))
+        })
+        .collect()
+}
+
 /// The signature supplies missing types. Passing modes are part of the source
 /// contract and must agree even when the type itself is omitted.
 pub(super) fn lambda_annotations(module: &Module) -> BTreeMap<HirId, Result<(), &'static str>> {

@@ -368,6 +368,85 @@ fn lambda_parameter_rename_follows_nested_captures_and_call_labels() {
 }
 
 #[test]
+fn returned_closure_rename_uses_first_branch_labels_across_modules() {
+    let root = workspace();
+    let library = root.join("factory.nova");
+    let main = root.join("main.nova");
+    let definition = "public func make(flag:bool)->func(int)->int{if flag{return lambda(x)=>x+1}return lambda(x)=>x-1}";
+    let caller = "use factory::make as choose\nfunc main(){let op=choose(false);let n=op(x:42)}";
+    std::fs::write(&library, definition).unwrap();
+    let params = |uri: String, line, character| {
+        json!({
+            "textDocument":{"uri":uri},"position":{"line":line,"character":character},"newName":"amount"
+        })
+    };
+    let frames = messages(vec![
+        request(1, "initialize", json!({"rootUri":uri(&root)})),
+        open(&uri(&main), 2, caller),
+        request(
+            2,
+            "textDocument/rename",
+            params(
+                uri(&main),
+                1,
+                caller.lines().nth(1).unwrap().find("x:42").unwrap(),
+            ),
+        ),
+        open(&uri(&library), 3, definition),
+        request(
+            3,
+            "textDocument/rename",
+            params(uri(&library), 0, definition.find("x)").unwrap()),
+        ),
+        request(
+            4,
+            "textDocument/rename",
+            params(uri(&library), 0, definition.rfind("x)").unwrap()),
+        ),
+        request(5, "shutdown", Value::Null),
+        notify("exit", Value::Null),
+    ]);
+    for id in [2, 3] {
+        let changes = result(&frames, id)["documentChanges"].as_array().unwrap();
+        assert_eq!(changes.len(), 2);
+        for change in changes {
+            let is_main = change["textDocument"]["uri"] == uri(&main);
+            let source = if is_main { caller } else { definition };
+            let mut updated = source.to_owned();
+            for edit in change["edits"].as_array().unwrap().iter().rev() {
+                let offset = if is_main {
+                    source.find('\n').unwrap() + 1
+                } else {
+                    0
+                };
+                let byte = |side: &str| {
+                    offset + edit["range"][side]["character"].as_u64().unwrap() as usize
+                };
+                updated.replace_range(
+                    byte("start")..byte("end"),
+                    edit["newText"].as_str().unwrap(),
+                );
+            }
+            assert_eq!(updated, source.replacen('x', "amount", 2));
+            std::fs::write(if is_main { &main } else { &library }, updated).unwrap();
+        }
+    }
+    let other = result(&frames, 4)["documentChanges"].as_array().unwrap();
+    assert_eq!(other.len(), 1);
+    assert_eq!(
+        other[0]["edits"][0]["range"]["start"]["character"],
+        definition.rfind("x)").unwrap()
+    );
+    assert!(Command::new(env!("CARGO_BIN_EXE_nova"))
+        .arg("check")
+        .arg(&main)
+        .status()
+        .unwrap()
+        .success());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn parameter_rename_tracks_alias_labels_and_captures() {
     let root = workspace();
     let library = root.join("helper.nova");

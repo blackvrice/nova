@@ -24,6 +24,7 @@ mod sums;
 pub use arguments::{NamedCall, NamedConstructor};
 pub use enums::MatchPattern;
 mod closures;
+pub use closures::returned_lambda_labels;
 mod function_values;
 pub use function_values::FunctionPointerSignature;
 mod const_eval;
