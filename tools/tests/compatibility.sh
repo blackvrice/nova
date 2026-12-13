@@ -17,7 +17,7 @@ cd "$scratch"
 
 "$baseline" version --format json >old.version.json
 "$candidate" version --format json >new.version.json
-for field in language_version runtime_abi llvm_version; do
+for field in language_version llvm_version; do
     old=$(sed -n "s/.*\"$field\":\([^,}]*\).*/\1/p" old.version.json)
     new=$(sed -n "s/.*\"$field\":\([^,}]*\).*/\1/p" new.version.json)
     test -n "$old"

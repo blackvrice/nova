@@ -3,7 +3,7 @@ use nova_codegen::TargetSpec;
 use std::ffi::OsString;
 use std::fmt::Write;
 
-pub(super) const RUNTIME_ABI: u32 = 1;
+pub(super) use nova_codegen_llvm::RUNTIME_ABI;
 pub(super) const COMPILER_BUILD: &str = env!("NOVA_COMPILER_BUILD");
 
 pub(super) fn platform() -> Option<TargetSpec> {

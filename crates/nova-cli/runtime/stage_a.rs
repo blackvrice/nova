@@ -2241,6 +2241,10 @@ pub unsafe extern "C" fn nova_concat(
 extern "C" {
     fn nova_stage_a_entry();
 }
+
+// A relocation from the executable entry point checks the ABI at link time.
+#[no_mangle]
+pub extern "C" fn nova_runtime_abi_v2() {}
 fn main() {
     initialize_float_environment();
     // Link-time bridge is generated only after checking main() -> Unit.

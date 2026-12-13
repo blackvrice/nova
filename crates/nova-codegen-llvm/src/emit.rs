@@ -61,6 +61,13 @@ pub fn emit_ir(
             );
         }
     }
+    if entry.is_some() {
+        let _ = writeln!(
+            emitter.output,
+            "declare void @nova_runtime_abi_v{}()",
+            crate::RUNTIME_ABI
+        );
+    }
     emitter.output.push_str(concat!(
         "declare void @nova_string_retain(ptr)\n",
         "declare void @nova_string_element_retain(ptr)\n",
@@ -416,7 +423,11 @@ pub fn emit_ir(
         emitter.export_function(symbol, callee);
     }
     if let Some(entry) = entry {
-        let _=writeln!(emitter.output,"define void @nova_stage_a_entry() {{\nentry:\n  call fastcc void @nova_fn_{entry}()\n  ret void\n}}");
+        let _ = writeln!(
+            emitter.output,
+            "define void @nova_stage_a_entry() {{\nentry:\n  call void @nova_runtime_abi_v{}()\n  call fastcc void @nova_fn_{entry}()\n  ret void\n}}",
+            crate::RUNTIME_ABI
+        );
     }
     let mut ordered = emitter
         .strings

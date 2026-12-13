@@ -10,7 +10,7 @@
 | D | 제네릭 단형화와 인터페이스, 정적 클로저, Shared·Weak | [제네릭 함수](../../TESTING.md#제네릭-함수) · [람다와 캡처 분석](../../TESTING.md#람다와-캡처-분석) · [Shared와 Weak의 수명](../../TESTING.md#shared와-weak의-수명) |
 | E | 오프라인 패키지, Windows·Linux x64 C 연동, 표준 입출력, 포맷·LSP·API 문서 | [오프라인 패키지 잠금](../../TESTING.md#로컬-패키지-잠금) · [C 호출 규약](../../TESTING.md#c-호출-규약-대조) · [표준 입력·출력](../../TESTING.md#표준-입력출력) · [편집기 언어 서버](../../TESTING.md#편집기-언어-서버) |
 
-릴리스 검증은 Windows x64 MSVC와 Linux x64 GNU에서 LLVM 21.1.8을 사용한다. Rust 1.80.0으로 최소 버전의 빌드를 검사한다. `nova version --format json`에 컴파일러 빌드, 언어 버전, 런타임 ABI와 호스트를 기록한다. 패키지 잠금과 오브젝트 메타데이터는 스키마 버전을 가진다. [릴리스 설치 검증](../../TESTING.md#릴리스-설치-검증) · [컴파일러 호환성 비교](../../TESTING.md#컴파일러-호환성-비교)
+릴리스 검증은 Windows x64 MSVC와 Linux x64 GNU에서 LLVM 21.1.8을 사용한다. Rust 1.80.0으로 최소 버전의 빌드를 검사한다. `nova version --format json`에 컴파일러 빌드, 언어 버전, 런타임 ABI 2와 호스트를 기록한다. 패키지 잠금과 오브젝트 메타데이터는 스키마 버전을 가진다. [릴리스 설치 검증](../../TESTING.md#릴리스-설치-검증) · [컴파일러 호환성 비교](../../TESTING.md#컴파일러-호환성-비교)
 
 ## 정식 릴리스 전 확인
 

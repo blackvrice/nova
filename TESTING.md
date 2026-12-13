@@ -42,6 +42,14 @@ sh tools/tests/compatibility.sh /path/to/old/nova /path/to/new/nova
 두 버전에서 실행할 예제 목록은 이전 컴파일러 기준으로 고정한다. 검증은 새 임시 작업 디렉터리 안의 패키지 사본에서 실행한다.
 컴파일러 식별자 검사에서는 크레이트의 `target`에 네이티브 실행 파일이나 생성한 Rust 소스를 두어도 식별자가 유지되고, 실제 Rust 소스를 바꾸면 식별자가 달라지는지 확인한다.
 
+Windows와 Linux의 [런타임 ABI 검사](crates/nova-cli/tests/runtime_abi.rs)는 두 컴파일러가 만든 오브젝트를 ABI 1·2 런타임과 교차 연결한다. ABI 1 오브젝트는 두 런타임에서 실행된다. ABI 2 오브젝트는 ABI 2 심벌을 참조하므로 ABI 1 런타임으로 연결하면 해당 심벌에서 오류가 발생한다. 이 네 가지 조합을 최적화 수준 0과 2에서 검사한다.
+
+```sh
+NOVA_ABI_BASELINE_COMPILER=/path/to/abi1/nova \
+NOVA_ABI_BASELINE_RUNTIME=/path/to/abi1/crates/nova-cli/runtime/stage_a.rs \
+cargo test --locked --offline -p nova-cli --test runtime_abi -- --ignored
+```
+
 ## 릴리스 설치 검증
 
 `nova version`은 컴파일러와 언어 버전, 런타임 ABI, LLVM, 최소 Rust 버전과 네이티브 대상을 표시한다.

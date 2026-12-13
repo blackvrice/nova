@@ -13,6 +13,7 @@ use std::fs::{self, OpenOptions};
 use toolchain::ClangTool;
 
 pub const LLVM_VERSION: (u32, u32, u32) = (21, 1, 8);
+pub const RUNTIME_ABI: u32 = 2;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LlvmBackend {
     pub clang: ClangTool,

@@ -2,6 +2,7 @@
 source_filename = "nova-stage-a"
 target triple = "x86_64-pc-windows-msvc"
 %String = type { ptr, i64, ptr }
+declare void @nova_runtime_abi_v2()
 declare void @nova_string_retain(ptr)
 declare void @nova_string_element_retain(ptr)
 declare void @nova_string_element_release(ptr)
@@ -30,6 +31,7 @@ bb1:
 }
 define void @nova_stage_a_entry() {
 entry:
+  call void @nova_runtime_abi_v2()
   call fastcc void @nova_fn_1()
   ret void
 }
