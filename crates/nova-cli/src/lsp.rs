@@ -1,6 +1,7 @@
 //! Language Server Protocol service over standard input and output.
 mod analysis;
 mod path;
+mod rename;
 mod transport;
 
 use crate::Failure;
@@ -27,6 +28,7 @@ struct Server {
     documents: BTreeMap<PathBuf, Document>,
     source_cache: RefCell<nova_driver::SourceCache>,
     source_root: Option<PathBuf>,
+    workspace_roots: Vec<PathBuf>,
 }
 
 fn local_document(params: &Value) -> Option<PathBuf> {
@@ -231,6 +233,9 @@ impl Server {
         let loaded = self.load(&path).map_err(|_| "could not analyze document")?;
         let symbols = analysis::Symbols::new(loaded).ok_or("could not resolve names")?;
         let byte = symbols.byte(position).ok_or("invalid UTF-16 position")?;
+        if let Some(function) = symbols.renamed_function(byte, new_name)? {
+            return self.rename_function(&path, &function, new_name);
+        }
         let edits = symbols.rename(byte, new_name)?;
         Ok(json!({"documentChanges":[{
             "textDocument":{"uri":document.uri,"version":document.version},
@@ -322,6 +327,7 @@ fn serve(
                 error(output, id, -32600, "Server is shutting down")?;
             } else if phase == Phase::Uninitialized {
                 if method == "initialize" {
+                    server.workspace_roots = rename::workspace_roots(params);
                     server.source_root = params
                         .pointer("/initializationOptions/sourceRootUri")
                         .and_then(Value::as_str)

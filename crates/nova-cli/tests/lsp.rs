@@ -269,6 +269,115 @@ fn lsp_rename_returns_versioned_edits_and_rejects_scope_collisions() {
 }
 
 #[test]
+fn lsp_renames_functions_across_open_and_closed_modules() {
+    let root = workspace();
+    let main = root.join("main.nova");
+    let shared = root.join("helper.nova");
+    let alias = root.join("alias.nova");
+    let other = root.join("other.nova");
+    let cached = root.join("target");
+    std::fs::create_dir(&cached).unwrap();
+    std::fs::write(cached.join("broken.nova"), "answer(").unwrap();
+    let definition = "public func answer()->int{return 42}\nfunc local()->int{return answer()}";
+    let text = "use helper::answer\r\nfunc main(){print(\"🙂\");let output=answer();print(\"{output}\")}\r\n";
+    let aliased = "use helper::answer as value\nfunc more()->int{return value()}";
+    let unrelated = "func answer()->int{return 100}";
+    std::fs::write(&shared, definition).unwrap();
+    std::fs::write(&alias, aliased).unwrap();
+    std::fs::write(&other, unrelated).unwrap();
+    let main_uri = uri(&main);
+    let shared_uri = uri(&shared);
+    let alias_uri = uri(&alias);
+    let selection = json!({"textDocument":{"uri":main_uri},"position":{"line":0,"character":13}});
+    let rename = |name| {
+        let mut params = selection.clone();
+        params["newName"] = json!(name);
+        params
+    };
+    let frames = messages(vec![
+        request(1, "initialize", json!({"rootUri":uri(&root)})),
+        open(&main_uri, 7, text),
+        request(2, "textDocument/prepareRename", selection.clone()),
+        request(3, "textDocument/rename", rename("결과")),
+        request(4, "textDocument/rename", rename("local")),
+        request(5, "textDocument/rename", rename(" answer")),
+        open(
+            &alias_uri,
+            1,
+            "use helper::answer\nfunc f()->int{let taken=9;return answer()+taken}",
+        ),
+        request(6, "textDocument/rename", rename("taken")),
+        request(7, "shutdown", Value::Null),
+        notify("exit", Value::Null),
+    ]);
+
+    assert_eq!(result(&frames, 2)["placeholder"], "answer", "{frames:#?}");
+    let changes = result(&frames, 3)["documentChanges"].as_array().unwrap();
+    assert_eq!(changes.len(), 3);
+    for (expected_uri, version, original, expected) in [
+        (
+            &main_uri,
+            json!(7),
+            text,
+            "use helper::결과\r\nfunc main(){print(\"🙂\");let output=결과();print(\"{output}\")}\r\n",
+        ),
+        (
+            &shared_uri,
+            Value::Null,
+            definition,
+            "public func 결과()->int{return 42}\nfunc local()->int{return 결과()}",
+        ),
+        (
+            &alias_uri,
+            Value::Null,
+            aliased,
+            "use helper::결과 as value\nfunc more()->int{return value()}",
+        ),
+    ] {
+        let change = changes
+            .iter()
+            .find(|change| change["textDocument"]["uri"] == *expected_uri)
+            .unwrap();
+        assert_eq!(change["textDocument"]["version"], version);
+        let mut sources = nova_source::SourceDatabase::default();
+        let file = sources.add("test.nova", original.to_owned()).unwrap();
+        let mut updated = original.to_owned();
+        let byte = |position: &Value| {
+            sources
+                .file(file)
+                .unwrap()
+                .byte_from_utf16(nova_source::Utf16Position {
+                    line: position["line"].as_u64().unwrap() as usize,
+                    character: position["character"].as_u64().unwrap() as usize,
+                })
+                .unwrap()
+        };
+        for edit in change["edits"].as_array().unwrap().iter().rev() {
+            updated.replace_range(
+                byte(&edit["range"]["start"])..byte(&edit["range"]["end"]),
+                edit["newText"].as_str().unwrap(),
+            );
+        }
+        assert_eq!(updated, expected);
+        std::fs::write(file_uri::decode(expected_uri).unwrap(), updated).unwrap();
+    }
+    for id in [4, 5, 6] {
+        let frame = frames.iter().find(|frame| frame["id"] == id).unwrap();
+        assert_eq!(frame["error"]["code"], -32602, "{frame}");
+    }
+    assert_eq!(std::fs::read_to_string(&other).unwrap(), unrelated);
+    for entry in [&main, &alias] {
+        let checked = Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("check")
+            .arg(entry)
+            .output()
+            .unwrap();
+        assert!(checked.status.success(), "{checked:?}");
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn lsp_resolves_package_aliases_offline_with_unsaved_dependency_changes() {
     let root = workspace();
     let app = root.join("app");
@@ -288,21 +397,39 @@ fn lsp_resolves_package_aliases_offline_with_unsaved_dependency_changes() {
     let library_uri = uri(&library);
     let character = text.lines().nth(1).unwrap().find("answer").unwrap();
     let mut requests = vec![
-        request(1, "initialize", json!({})),
+        request(1, "initialize", json!({"rootUri":uri(&root)})),
         open(&main_uri, 1, text),
         request(
             2,
             "textDocument/definition",
             json!({"textDocument":{"uri":main_uri},"position":{"line":1,"character":character}}),
         ),
+        request(
+            4,
+            "textDocument/rename",
+            json!({"textDocument":{"uri":main_uri},"position":{"line":1,"character":character},"newName":"calculate"}),
+        ),
         open(&library_uri, 1, "public func answer()->bool{return true}"),
         request(3, "shutdown", Value::Null),
         notify("exit", Value::Null),
     ];
     let frames = messages(requests.clone());
-    requests[0]["params"] = json!({"initializationOptions":{"disableSourceCache":true}});
+    requests[0]["params"]["initializationOptions"] = json!({"disableSourceCache":true});
     assert_eq!(messages(requests), frames);
     assert_eq!(result(&frames, 2)["uri"], library_uri);
+    let changes = result(&frames, 4)["documentChanges"].as_array().unwrap();
+    assert_eq!(changes.len(), 2);
+    for (doc_uri, version, edit_count) in [(&main_uri, json!(1), 2), (&library_uri, Value::Null, 1)]
+    {
+        let change = changes
+            .iter()
+            .find(|edit| edit["textDocument"]["uri"] == *doc_uri)
+            .unwrap();
+        assert_eq!(change["textDocument"]["version"], version);
+        let edits = change["edits"].as_array().unwrap();
+        assert_eq!(edits.len(), edit_count);
+        assert!(edits.iter().all(|edit| edit["newText"] == "calculate"));
+    }
     let published = frames
         .iter()
         .filter(|m| {

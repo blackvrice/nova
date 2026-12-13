@@ -5,6 +5,8 @@ use nova_hir::{HirId, Module};
 use nova_resolve::{DefId, Resolution, Resolved, ScopeId};
 use nova_source::{SourceDatabase, Span, Utf16Position};
 use serde_json::{json, Value};
+mod rename;
+pub(super) use rename::Function;
 
 pub(super) fn position(value: &Value) -> Option<Utf16Position> {
     Some(Utf16Position {
@@ -224,7 +226,9 @@ impl Symbols {
     }
 
     pub(super) fn prepare_rename(&self, byte: usize) -> Option<Value> {
-        let (id, span) = self.local_binding(byte)?;
+        let (id, span) = self
+            .local_binding(byte)
+            .or_else(|| self.function_at(byte))?;
         Some(
             json!({"range": range(&self.sources, span)?, "placeholder": self.resolved.definitions[id.0].name}),
         )
@@ -250,18 +254,7 @@ impl Symbols {
         if new_name == definition.name {
             return Ok(vec![]);
         }
-        let mut probe = SourceDatabase::default();
-        let file = probe
-            .add("rename.nova", new_name.to_owned())
-            .map_err(|_| "invalid identifier")?;
-        let lexed = nova_lexer::lex(&probe, file).map_err(|_| "invalid identifier")?;
-        if lexed.has_errors()
-            || lexed.tokens.len() != 2
-            || lexed.tokens[0].kind != nova_syntax::TokenKind::Identifier
-            || new_name == "_"
-        {
-            return Err("new name must be a Nova identifier");
-        }
+        rename::validate_name(new_name)?;
         let binding = definition.scope;
         if self
             .resolved
