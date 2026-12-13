@@ -1,7 +1,7 @@
 use super::*;
 mod callback;
 mod choice;
-pub use callback::CallbackSite;
+pub use callback::{CallbackRoute, CallbackSite};
 pub use choice::LambdaChoices;
 
 #[derive(Clone, Debug, Eq, PartialEq)]

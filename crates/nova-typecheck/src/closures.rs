@@ -275,26 +275,19 @@ pub(super) fn lift_static_lambdas(
                     direct.push((reference, call));
                     continue;
                 }
-                let Some(&(call, index, argument)) = arguments.get(&reference) else {
-                    break;
-                };
-                let Some((function, invocations)) = callback_site(
+                let mut analysis = CallbackAnalysis {
                     module,
                     resolved,
-                    &uses,
-                    &heads,
-                    call,
-                    index,
-                    &mut callback_budget,
-                ) else {
+                    uses: &uses,
+                    heads: &heads,
+                    arguments: &arguments,
+                    budget: &mut callback_budget,
+                    fields: environment.len(),
+                };
+                let Some(route) = analysis.route(reference, 0) else {
                     break;
                 };
-                let cost = environment.len().saturating_mul(invocations.len() + 1);
-                let Some(remaining) = callback_budget.checked_sub(cost) else {
-                    break;
-                };
-                callback_budget = remaining;
-                passed.push((reference, call, function, argument, index, invocations));
+                passed.push(route);
             }
             if !passed.is_empty() && direct.len() + passed.len() == references.len() {
                 let site = if let Some(&(statement, _)) = local {
@@ -312,16 +305,13 @@ pub(super) fn lift_static_lambdas(
                 let lifted = module
                     .lift_callback_value(literal, &direct, environment, site, binding_of)
                     .map_err(|_| crate::CheckError::InvalidResolution)?;
-                for (reference, call, function, argument, index, invocations) in passed {
+                for route in passed {
                     callbacks
-                        .entry((call, function))
+                        .entry((route.call, route.function))
                         .or_default()
                         .push(nova_hir::CallbackSite {
-                            reference,
+                            route,
                             captures: environment,
-                            argument,
-                            index,
-                            invocations,
                             lifted: lifted.clone(),
                         });
                 }
@@ -464,65 +454,90 @@ pub(super) fn lift_static_lambdas(
     Ok(changed)
 }
 
-fn callback_site(
-    module: &Module,
-    resolved: &nova_resolve::Resolved,
-    uses: &BTreeMap<usize, Vec<HirId>>,
-    heads: &BTreeMap<HirId, HirId>,
-    call: HirId,
-    index: usize,
-    budget: &mut usize,
-) -> Option<(HirId, Vec<HirId>)> {
-    let args = &module.node(call)?.children;
-    let head = module.ungroup(args[0]);
-    let Resolution::Definition(def) = resolved.references.get(head.0).copied().flatten()? else {
-        return None;
-    };
-    let DefinitionKind::Function(function) = resolved.definitions[def.0].kind else {
-        return None;
-    };
-    let node = module.node(function)?;
-    let HirKind::Function { parameters, .. } = node.kind else {
-        return None;
-    };
-    if module.is_template_node(function)
-        || index >= parameters
-        || !matches!(module.node(*node.children.last()?)?.kind, HirKind::Block)
-    {
-        return None;
-    }
-    let parameter = node.children[index];
-    let param = module.node(parameter)?;
-    if param.kind.passing_mode() != PassingMode::Read
-        || !matches!(
-            module.node(*param.children.first()?)?.kind,
-            HirKind::FunctionType
-        )
-    {
-        return None;
-    }
-    let binding = resolved.declaration_ids[parameter.0]?;
-    let invocations = uses
-        .get(&binding.0)
-        .into_iter()
-        .flatten()
-        .map(|id| heads.get(id).copied())
-        .collect::<Option<Vec<_>>>()?;
-    // Template copying requires a postorder source tree. Do not duplicate
-    // previously lifted environments or recursively expand nested closures.
-    let mut pending = vec![function];
-    while let Some(id) = pending.pop() {
-        *budget = budget.checked_sub(1)?;
-        let item = module.node(id)?;
-        if matches!(item.kind, HirKind::Lambda { .. })
-            || module.captured_local(id).is_some()
-            || item.children.iter().any(|child| child.0 >= id.0)
+struct CallbackAnalysis<'a> {
+    module: &'a Module,
+    resolved: &'a nova_resolve::Resolved,
+    uses: &'a BTreeMap<usize, Vec<HirId>>,
+    heads: &'a BTreeMap<HirId, HirId>,
+    arguments: &'a BTreeMap<HirId, (HirId, usize, HirId)>,
+    budget: &'a mut usize,
+    fields: usize,
+}
+impl CallbackAnalysis<'_> {
+    fn route(&mut self, reference: HirId, depth: usize) -> Option<nova_hir::CallbackRoute> {
+        // Recursive forwarding has no finite expansion in this calling convention.
+        if depth >= 32 {
+            return None;
+        }
+        let (module, resolved) = (self.module, self.resolved);
+        let &(call, index, argument) = self.arguments.get(&reference)?;
+        let args = &module.node(call)?.children;
+        let head = module.ungroup(args[0]);
+        let Resolution::Definition(def) = resolved.references.get(head.0).copied().flatten()?
+        else {
+            return None;
+        };
+        let DefinitionKind::Function(function) = resolved.definitions[def.0].kind else {
+            return None;
+        };
+        let node = module.node(function)?;
+        let HirKind::Function { parameters, .. } = node.kind else {
+            return None;
+        };
+        if module.is_template_node(function)
+            || index >= parameters
+            || !matches!(module.node(*node.children.last()?)?.kind, HirKind::Block)
         {
             return None;
         }
-        pending.extend_from_slice(&item.children);
+        let parameter = node.children[index];
+        let param = module.node(parameter)?;
+        if param.kind.passing_mode() != PassingMode::Read
+            || !matches!(
+                module.node(*param.children.first()?)?.kind,
+                HirKind::FunctionType
+            )
+        {
+            return None;
+        }
+        let binding = resolved.declaration_ids[parameter.0]?;
+        let references = self.uses.get(&binding.0).map_or(&[][..], Vec::as_slice);
+        *self.budget = self
+            .budget
+            .checked_sub(self.fields.saturating_mul(references.len() + 1))?;
+        // Template copying requires a postorder source tree. Do not duplicate
+        // previously lifted environments or recursively expand nested closures.
+        let mut pending = vec![function];
+        while let Some(id) = pending.pop() {
+            *self.budget = self.budget.checked_sub(1)?;
+            let item = module.node(id)?;
+            if matches!(item.kind, HirKind::Lambda { .. })
+                || module.captured_local(id).is_some()
+                || item.children.iter().any(|child| child.0 >= id.0)
+            {
+                return None;
+            }
+            pending.extend_from_slice(&item.children);
+        }
+        let mut invocations = Vec::new();
+        let mut forwards = Vec::new();
+        for &id in references {
+            if let Some(&target) = self.heads.get(&id) {
+                invocations.push(target);
+            } else {
+                forwards.push(self.route(id, depth + 1)?);
+            }
+        }
+        Some(nova_hir::CallbackRoute {
+            call,
+            function,
+            reference,
+            argument,
+            index,
+            invocations,
+            forwards,
+        })
     }
-    Some((function, invocations))
 }
 
 struct FactoryCalls {

@@ -8,7 +8,9 @@ use std::fmt::{self, Write};
 mod closures;
 mod generics;
 mod interface_syntax;
-pub use closures::{CallbackSite, LambdaCapture, LambdaChoices, LambdaSite, LiftedLambda};
+pub use closures::{
+    CallbackRoute, CallbackSite, LambdaCapture, LambdaChoices, LambdaSite, LiftedLambda,
+};
 pub use generics::{BuiltinType, SpecializationType};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]

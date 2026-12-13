@@ -46,10 +46,34 @@ func twice(op: func() -> int) -> int {
 func compose(first: func(int) -> int, value: int, second: func(int) -> int) -> int {
     return second(first(value))
 }
+func combine(a: func(int) -> int, b: func(int) -> int) -> int {
+    return compose(second: b, first: a, value: 2)
+}
+func pass(op: func() -> int) -> int {
+    return twice(op: op) + op()
+}
+func relay(task: func() -> int) -> int {
+    return pass(task)
+}
 func extract(op: func() -> Array<int>) -> Array<int> {
     return op()
 }
+struct Resource {
+    let id: int
+    drop { print("drop {self.id}") }
+}
+func lifetime() {
+    let temporary = Resource(14)
+    let total = relay(lambda[take temporary]() => temporary.id)
+    print("returned {total}")
+    let saved = Resource(7)
+    let reader = lambda[take saved]() => saved.id
+    let a = relay(reader)
+    let b = relay(reader)
+    print("saved {a + b}")
+}
 func main() {
+    lifetime()
     let base = 20
     let extra = 1
     let sum = compose(second: lambda(y) => y + base, value: 1, first: lambda(x) => x + base + extra)
@@ -76,7 +100,12 @@ func main() {
     let pair = twice(readValue) + twice(readValue)
     let add: func(int) -> int = lambda(x) => x + base
     let result = compose(second: add, value: 2, first: add)
-    print("{first} {middle} {last} {counter} {pair} {result}")
+    print("{first} {middle} {last} {pair} {result}")
+    let forwarded = relay(next)
+    let both = combine(add, add)
+    let samples = [14]
+    let viaRelay = relay(lambda[take samples]() => samples[0])
+    print("{forwarded} {counter} {both} {viaRelay}")
     let dynamic = identity(select(true))
     let configured = Operation(dynamic)
     var state = State(0)

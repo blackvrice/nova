@@ -1,12 +1,20 @@
 use super::*;
 
-/// A nonescaping function parameter used exclusively as a call head.
-pub struct CallbackSite<'a> {
+/// Every use of a callback must either invoke it or forward it along
+/// another proven nonescaping path. IDs refer to the original declarations.
+pub struct CallbackRoute {
+    pub call: HirId,
+    pub function: HirId,
     pub reference: HirId,
-    pub captures: &'a [LambdaCapture],
     pub argument: HirId,
     pub index: usize,
     pub invocations: Vec<HirId>,
+    pub forwards: Vec<CallbackRoute>,
+}
+
+pub struct CallbackSite<'a> {
+    pub route: CallbackRoute,
+    pub captures: &'a [LambdaCapture],
     pub lifted: LiftedLambda,
 }
 
@@ -30,16 +38,23 @@ impl Module {
         let head = self.ungroup(self.nodes[call.0].children[0]);
         self.captured_locals.insert(head, instance);
         // Insert from right to left so all original argument indices stay valid.
-        sites.sort_unstable_by_key(|site| std::cmp::Reverse(site.index));
+        let mut forwarded = std::collections::BTreeMap::<_, Vec<_>>::new();
+        sites.sort_unstable_by_key(|site| std::cmp::Reverse(site.route.index));
         for CallbackSite {
-            reference,
+            route,
             captures,
-            argument: original,
-            index,
-            invocations,
             lifted,
         } in sites
         {
+            let CallbackRoute {
+                reference,
+                argument: original,
+                index,
+                invocations,
+                forwards,
+                ..
+            } = route;
+            let mut fields = Vec::with_capacity(captures.len());
             let callback = self.nodes[instance.0].children[index];
             let source_index = self.nodes[call.0]
                 .children
@@ -53,8 +68,9 @@ impl Module {
                 (self.nodes[reference.0].span, self.nodes[reference.0].origin);
             let consumes = captures.iter().any(|c| c.consumed);
             if lifted.local {
-                let HirKind::Function { name, .. } = self.nodes[lifted.function.0].kind else {
-                    return Err(LoweringError::MalformedAst);
+                let name = match self.nodes[lifted.function.0].kind {
+                    HirKind::Function { name, .. } | HirKind::Parameter { name, .. } => name,
+                    _ => return Err(LoweringError::MalformedAst),
                 };
                 self.nodes[reference.0].kind = HirKind::Name(name);
                 self.captured_locals.insert(reference, lifted.function);
@@ -78,6 +94,7 @@ impl Module {
                     origin,
                     children: vec![ty],
                 });
+                fields.push((field, None));
                 self.nodes[instance.0]
                     .children
                     .insert(index + offset, field);
@@ -135,6 +152,29 @@ impl Module {
                 return Err(LoweringError::MalformedAst);
             };
             *parameters += captures.len();
+            // The next receiver borrows from this instance's parameters,
+            // never from the original caller's locals.
+            for mut route in forwards {
+                let copy = |id| copies.get(&id).copied().ok_or(LoweringError::MalformedAst);
+                route.call = copy(route.call)?;
+                route.reference = copy(route.reference)?;
+                route.argument = copy(route.argument)?;
+                forwarded
+                    .entry((route.call, route.function))
+                    .or_default()
+                    .push(CallbackSite {
+                        route,
+                        captures,
+                        lifted: LiftedLambda {
+                            function: callback,
+                            fields: fields.clone(),
+                            local: true,
+                        },
+                    });
+            }
+        }
+        for ((call, function), sites) in forwarded {
+            self.lift_callbacks(call, function, sites)?;
         }
         Ok(())
     }
