@@ -16,6 +16,9 @@ fn uri(path: &Path) -> String {
 }
 
 fn workspace() -> PathBuf {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let id = NEXT.fetch_add(1, Ordering::Relaxed);
     let time = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
@@ -23,7 +26,7 @@ fn workspace() -> PathBuf {
     let root = std::env::current_dir()
         .unwrap()
         .join("../../target/lsp-tests")
-        .join(format!("{}-{time}", std::process::id()));
+        .join(format!("{}-{time}-{id}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
     root.canonicalize().unwrap()
 }
