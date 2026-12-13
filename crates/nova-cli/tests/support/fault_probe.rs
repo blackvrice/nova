@@ -146,6 +146,23 @@ fn main() {
                     19,
                 ));
             }
+            "mutex-layout" | "mutex-payload" | "mutex-control" => {
+                let alignment = if case == "mutex-layout" { 3 } else { 8 };
+                let value = 42u64;
+                COUNTDOWN.store(
+                    if case == "mutex-control" { 2 } else { 1 },
+                    Ordering::Relaxed,
+                );
+                std::hint::black_box(nova_mutex_new(
+                    std::ptr::from_ref(&value).cast(),
+                    8,
+                    alignment,
+                    Some(unexpected_callback),
+                    7,
+                    11,
+                    19,
+                ));
+            }
             "string" | "owner" => {
                 COUNTDOWN.store(if case == "owner" { 2 } else { 1 }, Ordering::Relaxed);
                 nova_format_int(out.as_mut_ptr(), -123, 7, 11, 19);

@@ -570,6 +570,154 @@ pub unsafe extern "C" fn nova_thread_join(handle: *mut u8) -> u32 {
 #[path = "thread_tests.rs"]
 mod thread_tests;
 
+struct MutexStorage {
+    owner: std::sync::Mutex<Option<std::thread::ThreadId>>,
+    available: std::sync::Condvar,
+    payload: *mut u8,
+    layout: std::alloc::Layout,
+    drop_payload: Option<ElementOperation>,
+}
+
+unsafe extern "C" fn drop_mutex_storage(data: *mut u8) {
+    let state = unsafe { &*data.cast::<MutexStorage>() };
+    if let Some(drop_payload) = state.drop_payload {
+        unsafe { drop_payload(state.payload) };
+    }
+    unsafe {
+        std::alloc::dealloc(state.payload, state.layout);
+        data.cast::<MutexStorage>().drop_in_place();
+    }
+}
+
+struct LockedMutex {
+    handle: *mut u8,
+    source: (u32, u32, u32),
+}
+
+unsafe extern "C" fn drop_locked_mutex(data: *mut u8) {
+    let guard = unsafe { &*data.cast::<LockedMutex>() };
+    let state = unsafe { &*nova_shared_data(guard.handle).cast::<MutexStorage>() };
+    {
+        let mut owner = state
+            .owner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if *owner != Some(std::thread::current().id()) {
+            let (file, start, end) = guard.source;
+            fatal("Mutex guard released by the wrong thread", file, start, end);
+        }
+        *owner = None;
+    }
+    state.available.notify_one();
+    unsafe { nova_shared_release(guard.handle) };
+}
+
+/// # Safety
+/// The caller transfers the initialized value's ownership. Its layout and
+/// cleanup agree with the supplied size, alignment, and callback.
+#[no_mangle]
+pub unsafe extern "C" fn nova_mutex_new(
+    data: *const u8,
+    size: u64,
+    alignment: u64,
+    drop_payload: Option<ElementOperation>,
+    file: u32,
+    start: u32,
+    end: u32,
+) -> *mut u8 {
+    let layout = usize::try_from(size)
+        .ok()
+        .zip(usize::try_from(alignment).ok())
+        .and_then(|(size, alignment)| {
+            std::alloc::Layout::from_size_align(size.max(1), alignment).ok()
+        });
+    let Some(layout) = layout else {
+        fatal("invalid Mutex allocation layout", file, start, end);
+    };
+    let payload = unsafe { std::alloc::alloc(layout) };
+    if payload.is_null() {
+        fatal("Mutex allocation failed", file, start, end);
+    }
+    if size != 0 {
+        unsafe { std::ptr::copy_nonoverlapping(data, payload, size as usize) };
+    }
+    let state = std::mem::ManuallyDrop::new(MutexStorage {
+        owner: std::sync::Mutex::new(None),
+        available: std::sync::Condvar::new(),
+        payload,
+        layout,
+        drop_payload,
+    });
+    unsafe {
+        nova_shared_new(
+            std::ptr::from_ref(&*state).cast(),
+            std::mem::size_of::<MutexStorage>() as u64,
+            std::mem::align_of::<MutexStorage>() as u64,
+            Some(drop_mutex_storage),
+            file,
+            start,
+            end,
+        )
+    }
+}
+
+/// # Safety
+/// The caller holds a live Mutex handle for this call. A non-null result
+/// transfers a guard that must be used and dropped on this thread.
+#[no_mangle]
+pub unsafe extern "C" fn nova_mutex_lock(
+    handle: *mut u8,
+    file: u32,
+    start: u32,
+    end: u32,
+) -> *mut u8 {
+    let state = unsafe { &*nova_shared_data(handle).cast::<MutexStorage>() };
+    let current = std::thread::current().id();
+    {
+        let owner = state
+            .owner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if *owner == Some(current) {
+            return std::ptr::null_mut();
+        }
+        let mut owner = state
+            .available
+            .wait_while(owner, |slot| slot.is_some())
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *owner = Some(current);
+    }
+    let guard = LockedMutex {
+        handle: unsafe { nova_shared_clone(handle) },
+        source: (file, start, end),
+    };
+    unsafe {
+        nova_shared_new(
+            std::ptr::from_ref(&guard).cast(),
+            std::mem::size_of::<LockedMutex>() as u64,
+            std::mem::align_of::<LockedMutex>() as u64,
+            Some(drop_locked_mutex),
+            file,
+            start,
+            end,
+        )
+    }
+}
+
+/// # Safety
+/// guard is live and belongs to this thread. Read and change access must
+/// obey the payload's lifetime and borrowing rules until guard is dropped.
+#[no_mangle]
+pub unsafe extern "C" fn nova_mutex_guard_data(guard: *mut u8) -> *mut u8 {
+    let guard = unsafe { &*nova_shared_data(guard).cast::<LockedMutex>() };
+    let state = unsafe { &*nova_shared_data(guard.handle).cast::<MutexStorage>() };
+    state.payload
+}
+
+#[cfg(test)]
+#[path = "mutex_tests.rs"]
+mod mutex_tests;
+
 struct OwnedElements {
     initialized: usize,
     stride: usize,

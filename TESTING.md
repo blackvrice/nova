@@ -744,6 +744,8 @@ nova test examples/threads.nova --profile release
 
 [네이티브 런타임 검사](crates/nova-cli/runtime/thread_tests.rs)는 작업이 끝나고 캡처 정리까지 마친 뒤 종료 대기가 반환되는지 확인한다. OS 스레드 생성 실패를 주입하면 실행 없이 캡처를 정리한다. 대기하지 않은 핸들을 놓으면 작업은 계속 실행되며, 현재 스레드에 대한 대기는 오류를 반환한다.
 
+[내부 Mutex 검사](crates/nova-cli/runtime/mutex_tests.rs)는 네 스레드의 독점 갱신, 같은 스레드의 재잠금 오류, 가드가 잠금과 값의 수명을 유지하는지 확인한다. 해제 대기 스레드는 조건 변수가 깨어날 때 소유자를 다시 확인한다. 할당 실패 주입은 값 저장소와 제어 블록을 각각 검사한다. [Rust 조건 변수](https://doc.rust-lang.org/std/sync/struct.Condvar.html#method.wait_while)
+
 [원자 연산](crates/nova-runtime/src/atomic.rs)은 부호 있는 정수와 부호 없는 정수의 8·16·32·64비트 폭을 지원한다. 읽기에는 Relaxed·Acquire·SeqCst, 쓰기에는 Relaxed·Release·SeqCst만 허용한다. 비교 교환이 실패했을 때의 메모리 순서는 읽기에 유효해야 하며 성공했을 때보다 강할 수 없다. 잘못된 순서는 값을 변경하기 전에 거부한다.
 
 `Atomic::new(value)`는 원소 타입이 고정 폭 정수인 `Atomic<T>`를 만든다. `clone()`은 같은 저장소를 공유하는 새 소유 핸들을 반환한다. `load(order)`와 `store(value, order)`는 각각 `Result<T, AtomicOrderError>`와 `Result<(), AtomicOrderError>`를 반환한다. `compareExchange(expected, desired, success, failure)`의 성공 페이로드는 `(교환 여부, 관측한 이전 값)`이다. 순서 오류는 연산별 `AtomicOrderError` 변형으로 반환하며 값을 유지한다. 핸들은 이동할 수 있고 읽기 매개변수로 받은 핸들에서 원자 연산을 호출할 수 있다. 읽기·쓰기·비교 교환은 `pure` 함수에서 거부된다.
