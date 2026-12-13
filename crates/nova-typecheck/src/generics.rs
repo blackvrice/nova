@@ -1040,6 +1040,25 @@ impl Checker<'_> {
                     vec![self.specialization_type(self.ty(id), depth + 1, budget)?],
                 ));
             }
+            Type::FunctionPointer(id) => {
+                let signature = &self.result.function_pointer_signatures[id.0];
+                let parameters = signature
+                    .parameters
+                    .iter()
+                    .map(|&(mode, id)| {
+                        Some((
+                            mode,
+                            self.specialization_type(self.ty(id), depth + 1, budget)?,
+                        ))
+                    })
+                    .collect::<Option<_>>()?;
+                let result =
+                    self.specialization_type(self.ty(signature.result), depth + 1, budget)?;
+                return Some(SpecializationType::FunctionPointer(
+                    parameters,
+                    Box::new(result),
+                ));
+            }
             Type::Function | Type::Error => return None,
         };
         Some(SpecializationType::Primitive(primitive))

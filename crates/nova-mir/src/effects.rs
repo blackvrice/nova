@@ -147,7 +147,8 @@ impl Effects {
                 ..
             } = &term.kind
             {
-                for at in module.owned_argument_transfers(&module.callees[callee.0]) {
+                let signature = module.call_signature(callee).expect("validated signature");
+                for at in module.owned_argument_transfers(signature) {
                     if let Operand::Place(place) = arguments[at] {
                         owned.remove(&place.0);
                     }
@@ -253,6 +254,10 @@ impl Effects {
                 ..
             } = &term.kind
             else {
+                continue;
+            };
+            let CallTarget::Direct(callee) = callee else {
+                self.record(Effect::Io(caller), term.source);
                 continue;
             };
             let target = &module.callees[callee.0];

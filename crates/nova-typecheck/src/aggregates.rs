@@ -177,6 +177,7 @@ impl Checker<'_> {
                             | Type::Shared(_)
                             | Type::Weak(_)
                             | Type::RawPointer { .. }
+                            | Type::FunctionPointer(_)
                             | Type::String
                             | Type::Error
                     )
@@ -374,6 +375,7 @@ impl Checker<'_> {
                         | Type::Shared(_)
                         | Type::Weak(_)
                         | Type::RawPointer { .. }
+                        | Type::FunctionPointer(_)
                         | Type::String
                         | Type::File
                 )

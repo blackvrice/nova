@@ -40,6 +40,9 @@ impl StreamOp {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct FunctionTypeId(pub usize);
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum Type {
     Error,
@@ -59,6 +62,7 @@ pub enum Type {
     String,
     File,
     Function,
+    FunctionPointer(FunctionTypeId),
     Struct(StructId),
     Tuple(StructId),
     Enum(EnumId),
@@ -118,7 +122,11 @@ impl Type {
         self.numeric() || matches!(self, Self::RawPointer { .. })
     }
     const fn is_copy_value(self) -> bool {
-        self.c_scalar() || matches!(self, Self::Unit | Self::Bool | Self::Char)
+        self.c_scalar()
+            || matches!(
+                self,
+                Self::Unit | Self::Bool | Self::Char | Self::FunctionPointer(_)
+            )
     }
     pub fn widens_to(self, dest: Self) -> bool {
         if let (Some(source), Some(dest)) = (self.integer(), dest.integer()) {

@@ -463,7 +463,11 @@ fn ty(ty: Type) -> String {
         Type::Float32 => "float".into(),
         Type::Float64 => "double".into(),
         Type::Bool => "i1".into(),
-        Type::Shared(_) | Type::Weak(_) | Type::File | Type::RawPointer { .. } => "ptr".into(),
+        Type::Shared(_)
+        | Type::Weak(_)
+        | Type::File
+        | Type::RawPointer { .. }
+        | Type::FunctionPointer(_) => "ptr".into(),
         Type::String => "%String".into(),
         Type::Array(_) => "%Array".into(),
         Type::ReadOnlySpan(_) | Type::Span(_) => "%Span".into(),
@@ -1875,7 +1879,9 @@ impl Emitter<'_> {
             }) = &block.terminator
             {
                 pending.extend(
-                    self.mir.callees[callee.0]
+                    self.mir
+                        .call_signature(callee)
+                        .expect("validated signature")
                         .parameters
                         .iter()
                         .copied()
@@ -1933,7 +1939,10 @@ impl Emitter<'_> {
             }) = &block.terminator
             {
                 for (index, _) in arguments.iter().enumerate() {
-                    let signature = &self.mir.callees[callee.0];
+                    let signature = self
+                        .mir
+                        .call_signature(callee)
+                        .expect("validated signature");
                     let t = signature.parameters[index];
                     if indirect_argument(t) && !signature.change_parameters.contains(&index) {
                         self.line(format!("%call.{bb}.{index} = alloca {}", ty(t)));
@@ -2016,7 +2025,7 @@ impl Emitter<'_> {
         }
         let transferred = self
             .mir
-            .owned_argument_transfers(signature)
+            .owned_argument_transfers(signature.signature())
             .collect::<std::collections::BTreeSet<_>>();
         for (id, parameter) in body.parameters.iter().enumerate() {
             if signature.change_parameters.contains(&id) {
@@ -3107,6 +3116,10 @@ impl Emitter<'_> {
                         None
                     }
                     Rvalue::Use(value) => Some(self.operand(body, value)),
+                    Rvalue::FunctionPointer(callee, signature) => Some((
+                        Type::FunctionPointer(*signature),
+                        format!("@nova_fn_{}", callee.0),
+                    )),
                     Rvalue::Unary(op, value) => {
                         let (type_, value) = self.operand(body, value);
                         let result = match op {
@@ -3388,7 +3401,10 @@ impl Emitter<'_> {
                     destination: Place(destination),
                     target,
                 } => {
-                    let callee_ = &self.mir.callees[callee.0];
+                    let callee_ = self
+                        .mir
+                        .call_signature(callee)
+                        .expect("validated signature");
                     let args = arguments
                         .iter()
                         .enumerate()
@@ -3456,10 +3472,15 @@ impl Emitter<'_> {
                             }
                         }
                         let arguments = arguments.join(", ");
+                        let function = match callee {
+                            CallTarget::Direct(id) => format!("@nova_fn_{}", id.0),
+                            CallTarget::Indirect { pointer, .. } => {
+                                self.operand(body, &Operand::Place(*pointer)).1
+                            }
+                        };
                         let call = format!(
-                            "call fastcc {} @nova_fn_{}({arguments})",
-                            return_ty(callee_.return_type),
-                            callee.0
+                            "call fastcc {} {function}({arguments})",
+                            return_ty(callee_.return_type)
                         );
                         if callee_.return_type.aggregate().is_some() {
                             self.line(call);

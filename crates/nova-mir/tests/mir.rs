@@ -605,7 +605,7 @@ fn execute_with_fuel(
                 }
                 TerminatorKind::Return(op) => return operand(op, &locals),
                 TerminatorKind::Call {
-                    callee,
+                    callee: CallTarget::Direct(callee),
                     arguments,
                     destination: Place(local),
                     target,
@@ -621,6 +621,10 @@ fn execute_with_fuel(
                     locals[local.0] = Some(result);
                     current = *target;
                 }
+                TerminatorKind::Call {
+                    callee: CallTarget::Indirect { .. },
+                    ..
+                } => panic!("indirect calls require the native backend"),
                 TerminatorKind::Unreachable => panic!("reachable orphan join"),
                 TerminatorKind::Match { scrutinee, arms } => {
                     let value = operand(scrutinee, &locals);
@@ -1031,7 +1035,10 @@ fn interpolation_preserves_typed_components_and_call_order() {
         .blocks
         .iter()
         .filter_map(|bb| match &bb.terminator.as_ref()?.kind {
-            TerminatorKind::Call { callee, .. } => Some(module.callees[callee.0].name.as_str()),
+            TerminatorKind::Call {
+                callee: CallTarget::Direct(callee),
+                ..
+            } => Some(module.callees[callee.0].name.as_str()),
             _ => None,
         })
         .collect::<Vec<_>>();
@@ -1288,7 +1295,7 @@ func main() {
             }),
             4 => {
                 terminator.kind = TerminatorKind::Call {
-                    callee: absent_callee,
+                    callee: CallTarget::Direct(absent_callee),
                     arguments: vec![],
                     destination: Place(absent_local),
                     target: BlockId(block_index),
@@ -1453,13 +1460,59 @@ fn all_stage_a_operator_types_and_invalid_return_condition_are_validated() {
         TerminatorKind::Return(Operand::Constant(Constant::Bool(true)));
     error(&module, Violation::TypeMismatch);
     let mut module = pass("func main(){print(\"hi\")}");
-    let TerminatorKind::Call { callee, .. } =
-        &mut module.bodies[0].blocks[0].terminator.as_mut().unwrap().kind
+    let TerminatorKind::Call {
+        callee: CallTarget::Direct(callee),
+        ..
+    } = &mut module.bodies[0].blocks[0].terminator.as_mut().unwrap().kind
     else {
         panic!()
     };
     *callee = CalleeId(usize::MAX);
     error(&module, Violation::InvalidCallee);
+}
+
+#[test]
+fn indirect_calls_require_exact_types_modes_and_source_provenance() {
+    let mut module = pass(
+        "func first() -> int { return 1 } \
+         func second() -> int { return 2 } \
+         func combine(f: func() -> int, g: func() -> int) -> int { return f() + g() } \
+         func main() { print(\"{combine(first, second)}\") }",
+    );
+    let body = module
+        .bodies
+        .iter_mut()
+        .find(|body| module.callees[body.callee.0].name == "combine")
+        .unwrap();
+    let other = Place(body.parameters[1]);
+    let target = body
+        .blocks
+        .iter_mut()
+        .filter_map(|block| block.terminator.as_mut())
+        .find_map(|term| match &mut term.kind {
+            TerminatorKind::Call {
+                callee: CallTarget::Indirect { pointer, .. },
+                ..
+            } => Some(pointer),
+            _ => None,
+        })
+        .unwrap();
+    *target = other;
+    error(&module, Violation::InvalidBody);
+
+    for source in [
+        "func op(value: bool) {} func main() { let f = op; f(3) }",
+        "func op(value: int) {} func main() { let f = op; f(value: 3) }",
+        "func op(change value: int) {} func main() { var x = 1; let f = op; f(x) }",
+        "func op(take value: Array<int>) {} func main() { let x = [1]; let f = op; f(x) }",
+        "func op(change a: int, b: int) {} func main() { var x = 1; let f = op; f(change x, x) }",
+    ] {
+        assert!(compile(source).is_err(), "{source}");
+    }
+    assert!(matches!(
+        compile("func op() {} pure func run(f: func() -> void) { f() } func main() { run(op) }"),
+        Err(LoweringError::Impure(_))
+    ));
 }
 
 #[test]
@@ -2237,7 +2290,7 @@ fn p17_named_call_order_snapshots_and_same_type_cfg_forgery_gate() {
         .iter()
         .position(|b| original.callees[b.callee.0].name == "f")
         .unwrap();
-    let block=original.bodies[body].blocks.iter().position(|b|matches!(&b.terminator,Some(Terminator{kind:TerminatorKind::Call {callee,..},..}) if original.callees[callee.0].name=="sum")).unwrap();
+    let block=original.bodies[body].blocks.iter().position(|b|matches!(&b.terminator,Some(Terminator{kind:TerminatorKind::Call {callee: CallTarget::Direct(callee),..},..}) if original.callees[callee.0].name=="sum")).unwrap();
     let mut bad = original.clone();
     let TerminatorKind::Call { arguments, .. } = &mut bad.bodies[body].blocks[block]
         .terminator
@@ -2348,7 +2401,7 @@ fn p18_defaults_snapshot_order_values_sources_and_cfg_are_certified() {
         .iter()
         .position(|b| original.callees[b.callee.0].name == "f")
         .unwrap();
-    let block=original.bodies[body].blocks.iter().position(|b|matches!(&b.terminator,Some(Terminator{kind:TerminatorKind::Call{callee,..},..})if original.callees[callee.0].name=="sum")).unwrap();
+    let block=original.bodies[body].blocks.iter().position(|b|matches!(&b.terminator,Some(Terminator{kind:TerminatorKind::Call{callee: CallTarget::Direct(callee),..},..})if original.callees[callee.0].name=="sum")).unwrap();
     let at = original.bodies[body].blocks[block]
         .statements
         .iter()
@@ -3613,7 +3666,7 @@ fn array_mir_preserves_operand_order_and_validates_checked_reads() {
         .iter()
         .filter_map(|block| match &block.terminator.as_ref()?.kind {
             TerminatorKind::Call {
-                callee,
+                callee: CallTarget::Direct(callee),
                 destination,
                 ..
             } => Some((module.callees[callee.0].name.as_str(), *destination)),
@@ -3694,7 +3747,7 @@ fn wrapped_discard_patterns_preserve_initializers_and_skip_projections() {
             .iter()
             .filter_map(|block| block.terminator.as_ref())
             .filter(|terminator| {
-                matches!(terminator.kind, TerminatorKind::Call { callee, .. } if callee == effect)
+                matches!(terminator.kind, TerminatorKind::Call { callee: CallTarget::Direct(callee), .. } if callee == effect)
             })
             .count(),
         3
@@ -4358,7 +4411,7 @@ fn p33_struct_const_materialization_and_single_runtime_snapshot() {
         .iter()
         .flat_map(|b| &b.statements)
         .collect::<Vec<_>>();
-    assert_eq!(body.blocks.iter().filter(|b|matches!(&b.terminator.as_ref().unwrap().kind,TerminatorKind::Call { callee, .. } if m.callees[callee.0].name=="make")).count(),2);
+    assert_eq!(body.blocks.iter().filter(|b|matches!(&b.terminator.as_ref().unwrap().kind,TerminatorKind::Call { callee: CallTarget::Direct(callee), .. } if m.callees[callee.0].name=="make")).count(),2);
     assert_eq!(
         statements
             .iter()
@@ -4471,7 +4524,7 @@ fn p34_named_struct_mir_same_type_field_index_source_and_guard_branch_forgery() 
 fn p34_named_const_materialization_and_single_scrutinee_initializer_evaluation() {
     let m=pass("struct S{let n:int;let b:bool}func make()->S{return S(1,true)}const S(b:B,n:N)=S(7,true);func main(){const S(b:b,n:n)=S(N,B);let S(b:y,n:x)=make();match make(){S(b:_,n:v)=>{}}}");
     let body = body_named(&m, "main");
-    assert_eq!(body.blocks.iter().filter(|b|matches!(&b.terminator.as_ref().unwrap().kind,TerminatorKind::Call{callee,..} if m.callees[callee.0].name=="make")).count(),2);
+    assert_eq!(body.blocks.iter().filter(|b|matches!(&b.terminator.as_ref().unwrap().kind,TerminatorKind::Call{callee: CallTarget::Direct(callee),..} if m.callees[callee.0].name=="make")).count(),2);
     assert_eq!(
         body.blocks
             .iter()
@@ -4566,7 +4619,7 @@ fn p35_sparse_mir_projection_index_and_source_forgery() {
 fn p35_sparse_snapshot_calls_once_and_only_explicit_fields_projected() {
     let m=pass("struct S{let a:bool;let b:bool}func make()->S{return S(true,false)}func main(){let S(b:b,..)=make();match make(){S(..)=>{}}}");
     let body = body_named(&m, "main");
-    assert_eq!(body.blocks.iter().filter(|b|matches!(&b.terminator.as_ref().unwrap().kind,TerminatorKind::Call{callee,..} if m.callees[callee.0].name=="make")).count(),2);
+    assert_eq!(body.blocks.iter().filter(|b|matches!(&b.terminator.as_ref().unwrap().kind,TerminatorKind::Call{callee: CallTarget::Direct(callee),..} if m.callees[callee.0].name=="make")).count(),2);
     let projections = body
         .blocks
         .iter()
@@ -4684,7 +4737,7 @@ fn p36_tuple_rest_mir_same_type_index_source_and_guard_forgery() {
 fn p36_tuple_rest_single_snapshot_only_prefix_projection() {
     let m=pass("func make()->(bool,bool){return(true,false)}func main(){let(b,..)=make();match make(){(..)=>{}}}");
     let body = body_named(&m, "main");
-    assert_eq!(body.blocks.iter().filter(|b|matches!(&b.terminator.as_ref().unwrap().kind,TerminatorKind::Call{callee,..} if m.callees[callee.0].name=="make")).count(),2);
+    assert_eq!(body.blocks.iter().filter(|b|matches!(&b.terminator.as_ref().unwrap().kind,TerminatorKind::Call{callee: CallTarget::Direct(callee),..} if m.callees[callee.0].name=="make")).count(),2);
     let projections = body
         .blocks
         .iter()
@@ -4798,7 +4851,7 @@ fn p37_payload_rest_mir_same_type_payload_source_and_tag_forgery() {
 fn p37_payload_rest_single_snapshot_prefix_only_and_tag_without_payload() {
     let m=pass("enum E{V(bool,bool)}func make()->E{return E::V(true,false)}func main(){let E::V(b,..)=make();match make(){E::V(..)=>{}}}");
     let body = body_named(&m, "main");
-    assert_eq!(body.blocks.iter().filter(|b|matches!(&b.terminator.as_ref().unwrap().kind,TerminatorKind::Call{callee,..} if m.callees[callee.0].name=="make")).count(),2);
+    assert_eq!(body.blocks.iter().filter(|b|matches!(&b.terminator.as_ref().unwrap().kind,TerminatorKind::Call{callee: CallTarget::Direct(callee),..} if m.callees[callee.0].name=="make")).count(),2);
     let payloads = body
         .blocks
         .iter()
@@ -4922,7 +4975,7 @@ fn p38_tuple_middle_rest_mir_same_type_suffix_index_source_guard_forgery() {
 fn p38_tuple_middle_rest_single_snapshot_only_real_endpoint_projection() {
     let m=pass("func make()->(bool,bool,bool){return(true,false,true)}func main(){let(b,..,c)=make();match make(){(..,last)=>{}}}");
     let body = body_named(&m, "main");
-    assert_eq!(body.blocks.iter().filter(|b|matches!(&b.terminator.as_ref().unwrap().kind,TerminatorKind::Call{callee,..} if m.callees[callee.0].name=="make")).count(),2);
+    assert_eq!(body.blocks.iter().filter(|b|matches!(&b.terminator.as_ref().unwrap().kind,TerminatorKind::Call{callee: CallTarget::Direct(callee),..} if m.callees[callee.0].name=="make")).count(),2);
     let projections = body
         .blocks
         .iter()
@@ -5032,7 +5085,7 @@ fn p39_payload_middle_rest_mir_same_type_suffix_index_source_and_tag_forgery() {
 fn p39_payload_middle_rest_single_snapshot_real_endpoint_reads_and_rest_only_tag() {
     let m=pass("enum E{V(bool,bool,bool)}func make()->E{return E::V(true,false,true)}func main(){let E::V(b,..,c)=make();match make(){E::V(..,last)=>{}}}");
     let body = body_named(&m, "main");
-    assert_eq!(body.blocks.iter().filter(|b|matches!(&b.terminator.as_ref().unwrap().kind,TerminatorKind::Call{callee,..} if m.callees[callee.0].name=="make")).count(),2);
+    assert_eq!(body.blocks.iter().filter(|b|matches!(&b.terminator.as_ref().unwrap().kind,TerminatorKind::Call{callee: CallTarget::Direct(callee),..} if m.callees[callee.0].name=="make")).count(),2);
     let payloads = body
         .blocks
         .iter()
@@ -5156,7 +5209,7 @@ fn p40_struct_middle_rest_mir_same_type_suffix_index_source_guard_forgery() {
 fn p40_struct_middle_rest_single_snapshot_only_real_endpoint_projection() {
     let m=pass("struct S{let a:bool;let b:bool;let c:bool}func make()->S{return S(true,false,true)}func main(){let S(c:c,..,a:b)=make();match make(){S(..,last)=>{}}}");
     let body = body_named(&m, "main");
-    assert_eq!(body.blocks.iter().filter(|b|matches!(&b.terminator.as_ref().unwrap().kind,TerminatorKind::Call{callee,..} if m.callees[callee.0].name=="make")).count(),2);
+    assert_eq!(body.blocks.iter().filter(|b|matches!(&b.terminator.as_ref().unwrap().kind,TerminatorKind::Call{callee: CallTarget::Direct(callee),..} if m.callees[callee.0].name=="make")).count(),2);
     let projections = body
         .blocks
         .iter()
@@ -5269,7 +5322,7 @@ fn p41_float_mir_same_type_constant_source_and_failure_branch_forgery() {
 fn p41_float_pattern_one_scrutinee_snapshot_and_raw_negative_zero_constant() {
     let m = pass("func make()->double{return -0.0}func main(){match make(){-0.0=>{},_=>{}}}");
     let b = body_named(&m, "main");
-    assert_eq!(b.blocks.iter().filter(|b|matches!(&b.terminator.as_ref().unwrap().kind,TerminatorKind::Call{callee,..}if m.callees[callee.0].name=="make")).count(),1);
+    assert_eq!(b.blocks.iter().filter(|b|matches!(&b.terminator.as_ref().unwrap().kind,TerminatorKind::Call{callee: CallTarget::Direct(callee),..}if m.callees[callee.0].name=="make")).count(),1);
     let literals = b
         .blocks
         .iter()

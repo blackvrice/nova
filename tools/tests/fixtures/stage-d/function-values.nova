@@ -1,0 +1,47 @@
+struct State {
+    var value: int
+}
+struct Operation {
+    let apply: func(int) -> int
+}
+func plus(value: int) -> int {
+    return value + 1
+}
+func minus(value: int) -> int {
+    return value - 1
+}
+func select(first: bool) -> func(int) -> int {
+    print("select {first}")
+    if first {
+        return plus
+    }
+    return minus
+}
+func mark(value: int) -> int {
+    print("arg {value}")
+    return value
+}
+func apply(operation: func(int) -> int, value: int) -> int {
+    return operation(value)
+}
+func identity<T>(value: T) -> T {
+    return value
+}
+func record(change state: State, take samples: Array<int>) -> Array<int> {
+    state.value = samples[0]
+    return take samples
+}
+func read(values: ReadOnlySpan<int>) -> ReadOnlySpan<int> {
+    return values
+}
+func main() {
+    let dynamic = identity(select(true))
+    let configured = Operation(dynamic)
+    var state = State(0)
+    let input = [41]
+    let operation = record
+    let output = operation(change state, take input)
+    let forwardSpan = read
+    let borrowed = forwardSpan(output.asReadOnlySpan())
+    print("{apply(dynamic, borrowed[0])} {select(false)(mark(42))} {configured.apply(state.value)}")
+}

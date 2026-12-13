@@ -168,6 +168,7 @@ fn validate_declarations(module: &Module, validator: &mut Validator<'_>) -> BTre
         .chain(module.exists_bodies.keys())
         .chain(module.method_bodies.keys())
         .chain(module.ownership_bodies.keys())
+        .chain(module.indirect_call_bodies.keys())
         .chain(module.foreign_bodies.keys())
         .any(|id| !body_ids.contains(id))
     {
@@ -318,6 +319,13 @@ fn validate_bodies(
             validator.report(Violation::InvalidBody);
         }
         let change_references = body.change_references();
+        if module
+            .indirect_call_bodies
+            .get(&body.callee.0)
+            .is_some_and(|original| original != body)
+        {
+            validator.report(Violation::InvalidBody);
+        }
         if let Some(original) = module.ownership_bodies.get(&body.callee.0) {
             if original != body {
                 validator.report(Violation::InvalidBody);
@@ -421,7 +429,7 @@ fn validate_bodies(
                     ..
                 } => validator.check_call_types(
                     body,
-                    *callee,
+                    callee,
                     arguments,
                     *destination,
                     &change_references,
@@ -470,6 +478,7 @@ fn value_type(mut ty: Type, module: &Module) -> bool {
         ty = element;
     }
     ty.numeric()
+        || matches!(ty, Type::FunctionPointer(id) if module.pointer_signature(id).is_some())
         || matches!(ty, Type::RawPointer { pointee, .. } if module.pointer_pointees.contains(&pointee))
         || matches!(
             ty,
@@ -522,23 +531,39 @@ impl Validator<'_> {
     fn check_call_types(
         &mut self,
         body: &Body,
-        callee: CalleeId,
+        callee: &CallTarget,
         arguments: &[Operand],
         destination: Place,
         change_references: &BTreeSet<LocalId>,
     ) {
         let destination_type = self.place_type(body, destination);
-        let Some(signature) = self.module.callees.get(callee.0) else {
+        let Some(signature) = self.module.call_signature(callee) else {
             self.report(Violation::InvalidCallee);
             return;
         };
-        if self
-            .module
-            .destructors
-            .values()
-            .any(|&destructor| destructor == callee)
-        {
-            self.report(Violation::InvalidCallee);
+        match callee {
+            CallTarget::Direct(callee) => {
+                if self
+                    .module
+                    .destructors
+                    .values()
+                    .any(|destructor| destructor == callee)
+                {
+                    self.report(Violation::InvalidCallee);
+                }
+            }
+            CallTarget::Indirect { pointer, signature } => {
+                let actual = self.place_type(body, *pointer);
+                self.same_type(Some(Type::FunctionPointer(*signature)), actual);
+                if !self
+                    .module
+                    .indirect_call_bodies
+                    .contains_key(&body.callee.0)
+                    || change_references.contains(&pointer.0)
+                {
+                    self.report(Violation::InvalidCallee);
+                }
+            }
         }
         self.same_type(Some(signature.return_type), destination_type);
         if arguments.len() != signature.parameters.len() {
@@ -1655,6 +1680,18 @@ impl Validator<'_> {
             }
             Rvalue::TakePayload(root, path) => self.take_payload_type(body, *root, path),
             Rvalue::Use(operand) => self.operand_type(body, operand),
+            Rvalue::FunctionPointer(callee, signature) => {
+                if self
+                    .source
+                    .and_then(|site| self.module.function_values.get(&site.hir))
+                    != Some(&(*callee, *signature))
+                    || self.module.pointer_signature(*signature)
+                        != self.module.callees.get(callee.0).map(Callee::signature)
+                {
+                    self.report(Violation::InvalidCallee);
+                }
+                Some(Type::FunctionPointer(*signature))
+            }
             Rvalue::Aggregate(id, fields) => {
                 if matches!(self.module.aggregate_type(*id), Type::Enum(_)) {
                     self.report(Violation::InvalidType);
@@ -1840,7 +1877,9 @@ impl Validator<'_> {
             self.source = Some(c.source);
             self.block = Some(c.block);
             let TerminatorKind::Call {
-                callee, arguments, ..
+                callee: CallTarget::Direct(callee),
+                arguments,
+                ..
             } = &c.call.kind
             else {
                 self.report(Violation::InvalidArguments);
@@ -2328,9 +2367,8 @@ impl Validator<'_> {
                 if is_span(destination.0) {
                     let argument = self
                         .module
-                        .callees
-                        .get(callee.0)
-                        .and_then(Callee::span_return_origin)
+                        .call_signature(callee)
+                        .and_then(|signature| signature.span_return_origin())
                         .and_then(|index| arguments.get(index));
                     let Some(Operand::Place(parent)) = argument else {
                         self.source = Some(*source);
@@ -2742,7 +2780,7 @@ impl Validator<'_> {
                 ..
             }) = &body.blocks[index].terminator
             {
-                if let Some(signature) = self.module.callees.get(callee.0) {
+                if let Some(signature) = self.module.call_signature(callee) {
                     for at in self.module.owned_argument_transfers(signature) {
                         if let Some(Operand::Place(place)) = arguments.get(at) {
                             clear(&mut state, place.0);
@@ -2925,6 +2963,7 @@ impl Validator<'_> {
                     | Rvalue::DropEnum(_)
                     | Rvalue::DropHandle(_)
                     | Rvalue::DropString(_)
+                    | Rvalue::FunctionPointer(..)
                     | Rvalue::Clock(_, None)
                     | Rvalue::Stream(_, None, _) => {}
                     Rvalue::Take(source) => {
@@ -2964,7 +3003,17 @@ impl Validator<'_> {
                     | TerminatorKind::Branch { condition: op, .. } => {
                         read(self, &state, op, block.statements.len())
                     }
-                    TerminatorKind::Call { arguments, .. } => {
+                    TerminatorKind::Call {
+                        callee, arguments, ..
+                    } => {
+                        if let CallTarget::Indirect { pointer, .. } = callee {
+                            read(
+                                self,
+                                &state,
+                                &Operand::Place(*pointer),
+                                block.statements.len(),
+                            );
+                        }
                         for op in arguments {
                             read(self, &state, op, block.statements.len());
                         }

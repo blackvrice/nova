@@ -24,6 +24,8 @@ mod sums;
 pub use arguments::{NamedCall, NamedConstructor};
 pub use enums::MatchPattern;
 mod closures;
+mod function_values;
+pub use function_values::FunctionPointerSignature;
 mod const_eval;
 mod generic_structs;
 mod generics;
@@ -104,6 +106,9 @@ pub struct Checked {
     pub type_table: Vec<TypeId>,
     pub definition_types: Vec<TypeId>,
     pub signatures: Vec<Option<Signature>>,
+    pub function_pointer_signatures: Vec<FunctionPointerSignature>,
+    pub function_values: std::collections::BTreeMap<HirId, DefId>,
+    pub function_pointer_calls: std::collections::BTreeMap<HirId, nova_types::FunctionTypeId>,
     pub calls: Vec<Option<DefId>>,
     /// P17 source argument order and its bijection to declaration parameter order.
     pub named_calls: Vec<Option<NamedCall>>,
@@ -279,6 +284,8 @@ struct Checker<'a> {
     current_specialization: Option<(HirId, HirId)>,
     sum_shapes: std::collections::HashMap<nova_types::SumKey, nova_types::EnumId>,
     lock_instances: std::collections::HashMap<TypeId, (usize, HirId)>,
+    function_pointer_shapes:
+        std::collections::HashMap<FunctionPointerSignature, nova_types::FunctionTypeId>,
     sum_sources: std::collections::HashMap<nova_types::SumKey, HirId>,
     attempted_variants: std::collections::BTreeSet<usize>,
     type_syntax_seen: std::collections::BTreeSet<usize>,
@@ -323,6 +330,7 @@ enum Work {
     Guard(HirId, HirId, Context),
     EndGuard,
     MethodArguments(HirId, Context),
+    FunctionPointerArguments(HirId, Context),
     Peer {
         literal: HirId,
         typed: HirId,
@@ -464,6 +472,9 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
         pointer_null_tests: Default::default(),
         method_callees: vec![None; size],
         aliases: Default::default(),
+        function_pointer_signatures: vec![],
+        function_values: Default::default(),
+        function_pointer_calls: Default::default(),
         types,
         structs: Default::default(),
         enums: Default::default(),
@@ -564,6 +575,7 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
         current_specialization: None,
         sum_shapes: Default::default(),
         lock_instances: Default::default(),
+        function_pointer_shapes: Default::default(),
         sum_sources: Default::default(),
         attempted_variants: Default::default(),
         type_syntax_seen: Default::default(),
@@ -784,6 +796,7 @@ impl Checker<'_> {
             if matches!(
                 node.kind,
                 HirKind::TupleType
+                    | HirKind::FunctionType
                     | HirKind::FunctionParameterType { .. }
                     | HirKind::LambdaReturn(_)
                     | HirKind::NullableType
@@ -816,6 +829,9 @@ impl Checker<'_> {
                     }
                 }
                 self.result.type_table[at.0] = expected;
+            } else if node.kind == HirKind::FunctionType {
+                let ty = self.function_pointer_type(at);
+                self.set(at, ty);
             } else if node.kind == HirKind::TupleType {
                 let fields = node
                     .children
@@ -856,12 +872,6 @@ impl Checker<'_> {
         let node = &self.module.nodes()[id.0];
         let ty = match node.kind {
             HirKind::UnitType | HirKind::LambdaReturn(_) => Type::Unit,
-            HirKind::FunctionType => {
-                if self.result.diagnostics.is_empty() {
-                    self.report(1102, node.span, "function types currently require an immutable local lambda binding with direct calls", None);
-                }
-                Type::Error
-            }
             HirKind::BoundType(declaration) => self.nominal_type(declaration),
             HirKind::TypeName(name) => {
                 match self.module.symbol(name).expect("type symbol exists") {
@@ -1357,6 +1367,10 @@ impl Checker<'_> {
                     }
                     self.prepare_named_call(id);
                     let def = self.callee_definition(node.children[0]);
+                    if def.is_none() && self.function_pointer_head(node.children[0]).is_some() {
+                        self.schedule_function_pointer_arguments(id, cx, &mut pending);
+                        continue;
+                    }
                     for (ordinal, &child) in node.children[1..].iter().enumerate().rev() {
                         let at = self.argument_mappings[id.0]
                             .as_ref()
@@ -1380,6 +1394,10 @@ impl Checker<'_> {
                             },
                         ));
                     }
+                    continue;
+                }
+                Work::FunctionPointerArguments(id, cx) => {
+                    self.schedule_function_pointer_arguments(id, cx, &mut pending);
                     continue;
                 }
                 Work::Enter(id, cx) => (id, cx, false),
@@ -1727,6 +1745,19 @@ impl Checker<'_> {
                 }
                 HirKind::Call => {
                     let def = self.callee_definition(node.children[0]);
+                    if def.is_none() {
+                        pending.push(Work::FunctionPointerArguments(id, context));
+                        pending.push(Work::Enter(
+                            node.children[0],
+                            Context {
+                                expected: None,
+                                expected_span: None,
+                                direct_callee: true,
+                                ..context
+                            },
+                        ));
+                        continue;
+                    }
                     let constructor = self.has_named(id)
                         && def.is_some_and(|d| {
                             matches!(
@@ -2322,12 +2353,18 @@ impl Checker<'_> {
                 if let Some(Resolution::Definition(def)) = self.resolved.references[id.0] {
                     let ty = self.result.definition_types[def.0];
                     if self.ty(ty) == Type::Function && !context.direct_callee {
-                        self.report(
-                            1102,
-                            node.span,
-                            "function values are outside Stage A; use a direct call",
-                            None,
-                        );
+                        let ty = if context.const_declaration.is_some() {
+                            self.report(
+                                1102,
+                                node.span,
+                                "function values require runtime evaluation",
+                                None,
+                            );
+                            Type::Error
+                        } else {
+                            self.named_function_pointer(id, def)
+                        };
+                        self.set(id, ty);
                     } else {
                         self.result.type_table[id.0] = ty;
                     }
@@ -2598,7 +2635,9 @@ impl Checker<'_> {
             }
             HirKind::Call => {
                 let callee = node.children[0];
-                if let Some(def) = self.callee_definition(callee) {
+                if let Some(signature) = self.function_pointer_head(callee) {
+                    self.finish_function_pointer_call(id, signature);
+                } else if let Some(def) = self.callee_definition(callee) {
                     let signature = self.result.signatures[def.0]
                         .clone()
                         .expect("function signature collected");

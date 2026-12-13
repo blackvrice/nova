@@ -290,6 +290,31 @@ pub fn lower(
         foreign_bodies: BTreeMap::new(),
         foreign_exports: BTreeMap::new(),
         worker_entries: BTreeMap::new(),
+        function_signatures: checked
+            .function_pointer_signatures
+            .iter()
+            .map(|signature| {
+                let mut parameters = Vec::with_capacity(signature.parameters.len());
+                let mut take_parameters = vec![];
+                let mut change_parameters = vec![];
+                for (index, &(mode, parameter)) in signature.parameters.iter().enumerate() {
+                    parameters.push(ty(parameter)?);
+                    match mode {
+                        PassingMode::Take => take_parameters.push(index),
+                        PassingMode::Change => change_parameters.push(index),
+                        PassingMode::Read => {}
+                    }
+                }
+                Ok(PointerSignature {
+                    parameters,
+                    take_parameters,
+                    change_parameters,
+                    return_type: ty(signature.result)?,
+                })
+            })
+            .collect::<Result<_, LoweringError>>()?,
+        function_values: BTreeMap::new(),
+        indirect_call_bodies: BTreeMap::new(),
         ownership_bodies: BTreeMap::new(),
         capture_accesses: BTreeMap::new(),
         structs: checked.structs.clone(),
@@ -430,6 +455,15 @@ pub fn lower(
         });
     }
     result.callee_provenance = result.callees.clone();
+    for (&site, &definition) in &checked.function_values {
+        let Type::FunctionPointer(signature) = ty(checked.type_table[site.0])? else {
+            return Err(LoweringError::InvalidAnalysis);
+        };
+        let callee = *callees
+            .get(&definition.0)
+            .ok_or(LoweringError::InvalidAnalysis)?;
+        result.function_values.insert(site, (callee, signature));
+    }
     for (index, node) in hir.nodes().iter().enumerate() {
         if hir.is_abstract_node(HirId(index)) {
             continue;
@@ -752,6 +786,22 @@ pub fn lower(
         }
         if builder.has_exists {
             result.exists_bodies.insert(callee.0, builder.body.clone());
+        }
+        if builder.body.blocks.iter().any(|block| {
+            matches!(
+                &block.terminator,
+                Some(Terminator {
+                    kind: TerminatorKind::Call {
+                        callee: CallTarget::Indirect { .. },
+                        ..
+                    },
+                    ..
+                })
+            )
+        }) {
+            result
+                .indirect_call_bodies
+                .insert(callee.0, builder.body.clone());
         }
         if !builder.named_calls.is_empty() || !builder.named_constructors.is_empty() {
             result.named_bodies.insert(callee.0, builder.body.clone());
@@ -1975,6 +2025,28 @@ impl Builder<'_> {
                             work.push(Work::FinishExpression(id));
                             work.push(Work::Expression(node.children[0]));
                         }
+                        _ if self.checked.function_values.contains_key(&id) => {
+                            let definition = self.checked.function_values[&id];
+                            let Type::FunctionPointer(signature) = self
+                                .checked
+                                .types
+                                .get(self.checked.type_table[id.0])
+                                .ok_or(LoweringError::InvalidAnalysis)?
+                            else {
+                                return Err(LoweringError::InvalidAnalysis);
+                            };
+                            let callee = *self
+                                .callees
+                                .get(&definition.0)
+                                .ok_or(LoweringError::InvalidAnalysis)?;
+                            let destination = Place(self.local(id, None)?);
+                            self.assign(
+                                destination,
+                                Rvalue::FunctionPointer(callee, signature),
+                                id,
+                            )?;
+                            self.values[id.0] = Some(Operand::Place(destination));
+                        }
                         HirKind::Name(_) => {
                             let Some(Resolution::Definition(def)) = self.resolved.references[id.0]
                             else {
@@ -2050,7 +2122,6 @@ impl Builder<'_> {
                                     keep_result: true,
                                 });
                             }
-                            // Callee identity is statically resolved; it is not a function value.
                             work.push(Work::FinishExpression(id));
                             if let Some(function) = self.checked.foreign_calls.get(&id) {
                                 for (index, &child) in node.children[1..].iter().enumerate().rev() {
@@ -2127,6 +2198,7 @@ impl Builder<'_> {
                                 continue;
                             }
                             let constructor = is_constructor(self.checked, self.resolved, id);
+                            let indirect = self.checked.function_pointer_calls.contains_key(&id);
                             let named = self.checked.named_calls[id.0].is_some()
                                 || self.checked.named_constructors[id.0].is_some();
                             for &argument in node.children[1..].iter().rev() {
@@ -2137,7 +2209,7 @@ impl Builder<'_> {
                                     HirKind::Take { .. } => PassingMode::Take,
                                     _ => PassingMode::Read,
                                 };
-                                if named {
+                                if named || indirect {
                                     work.push(Work::SnapshotArgument {
                                         call: id,
                                         argument,
@@ -2156,7 +2228,15 @@ impl Builder<'_> {
                                     });
                                 }
                             }
-                            if let Some((receiver, mode)) = method_receiver(
+                            if indirect {
+                                let head = node.children[0];
+                                work.push(Work::SnapshotArgument {
+                                    call: id,
+                                    argument: head,
+                                    mode: PassingMode::Read,
+                                });
+                                work.push(Work::Expression(head));
+                            } else if let Some((receiver, mode)) = method_receiver(
                                 self.hir,
                                 self.resolved,
                                 self.checked,
@@ -2282,17 +2362,21 @@ impl Builder<'_> {
                             snapshot
                         }
                     };
-                    let block = self.current.ok_or(LoweringError::InvalidAnalysis)?;
-                    let statement = self.body.blocks[block.0]
-                        .statements
-                        .last()
-                        .ok_or(LoweringError::InvalidAnalysis)?
-                        .clone();
-                    let at = self.body.blocks[block.0].statements.len() - 1;
-                    self.named_snapshots
-                        .entry(call.0)
-                        .or_default()
-                        .push((block, at, statement));
+                    if self.checked.named_calls[call.0].is_some()
+                        || self.checked.named_constructors[call.0].is_some()
+                    {
+                        let block = self.current.ok_or(LoweringError::InvalidAnalysis)?;
+                        let statement = self.body.blocks[block.0]
+                            .statements
+                            .last()
+                            .ok_or(LoweringError::InvalidAnalysis)?
+                            .clone();
+                        let at = self.body.blocks[block.0].statements.len() - 1;
+                        self.named_snapshots
+                            .entry(call.0)
+                            .or_default()
+                            .push((block, at, statement));
+                    }
                     self.values[argument.0] = Some(Operand::Place(snapshot));
                 }
                 Work::Exists(id) => {
@@ -2942,6 +3026,30 @@ impl Builder<'_> {
                                 .map(|&c| self.value(c))
                                 .collect::<Result<_, _>>()?,
                         ),
+                        HirKind::Call if self.checked.function_pointer_calls.contains_key(&id) => {
+                            let signature = self.checked.function_pointer_calls[&id];
+                            let Operand::Place(pointer) = self.value(node.children[0])? else {
+                                return Err(LoweringError::InvalidAnalysis);
+                            };
+                            let arguments = node.children[1..]
+                                .iter()
+                                .map(|&child| self.value(child))
+                                .collect::<Result<_, _>>()?;
+                            let destination = Place(self.local(id, None)?);
+                            let target = self.block();
+                            self.end(
+                                TerminatorKind::Call {
+                                    callee: CallTarget::Indirect { pointer, signature },
+                                    arguments,
+                                    destination,
+                                    target,
+                                },
+                                id,
+                            )?;
+                            self.current = Some(target);
+                            self.values[id.0] = Some(Operand::Place(destination));
+                            continue;
+                        }
                         HirKind::Call => {
                             let definition =
                                 self.checked.calls[id.0].ok_or(LoweringError::InvalidAnalysis)?;
@@ -3050,7 +3158,7 @@ impl Builder<'_> {
                             let target = self.block();
                             self.end(
                                 TerminatorKind::Call {
-                                    callee,
+                                    callee: CallTarget::Direct(callee),
                                     arguments,
                                     destination,
                                     target,

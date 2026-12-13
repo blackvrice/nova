@@ -40,6 +40,7 @@ pub enum SpecializationType {
     Primitive(&'static str),
     Nominal(HirId),
     Tuple(Vec<Self>),
+    FunctionPointer(Vec<(PassingMode, Self)>, Box<Self>),
     Builtin(BuiltinType, Vec<Self>),
 }
 
@@ -540,6 +541,32 @@ impl Module {
             }
             SpecializationType::Nominal(declaration) => (HirKind::BoundType(*declaration), &[][..]),
             SpecializationType::Tuple(elements) => (HirKind::TupleType, elements.as_slice()),
+            SpecializationType::FunctionPointer(parameters, result) => {
+                let mut children = Vec::with_capacity(parameters.len() + 1);
+                for (mode, parameter) in parameters {
+                    let ty = self.append_specialization_type(parameter, span, origin);
+                    let id = HirId(self.nodes.len());
+                    self.nodes.push(HirNode {
+                        kind: HirKind::FunctionParameterType {
+                            take: (*mode == PassingMode::Take).then_some(span),
+                            change: (*mode == PassingMode::Change).then_some(span),
+                        },
+                        span,
+                        origin,
+                        children: vec![ty],
+                    });
+                    children.push(id);
+                }
+                children.push(self.append_specialization_type(result, span, origin));
+                let id = HirId(self.nodes.len());
+                self.nodes.push(HirNode {
+                    kind: HirKind::FunctionType,
+                    span,
+                    origin,
+                    children,
+                });
+                return id;
+            }
             SpecializationType::Builtin(constructor, elements) => {
                 (HirKind::BuiltinType(*constructor), elements.as_slice())
             }

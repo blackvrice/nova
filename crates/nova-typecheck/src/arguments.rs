@@ -519,25 +519,39 @@ impl Checker<'_> {
             return false;
         };
         let parameters = self.module.function_parameters(function);
+        let arguments = arguments
+            .map(|(argument, at)| {
+                let kind = &self.module.nodes()[parameters[at].0].kind;
+                (
+                    argument,
+                    kind.passing_mode(),
+                    matches!(kind, HirKind::Receiver { .. }),
+                )
+            })
+            .collect::<Vec<_>>();
+        self.check_argument_loans(arguments)
+    }
+
+    pub(super) fn check_argument_loans(
+        &mut self,
+        arguments: impl IntoIterator<Item = (HirId, PassingMode, bool)>,
+    ) -> bool {
         // A direct Read argument holds its loan through the call. Computed
         // arguments have already produced independent values at this point.
         let mut changes = Vec::<(LoanPlace, Span)>::new();
         let mut read_places = Vec::<(LoanPlace, Span)>::new();
         let mut conflict = false;
-        for (argument, at) in arguments {
+        for (argument, mode, is_receiver) in arguments {
             let argument = self.argument_value(argument);
             let span = self.module.nodes()[argument.0].span;
             let value = self.module.ungroup(argument);
-            let parameter = &self.module.nodes()[parameters[at].0].kind;
-            let mode = parameter.passing_mode();
-            let change_target =
-                if matches!(parameter, HirKind::Receiver { .. }) && mode == PassingMode::Change {
-                    Some(value)
-                } else if matches!(self.module.nodes()[value.0].kind, HirKind::Change { .. }) {
-                    Some(self.module.nodes()[value.0].children[0])
-                } else {
-                    None
-                };
+            let change_target = if is_receiver && mode == PassingMode::Change {
+                Some(value)
+            } else if matches!(self.module.nodes()[value.0].kind, HirKind::Change { .. }) {
+                Some(self.module.nodes()[value.0].children[0])
+            } else {
+                None
+            };
             if !changes.is_empty() || !read_places.is_empty() {
                 let mut pending = vec![value];
                 while let Some(expression) = pending.pop() {

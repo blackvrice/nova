@@ -687,12 +687,19 @@ impl Checker<'_> {
                     HirKind::Group
                     | HirKind::PatternTuple
                     | HirKind::PatternGroup
+                    | HirKind::FunctionType
+                    | HirKind::FunctionParameterType { .. }
                     | HirKind::NamedArgument { .. } => true,
                     HirKind::Parameter { .. } => index == 0,
                     HirKind::Function { parameters, .. } => index <= parameters,
                     HirKind::Return => true,
                     HirKind::Call => {
-                        (index > 0 && self.result.calls[parent].is_some())
+                        (index > 0
+                            && (self.result.calls[parent].is_some()
+                                || self
+                                    .result
+                                    .function_pointer_calls
+                                    .contains_key(&HirId(parent))))
                             || (index == 1
                                 && matches!(
                                     self.result.primitive_methods.get(&node.children[0]),
@@ -730,6 +737,7 @@ impl Checker<'_> {
                         let source_node = &self.module.nodes()[source.0];
                         source_node.kind == HirKind::Call
                             && (self.result.calls[source.0].is_some()
+                                || self.result.function_pointer_calls.contains_key(&source)
                                 || matches!(
                                     self.result.primitive_methods.get(&source_node.children[0]),
                                     Some(

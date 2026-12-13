@@ -13,7 +13,8 @@ use nova_resolve::DefId;
 use nova_source::Span;
 use nova_syntax::Symbol;
 use nova_types::{
-    ConstValue, FieldId, FloatValue, IntKind, IntegerValue, StructId, StructRegistry, Type,
+    ConstValue, FieldId, FloatValue, FunctionTypeId, IntKind, IntegerValue, StructId,
+    StructRegistry, Type,
 };
 use std::fmt::Write;
 pub use validate::{validate, ValidationError, Violation};
@@ -48,6 +49,39 @@ pub struct Callee {
     pub builtin: Option<Builtin>,
 }
 impl Callee {
+    pub fn span_return_origin(&self) -> Option<usize> {
+        self.signature().span_return_origin()
+    }
+
+    pub fn signature(&self) -> CallSignature<'_> {
+        CallSignature {
+            parameters: &self.parameters,
+            take_parameters: &self.take_parameters,
+            change_parameters: &self.change_parameters,
+            return_type: self.return_type,
+            builtin: self.builtin,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct PointerSignature {
+    parameters: Vec<Type>,
+    take_parameters: Vec<usize>,
+    change_parameters: Vec<usize>,
+    return_type: Type,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CallSignature<'a> {
+    pub parameters: &'a [Type],
+    pub take_parameters: &'a [usize],
+    pub change_parameters: &'a [usize],
+    pub return_type: Type,
+    pub builtin: Option<Builtin>,
+}
+
+impl CallSignature<'_> {
     pub fn span_return_origin(&self) -> Option<usize> {
         self.return_type
             .span_return_origin(self.parameters.iter().copied())
@@ -163,6 +197,7 @@ pub enum Rvalue {
     /// Move a payload along proven active variants and clear its original slot.
     TakePayload(Place, Vec<(nova_types::VariantId, usize)>),
     Use(Operand),
+    FunctionPointer(CalleeId, FunctionTypeId),
     Aggregate(StructId, Vec<Operand>),
     /// Construct an owning array, consuming Array operands in source order.
     Array(nova_types::TypeId, Vec<Operand>),
@@ -264,6 +299,29 @@ pub struct Statement {
     pub kind: StatementKind,
     pub source: SourceInfo,
 }
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub enum CallTarget {
+    Direct(CalleeId),
+    Indirect {
+        pointer: Place,
+        signature: FunctionTypeId,
+    },
+}
+
+impl std::fmt::Debug for CallTarget {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Direct(id) => id.fmt(formatter),
+            Self::Indirect { pointer, signature } => formatter
+                .debug_struct("Indirect")
+                .field("pointer", pointer)
+                .field("signature", signature)
+                .finish(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum TerminatorKind {
     /// Intrinsic Result tag dispatch; payload reads occur only on their active edge.
@@ -283,7 +341,7 @@ pub enum TerminatorKind {
         else_block: BlockId,
     },
     Call {
-        callee: CalleeId,
+        callee: CallTarget,
         arguments: Vec<Operand>,
         destination: Place,
         target: BlockId,
@@ -392,6 +450,9 @@ pub struct Module {
     foreign_bodies: std::collections::BTreeMap<usize, Body>,
     foreign_exports: std::collections::BTreeMap<String, CalleeId>,
     worker_entries: std::collections::BTreeMap<HirId, (CalleeId, nova_types::TypeId)>,
+    function_signatures: Vec<PointerSignature>,
+    function_values: std::collections::BTreeMap<HirId, (CalleeId, FunctionTypeId)>,
+    indirect_call_bodies: std::collections::BTreeMap<usize, Body>,
     ownership_bodies: std::collections::BTreeMap<usize, Body>,
     capture_accesses: std::collections::BTreeMap<usize, captures::Accesses>,
     pub structs: StructRegistry,
@@ -441,9 +502,27 @@ impl Module {
         self.unsupported_array_source
     }
 
+    pub fn call_signature(&self, target: &CallTarget) -> Option<CallSignature<'_>> {
+        match target {
+            CallTarget::Direct(id) => Some(self.callees.get(id.0)?.signature()),
+            CallTarget::Indirect { signature, .. } => self.pointer_signature(*signature),
+        }
+    }
+
+    fn pointer_signature(&self, id: FunctionTypeId) -> Option<CallSignature<'_>> {
+        let signature = self.function_signatures.get(id.0)?;
+        Some(CallSignature {
+            parameters: &signature.parameters,
+            take_parameters: &signature.take_parameters,
+            change_parameters: &signature.change_parameters,
+            return_type: signature.return_type,
+            builtin: None,
+        })
+    }
+
     pub fn owned_argument_transfers<'a>(
         &'a self,
-        callee: &'a Callee,
+        callee: CallSignature<'a>,
     ) -> impl Iterator<Item = usize> + 'a {
         callee.take_parameters.iter().copied().filter(|&index| {
             callee
@@ -592,7 +671,11 @@ impl Module {
             for body in bodies.clone() {
                 for block in &body.blocks {
                     if let Some(Terminator {
-                        kind: TerminatorKind::Call { callee, .. },
+                        kind:
+                            TerminatorKind::Call {
+                                callee: CallTarget::Direct(callee),
+                                ..
+                            },
                         ..
                     }) = &block.terminator
                     {

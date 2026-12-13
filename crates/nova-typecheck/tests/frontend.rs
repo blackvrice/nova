@@ -1176,11 +1176,8 @@ fn builtin_print_is_string_only_and_can_be_shadowed() {
 }
 
 #[test]
-fn function_values_and_noncallable_results_are_rejected() {
-    assert_eq!(
-        codes(&frontend("func f() {} func main() { let x=f }")),
-        ["N1102"]
-    );
+fn function_values_are_callable_and_noncallable_results_are_rejected() {
+    pass("func f() {} func main() { let x=f; x() }");
     pass("func f() {} func main() { (f)() }");
     assert_eq!(
         codes(&frontend(

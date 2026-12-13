@@ -259,6 +259,7 @@ impl Checker<'_> {
                                 | Type::Shared(_)
                                 | Type::Weak(_)
                                 | Type::RawPointer { .. }
+                                | Type::FunctionPointer(_)
                         )
                         && ty.aggregate().is_none()
                     {

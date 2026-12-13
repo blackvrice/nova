@@ -316,7 +316,7 @@ pub enum HirKind {
     Interpolation,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum PassingMode {
     Read,
     Change,
