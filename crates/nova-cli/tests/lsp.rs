@@ -552,6 +552,72 @@ fn type_rename_covers_generic_constructors_aliases_and_interface_constraints() {
 }
 
 #[test]
+fn method_rename_uses_receiver_identity_and_preserves_interface_contracts() {
+    let root = workspace();
+    let main = root.join("main.nova");
+    let library = root.join("library.nova");
+    let source = "use library::Item as Value;interface Read{func read(self)->int} struct Other implements Read{func read(self)->int{return 0}} func main(){let a=Value(3);let b=Other();let n=a.read()+b.read()}";
+    let definition = "public struct Item{public let n:int;public func read(self)->int{return self.n}public func twice(self)->int{return self.read()*2}}";
+    std::fs::write(&library, definition).unwrap();
+    let selection = json!({"textDocument":{"uri":uri(&main)},"position":{"line":0,"character":source.find("a.read").unwrap()+2}});
+    let rename = |name| {
+        let mut params = selection.clone();
+        params["newName"] = json!(name);
+        params
+    };
+    let mut contract = rename("load");
+    contract["position"]["character"] = json!(source.find("b.read").unwrap() + 2);
+    let frames = messages(vec![
+        request(1, "initialize", json!({"rootUri":uri(&root)})),
+        open(&uri(&main), 4, source),
+        request(2, "textDocument/prepareRename", selection.clone()),
+        request(3, "textDocument/rename", rename("load")),
+        request(4, "textDocument/rename", rename("n")),
+        request(5, "textDocument/rename", rename("twice")),
+        request(6, "textDocument/rename", contract),
+        request(7, "shutdown", Value::Null),
+        notify("exit", Value::Null),
+    ]);
+    assert_eq!(result(&frames, 2)["placeholder"], "read", "{frames:?}");
+    for id in [4, 5, 6] {
+        assert!(
+            frames
+                .iter()
+                .any(|frame| frame["id"] == id && frame["error"]["code"] == -32602),
+            "{id} {frames:?}"
+        );
+    }
+    let changes = result(&frames, 3)["documentChanges"].as_array().unwrap();
+    assert_eq!(changes.len(), 2);
+    for (path, original, expected) in [
+        (&main, source, source.replace("a.read", "a.load")),
+        (&library, definition, definition.replace("read", "load")),
+    ] {
+        let change = changes
+            .iter()
+            .find(|change| change["textDocument"]["uri"] == uri(path))
+            .unwrap();
+        let mut updated = original.to_owned();
+        for edit in change["edits"].as_array().unwrap().iter().rev() {
+            let byte = |side: &str| edit["range"][side]["character"].as_u64().unwrap() as usize;
+            updated.replace_range(
+                byte("start")..byte("end"),
+                edit["newText"].as_str().unwrap(),
+            );
+        }
+        assert_eq!(updated, expected);
+        std::fs::write(path, updated).unwrap();
+    }
+    assert!(Command::new(env!("CARGO_BIN_EXE_nova"))
+        .arg("check")
+        .arg(&main)
+        .status()
+        .unwrap()
+        .success());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn workspace_type_rename_preserves_aliases_and_generic_shadowing() {
     let root = workspace();
     let main = root.join("main.nova");

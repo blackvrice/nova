@@ -247,9 +247,109 @@ impl Symbols {
         let DefinitionKind::Function(symbol) = def.kind else {
             return None;
         };
-        (self.module.method_owner(symbol).is_none()
-            && !matches!(def.name.as_str(), "main" | "args" | "print"))
-        .then_some(def.span?)
+        if self.module.method_owner(symbol).is_some() {
+            return (!self.module.is_initializer(symbol) && !self.module.is_destructor(symbol))
+                .then_some(def.span?);
+        }
+        (!matches!(def.name.as_str(), "main" | "args" | "print")).then_some(def.span?)
+    }
+
+    fn method_sites(&self) -> Result<Vec<(Span, Span)>, &'static str> {
+        let unit = nova_typecheck::specialize(self.module.clone())
+            .map_err(|_| "method resolution failed")?;
+        if unit.checked.has_errors() || !unit.resolved.diagnostics.is_empty() {
+            return Err("method rename requires valid receiver types");
+        }
+        let mut sites = Vec::new();
+        for (index, callee) in unit.checked.method_callees.iter().enumerate() {
+            let Some(callee) = callee else { continue };
+            let HirKind::Projection { name_span, .. } = unit.module.nodes()[index].kind else {
+                continue;
+            };
+            if name_span.file() == self.module.units()[0].file {
+                let declaration = unit.resolved.definitions[callee.0]
+                    .span
+                    .ok_or("method has no source location")?;
+                sites.push((name_span, declaration));
+            }
+        }
+        Ok(sites)
+    }
+
+    fn method_edits(
+        &self,
+        target: DefId,
+        owner: DefId,
+        declaration: Span,
+        new_name: &str,
+    ) -> Result<Vec<Value>, &'static str> {
+        let DefinitionKind::Struct(item) = self.resolved.definitions[owner.0].kind else {
+            return Err("missing method owner");
+        };
+        let old_name = &self.resolved.definitions[target.0].name;
+        let mut spans = Vec::new();
+        if declaration.file() == self.module.units()[0].file {
+            for &child in &self.module.nodes()[item.0].children {
+                match self.module.nodes()[child.0].kind {
+                    HirKind::Function { name, .. } | HirKind::Field { name, .. }
+                        if self.module.symbol(name) == Some(new_name) =>
+                    {
+                        return Err("new name collides with another member");
+                    }
+                    HirKind::Implements { .. } => {
+                        for &interface in &self.module.nodes()[child.0].children {
+                            let HirKind::InterfaceName(name) =
+                                self.module.nodes()[interface.0].kind
+                            else {
+                                continue;
+                            };
+                            let root = self.module.units()[0].root;
+                            let scope = self.resolved.node_scopes[root.0].ok_or("missing scope")?;
+                            let spelling =
+                                self.module.symbol(name).ok_or("missing interface name")?;
+                            let id = self.resolved.scopes[scope.0]
+                                .types
+                                .get(spelling)
+                                .ok_or("unresolved interface")?;
+                            let DefinitionKind::Interface(contract) =
+                                self.resolved.definitions[id.0].kind
+                            else {
+                                return Err("invalid interface");
+                            };
+                            if self.module.nodes()[contract.0].children.iter().any(|member| {
+                                matches!(self.module.nodes()[member.0].kind, HirKind::InterfaceMethod { name, .. }
+                                    if self.module.symbol(name) == Some(old_name.as_str()))
+                            }) {
+                                return Err("method name is required by an interface");
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            spans.push(declaration);
+        }
+        let sites = self.method_sites()?;
+        let other_calls = sites
+            .iter()
+            .filter_map(|(site, method)| (*method != declaration).then_some(site.start()))
+            .collect::<std::collections::BTreeSet<_>>();
+        for (site, method) in sites {
+            if method == declaration {
+                if other_calls.contains(&site.start()) {
+                    return Err("method call resolves to multiple implementations");
+                }
+                spans.push(site);
+            }
+        }
+        spans.sort_unstable_by_key(|span| span.start());
+        spans.dedup();
+        spans.into_iter().map(|span| {
+            if self.sources.slice(span).ok() != Some(old_name.as_str()) {
+                return Err("method source changed");
+            }
+            Ok(serde_json::json!({"range":range(&self.sources, span).ok_or("invalid source range")?, "newText":new_name}))
+        }).collect()
     }
 
     fn is_type(&self, id: DefId) -> bool {
@@ -324,6 +424,13 @@ impl Symbols {
         }
         let unit = &self.module.units()[0];
         let scope = &self.resolved.scopes[self.resolved.node_scopes[unit.root.0]?.0];
+        if self.module.nodes().iter().any(|node| matches!(node.kind,
+            HirKind::Projection { name_span, .. } if name_span.file() == unit.file && (name_span.start()..name_span.end()).contains(&byte))) {
+            let sites = self.method_sites().ok()?;
+            let &(site, declaration) = sites.iter().find(|(span, _)| (span.start()..span.end()).contains(&byte))?;
+            let id = self.resolved.method_owners.keys().find(|&&id| self.resolved.definitions[id].span == Some(declaration))?;
+            return Some((DefId(*id), site));
+        }
         for (name, span) in self.type_sites() {
             if (span.start()..span.end()).contains(&byte) && !(self.generic_scopes(name))(span) {
                 let id = *scope.types.get(name)?;
@@ -448,6 +555,9 @@ impl Symbols {
         let Some((target, declaration)) = target else {
             return Ok(vec![]);
         };
+        if let Some(&owner) = self.resolved.method_owners.get(&target.0) {
+            return self.method_edits(target, owner, declaration, new_name);
+        }
         if symbol.parameter {
             if let DefinitionKind::Parameter(parameter) = self.resolved.definitions[target.0].kind {
                 if matches!(
