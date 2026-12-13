@@ -29,6 +29,141 @@ pub(super) fn validate_name(new_name: &str) -> Result<(), &'static str> {
 }
 
 impl Symbols {
+    fn lambda_calls(&self) -> impl Iterator<Item = (HirId, &[HirId])> {
+        let file = self.module.units()[0].file;
+        self.module.nodes().iter().filter_map(move |node| {
+            if node.span.file() != file || node.kind != HirKind::Call {
+                return None;
+            }
+            let (head, arguments) = node.children.split_first()?;
+            let head = self.module.ungroup(*head);
+            let literal = match self.module.nodes()[head.0].kind {
+                HirKind::Lambda { .. } => head,
+                HirKind::Name(_) => {
+                    let Resolution::Definition(id) = self.resolved.references[head.0]? else {
+                        return None;
+                    };
+                    let DefinitionKind::Local(binding) = self.resolved.definitions[id.0].kind
+                    else {
+                        return None;
+                    };
+                    let binding = &self.module.nodes()[binding.0];
+                    if !matches!(binding.kind, HirKind::Binding { mutable: false, .. }) {
+                        return None;
+                    }
+                    self.module.ungroup(*binding.children.last()?)
+                }
+                _ => return None,
+            };
+            matches!(self.module.nodes()[literal.0].kind, HirKind::Lambda { .. })
+                .then_some((literal, arguments))
+        })
+    }
+
+    pub(super) fn lambda_parameter_at(&self, byte: usize) -> Option<(DefId, Span, HirId)> {
+        if let Some((id, span)) = self.selected(byte) {
+            let DefinitionKind::Parameter(parameter) = self.resolved.definitions[id.0].kind else {
+                return None;
+            };
+            if !matches!(
+                self.module.nodes()[parameter.0].kind,
+                HirKind::LambdaParameter { .. }
+            ) {
+                return None;
+            }
+            return self
+                .resolved
+                .captures
+                .keys()
+                .find(|literal| self.module.nodes()[literal.0].children.contains(&parameter))
+                .filter(|&&literal| {
+                    // A returned closure's labels may be used by callers in other modules.
+                    !self.module.nodes().iter().any(|node| {
+                        node.kind == HirKind::Return
+                            && node
+                                .children
+                                .first()
+                                .is_some_and(|&value| self.module.ungroup(value) == literal)
+                    })
+                })
+                .map(|&literal| (id, span, literal));
+        }
+        for (literal, arguments) in self.lambda_calls() {
+            for &argument in arguments {
+                let HirKind::NamedArgument {
+                    name, name_span, ..
+                } = self.module.nodes()[argument.0].kind
+                else {
+                    continue;
+                };
+                if (name_span.start()..name_span.end()).contains(&byte) {
+                    let parameter = self.module.nodes()[literal.0].children.iter().find(|p| {
+                        matches!(self.module.nodes()[p.0].kind, HirKind::LambdaParameter { name: label, .. } if label == name)
+                    })?;
+                    return Some((
+                        self.resolved.declaration_ids[parameter.0]?,
+                        name_span,
+                        literal,
+                    ));
+                }
+            }
+        }
+        None
+    }
+
+    pub(super) fn lambda_edits(
+        &self,
+        id: DefId,
+        literal: HirId,
+        new_name: &str,
+    ) -> Result<Vec<Value>, &'static str> {
+        let old_name = &self.resolved.definitions[id.0].name;
+        if old_name == new_name {
+            return Ok(vec![]);
+        }
+        if self.resolved.captures[&literal]
+            .iter()
+            .any(|capture| self.resolved.definitions[capture.definition.0].name == new_name)
+        {
+            return Err("new name collides with a lambda capture");
+        }
+        let mut edits = self.binding_edits(id, new_name)?;
+        for (callee, arguments) in self.lambda_calls() {
+            if callee == literal {
+                self.label_edits(arguments, old_name, new_name, &mut edits)?;
+            }
+        }
+        Ok(edits)
+    }
+
+    fn label_edits(
+        &self,
+        arguments: &[HirId],
+        old_name: &str,
+        new_name: &str,
+        edits: &mut Vec<Value>,
+    ) -> Result<(), &'static str> {
+        for &argument in arguments {
+            let HirKind::NamedArgument {
+                name, name_span, ..
+            } = self.module.nodes()[argument.0].kind
+            else {
+                continue;
+            };
+            let label = self.module.symbol(name);
+            if label == Some(new_name) {
+                return Err("new name collides with an argument label");
+            }
+            if label == Some(old_name) {
+                edits.push(serde_json::json!({
+                    "range": range(&self.sources, name_span).ok_or("invalid label range")?,
+                    "newText": new_name
+                }));
+            }
+        }
+        Ok(())
+    }
+
     fn parameter_owner(&self, id: DefId) -> Option<DefId> {
         let DefinitionKind::Parameter(parameter) = self.resolved.definitions[id.0].kind else {
             return None;
@@ -217,24 +352,7 @@ impl Symbols {
                 if callee != owner {
                     continue;
                 }
-                for &argument in arguments {
-                    let HirKind::NamedArgument {
-                        name, name_span, ..
-                    } = self.module.nodes()[argument.0].kind
-                    else {
-                        continue;
-                    };
-                    let label = self.module.symbol(name);
-                    if label == Some(new_name) {
-                        return Err("new name collides with an argument label");
-                    }
-                    if label == Some(function.name.as_str()) {
-                        edits.push(serde_json::json!({
-                            "range": range(&self.sources, name_span).ok_or("invalid label range")?,
-                            "newText": new_name
-                        }));
-                    }
-                }
+                self.label_edits(arguments, &function.name, new_name, &mut edits)?;
             }
             return Ok(edits);
         }

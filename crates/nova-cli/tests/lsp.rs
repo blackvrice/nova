@@ -307,6 +307,67 @@ fn rename_captured_local_edits_only_bound_identifiers() {
 }
 
 #[test]
+fn lambda_parameter_rename_follows_nested_captures_and_call_labels() {
+    let root = workspace();
+    let path = root.join("lambda.nova");
+    let document = uri(&path);
+    let code = "func f(){let base=1;let a=lambda [base](x:int)=>{let inner=lambda [x]()=>x;return inner()+base};let b=lambda(x:int)=>x;let n=a(x:1)+b(x:2)}";
+    let select =
+        |at: usize| json!({"textDocument":{"uri":document},"position":{"line":0,"character":at}});
+    let rename = |at, name| {
+        let mut params = select(at);
+        params["newName"] = json!(name);
+        params
+    };
+    let label = code.find("x:1").unwrap();
+    let frames = messages(vec![
+        request(1, "initialize", json!({})),
+        open(&document, 5, code),
+        request(2, "textDocument/prepareRename", select(label)),
+        request(3, "textDocument/rename", rename(label, "delta")),
+        request(
+            4,
+            "textDocument/rename",
+            rename(code.find("x:int").unwrap(), "base"),
+        ),
+        request(
+            5,
+            "textDocument/rename",
+            rename(code.find("[x]").unwrap() + 1, "delta"),
+        ),
+        request(6, "shutdown", Value::Null),
+        notify("exit", Value::Null),
+    ]);
+    assert_eq!(result(&frames, 2)["placeholder"], "x");
+    assert_eq!(result(&frames, 3), result(&frames, 5));
+    assert!(frames
+        .iter()
+        .any(|frame| frame["id"] == 4 && frame["error"]["code"] == -32602));
+    let edits = result(&frames, 3)["documentChanges"][0]["edits"]
+        .as_array()
+        .unwrap();
+    let mut updated = code.to_owned();
+    for edit in edits.iter().rev() {
+        let from = edit["range"]["start"]["character"].as_u64().unwrap() as usize;
+        let to = edit["range"]["end"]["character"].as_u64().unwrap() as usize;
+        updated.replace_range(from..to, edit["newText"].as_str().unwrap());
+    }
+    assert_eq!(
+        updated,
+        code.replacen('x', "delta", 3)
+            .replace("a(x:1)", "a(delta:1)")
+    );
+    std::fs::write(&path, updated).unwrap();
+    assert!(Command::new(env!("CARGO_BIN_EXE_nova"))
+        .arg("check")
+        .arg(&path)
+        .status()
+        .unwrap()
+        .success());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn parameter_rename_tracks_alias_labels_and_captures() {
     let root = workspace();
     let library = root.join("helper.nova");

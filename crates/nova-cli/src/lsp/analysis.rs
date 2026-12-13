@@ -226,6 +226,10 @@ impl Symbols {
     pub(super) fn prepare_rename(&self, byte: usize) -> Option<Value> {
         let (id, span) = self
             .local_binding(byte)
+            .or_else(|| {
+                self.lambda_parameter_at(byte)
+                    .map(|(id, span, _)| (id, span))
+            })
             .or_else(|| self.parameter_at(byte))
             .or_else(|| self.function_at(byte))?;
         Some(
@@ -245,6 +249,9 @@ impl Symbols {
     }
 
     pub(super) fn rename(&self, byte: usize, new_name: &str) -> Result<Vec<Value>, &'static str> {
+        if let Some((id, _, literal)) = self.lambda_parameter_at(byte) {
+            return self.lambda_edits(id, literal, new_name);
+        }
         let (id, _) = self
             .local_binding(byte)
             .ok_or("rename requires a local binding")?;
