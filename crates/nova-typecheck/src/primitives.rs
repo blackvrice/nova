@@ -4,17 +4,20 @@ use nova_hir::{HirId, HirKind, SymbolId};
 use nova_source::Span;
 use nova_syntax::Symbol;
 use nova_types::{
-    AtomicOp, ClockOp, IntKind, StreamOp, SumFamily, SumKey, Type, TypeId, VariantId,
+    AtomicOp, ClockOp, IntKind, LockKind, StreamOp, SumFamily, SumKey, Type, TypeId, VariantId,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PrimitiveMethod {
     ArrayNew,
     AtomicNew,
-    AtomicClone,
+    CloneHandle,
     Atomic(AtomicOp, IntKind),
     ThreadSpawn,
     ThreadJoin,
+    MutexNew,
+    MutexLock,
+    GuardView { mutable: bool },
     ByteLength,
     Bytes,
     IsEmpty,
@@ -52,6 +55,7 @@ impl PrimitiveMethod {
                 | Self::AtomicNew
                 | Self::ThreadSpawn
                 | Self::ThreadJoin
+                | Self::MutexNew
                 | Self::FromUtf8
                 | Self::ParseInteger(_)
                 | Self::EnvironmentGet
@@ -84,6 +88,7 @@ impl PrimitiveMethod {
             Self::AtomicNew
             | Self::ThreadSpawn
             | Self::ThreadJoin
+            | Self::MutexNew
             | Self::Checked(_)
             | Self::Wrapping(_)
             | Self::FromUtf8
@@ -175,7 +180,7 @@ impl Checker<'_> {
         }
         let owner_symbol = owner;
         let owner = self.module.symbol(owner_symbol)?;
-        if owner == "Thread"
+        if matches!(owner, "Thread" | "Mutex")
             && self
                 .module
                 .owner(id)
@@ -187,6 +192,7 @@ impl Checker<'_> {
             "new" if owner == "Atomic" => Some(PrimitiveMethod::AtomicNew),
             "spawn" if owner == "Thread" => Some(PrimitiveMethod::ThreadSpawn),
             "join" if owner == "Thread" => Some(PrimitiveMethod::ThreadJoin),
+            "new" if owner == "Mutex" => Some(PrimitiveMethod::MutexNew),
             "fromUtf8" if owner == "string" => Some(PrimitiveMethod::FromUtf8),
             "get" if owner == "Env" => Some(PrimitiveMethod::EnvironmentGet),
             "monotonicNow" if owner == "Clock" => {
@@ -228,7 +234,9 @@ impl Checker<'_> {
     pub(super) fn static_argument_type(&mut self, method: PrimitiveMethod) -> Type {
         match method {
             PrimitiveMethod::ArrayNew => Type::Unit,
-            PrimitiveMethod::AtomicNew | PrimitiveMethod::ThreadSpawn => Type::Error,
+            PrimitiveMethod::AtomicNew
+            | PrimitiveMethod::ThreadSpawn
+            | PrimitiveMethod::MutexNew => Type::Error,
             PrimitiveMethod::ThreadJoin => self.prelude_enum(nova_types::THREAD_HANDLE),
             PrimitiveMethod::FromUtf8 => self.byte_array_type(),
             PrimitiveMethod::ParseInteger(_) | PrimitiveMethod::EnvironmentGet => Type::String,
@@ -275,12 +283,25 @@ impl Checker<'_> {
                 };
             }
             if let Type::Enum(enumeration) = ty {
+                if self.result.lock_payloads.contains_key(&enumeration) {
+                    return match (LockKind::of(enumeration)?, name) {
+                        (LockKind::Mutex, "lock") => Some(PrimitiveMethod::MutexLock),
+                        (LockKind::Mutex, "clone") => Some(PrimitiveMethod::CloneHandle),
+                        (LockKind::Guard, "asReadOnlySpan") => {
+                            Some(PrimitiveMethod::GuardView { mutable: false })
+                        }
+                        (LockKind::Guard, "asSpan") => {
+                            Some(PrimitiveMethod::GuardView { mutable: true })
+                        }
+                        _ => None,
+                    };
+                }
                 if let Some(kind) = nova_types::atomic_kind(enumeration) {
                     let operation = match name {
                         "load" => AtomicOp::Load,
                         "store" => AtomicOp::Store,
                         "compareExchange" => AtomicOp::CompareExchange,
-                        "clone" => return Some(PrimitiveMethod::AtomicClone),
+                        "clone" => return Some(PrimitiveMethod::CloneHandle),
                         _ => return None,
                     };
                     self.prelude_enum(nova_types::MEMORY_ORDER);
@@ -534,9 +555,12 @@ impl Checker<'_> {
                     true,
                 )
             }
-            PrimitiveMethod::Wrapping(_) | PrimitiveMethod::Abs | PrimitiveMethod::AtomicClone => {
+            PrimitiveMethod::Wrapping(_) | PrimitiveMethod::Abs | PrimitiveMethod::CloneHandle => {
                 ty
             }
+            PrimitiveMethod::MutexNew => self.finish_mutex_new(id, context),
+            PrimitiveMethod::MutexLock => self.finish_mutex_lock(id, ty),
+            PrimitiveMethod::GuardView { mutable } => self.finish_guard_view(id, ty, mutable),
             PrimitiveMethod::Clock(op) => self.prelude_enum(op.result()),
             PrimitiveMethod::RandomSeeded => self.prelude_enum(nova_types::RANDOM_STATE),
             PrimitiveMethod::RandomNext => {

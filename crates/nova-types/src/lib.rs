@@ -12,7 +12,9 @@ pub use enumeration::{
     SumRegistry, VariantId, BOUNDARY_ERROR, DURATION, ENV_ERROR, INSTANT, PARSE_ERROR,
     RANDOM_ERROR, RANDOM_STATE, TIMESTAMP, UTF8_ERROR,
 };
-pub use enumeration::{FILE_MODE, IO_ERROR, IO_ERROR_KIND, THREAD_ERROR, THREAD_HANDLE};
+pub use enumeration::{
+    LockKind, FILE_MODE, IO_ERROR, IO_ERROR_KIND, MUTEX_ERROR, THREAD_ERROR, THREAD_HANDLE,
+};
 mod float;
 mod integer;
 mod thread_safety;

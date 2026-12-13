@@ -23,6 +23,40 @@ pub const ATOMIC_ORDER_ERROR: EnumId = EnumId(usize::MAX - 13);
 const FIRST_ATOMIC: usize = usize::MAX - 14;
 pub const THREAD_HANDLE: EnumId = EnumId(FIRST_ATOMIC - crate::IntKind::ALL.len());
 pub const THREAD_ERROR: EnumId = EnumId(THREAD_HANDLE.0 - 1);
+pub const MUTEX_ERROR: EnumId = EnumId(THREAD_ERROR.0 - 1);
+
+const FIRST_LOCK_HANDLE: usize = MUTEX_ERROR.0 - 1;
+const MAX_LOCK_HANDLES: usize = 4096;
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum LockKind {
+    Mutex,
+    Guard,
+}
+
+impl LockKind {
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Mutex => "Mutex",
+            Self::Guard => "Guard",
+        }
+    }
+
+    pub fn of(id: EnumId) -> Option<Self> {
+        let offset = FIRST_LOCK_HANDLE.checked_sub(id.0)?;
+        (offset < MAX_LOCK_HANDLES).then_some(if offset % 2 == 0 {
+            Self::Mutex
+        } else {
+            Self::Guard
+        })
+    }
+
+    pub fn id(self, instance: usize) -> Option<EnumId> {
+        let start = instance.checked_mul(2)?;
+        let offset = start.checked_add(usize::from(self == Self::Guard))?;
+        (offset < MAX_LOCK_HANDLES).then(|| EnumId(FIRST_LOCK_HANDLE - offset))
+    }
+}
 
 pub const fn atomic_type(kind: crate::IntKind) -> EnumId {
     EnumId(FIRST_ATOMIC - kind as usize)

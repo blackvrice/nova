@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use crate::{StructRegistry, Type, TypeId, TypeInterner};
+use crate::{LockKind, StructRegistry, Type, TypeId, TypeInterner};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ThreadSafety {
@@ -32,6 +32,10 @@ impl TypeInterner {
                 // A user destructor has no thread-affinity analysis. A read borrow cannot run it.
                 safety.sendable &= !shape.user_drop && !shape.class;
                 safety.shareable &= !shape.class && (!through_handle || !shape.user_drop);
+                if matches!(ty, Type::Enum(id) if LockKind::of(id) == Some(LockKind::Guard)) {
+                    safety.sendable = false;
+                    safety.shareable = false;
+                }
                 pending.extend(shape.fields.iter().map(|field| (field.ty, through_handle)));
                 continue;
             }

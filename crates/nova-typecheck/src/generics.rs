@@ -1,6 +1,6 @@
 use crate::*;
 use nova_hir::{BuiltinType, SpecializationType};
-use nova_types::{EnumId, SumFamily, SumKey};
+use nova_types::{EnumId, LockKind, SumFamily, SumKey};
 use std::rc::Rc;
 
 const MAX_SPECIALIZATIONS: usize = 256;
@@ -613,6 +613,8 @@ impl Checker<'_> {
             HirKind::GenericType { name, .. } if self.type_definition(id, name).is_none() => {
                 match self.module.symbol(name) {
                     Some("Atomic") => Some(BuiltinType::Atomic),
+                    Some("Mutex") => Some(BuiltinType::Mutex),
+                    Some("Guard") => Some(BuiltinType::Guard),
                     Some("Span") => Some(BuiltinType::Span),
                     Some("ReadOnlySpan") => Some(BuiltinType::ReadOnlySpan),
                     Some("Option") => Some(BuiltinType::Option),
@@ -681,8 +683,11 @@ impl Checker<'_> {
                     Type::Enum(id) if !self.result.sums.contains_key(&id) => id.0,
                     _ => return false,
                 };
-                let (DefinitionKind::Struct(instance) | DefinitionKind::Enum(instance)) =
-                    self.resolved.definitions[index].kind
+                let Some(DefinitionKind::Struct(instance) | DefinitionKind::Enum(instance)) = self
+                    .resolved
+                    .definitions
+                    .get(index)
+                    .map(|definition| definition.kind)
                 else {
                     return false;
                 };
@@ -763,6 +768,13 @@ impl Checker<'_> {
             }
             (BuiltinType::ThreadHandle, &[]) => self.prelude_enum(nova_types::THREAD_HANDLE),
             (BuiltinType::ThreadError, &[]) => self.prelude_enum(nova_types::THREAD_ERROR),
+            (BuiltinType::MutexError, &[]) => self.prelude_enum(nova_types::MUTEX_ERROR),
+            (BuiltinType::Mutex, &[payload]) => {
+                self.intern_lock_handle(origin, LockKind::Mutex, payload)
+            }
+            (BuiltinType::Guard, &[payload]) => {
+                self.intern_lock_handle(origin, LockKind::Guard, payload)
+            }
             (BuiltinType::BoundaryError, &[]) => self.prelude_enum(nova_types::BOUNDARY_ERROR),
             (BuiltinType::Utf8Error, &[]) => self.prelude_enum(nova_types::UTF8_ERROR),
             (BuiltinType::ParseError, &[]) => self.prelude_enum(nova_types::PARSE_ERROR),
@@ -823,6 +835,17 @@ impl Checker<'_> {
     fn builtin_components(&self, ty: Type, kind: BuiltinType) -> Option<Vec<Type>> {
         match (ty, kind) {
             (Type::Enum(id), BuiltinType::Atomic) => Some(vec![nova_types::atomic_kind(id)?.ty()]),
+            (Type::Enum(id), BuiltinType::Mutex | BuiltinType::Guard) => {
+                let expected = if kind == BuiltinType::Mutex {
+                    LockKind::Mutex
+                } else {
+                    LockKind::Guard
+                };
+                if LockKind::of(id)? != expected {
+                    return None;
+                }
+                Some(vec![self.ty(*self.result.lock_payloads.get(&id)?)])
+            }
             (Type::RawPointer { pointee, mutable }, BuiltinType::Pointer { mutable: expected })
                 if mutable == expected =>
             {
@@ -942,12 +965,25 @@ impl Checker<'_> {
                     vec![],
                 ));
             }
+            Type::Enum(nova_types::MUTEX_ERROR) => {
+                return Some(SpecializationType::Builtin(BuiltinType::MutexError, vec![]));
+            }
             Type::Struct(_) | Type::Enum(_) => {
                 let id = ty.aggregate()?.0;
                 if let Some(kind) = nova_types::atomic_kind(EnumId(id)) {
                     return Some(SpecializationType::Builtin(
                         BuiltinType::Atomic,
                         vec![self.specialization_type(kind.ty(), depth + 1, budget)?],
+                    ));
+                }
+                if let Some(&payload) = self.result.lock_payloads.get(&EnumId(id)) {
+                    let builtin = match LockKind::of(EnumId(id))? {
+                        LockKind::Mutex => BuiltinType::Mutex,
+                        LockKind::Guard => BuiltinType::Guard,
+                    };
+                    return Some(SpecializationType::Builtin(
+                        builtin,
+                        vec![self.specialization_type(self.ty(payload), depth + 1, budget)?],
                     ));
                 }
                 if let Some(sum) = self.result.sums.get(&EnumId(id)) {

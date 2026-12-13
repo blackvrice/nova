@@ -986,6 +986,15 @@ fn array_reserve_native_preserves_values_and_checks_overflow() {
 
 #[test]
 #[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn mutex_native_guards_release_on_early_return_and_protect_shared_values() {
+    check_stage_d_profiles(
+        include_str!("../../../examples/mutex.nova"),
+        include_bytes!("../../../examples/mutex.stdout.txt"),
+    );
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
 fn thread_native_spawns_and_joins_owned_and_empty_closures() {
     check_stage_d_profiles(
         include_str!("../../../examples/threads.nova"),

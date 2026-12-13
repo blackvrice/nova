@@ -4633,6 +4633,53 @@ fn span_returns_extend_the_source_loan_and_reject_local_escapes() {
 }
 
 #[test]
+fn mutex_checks_payloads_exclusive_views_and_guard_lifetimes() {
+    let root = directory();
+    let path = root.join("mutex.nova");
+    let check = |source| {
+        std::fs::write(&path, source).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("mir")
+            .arg(&path)
+            .args(["--diagnostic-format", "json"])
+            .output()
+            .unwrap()
+    };
+    for source in [
+        include_str!("../../../examples/mutex.nova"),
+        "enum Mutex{new}func f()->Mutex{return Mutex::new()}",
+        "struct Mutex<T>{let value:T}func f<T>(x:Mutex<T>)->T{return x.value}func g()->int{return f(Mutex(1))}",
+        "type Lock<T> = Mutex<T>;func f(x:int8)->Lock<int64>{return Mutex::new(x)}",
+        "func f(m:Mutex<()>)->Result<Guard<()>,MutexError>{return m.lock()}",
+        "func f(change g:Guard<int>){let v=g.asSpan();v[0]=42}",
+    ] {
+        let output = check(source);
+        assert!(output.status.success(), "{source}: {output:?}");
+    }
+    for (source, code) in [
+        ("func f(lock:Mutex<Array<int>>){}", "N4202"),
+        ("func f(h:shared int){let m=Mutex::new(h)}", "N2201"),
+        ("func f(g:Guard<int>){let region=g.asSpan()}", "N3004"),
+        ("func f(change g:Guard<shared int>){let region=g.asSpan()}", "N1102"),
+        ("func f(take g:Guard<int>){let region=g.asReadOnlySpan();let moved=take g;print(\"{region[0]}\")}", "N4201"),
+        ("func f(take g:Guard<int>){var guard=take g;let read=guard.asReadOnlySpan();let write=guard.asSpan();write[0]=42;print(\"{read[0]}\")}", "N4201"),
+        ("func f(src:ReadOnlySpan<int>,g:Guard<int>)->ReadOnlySpan<int>{return g.asReadOnlySpan()}", "N4202"),
+        ("func f(m:Mutex<int>)->Result<(),MutexError>{let region=(try m.lock()).asReadOnlySpan();return Result::Success(())}", "N4202"),
+        ("func f(take g:Guard<int>){let job=lambda[take g]()=>{let v=g.asReadOnlySpan();print(\"{v[0]}\")};let work=Thread::spawn(take job)}", "N4202"),
+        ("func f(g:Guard<int>){let alias=g.clone()}", "N2101"),
+        ("func f(take g:Guard<int>){let list=[take g];let alias=list.clone()}", "N1102"),
+        ("struct Box<T>{let x:T}func f<T>(x:Box<T>){}func g(m:Mutex<int>){f(m)}", "N2101"),
+        ("pure func f(m:Mutex<int>){let result=m.lock()}", "N3301"),
+        ("pure func f(take g:Guard<int>){}", "N3301"),
+    ] {
+        let output = check(source);
+        assert_eq!(output.status.code(), Some(1), "{source}: {output:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(code), "{source}: {stderr}");
+    }
+}
+
+#[test]
 fn thread_calls_require_sendable_captures_and_consume_both_owners() {
     let root = directory();
     let path = root.join("threads.nova");

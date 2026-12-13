@@ -177,6 +177,7 @@ pub enum Rvalue {
     BorrowChange(Place, Vec<PlaceProjection>),
     BorrowArray(Place),
     BorrowString(Place, nova_types::TypeId),
+    BorrowGuard(Place, nova_types::TypeId, bool),
     BorrowArrayMut(Place),
     WriteSpan(Place, Operand, Operand),
     SpanSlice(Operand, Operand, Operand),
@@ -225,6 +226,8 @@ pub enum Rvalue {
     AtomicNew(Operand, nova_types::EnumId),
     ThreadSpawn(CalleeId, Operand, nova_types::EnumId),
     ThreadJoin(Operand, nova_types::EnumId),
+    MutexNew(Operand, nova_types::EnumId),
+    MutexLock(Operand, nova_types::EnumId),
     Atomic(
         nova_types::AtomicOp,
         Operand,
@@ -383,6 +386,7 @@ pub struct Module {
     unsupported_array_source: Option<SourceInfo>,
     array_elements: std::collections::BTreeMap<nova_types::TypeId, Type>,
     shared_payloads: std::collections::BTreeMap<nova_types::TypeId, Type>,
+    lock_payloads: std::collections::BTreeMap<nova_types::EnumId, nova_types::TypeId>,
     pointer_pointees: std::collections::BTreeSet<nova_types::TypeId>,
     foreign_calls: std::collections::BTreeMap<HirId, nova_typecheck::ForeignFunction>,
     foreign_bodies: std::collections::BTreeMap<usize, Body>,
@@ -471,18 +475,33 @@ impl Module {
 
     pub fn atomic_storage(&self, id: nova_types::EnumId) -> Option<Type> {
         nova_types::atomic_kind(id)?;
-        self.opaque_shared_storage(id)
+        self.opaque_shared_storage(id, Type::UInt64)
     }
 
     pub fn thread_handle_storage(&self) -> Option<Type> {
-        self.opaque_shared_storage(nova_types::THREAD_HANDLE)
+        self.opaque_shared_storage(nova_types::THREAD_HANDLE, Type::UInt64)
     }
 
     pub fn worker_entries(&self) -> impl Iterator<Item = (CalleeId, nova_types::TypeId)> + '_ {
         self.worker_entries.values().copied()
     }
 
-    fn opaque_shared_storage(&self, id: nova_types::EnumId) -> Option<Type> {
+    pub fn lock_payload(&self, id: nova_types::EnumId) -> Option<nova_types::TypeId> {
+        self.lock_payloads.get(&id).copied()
+    }
+
+    pub fn lock_storage(&self, id: nova_types::EnumId) -> Option<Type> {
+        nova_types::LockKind::of(id)?;
+        let payload = self.lock_payload(id)?;
+        let storage = self.opaque_shared_storage(id, self.shared_payload(payload)?)?;
+        (storage == Type::Shared(payload)).then_some(storage)
+    }
+
+    pub fn has_locks(&self) -> bool {
+        !self.lock_payloads.is_empty()
+    }
+
+    fn opaque_shared_storage(&self, id: nova_types::EnumId, expected: Type) -> Option<Type> {
         let [variant] = self.enums.get(&id)?.variants.as_slice() else {
             return None;
         };
@@ -492,7 +511,7 @@ impl Module {
         let Type::Shared(payload) = field.ty else {
             return None;
         };
-        (self.shared_payload(payload) == Some(Type::UInt64)).then_some(field.ty)
+        (self.shared_payload(payload) == Some(expected)).then_some(field.ty)
     }
 
     pub fn foreign_call(&self, site: HirId) -> Option<&nova_typecheck::ForeignFunction> {

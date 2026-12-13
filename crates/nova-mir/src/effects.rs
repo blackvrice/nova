@@ -51,7 +51,10 @@ impl Effects {
             if !seen.insert(ty) {
                 continue;
             }
-            if ty == Type::File {
+            if ty == Type::File
+                || matches!(ty, Type::Enum(id) if id == nova_types::THREAD_HANDLE
+                    || nova_types::LockKind::of(id) == Some(nova_types::LockKind::Guard))
+            {
                 self.record(Effect::Io(caller), source);
             } else if let Some(id) = ty.aggregate() {
                 if let Some(drop) = module.destructor(id) {
@@ -194,6 +197,7 @@ impl Effects {
                     | Rvalue::Atomic(..)
                     | Rvalue::ThreadSpawn(..)
                     | Rvalue::ThreadJoin(..)
+                    | Rvalue::MutexLock(..)
                     | Rvalue::FileOpen(..)
                     | Rvalue::FileClose(..)
                     | Rvalue::FileWrite(..)
@@ -209,6 +213,12 @@ impl Effects {
                         }
                     }
                     Rvalue::Stream(..) => self.record(Effect::Io(caller), statement.source),
+                    Rvalue::BorrowGuard(root, _, mutable) => {
+                        self.record(Effect::Io(caller), statement.source);
+                        if *mutable {
+                            self.link(write(*dest), write(*root), None);
+                        }
+                    }
                     Rvalue::ArrayPop(root, _)
                     | Rvalue::ArrayPush(root, _)
                     | Rvalue::ArrayReserve(root, _)
@@ -295,7 +305,10 @@ pub(super) fn check(hir: &nova_hir::Module, module: &Module) -> Vec<PurityError>
         return vec![];
     }
     let mut effects = Effects::default();
-    let has_cleanup_effects = !module.destructors.is_empty() || module.has_file_handles();
+    let has_cleanup_effects = !module.destructors.is_empty()
+        || module.has_file_handles()
+        || module.thread_handle_storage().is_some()
+        || module.has_locks();
     for body in &module.bodies {
         if has_cleanup_effects {
             effects.collect_cleanup(module, body);

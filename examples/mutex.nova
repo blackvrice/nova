@@ -1,0 +1,93 @@
+struct Payload {
+    let label: shared int
+    let value: int
+}
+
+func once(counter: Mutex<int>) -> Result<(), MutexError> {
+    var guard = try counter.lock()
+    let access = guard.asSpan()
+    access[0] = access[0] + 1
+    match counter.lock() {
+        Result::Error(MutexError::AlreadyLocked) => { return Result::Success(()) }
+        Result::Success(_) => { print("unexpected recursive lock") }
+    }
+    return Result::Success(())
+}
+
+func update(change guard: Guard<int>) {
+    let access = guard.asSpan()
+    access[0] = access[0] + 1
+}
+
+func add(counter: Mutex<int>) -> Result<(), MutexError> {
+    for i in 0 until 512 {
+        var guard = try counter.lock()
+        update(change guard)
+    }
+    return Result::Success(())
+}
+
+func inspect<T>(counter: Mutex<T>) -> Result<Guard<T>, MutexError> {
+    return counter.lock()
+}
+
+func lockOwned<T>(take mutex: Mutex<T>) -> Result<Guard<T>, MutexError> {
+    return mutex.lock()
+}
+
+func read(counter: Mutex<int>) -> Result<int, MutexError> {
+    let guard = try inspect(counter)
+    let access = guard.asReadOnlySpan()
+    return Result::Success(access[0])
+}
+
+func ownedPayload() -> Result<(), MutexError> {
+    let label = Shared::new(42)
+    let item = Payload(take label, 27)
+    let mutex = Mutex::new(take item)
+    let guard = try lockOwned(take mutex)
+    let access = guard.asReadOnlySpan()
+    print("owned {access[0].value}")
+    return Result::Success(())
+}
+
+func run() -> Result<(), ThreadError> {
+    let counter = Mutex::new(0)
+    match once(counter) {
+        Result::Success(_) => { print("recursive rejected") }
+        Result::Error(_) => { print("unexpected lock error") }
+    }
+
+    let left = counter.clone()
+    let right = counter.clone()
+    let first = try Thread::spawn(take (lambda [take left]() => {
+        match add(left) {
+            Result::Success(_) => {}
+            Result::Error(_) => { print("unexpected left lock error") }
+        }
+    }))
+    let second = try Thread::spawn(take (lambda [take right]() => {
+        match add(right) {
+            Result::Success(_) => {}
+            Result::Error(_) => { print("unexpected right lock error") }
+        }
+    }))
+    try Thread::join(take first)
+    try Thread::join(take second)
+    match read(counter) {
+        Result::Success(value) => { print("mutex {value}") }
+        Result::Error(_) => { print("unexpected read lock error") }
+    }
+    match ownedPayload() {
+        Result::Success(_) => {}
+        Result::Error(_) => { print("unexpected payload lock error") }
+    }
+    return Result::Success(())
+}
+
+func main() {
+    match run() {
+        Result::Success(_) => { print("done") }
+        Result::Error(_) => { print("unexpected thread error") }
+    }
+}

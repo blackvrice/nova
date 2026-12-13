@@ -7,8 +7,8 @@ use nova_types::{
     TIMESTAMP, UTF8_ERROR,
 };
 use nova_types::{
-    ATOMIC_ORDER_ERROR, FILE_MODE, IO_ERROR, IO_ERROR_KIND, MEMORY_ORDER, THREAD_ERROR,
-    THREAD_HANDLE,
+    LockKind, ATOMIC_ORDER_ERROR, FILE_MODE, IO_ERROR, IO_ERROR_KIND, MEMORY_ORDER, MUTEX_ERROR,
+    THREAD_ERROR, THREAD_HANDLE,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -38,6 +38,7 @@ impl Checker<'_> {
             "AtomicOrderError" => ATOMIC_ORDER_ERROR,
             "ThreadHandle" => THREAD_HANDLE,
             "ThreadError" => THREAD_ERROR,
+            "MutexError" => MUTEX_ERROR,
             _ => return None,
         };
         Some(self.prelude_enum(id))
@@ -122,6 +123,7 @@ impl Checker<'_> {
                     "ThreadError",
                     &[("SpawnFailed", &[Type::Int32]), ("JoinFailed", &[])],
                 ),
+                MUTEX_ERROR => ("MutexError", &[("AlreadyLocked", &[])]),
                 id if nova_types::atomic_kind(id).is_some() => {
                     let bits = self.result.types.intern(Type::UInt64);
                     let storage = Type::Shared(bits);
@@ -403,7 +405,9 @@ impl Checker<'_> {
         name: SymbolId,
         name_span: nova_source::Span,
     ) -> Option<VariantId> {
-        if matches!(enumeration, INSTANT | RANDOM_STATE | THREAD_HANDLE) {
+        if matches!(enumeration, INSTANT | RANDOM_STATE | THREAD_HANDLE)
+            || LockKind::of(enumeration).is_some()
+        {
             let name = &self.result.enums[&enumeration].name;
             self.report(
                 2101,

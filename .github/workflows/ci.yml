@@ -55,6 +55,7 @@ jobs:
           examples/array_new.nova
           examples/atomics.nova
           examples/threads.nova
+          examples/mutex.nova
           tools/tests/fixtures/stage-d/generics.nova
           tools/tests/fixtures/stage-d/interfaces.nova
           tools/tests/fixtures/stage-d/generic-structs.nova

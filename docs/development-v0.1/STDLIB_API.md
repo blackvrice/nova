@@ -88,7 +88,10 @@ checked다. uintptr/usize라는 새 Primitive를 암묵 도입하지 않는다. 
 | Env.args | Array<string> 또는 명시 encoding Result | main signature와 독립 |
 | `Thread::spawn(take closure)` | `Result<ThreadHandle, ThreadError>` | 인자 없음, Unit 반환, 소유한 Sendable 캡처 |
 | `Thread::join(take handle)` | `Result<(), ThreadError>` | 종료와 정리를 기다린 뒤 핸들 소비 |
-| Mutex.lock | Guard<T> 또는 lock Result | guard region=mutex, Drop unlock |
+| `Mutex::new` | `Mutex<T>` | Sendable 값 저장, 소유형 인수는 `take` |
+| `Mutex.clone()` | `Mutex<T>` | 같은 잠금을 공유 |
+| `Mutex.lock()` | `Result<Guard<T>, MutexError>` | 같은 스레드의 재잠금은 `AlreadyLocked` |
+| `Guard.asReadOnlySpan()` / `asSpan()` | 값 하나의 읽기 뷰 / 독점 뷰 | 가드 수명 안에서 사용하며 정리 시 잠금 해제 |
 | Atomic.load/store/CAS | T/Unit/Result-type result | 명시 memory order와 허용 조합 |
 
 OS error payload는 category+native code+operation, secret path/value 출력은 필요한 context만

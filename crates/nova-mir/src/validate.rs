@@ -1140,6 +1140,44 @@ impl Validator<'_> {
                 }
                 Some(Type::Enum(*result))
             }
+            Rvalue::MutexNew(input, id) => {
+                let payload = self
+                    .module
+                    .lock_payload(*id)
+                    .and_then(|payload| self.module.shared_payload(payload));
+                if nova_types::LockKind::of(*id) != Some(nova_types::LockKind::Mutex)
+                    || self.module.lock_storage(*id).is_none()
+                    || self.operand_type(body, input) != payload
+                {
+                    self.report(Violation::InvalidType);
+                    return None;
+                }
+                Some(Type::Enum(*id))
+            }
+            Rvalue::MutexLock(input, result) => {
+                let Some(Type::Enum(mutex)) = self.operand_type(body, input) else {
+                    self.report(Violation::InvalidType);
+                    return None;
+                };
+                let valid = self.module.sums.get(result).is_some_and(|key| {
+                    let [Type::Enum(guard), Type::Enum(nova_types::MUTEX_ERROR)] =
+                        key.arguments.as_slice()
+                    else {
+                        return false;
+                    };
+                    key.family == nova_types::SumFamily::Result
+                        && nova_types::LockKind::of(mutex) == Some(nova_types::LockKind::Mutex)
+                        && nova_types::LockKind::of(*guard) == Some(nova_types::LockKind::Guard)
+                        && self.module.lock_storage(mutex).is_some()
+                        && self.module.lock_storage(*guard).is_some()
+                        && self.module.lock_payload(mutex) == self.module.lock_payload(*guard)
+                });
+                if !valid {
+                    self.report(Violation::InvalidType);
+                    return None;
+                }
+                Some(Type::Enum(*result))
+            }
             Rvalue::Atomic(operation, receiver, arguments, result) => {
                 use nova_types::AtomicOp;
                 let receiver = self.operand_type(body, receiver);
@@ -1268,6 +1306,12 @@ impl Validator<'_> {
                     (Rvalue::HandleClone(_), Some(Type::Shared(_) | Type::Weak(_))) => receiver,
                     (Rvalue::HandleClone(_), Some(Type::Enum(atomic)))
                         if self.module.atomic_storage(atomic).is_some() =>
+                    {
+                        receiver
+                    }
+                    (Rvalue::HandleClone(_), Some(Type::Enum(mutex)))
+                        if nova_types::LockKind::of(mutex) == Some(nova_types::LockKind::Mutex)
+                            && self.module.lock_storage(mutex).is_some() =>
                     {
                         receiver
                     }
@@ -1422,6 +1466,33 @@ impl Validator<'_> {
                     return None;
                 }
                 Some(Type::ReadOnlySpan(*element))
+            }
+            Rvalue::BorrowGuard(owner, element, mutable) => {
+                let Some(Type::Enum(guard)) = self.place_type(body, *owner) else {
+                    self.report(Violation::InvalidType);
+                    return None;
+                };
+                if nova_types::LockKind::of(guard) != Some(nova_types::LockKind::Guard)
+                    || self.module.lock_payload(guard) != Some(*element)
+                    || !self.module.array_element(*element).is_some_and(|ty| {
+                        nova_types::supports_span_element(ty, *mutable, &self.module.structs)
+                    })
+                {
+                    self.report(Violation::InvalidType);
+                    return None;
+                }
+                if *mutable
+                    && !body.locals[owner.0 .0]
+                        .definition
+                        .is_some_and(|def| self.module.mutable_definitions.contains(&def.0))
+                {
+                    self.report(Violation::InvalidLocal);
+                }
+                Some(if *mutable {
+                    Type::Span(*element)
+                } else {
+                    Type::ReadOnlySpan(*element)
+                })
             }
             Rvalue::BorrowArray(owner) | Rvalue::BorrowArrayMut(owner) => {
                 if let Some(Type::Array(element)) = self.place_type(body, *owner) {
@@ -2324,7 +2395,8 @@ impl Validator<'_> {
                 match value {
                     Rvalue::BorrowArray(owner)
                     | Rvalue::BorrowArrayMut(owner)
-                    | Rvalue::BorrowString(owner, _) => {
+                    | Rvalue::BorrowString(owner, _)
+                    | Rvalue::BorrowGuard(owner, _, _) => {
                         let (loan, origin) = first_slice.unwrap_or((cursor, origin));
                         loans.insert(local, loan);
                         origins.insert(
@@ -2332,7 +2404,10 @@ impl Validator<'_> {
                             (
                                 Some(owner.0),
                                 origin,
-                                matches!(value, Rvalue::BorrowArrayMut(_)),
+                                matches!(
+                                    value,
+                                    Rvalue::BorrowArrayMut(_) | Rvalue::BorrowGuard(_, _, true)
+                                ),
                             ),
                         );
                         break;
@@ -2517,8 +2592,8 @@ impl Validator<'_> {
                     | Rvalue::ArrayPop(source, _)
                     | Rvalue::BorrowChange(source, _)
                     | Rvalue::BorrowArrayMut(source)
-                    | Rvalue::DropString(source) => Some(source.0),
-                    _ => None,
+                    | Rvalue::BorrowGuard(source, _, true) => Some(source.0),
+                    _ => dropped_owner(value).map(|owner| owner.0),
                 };
                 let read = match value {
                     Rvalue::Use(Operand::Place(place))
@@ -2526,6 +2601,7 @@ impl Validator<'_> {
                     | Rvalue::ArrayLength(Operand::Place(place))
                     | Rvalue::ArrayCapacity(Operand::Place(place))
                     | Rvalue::BorrowArray(place)
+                    | Rvalue::BorrowGuard(place, _, false)
                     | Rvalue::BorrowString(place, _) => Some(place.0),
                     _ => None,
                 };
@@ -2753,6 +2829,8 @@ impl Validator<'_> {
                     | Rvalue::AtomicNew(op, _)
                     | Rvalue::ThreadSpawn(_, op, _)
                     | Rvalue::ThreadJoin(op, _)
+                    | Rvalue::MutexNew(op, _)
+                    | Rvalue::MutexLock(op, _)
                     | Rvalue::FileClose(op, _)
                     | Rvalue::FileFlush(op, _)
                     | Rvalue::Stream(_, Some(op), _)
@@ -2835,6 +2913,7 @@ impl Validator<'_> {
                     }
                     Rvalue::ArrayPop(array, _)
                     | Rvalue::BorrowArray(array)
+                    | Rvalue::BorrowGuard(array, _, _)
                     | Rvalue::BorrowString(array, _)
                     | Rvalue::BorrowArrayMut(array) => {
                         read(self, &state, &Operand::Place(*array), before)
@@ -3024,6 +3103,7 @@ pub(super) fn stored_owners<'a>(
         | Rvalue::FileClose(value, _)
         | Rvalue::ThreadSpawn(_, value, _)
         | Rvalue::ThreadJoin(value, _)
+        | Rvalue::MutexNew(value, _)
         | Rvalue::UpdatePlace(_, _, value) => std::slice::from_ref(value),
         _ => &[],
     };

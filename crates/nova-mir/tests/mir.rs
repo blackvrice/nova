@@ -99,6 +99,37 @@ fn worker_mir_cannot_retarget_another_unit_function() {
 }
 
 #[test]
+fn dropping_a_guard_while_its_view_is_live_is_a_borrow_conflict() {
+    let mut module = pass(
+        "func f(take guard:Guard<int>)->int{let region=guard.asReadOnlySpan();return region[0]}",
+    );
+    let statements = &mut module.bodies[0].blocks[0].statements;
+    let (borrow, owner) = statements
+        .iter()
+        .enumerate()
+        .find_map(|(index, statement)| match statement.kind {
+            StatementKind::Assign(_, Rvalue::BorrowGuard(owner, _, false)) => Some((index, owner)),
+            _ => None,
+        })
+        .unwrap();
+    let cleanup = statements
+        .iter()
+        .position(|statement| {
+            matches!(
+                statement.kind,
+                StatementKind::Assign(_, Rvalue::DropEnum(source)) if source == owner
+            )
+        })
+        .unwrap();
+    assert!(cleanup > borrow);
+    let drop = statements.remove(cleanup);
+    statements.insert(borrow + 1, drop);
+    assert!(validate(&module)
+        .iter()
+        .any(|error| error.violation == Violation::BorrowConflict));
+}
+
+#[test]
 fn integer_intrinsics_require_matching_operands_and_an_arithmetic_operation() {
     for checked in [true, false] {
         for invalid_op in [true, false] {

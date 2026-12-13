@@ -205,6 +205,13 @@ pub fn emit_ir(
             "declare i32 @nova_thread_join(ptr)\n",
         ));
     }
+    if mir.has_locks() {
+        emitter.output.push_str(concat!(
+            "declare ptr @nova_mutex_new(ptr, i64, i64, ptr, i32, i32, i32)\n",
+            "declare ptr @nova_mutex_lock(ptr, i32, i32, i32)\n",
+            "declare ptr @nova_mutex_guard_data(ptr)\n",
+        ));
+    }
     if mir
         .bodies
         .iter()
@@ -947,12 +954,13 @@ impl Emitter<'_> {
         self.adjust_owner_at(type_, &format!("%p{local}"), "release");
     }
 
-    fn shared_new(
+    fn allocate_payload(
         &mut self,
         body: &Body,
         operand: &Operand,
         scratch: &str,
         source: SourceInfo,
+        allocator: &str,
     ) -> String {
         let (payload, value) = self.operand(body, operand);
         let llvm = ty(payload);
@@ -969,7 +977,7 @@ impl Emitter<'_> {
             "ptrtoint (ptr getelementptr ({{ i8, {llvm} }}, ptr null, i32 0, i32 1) to i64)"
         );
         self.instruction(format!(
-            "call ptr @nova_shared_new(ptr {scratch}, i64 {size}, i64 {align}, ptr {drop}, {})",
+            "call ptr @{allocator}(ptr {scratch}, i64 {size}, i64 {align}, ptr {drop}, {})",
             Self::location(source)
         ))
     }
@@ -1924,10 +1932,17 @@ impl Emitter<'_> {
         }
         for (bb, block) in body.blocks.iter().enumerate() {
             for (s, statement) in block.statements.iter().enumerate() {
-                if let StatementKind::Assign(_, Rvalue::SharedNew(payload, _)) = &statement.kind {
+                let payload = match &statement.kind {
+                    StatementKind::Assign(_, Rvalue::SharedNew(payload, _)) => Some(*payload),
+                    StatementKind::Assign(_, Rvalue::MutexNew(_, mutex)) => {
+                        self.mir.lock_payload(*mutex)
+                    }
+                    _ => None,
+                };
+                if let Some(payload) = payload {
                     let payload = self
                         .mir
-                        .shared_payload(*payload)
+                        .shared_payload(payload)
                         .expect("verified shared payload");
                     self.line(format!("%shared.{bb}.{s} = alloca {}", ty(payload)));
                 }
@@ -2200,6 +2215,29 @@ impl Emitter<'_> {
                             self.span_value(&data, &length),
                         ))
                     }
+                    Rvalue::BorrowGuard(owner, element, mutable) => {
+                        let (Type::Enum(guard), value) =
+                            self.operand(body, &Operand::Place(*owner))
+                        else {
+                            unreachable!("verified guard view");
+                        };
+                        let (_, owner) = self.enum_payload(
+                            &value,
+                            VariantId {
+                                enumeration: guard,
+                                index: 0,
+                            },
+                            0,
+                        );
+                        let data = self
+                            .instruction(format!("call ptr @nova_mutex_guard_data(ptr {owner})"));
+                        let view = if *mutable {
+                            Type::Span(*element)
+                        } else {
+                            Type::ReadOnlySpan(*element)
+                        };
+                        Some((view, self.span_value(&data, "1")))
+                    }
                     Rvalue::BorrowArray(owner) | Rvalue::BorrowArrayMut(owner) => {
                         let (Type::Array(element), array) =
                             self.operand(body, &Operand::Place(*owner))
@@ -2308,13 +2346,81 @@ impl Emitter<'_> {
                         }
                     }
                     Rvalue::SharedNew(payload, operand) => {
-                        let value = self.shared_new(
+                        let value = self.allocate_payload(
                             body,
                             operand,
                             &format!("%shared.{bb}.{s}"),
                             statement.source,
+                            "nova_shared_new",
                         );
                         Some((Type::Shared(*payload), value))
+                    }
+                    Rvalue::MutexNew(input, mutex) => {
+                        let handle = self.allocate_payload(
+                            body,
+                            input,
+                            &format!("%shared.{bb}.{s}"),
+                            statement.source,
+                            "nova_mutex_new",
+                        );
+                        let storage = self
+                            .mir
+                            .lock_storage(*mutex)
+                            .expect("verified mutex storage");
+                        let variant = VariantId {
+                            enumeration: *mutex,
+                            index: 0,
+                        };
+                        Some((
+                            Type::Enum(*mutex),
+                            self.enum_value(variant, vec![(storage, handle)]),
+                        ))
+                    }
+                    Rvalue::MutexLock(receiver, result) => {
+                        let (Type::Enum(mutex), value) = self.operand(body, receiver) else {
+                            unreachable!("verified mutex receiver");
+                        };
+                        let (_, handle) = self.enum_payload(
+                            &value,
+                            VariantId {
+                                enumeration: mutex,
+                                index: 0,
+                            },
+                            0,
+                        );
+                        let guard = self.instruction(format!(
+                            "call ptr @nova_mutex_lock(ptr {handle}, {})",
+                            Self::location(statement.source)
+                        ));
+                        let ok = self.instruction(format!("icmp ne ptr {guard}, null"));
+                        let kind = self.mir.sums[result].arguments[0];
+                        let Type::Enum(guard_id) = kind else {
+                            unreachable!("verified lock result");
+                        };
+                        let storage = self
+                            .mir
+                            .lock_storage(guard_id)
+                            .expect("verified guard storage");
+                        let guard = self.enum_value(
+                            VariantId {
+                                enumeration: guard_id,
+                                index: 0,
+                            },
+                            vec![(storage, guard)],
+                        );
+                        let error = self.enum_value(
+                            VariantId {
+                                enumeration: nova_types::MUTEX_ERROR,
+                                index: 0,
+                            },
+                            vec![],
+                        );
+                        Some(self.sum_value(
+                            *result,
+                            &ok,
+                            (kind, guard),
+                            Some((Type::Enum(nova_types::MUTEX_ERROR), error)),
+                        ))
                     }
                     Rvalue::AtomicNew(operand, atomic) => {
                         let scratch = format!("%atomic.{bb}.{s}");
@@ -3159,6 +3265,8 @@ impl Emitter<'_> {
                             | Rvalue::SharedNew(..)
                             | Rvalue::AtomicNew(..)
                             | Rvalue::ThreadSpawn(..)
+                            | Rvalue::MutexNew(..)
+                            | Rvalue::MutexLock(..)
                             | Rvalue::HandleClone(_)
                             | Rvalue::Downgrade(_)
                             | Rvalue::Upgrade(..)

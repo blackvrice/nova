@@ -267,6 +267,15 @@ pub fn lower(
         }
         shared_payloads.insert(payload, Type::UInt64);
     }
+    for &payload in checked.lock_payloads.values() {
+        if !checked
+            .thread_safety(payload)
+            .is_some_and(|safety| safety.sendable)
+        {
+            return Err(LoweringError::InvalidAnalysis);
+        }
+        shared_payloads.insert(payload, ty(payload)?);
+    }
     let has_handles =
         !shared_payloads.is_empty() || checked.structs.values().any(|shape| shape.class);
     let mut result = Module {
@@ -275,6 +284,7 @@ pub fn lower(
         unsupported_array_source,
         array_elements,
         shared_payloads,
+        lock_payloads: checked.lock_payloads.clone(),
         pointer_pointees,
         foreign_calls: checked.foreign_calls.clone(),
         foreign_bodies: BTreeMap::new(),
@@ -1310,6 +1320,7 @@ impl Builder<'_> {
                 Rvalue::BorrowArray(root) | Rvalue::BorrowString(root, _) => {
                     self.access(block, *root, id, false)
                 }
+                Rvalue::BorrowGuard(root, _, mutable) => self.access(block, *root, id, *mutable),
                 _ => {}
             }
         }
@@ -2052,7 +2063,10 @@ impl Builder<'_> {
                             if let Some(method) =
                                 self.checked.primitive_methods.get(&node.children[0])
                             {
-                                if *method == PrimitiveMethod::Bytes {
+                                if matches!(
+                                    method,
+                                    PrimitiveMethod::Bytes | PrimitiveMethod::GuardView { .. }
+                                ) {
                                     continue;
                                 }
                                 work.extend(
@@ -2528,6 +2542,36 @@ impl Builder<'_> {
                                 .checked
                                 .primitive_methods
                                 .get(&node.children[0])
+                                .is_some_and(|method| {
+                                    matches!(method, PrimitiveMethod::GuardView { .. })
+                                }) =>
+                        {
+                            let head = node.children[0];
+                            let PrimitiveMethod::GuardView { mutable } =
+                                self.checked.primitive_methods[&head]
+                            else {
+                                unreachable!("checked guard view");
+                            };
+                            let receiver = self.hir.nodes()[head.0].children[0];
+                            let (_, def) = local_source(self.hir, self.resolved, receiver)
+                                .ok_or(LoweringError::InvalidAnalysis)?;
+                            let owner = *self
+                                .declarations
+                                .get(&def.0)
+                                .ok_or(LoweringError::InvalidAnalysis)?;
+                            let element = self
+                                .checked
+                                .types
+                                .get(self.checked.type_table[id.0])
+                                .and_then(Type::span_element)
+                                .ok_or(LoweringError::InvalidAnalysis)?;
+                            Rvalue::BorrowGuard(Place(owner), element, mutable)
+                        }
+                        HirKind::Call
+                            if self
+                                .checked
+                                .primitive_methods
+                                .get(&node.children[0])
                                 .is_some_and(|method| method.is_static()) =>
                         {
                             let result = self.checked.types.get(self.checked.type_table[id.0]);
@@ -2564,6 +2608,11 @@ impl Builder<'_> {
                                     Some(handle),
                                     Some(Type::Enum(result)),
                                 ) => Rvalue::ThreadJoin(handle, result),
+                                (
+                                    PrimitiveMethod::MutexNew,
+                                    Some(payload),
+                                    Some(Type::Enum(mutex)),
+                                ) => Rvalue::MutexNew(payload, mutex),
                                 (
                                     PrimitiveMethod::FromUtf8,
                                     Some(argument),
@@ -2632,6 +2681,8 @@ impl Builder<'_> {
                                 | PrimitiveMethod::AtomicNew
                                 | PrimitiveMethod::ThreadSpawn
                                 | PrimitiveMethod::ThreadJoin
+                                | PrimitiveMethod::MutexNew
+                                | PrimitiveMethod::GuardView { .. }
                                 | PrimitiveMethod::Bytes
                                 | PrimitiveMethod::FromUtf8
                                 | PrimitiveMethod::EnvironmentGet
@@ -2657,7 +2708,15 @@ impl Builder<'_> {
                                         .collect::<Result<_, _>>()?;
                                     Rvalue::Atomic(operation, receiver, arguments, result)
                                 }
-                                PrimitiveMethod::AtomicClone => Rvalue::HandleClone(receiver),
+                                PrimitiveMethod::CloneHandle => Rvalue::HandleClone(receiver),
+                                PrimitiveMethod::MutexLock => {
+                                    let Some(Type::Enum(result)) =
+                                        self.checked.types.get(self.checked.type_table[id.0])
+                                    else {
+                                        return Err(LoweringError::InvalidAnalysis);
+                                    };
+                                    Rvalue::MutexLock(receiver, result)
+                                }
                                 PrimitiveMethod::Checked(op) => {
                                     let Some(Type::Enum(option)) =
                                         self.checked.types.get(self.checked.type_table[id.0])

@@ -15,6 +15,7 @@ mod arrays;
 pub use arrays::ArrayMethod;
 mod foreign;
 pub use foreign::{ForeignCallback, ForeignFunction};
+mod locks;
 mod shared;
 pub use shared::SharedMethod;
 mod primitives;
@@ -85,6 +86,7 @@ pub struct Checked {
     pub enums: nova_types::EnumRegistry,
     pub sums: nova_types::SumRegistry,
     pub sum_origins: std::collections::BTreeMap<nova_types::EnumId, HirId>,
+    pub lock_payloads: std::collections::BTreeMap<nova_types::EnumId, TypeId>,
     pub variants: Vec<Option<nova_types::VariantId>>,
     pub patterns: Vec<Option<MatchPattern>>,
     pub recursive_patterns: Vec<Option<RecursivePattern>>,
@@ -276,6 +278,7 @@ struct Checker<'a> {
     interfaces: std::collections::BTreeMap<usize, std::rc::Rc<interfaces::Interface>>,
     current_specialization: Option<(HirId, HirId)>,
     sum_shapes: std::collections::HashMap<nova_types::SumKey, nova_types::EnumId>,
+    lock_instances: std::collections::HashMap<TypeId, (usize, HirId)>,
     sum_sources: std::collections::HashMap<nova_types::SumKey, HirId>,
     attempted_variants: std::collections::BTreeSet<usize>,
     type_syntax_seen: std::collections::BTreeSet<usize>,
@@ -466,6 +469,7 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
         enums: Default::default(),
         sums: Default::default(),
         sum_origins: Default::default(),
+        lock_payloads: Default::default(),
         variants: vec![None; size],
         patterns: vec![None; size],
         recursive_patterns: vec![None; size],
@@ -559,6 +563,7 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
         interfaces: Default::default(),
         current_specialization: None,
         sum_shapes: Default::default(),
+        lock_instances: Default::default(),
         sum_sources: Default::default(),
         attempted_variants: Default::default(),
         type_syntax_seen: Default::default(),
@@ -727,6 +732,7 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
         }
     }
     checker.collect_lambda_captures();
+    checker.check_lock_payloads();
     checker.check_span_uses();
     checker.check_tuple_limit();
     checker.check_sum_limit();
@@ -835,6 +841,7 @@ impl Checker<'_> {
                     .or_else(|| self.generic_alias_type(at))
                     .or_else(|| self.array_type_syntax(at))
                     .or_else(|| self.atomic_type_syntax(at))
+                    .or_else(|| self.lock_type_syntax(at))
                     .or_else(|| self.span_type_syntax(at))
                     .unwrap_or_else(|| self.sum_type_syntax(at));
                 self.set(at, ty);
@@ -1634,10 +1641,12 @@ impl Checker<'_> {
                     if let Some(method) = self.static_primitive_method(head) {
                         self.set(head, Type::Function);
                         self.result.primitive_methods.insert(head, method);
-                        let argument = if method == PrimitiveMethod::AtomicNew {
-                            self.atomic_initializer_expected(context)
-                        } else {
-                            self.static_argument_type(method)
+                        let argument = match method {
+                            PrimitiveMethod::AtomicNew => self.atomic_initializer_expected(context),
+                            PrimitiveMethod::MutexNew => self
+                                .mutex_initializer_expected(context)
+                                .map_or(Type::Error, |payload| self.ty(payload)),
+                            _ => self.static_argument_type(method),
                         };
                         let arguments = method.arguments(argument);
                         for (index, &child) in node.children[1..].iter().enumerate().rev() {
