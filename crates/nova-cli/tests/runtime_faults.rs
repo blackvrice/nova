@@ -74,7 +74,17 @@ fn runtime_aborts_without_cleanup_on_oom_overflow_and_recursive_reporting() {
             ("detach", "Array allocation failed"),
             ("overflow", "Array allocation size overflow"),
             ("class", "class allocation failed"),
+            (
+                "class-non-power-alignment",
+                "invalid class allocation layout",
+            ),
+            ("class-over-alignment", "invalid class allocation layout"),
             ("shared", "Shared allocation failed"),
+            ("shared-zero-alignment", "invalid Shared allocation layout"),
+            (
+                "shared-non-power-alignment",
+                "invalid Shared allocation layout",
+            ),
             ("string", "String allocation failed"),
             ("owner", "String allocation failed"),
             ("float", "String allocation failed"),

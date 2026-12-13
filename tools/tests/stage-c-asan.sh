@@ -36,8 +36,8 @@ for optimization in 0 2; do
         "--emit=link=$prefix,obj=$prefix.o" "$repo/crates/nova-cli/runtime/stage_a.rs"
     assert_instrumented "$prefix.o"
     ASAN_OPTIONS=halt_on_error=1:detect_leaks=1:detect_stack_use_after_return=1 \
-        timeout --kill-after=5s 40s "$prefix" shared_tests class_tests clock_values random_failure file_close_ file_write_ atomic_orders_
-    printf 'shared-runtime and class-runtime O%s passed\n' "$optimization"
+        timeout --kill-after=5s 40s "$prefix" shared_tests class_tests clock_values random_failure file_close_ file_write_ atomic_orders_ array_storage_ owned_array_callbacks_
+    printf 'Runtime O%s passed\n' "$optimization"
 done
 
 # C calls the exported Nova ABI, which calls back into the host.

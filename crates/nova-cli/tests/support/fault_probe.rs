@@ -106,6 +106,15 @@ fn main() {
                 fail_next();
                 std::hint::black_box(nova_class_new(8, 8, unexpected_callback, 7, 11, 19));
             }
+            "class-non-power-alignment" | "class-over-alignment" => {
+                let alignment = if case == "class-over-alignment" {
+                    16
+                } else {
+                    3
+                };
+                fail_next();
+                std::hint::black_box(nova_class_new(8, alignment, unexpected_callback, 7, 11, 19));
+            }
             "shared" => {
                 let value = 42u64;
                 fail_next();
@@ -113,6 +122,24 @@ fn main() {
                     (&value as *const u64).cast(),
                     8,
                     8,
+                    Some(unexpected_callback),
+                    7,
+                    11,
+                    19,
+                ));
+            }
+            "shared-zero-alignment" | "shared-non-power-alignment" => {
+                let alignment = if case == "shared-zero-alignment" {
+                    0
+                } else {
+                    3
+                };
+                let value = 42u64;
+                fail_next();
+                std::hint::black_box(nova_shared_new(
+                    (&value as *const u64).cast(),
+                    8,
+                    alignment,
                     Some(unexpected_callback),
                     7,
                     11,

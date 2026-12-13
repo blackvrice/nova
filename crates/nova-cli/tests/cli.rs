@@ -3573,6 +3573,14 @@ fn foreign_pointer_types_preserve_qualifiers_and_reject_forged_addresses() {
         (r#"func test(p:*bool){}"#, "N5101"),
         (r#"func test(p:*int32)->int32{return p as int32}"#, "N2101"),
         (r#"func test(n:int32)->*void{return n as *void}"#, "N2101"),
+        (
+            r#"func test(p:*int32)->*int64{unsafe{return p as *int64}}"#,
+            "N2101",
+        ),
+        (
+            r#"func test(n:uint64)->*void{unsafe{return n as *void}}"#,
+            "N2101",
+        ),
         (r#"func test(p:*void)->bool{return p.isNull(1)}"#, "N2201"),
         (r#"func test(p:*void){let x=p.isNull}"#, "N5101"),
         (r#"func test(p:*void){let x=p.get()}"#, "N5101"),

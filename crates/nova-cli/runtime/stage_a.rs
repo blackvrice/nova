@@ -2237,6 +2237,38 @@ mod tests {
     }
 
     #[test]
+    fn array_storage_preserves_aligned_pointer_values_after_detach_and_growth() {
+        let left = Box::new(21u64);
+        let right = Box::new(42u64);
+        let alignment = std::mem::align_of::<*const u64>();
+        let stride = std::mem::size_of::<*const u64>() as u64;
+        unsafe {
+            let original = nova_array_new(1, stride, 0, 0, 0);
+            let original_data = nova_array_data(original).cast::<*const u64>();
+            assert_eq!(original_data.align_offset(alignment), 0);
+            original_data.write(std::ptr::from_ref(left.as_ref()));
+            nova_array_retain(original);
+
+            let detached = nova_array_prepare_write(original, 1, 1, 1, stride, None, None, 0, 0, 0);
+            let detached_data = nova_array_data(detached).cast::<*const u64>();
+            assert_ne!(original_data, detached_data);
+            assert_eq!(detached_data.align_offset(alignment), 0);
+            assert_eq!(*detached_data.read(), 21);
+            detached_data.write(std::ptr::from_ref(right.as_ref()));
+            assert_eq!(*original_data.read(), 21);
+            nova_array_release(original);
+
+            let grown = nova_array_reserve(detached, 1, 1, 4, stride, None, None, 0, 0, 0);
+            let grown_data = nova_array_data(grown).cast::<*const u64>();
+            assert_eq!(grown_data.align_offset(alignment), 0);
+            assert_eq!(*grown_data.read(), 42);
+            grown_data.add(3).write(std::ptr::from_ref(left.as_ref()));
+            assert_eq!(*grown_data.add(3).read(), 21);
+            nova_array_release(grown);
+        }
+    }
+
+    #[test]
     fn owned_array_callbacks_only_visit_the_initialized_prefix() {
         unsafe {
             let stride = std::mem::size_of::<TestSlot>() as u64;

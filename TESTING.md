@@ -549,6 +549,8 @@ bash tools/tests/stage-c-asan.sh
 
 배열 생성·확장·공유 해제용 복사, 클래스와 Shared 생성, 문자열 버퍼와 소유자 할당, 실수 출력 버퍼를 검사한다. 용량 곱셈 오버플로, 인덱스 범위 오류, 오류 보고 중 재진입도 검사한다. 각 경로를 최적화 수준 0과 2에서 실행한다. 첫 오류는 원인과 파일 번호·바이트 범위를 남긴다. 보고 중 재진입하면 두 번째 메시지를 쓰지 않고 즉시 중단한다.
 
+클래스와 Shared가 지원하지 않는 정렬은 할당이나 콜백 호출 전에 거부한다. ASan 검사는 배열을 복사해 분리하고 용량을 늘린 뒤에도 초기화된 포인터 값이 정렬된 슬롯에 보존되고, 원본의 다른 소유자가 기존 값을 계속 읽을 수 있는지 확인한다.
+
 ```powershell
 cargo test --offline -p nova-cli --test runtime_faults
 cargo test --offline -p nova-cli --test native runtime_abort -- --ignored
@@ -598,7 +600,7 @@ public func first(buffer: *int32, bytes: int32) -> int32 {
 }
 ```
 
-`isNull()`은 주소가 널인지만 검사한다. 호출자는 버퍼 크기를 바이트 단위로 정확히 제공하고 호출이 끝날 때까지 읽을 수 있는 정렬된 메모리를 유지해야 한다. [왕복 예제](tools/tests/fixtures/stage-e/bridge.nova)의 `Resource`는 생성에 성공한 핸들만 보관한다. `take`로 소유권을 넘기고 `drop`에서 해당 C 라이브러리의 해제 함수를 호출한다. [C 호스트](tools/tests/fixtures/stage-e/bridge.c)는 널 반환 시 해제가 없는지, 정상·조기 반환 시에는 해제가 한 번씩 일어나는지 검사한다.
+`isNull()`은 주소가 널인지만 검사한다. 호출자는 버퍼 크기를 바이트 단위로 정확히 제공하고 호출이 끝날 때까지 읽을 수 있는 정렬된 메모리를 유지해야 한다. 컴파일러 검사는 `unsafe` 안에서도 정수를 포인터로 바꾸거나 포인터의 대상 타입을 바꾸는 캐스트를 거부하는지 확인한다. [왕복 예제](tools/tests/fixtures/stage-e/bridge.nova)의 `Resource`는 생성에 성공한 핸들만 보관한다. `take`로 소유권을 넘기고 `drop`에서 해당 C 라이브러리의 해제 함수를 호출한다. [C 호스트](tools/tests/fixtures/stage-e/bridge.c)는 널 반환 시 해제가 없는지, 정상·조기 반환 시에는 해제가 한 번씩 일어나는지 검사한다.
 
 ### C 함수 내보내기
 
