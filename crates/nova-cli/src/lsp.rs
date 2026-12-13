@@ -233,8 +233,8 @@ impl Server {
         let loaded = self.load(&path).map_err(|_| "could not analyze document")?;
         let symbols = analysis::Symbols::new(loaded).ok_or("could not resolve names")?;
         let byte = symbols.byte(position).ok_or("invalid UTF-16 position")?;
-        if let Some(function) = symbols.renamed_function(byte, new_name)? {
-            return self.rename_function(&path, &function, new_name);
+        if let Some(symbol) = symbols.renamed_symbol(byte, new_name)? {
+            return self.rename_symbol(&path, &symbol, new_name);
         }
         let edits = symbols.rename(byte, new_name)?;
         Ok(json!({"documentChanges":[{

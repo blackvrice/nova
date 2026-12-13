@@ -515,6 +515,113 @@ fn parameter_rename_tracks_alias_labels_and_captures() {
 }
 
 #[test]
+fn type_rename_covers_generic_constructors_aliases_and_interface_constraints() {
+    let root = workspace();
+    let path = root.join("types.nova");
+    let code = "interface Tagged<T>{} struct Box<T> implements Tagged<T>{let n:T} type Wrapped<T>=Box<T>;func read<T>(item:T) where T implements Tagged<int>{} func main(){let v:Wrapped<int>=Box(4);read(v)}";
+    for name in ["Tagged", "Box", "Wrapped"] {
+        let selection = json!({"textDocument":{"uri":uri(&path)},"position":{"line":0,"character":code.find(name).unwrap()},"newName":"Changed"});
+        let frames = messages(vec![
+            request(1, "initialize", json!({"rootUri":uri(&root)})),
+            open(&uri(&path), 1, code),
+            request(2, "textDocument/rename", selection),
+            request(3, "shutdown", Value::Null),
+            notify("exit", Value::Null),
+        ]);
+        let edits = result(&frames, 2)["documentChanges"][0]["edits"]
+            .as_array()
+            .unwrap();
+        let mut updated = code.to_owned();
+        for edit in edits.iter().rev() {
+            let byte = |side: &str| edit["range"][side]["character"].as_u64().unwrap() as usize;
+            updated.replace_range(
+                byte("start")..byte("end"),
+                edit["newText"].as_str().unwrap(),
+            );
+        }
+        assert_eq!(updated, code.replace(name, "Changed"));
+        std::fs::write(&path, updated).unwrap();
+        assert!(Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("check")
+            .arg(&path)
+            .status()
+            .unwrap()
+            .success());
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn workspace_type_rename_preserves_aliases_and_generic_shadowing() {
+    let root = workspace();
+    let main = root.join("main.nova");
+    let library = root.join("palette.nova");
+    let alias = root.join("other.nova");
+    let source = "use palette::Color;func main(){let c:Color=Color::Blue(3);match c{Color::Red=>{},Color::Blue(n)=>{}}}";
+    let declaration = "public enum Color{Red;Blue(int)} type Paint=Color;func id<Color>(x:Color)->Color{return x}";
+    let aliased = "use palette::Color as Hue;func red()->Hue{return Hue::Red}";
+    std::fs::write(&library, declaration).unwrap();
+    std::fs::write(&alias, aliased).unwrap();
+    let selection = json!({"textDocument":{"uri":uri(&main)},"position":{"line":0,"character":source.find("Color=Color").unwrap()}});
+    let rename = |name| {
+        let mut params = selection.clone();
+        params["newName"] = json!(name);
+        params
+    };
+    let frames = messages(vec![
+        request(1, "initialize", json!({"rootUri":uri(&root)})),
+        open(&uri(&main), 4, source),
+        request(2, "textDocument/prepareRename", selection.clone()),
+        request(3, "textDocument/rename", rename("Shade")),
+        request(4, "textDocument/rename", rename("Paint")),
+        request(5, "textDocument/rename", rename("int32")),
+        request(6, "shutdown", Value::Null),
+        notify("exit", Value::Null),
+    ]);
+    assert_eq!(result(&frames, 2)["placeholder"], "Color", "{frames:?}");
+    for id in [4, 5] {
+        assert!(frames
+            .iter()
+            .any(|frame| frame["id"] == id && frame["error"]["code"] == -32602));
+    }
+    let changes = result(&frames, 3)["documentChanges"].as_array().unwrap();
+    assert_eq!(changes.len(), 3);
+    for (path, original, expected) in [
+        (&main, source, source.replace("Color", "Shade")),
+        (
+            &library,
+            declaration,
+            declaration.replacen("Color", "Shade", 2),
+        ),
+        (&alias, aliased, aliased.replace("Color", "Shade")),
+    ] {
+        let change = changes
+            .iter()
+            .find(|change| change["textDocument"]["uri"] == uri(path))
+            .unwrap();
+        let mut updated = original.to_owned();
+        for edit in change["edits"].as_array().unwrap().iter().rev() {
+            let byte = |side: &str| edit["range"][side]["character"].as_u64().unwrap() as usize;
+            updated.replace_range(
+                byte("start")..byte("end"),
+                edit["newText"].as_str().unwrap(),
+            );
+        }
+        assert_eq!(updated, expected);
+        std::fs::write(path, updated).unwrap();
+    }
+    for path in [&main, &alias] {
+        assert!(Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("check")
+            .arg(path)
+            .status()
+            .unwrap()
+            .success());
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn lsp_renames_functions_across_open_and_closed_modules() {
     let root = workspace();
     let main = root.join("main.nova");

@@ -4,7 +4,7 @@ use nova_resolve::DefinitionKind;
 use nova_source::FileId;
 use std::path::PathBuf;
 
-pub(in crate::lsp) struct Function {
+pub(in crate::lsp) struct WorkspaceSymbol {
     pub path: PathBuf,
     pub name: String,
     start: usize,
@@ -239,27 +239,104 @@ impl Symbols {
         None
     }
 
-    fn function_definition(&self, id: DefId) -> Option<Span> {
+    fn workspace_definition(&self, id: DefId) -> Option<Span> {
         let def = &self.resolved.definitions[id.0];
-        let DefinitionKind::Function(function) = def.kind else {
+        if self.is_type(id) {
+            return def.span;
+        }
+        let DefinitionKind::Function(symbol) = def.kind else {
             return None;
         };
-        (self.module.method_owner(function).is_none()
+        (self.module.method_owner(symbol).is_none()
             && !matches!(def.name.as_str(), "main" | "args" | "print"))
         .then_some(def.span?)
     }
 
-    pub(super) fn function_at(&self, byte: usize) -> Option<(DefId, Span)> {
+    fn is_type(&self, id: DefId) -> bool {
+        matches!(
+            self.resolved.definitions[id.0].kind,
+            DefinitionKind::Struct(_)
+                | DefinitionKind::Enum(_)
+                | DefinitionKind::TypeAlias(_)
+                | DefinitionKind::Interface(_)
+        )
+    }
+
+    fn type_sites(&self) -> impl Iterator<Item = (&str, Span)> {
+        let file = self.module.units()[0].file;
+        self.module.nodes().iter().filter_map(move |node| {
+            if node.span.file() != file {
+                return None;
+            }
+            let (name, span) = match node.kind {
+                HirKind::TypeName(name) | HirKind::InterfaceName(name) => {
+                    let end = node.span.start() + self.module.symbol(name)?.len();
+                    (name, Span::new(file, node.span.start(), end).ok()?)
+                }
+                HirKind::GenericType { name, name_span }
+                | HirKind::PatternStruct { name, name_span } => (name, name_span),
+                HirKind::VariantPath {
+                    owner, owner_span, ..
+                }
+                | HirKind::PatternVariant {
+                    owner, owner_span, ..
+                } => (owner, owner_span),
+                _ => return None,
+            };
+            Some((self.module.symbol(name)?, span))
+        })
+    }
+
+    fn generic_scopes(&self, name: &str) -> impl Fn(Span) -> bool {
+        let mut scopes = Vec::new();
+        for item in self.module.semantic_items() {
+            let owner = &self.module.nodes()[item.0];
+            if owner.span.file() != self.module.units()[0].file {
+                continue;
+            }
+            let parameters = self.module.generic_parameters(item).unwrap_or_default();
+            if parameters.iter().any(|&(symbol, _)| self.module.symbol(symbol) == Some(name))
+                || owner.children.iter().any(|child| {
+                    matches!(self.module.nodes()[child.0].kind, HirKind::TypeParameter { name: symbol, .. }
+                        if self.module.symbol(symbol) == Some(name))
+                })
+            {
+                scopes.push((owner.span.start(), owner.span.end()));
+            }
+        }
+        scopes.sort_unstable();
+        // Nested methods may share a type parameter name with their owner.
+        let mut furthest = 0;
+        for (_, end) in &mut scopes {
+            furthest = furthest.max(*end);
+            *end = furthest;
+        }
+        move |span| {
+            let count = scopes.partition_point(|&(start, _)| start <= span.start());
+            count > 0 && scopes[count - 1].1 >= span.end()
+        }
+    }
+
+    pub(super) fn workspace_symbol_at(&self, byte: usize) -> Option<(DefId, Span)> {
         if let Some((id, span)) = self.selected(byte) {
-            self.function_definition(id)?;
+            self.workspace_definition(id)?;
             return Some((id, span));
         }
         let unit = &self.module.units()[0];
+        let scope = &self.resolved.scopes[self.resolved.node_scopes[unit.root.0]?.0];
+        for (name, span) in self.type_sites() {
+            if (span.start()..span.end()).contains(&byte) && !(self.generic_scopes(name))(span) {
+                let id = *scope.types.get(name)?;
+                if self.resolved.definitions[id.0].name == name {
+                    return Some((id, span));
+                }
+            }
+        }
         for &item in &self.module.node(unit.root)?.children {
-            if let Some((id, span, _)) = self.imported_function(item) {
+            if let Some((id, span, _)) = self.imported_symbol(item) {
                 if span.start() <= byte
                     && byte < span.end()
-                    && self.function_definition(id).is_some()
+                    && self.workspace_definition(id).is_some()
                 {
                     return Some((id, span));
                 }
@@ -268,11 +345,11 @@ impl Symbols {
         None
     }
 
-    pub(in crate::lsp) fn renamed_function(
+    pub(in crate::lsp) fn renamed_symbol(
         &self,
         byte: usize,
         new_name: &str,
-    ) -> Result<Option<Function>, &'static str> {
+    ) -> Result<Option<WorkspaceSymbol>, &'static str> {
         let parameter = self.parameter_at(byte).or_else(|| {
             let (id, span, literal) = self.lambda_parameter_at(byte)?;
             nova_typecheck::returned_lambda_labels(&self.module)
@@ -280,21 +357,24 @@ impl Symbols {
                 .any(|&first| first == literal)
                 .then_some((id, span))
         });
-        let Some((id, _)) = parameter.or_else(|| self.function_at(byte)) else {
+        let Some((id, _)) = parameter.or_else(|| self.workspace_symbol_at(byte)) else {
             return Ok(None);
         };
         validate_name(new_name)?;
+        if self.is_type(id) && nova_resolve::primitive_name(new_name) {
+            return Err("new name is a primitive type");
+        }
         if parameter.is_none() && matches!(new_name, "main" | "args" | "print") {
             return Err("new name has a special entry point or prelude meaning");
         }
         let declaration = self.resolved.definitions[id.0]
             .span
-            .ok_or("invalid function selection")?;
+            .ok_or("invalid symbol selection")?;
         let file = self
             .sources
             .file(declaration.file())
-            .map_err(|_| "invalid function source")?;
-        Ok(Some(Function {
+            .map_err(|_| "invalid symbol source")?;
+        Ok(Some(WorkspaceSymbol {
             path: file.path().to_owned(),
             name: self.resolved.definitions[id.0].name.clone(),
             start: declaration.start(),
@@ -302,7 +382,7 @@ impl Symbols {
         }))
     }
 
-    fn imported_function(&self, item: HirId) -> Option<(DefId, Span, bool)> {
+    fn imported_symbol(&self, item: HirId) -> Option<(DefId, Span, bool)> {
         let node = self.module.node(item)?;
         let HirKind::Import {
             alias, alias_span, ..
@@ -315,12 +395,23 @@ impl Symbols {
             .and_then(|name| self.module.symbol(name))
             .unwrap_or(name);
         let scope = &self.resolved.scopes[self.resolved.node_scopes[item.0]?.0];
-        let id = *scope.definitions.get(spelling)?;
-        let declaration = self.function_definition(id)?;
-        (declaration.file() == source
-            && self.resolved.definitions[id.0].name == name
-            && scope.import_spans.get(spelling) == Some(&alias_span.unwrap_or(segment)))
-        .then_some((id, segment, alias.is_some()))
+        for (bindings, imports) in [
+            (&scope.types, &scope.type_import_spans),
+            (&scope.definitions, &scope.import_spans),
+        ] {
+            let Some(&id) = bindings.get(spelling) else {
+                continue;
+            };
+            if self
+                .workspace_definition(id)
+                .is_some_and(|span| span.file() == source)
+                && self.resolved.definitions[id.0].name == name
+                && imports.get(spelling) == Some(&alias_span.unwrap_or(segment))
+            {
+                return Some((id, segment, alias.is_some()));
+            }
+        }
+        None
     }
 
     fn imported_name(&self, item: HirId) -> Option<(FileId, &str, Span)> {
@@ -335,9 +426,9 @@ impl Symbols {
         Some((self.module.units()[target].file, name, segment.span))
     }
 
-    pub(in crate::lsp) fn function_edits(
+    pub(in crate::lsp) fn workspace_edits(
         &self,
-        function: &Function,
+        symbol: &WorkspaceSymbol,
         new_name: &str,
     ) -> Result<Vec<Value>, &'static str> {
         let unit = &self.module.units()[0];
@@ -349,15 +440,15 @@ impl Symbols {
             .find_map(|(index, def)| {
                 let span = def.span?;
                 let file = self.sources.file(span.file()).ok()?;
-                (def.name == function.name
-                    && span.start() == function.start
-                    && file.path() == function.path)
+                (def.name == symbol.name
+                    && span.start() == symbol.start
+                    && file.path() == symbol.path)
                     .then_some((DefId(index), span))
             });
         let Some((target, declaration)) = target else {
             return Ok(vec![]);
         };
-        if function.parameter {
+        if symbol.parameter {
             if let DefinitionKind::Parameter(parameter) = self.resolved.definitions[target.0].kind {
                 if matches!(
                     self.module.nodes()[parameter.0].kind,
@@ -384,7 +475,7 @@ impl Symbols {
                 if callee != owner {
                     continue;
                 }
-                self.label_edits(arguments, &function.name, new_name, &mut edits)?;
+                self.label_edits(arguments, &symbol.name, new_name, &mut edits)?;
             }
             return Ok(edits);
         }
@@ -399,11 +490,11 @@ impl Symbols {
             let Some((file, name, _)) = self.imported_name(item) else {
                 continue;
             };
-            if file == declaration.file() && name == function.name {
+            if file == declaration.file() && name == symbol.name {
                 let (_, span, explicit_alias) = self
-                    .imported_function(item)
+                    .imported_symbol(item)
                     .filter(|(id, _, _)| *id == target)
-                    .ok_or("a workspace import of this function does not resolve")?;
+                    .ok_or("a workspace import of this symbol does not resolve")?;
                 spans.push(span);
                 renames_binding |= !explicit_alias;
             }
@@ -419,6 +510,21 @@ impl Symbols {
             {
                 return Err("new name collides with a module declaration or import");
             }
+            if self.is_type(target) {
+                let old_parameter = self.generic_scopes(&symbol.name);
+                let new_parameter = self.generic_scopes(new_name);
+                for (name, span) in self.type_sites() {
+                    if name == new_name && !new_parameter(span) {
+                        return Err("new name would bind an existing type reference");
+                    }
+                    if name == symbol.name && !old_parameter(span) {
+                        if new_parameter(span) {
+                            return Err("new name would be shadowed by a type parameter");
+                        }
+                        spans.push(span);
+                    }
+                }
+            }
             for (index, reference) in self.resolved.references.iter().enumerate() {
                 let node = &self.module.nodes()[index];
                 if node.span.file() != unit.file {
@@ -432,7 +538,7 @@ impl Symbols {
                     return Err("new name would bind an unresolved reference");
                 }
                 if *reference != Some(Resolution::Definition(target))
-                    || spelling != Some(&function.name)
+                    || spelling != Some(&symbol.name)
                 {
                     continue;
                 }
@@ -455,7 +561,7 @@ impl Symbols {
         spans.sort_unstable_by_key(|span| (span.start(), span.end()));
         spans.dedup();
         spans.into_iter().map(|span| {
-            if self.sources.slice(span).ok() != Some(&function.name) {
+            if self.sources.slice(span).ok() != Some(&symbol.name) {
                 return Err("reference has no replaceable source name");
             }
             Ok(serde_json::json!({"range":range(&self.sources, span).ok_or("invalid source range")?, "newText":new_name}))

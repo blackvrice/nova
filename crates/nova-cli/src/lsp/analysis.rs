@@ -6,7 +6,7 @@ use nova_resolve::{DefId, Resolution, Resolved, ScopeId};
 use nova_source::{SourceDatabase, Span, Utf16Position};
 use serde_json::{json, Value};
 mod rename;
-pub(super) use rename::Function;
+pub(super) use rename::WorkspaceSymbol;
 
 pub(super) fn position(value: &Value) -> Option<Utf16Position> {
     Some(Utf16Position {
@@ -231,7 +231,7 @@ impl Symbols {
                     .map(|(id, span, _)| (id, span))
             })
             .or_else(|| self.parameter_at(byte))
-            .or_else(|| self.function_at(byte))?;
+            .or_else(|| self.workspace_symbol_at(byte))?;
         Some(
             json!({"range": range(&self.sources, span)?, "placeholder": self.resolved.definitions[id.0].name}),
         )

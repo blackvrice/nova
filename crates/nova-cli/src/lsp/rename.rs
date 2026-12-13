@@ -71,13 +71,13 @@ fn workspace_files(roots: &[PathBuf]) -> Result<BTreeSet<PathBuf>, &'static str>
 }
 
 impl Server {
-    pub(super) fn rename_function(
+    pub(super) fn rename_symbol(
         &self,
         entry: &Path,
-        function: &analysis::Function,
+        symbol: &analysis::WorkspaceSymbol,
         new_name: &str,
     ) -> Result<Value, &'static str> {
-        if function.name == new_name {
+        if symbol.name == new_name {
             return Ok(json!({"documentChanges": []}));
         }
         let fallback = self
@@ -103,8 +103,8 @@ impl Server {
                     .is_ok_and(|relative| !excluded(relative))
             })
         };
-        if !in_workspace(entry) || !in_workspace(&function.path) {
-            return Err("function definition is outside the rename workspace");
+        if !in_workspace(entry) || !in_workspace(&symbol.path) {
+            return Err("symbol definition is outside the rename workspace");
         }
         let mut files = workspace_files(roots)?;
         files.retain(|path| in_workspace(path));
@@ -135,7 +135,7 @@ impl Server {
             remaining = remaining
                 .checked_sub(text.len())
                 .ok_or("rename workspace is too large")?;
-            if !text.contains(&function.name) {
+            if !text.contains(&symbol.name) {
                 continue;
             }
             let loaded = self
@@ -143,11 +143,11 @@ impl Server {
                 .map_err(|_| "could not analyze a workspace rename candidate")?;
             let symbols = analysis::Symbols::new(loaded)
                 .ok_or("workspace rename candidate has invalid syntax or imports")?;
-            let edits = symbols.function_edits(function, new_name)?;
+            let edits = symbols.workspace_edits(symbol, new_name)?;
             if edits.is_empty() {
                 continue;
             }
-            found_definition |= file == function.path;
+            found_definition |= file == symbol.path;
             let uri = document
                 .map(|document| document.uri.clone())
                 .or_else(|| path::encode(&file))
@@ -158,7 +158,7 @@ impl Server {
             }));
         }
         if !found_definition {
-            return Err("workspace rename could not find the function declaration");
+            return Err("workspace rename could not find the symbol declaration");
         }
         Ok(json!({"documentChanges": changes}))
     }
