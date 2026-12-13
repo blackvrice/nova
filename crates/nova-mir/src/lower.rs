@@ -2827,6 +2827,12 @@ impl Builder<'_> {
                                 PrimitiveMethod::SumIsVariant(variant) => {
                                     Rvalue::SumIsVariant(receiver, variant)
                                 }
+                                PrimitiveMethod::ScalarLength => {
+                                    Rvalue::StringScalarLength(receiver)
+                                }
+                                PrimitiveMethod::GraphemeLength => {
+                                    Rvalue::StringGraphemeLength(receiver)
+                                }
                                 PrimitiveMethod::ByteLength => Rvalue::StringByteLength(receiver),
                                 PrimitiveMethod::IsEmpty => Rvalue::StringIsEmpty(receiver),
                                 PrimitiveMethod::Concat => Rvalue::Interpolate(vec![

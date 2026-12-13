@@ -19,6 +19,8 @@ pub enum PrimitiveMethod {
     MutexLock,
     GuardView { mutable: bool },
     ByteLength,
+    ScalarLength,
+    GraphemeLength,
     Bytes,
     IsEmpty,
     ScalarAt,
@@ -104,6 +106,8 @@ impl PrimitiveMethod {
 
     fn lookup(ty: Type, name: &str) -> Option<Self> {
         Some(match name {
+            "scalarLength" if ty == Type::String => Self::ScalarLength,
+            "graphemeLength" if ty == Type::String => Self::GraphemeLength,
             "byteLength" if ty == Type::String => Self::ByteLength,
             "bytes" if ty == Type::String => Self::Bytes,
             "isEmpty" if ty == Type::String => Self::IsEmpty,
@@ -503,7 +507,9 @@ impl Checker<'_> {
                     )
                 }
             }
-            PrimitiveMethod::ByteLength => Type::UInt64,
+            PrimitiveMethod::ByteLength
+            | PrimitiveMethod::ScalarLength
+            | PrimitiveMethod::GraphemeLength => Type::UInt64,
             PrimitiveMethod::Bytes => {
                 use nova_resolve::{DefinitionKind, Resolution};
                 let receiver = self.module.ungroup(self.module.nodes()[head.0].children[0]);

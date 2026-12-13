@@ -1229,6 +1229,40 @@ pub unsafe extern "C" fn nova_string_element_retain(slot: *mut u8) {
 pub unsafe extern "C" fn nova_string_element_release(slot: *mut u8) {
     unsafe { nova_string_release((*slot.cast::<NovaString>()).owner.cast()) };
 }
+mod grapheme;
+
+/// # Safety
+/// The caller keeps the immutable string buffer live for this call.
+#[no_mangle]
+pub unsafe extern "C" fn nova_string_count(
+    ptr: *const u8,
+    len: u64,
+    clusters: u32,
+    file: u32,
+    start: u32,
+    end: u32,
+) -> u64 {
+    let data = unsafe {
+        bytes(
+            NovaString {
+                ptr,
+                len,
+                owner: std::ptr::null_mut(),
+            },
+            file,
+            start,
+            end,
+        )
+    };
+    let text = std::str::from_utf8(data)
+        .unwrap_or_else(|_| fatal("invalid UTF-8 string", file, start, end));
+    if clusters == 0 {
+        text.chars().count() as u64
+    } else {
+        grapheme::starts(text).count() as u64
+    }
+}
+
 /// Return a Unicode scalar, or u32::MAX for an out-of-range index.
 ///
 /// # Safety

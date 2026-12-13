@@ -1804,6 +1804,10 @@ fn foreign_c_imports_link_and_run_in_both_profiles() {
 #[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
 fn utf8_methods_read_scalars_without_consuming_string_owners() {
     check_stage_d_profiles(
+        include_str!("../../../examples/graphemes.nova"),
+        include_bytes!("../../../examples/graphemes.stdout.txt"),
+    );
+    check_stage_d_profiles(
         include_str!("../../../examples/utf8.nova"),
         include_bytes!("../../../examples/utf8.stdout.txt"),
     );
@@ -2257,7 +2261,7 @@ print("{f(2097152.25)} {d(562949953421312.25)}")
 #[test]
 #[ignore = "requires Windows x64 MSVC Rust linker"]
 fn p09_runtime_bits_formatter_oracle_and_host_initialization_o0_o2() {
-    let runtime = include_str!("../runtime/stage_a.rs")
+    let runtime = include_str!(concat!(env!("OUT_DIR"), "/runtime.rs"))
         .lines()
         .filter(|line| !line.starts_with("//!"))
         .collect::<Vec<_>>()
@@ -2417,7 +2421,7 @@ fn p08_char_utf8_controls_comparison_abi_order_and_string_lifetimes_are_native()
 fn p08_private_runtime_invalid_scalar_aborts_with_source_in_o0_o2() {
     // Compile the actual runtime inside a module; the test supplies its link bridge.
     // This exercises invalid ABI values without introducing a Nova source cast.
-    let runtime = include_str!("../runtime/stage_a.rs")
+    let runtime = include_str!(concat!(env!("OUT_DIR"), "/runtime.rs"))
         .lines()
         .filter(|line| !line.starts_with("//!"))
         .collect::<Vec<_>>()

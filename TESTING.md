@@ -180,6 +180,8 @@ nova test examples/integer_parse.nova --profile release
 ```powershell
 nova test examples/utf8.nova
 nova test examples/utf8.nova --profile release
+nova test examples/graphemes.nova
+cargo test --locked --offline -p nova-cli --test graphemes
 ```
 
 [예제](examples/utf8.nova)는 한글·이모지·결합 문자·NUL을 포함한다.
@@ -188,13 +190,15 @@ nova test examples/utf8.nova --profile release
 | 호출 | 반환값 | 비용 |
 |---|---|---|
 | `s.byteLength()` | UTF-8 바이트 수 `uint64` | O(1) |
+| `s.scalarLength()` | 유니코드 스칼라 수 `uint64` | O(바이트 수) |
+| `s.graphemeLength()` | 확장 그래핌 클러스터 수 `uint64` | O(바이트 수) |
 | `s.isEmpty()` | 빈 문자열 여부 `bool` | O(1) |
 | `s.scalarAt(i)` | 0부터 시작하는 `uint64` 위치의 `Option<char>`, 범위 밖은 `none` | O(바이트 수) |
 | `s.concat(t)` | 두 원본을 유지하고 연결한 소유 문자열 | O(두 문자열의 총 바이트 수) |
 | `s.sliceBytes(start, end)` | 두 `uint64` 바이트 위치 사이의 복사본 또는 `BoundaryError` | O(복사한 바이트 수) |
 
 `"A한🙂é"`는 11바이트, 유니코드 스칼라 5개다. 마지막 `e`와 결합 악센트 U+0301을 각각 3번과 4번에서 읽는다.
-화면에서 한 글자로 보이는 묶음을 조회하는 기능은 아직 제공하지 않는다.
+같은 문자열의 그래핌 수는 4다. `graphemeLength()`는 [Unicode 18.0.0 UAX #29](https://www.unicode.org/reports/tr29/tr29-49.html)의 기본 확장 그래핌 경계를 사용한다. 정규화나 지역별 조정 없이 한 번 순회하며 별도 버퍼를 할당하지 않는다. [예제](examples/graphemes.nova)는 한글 자모, 국기, 이모지 조합과 CRLF를 검사한다. 화면 표시 폭은 계산하지 않는다.
 `s[i]` 형식의 문자열 인덱스도 지원하지 않는다.
 
 ### 문자열의 바이트 뷰

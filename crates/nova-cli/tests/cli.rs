@@ -813,6 +813,8 @@ fn utf8_string_methods_use_unsigned_indices_and_direct_read_calls() {
     assert!(checked.status.success(), "{checked:?}");
     for (body, code) in [
         ("s.byteLength(1)", "N2201"),
+        ("s.graphemeLength(1)", "N2201"),
+        ("s.scalarLength(1)", "N2201"),
         ("s.isEmpty(1)", "N2201"),
         ("s.scalarAt()", "N2201"),
         ("s.scalarAt(1, 2)", "N2201"),

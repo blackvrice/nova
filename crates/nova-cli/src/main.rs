@@ -19,7 +19,7 @@ use std::process::{Command, ExitCode};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static DIRECTORY_SEQUENCE: AtomicU64 = AtomicU64::new(0);
-const RUNTIME: &str = include_str!("../runtime/stage_a.rs");
+const RUNTIME: &str = include_str!(concat!(env!("OUT_DIR"), "/runtime.rs"));
 const DIAGNOSTIC_USAGE: &str = "[--diagnostic-format plain|json]";
 const COMMAND_USAGE: [(&str, &str); 16] = [
     ("lint", "nova lint <file.nova> [--allow <rule>] [--warn <rule>] [--deny <rule>] [--fix]"),

@@ -40,6 +40,17 @@ fn field(hash: &mut Sha256, bytes: &[u8]) {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let root = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("Cargo manifest directory"))
         .join("../..");
+    // The installed compiler emits a standalone Rust runtime for rustc.
+    let runtime = root.join("crates/nova-cli/runtime");
+    let data = fs::read_to_string(runtime.join("grapheme_data.rs"))?;
+    let module = fs::read_to_string(runtime.join("grapheme.rs"))?
+        .replace("include!(\"grapheme_data.rs\");", &data);
+    let source = fs::read_to_string(runtime.join("stage_a.rs"))?
+        .replace("mod grapheme;", &format!("mod grapheme {{\n{module}\n}}"));
+    fs::write(
+        PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("runtime.rs"),
+        source,
+    )?;
     let mut inputs = vec![
         root.join("Cargo.toml"),
         root.join("Cargo.lock"),

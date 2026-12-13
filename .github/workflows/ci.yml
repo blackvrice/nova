@@ -57,6 +57,7 @@ jobs:
           NOVA_TEST_ENV_NONUNICODE="$(printf '\377')"
           bash tools/tests/stage-c-asan.sh
           examples/utf8.nova
+          examples/graphemes.nova
           examples/string_bytes.nova
           examples/string_slice.nova
           examples/string_from_utf8.nova

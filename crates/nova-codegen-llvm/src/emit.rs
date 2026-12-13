@@ -78,6 +78,25 @@ pub fn emit_ir(
         .iter()
         .flat_map(|b| &b.blocks)
         .flat_map(|b| &b.statements)
+        .any(|s| {
+            matches!(
+                s.kind,
+                StatementKind::Assign(
+                    _,
+                    Rvalue::StringScalarLength(_) | Rvalue::StringGraphemeLength(_)
+                )
+            )
+        })
+    {
+        emitter
+            .output
+            .push_str("declare i64 @nova_string_count(ptr, i64, i32, i32, i32, i32)\n");
+    }
+    if mir
+        .bodies
+        .iter()
+        .flat_map(|b| &b.blocks)
+        .flat_map(|b| &b.statements)
         .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::StringScalarAt(..))))
     {
         emitter
@@ -2631,6 +2650,13 @@ impl Emitter<'_> {
                                 self.instruction(format!("icmp eq i64 {len}, 0")),
                             ))
                         }
+                    }
+                    Rvalue::StringScalarLength(op) | Rvalue::StringGraphemeLength(op) => {
+                        let (_, string) = self.operand(body, op);
+                        let ptr = self.instruction(format!("extractvalue %String {string}, 0"));
+                        let len = self.instruction(format!("extractvalue %String {string}, 1"));
+                        let clusters = u32::from(matches!(rvalue, Rvalue::StringGraphemeLength(_)));
+                        Some((Type::UInt64, self.instruction(format!("call i64 @nova_string_count(ptr {ptr}, i64 {len}, i32 {clusters}, {})", Self::location(statement.source)))))
                     }
                     Rvalue::StringScalarAt(op, index, option) => {
                         let (_, string) = self.operand(body, op);

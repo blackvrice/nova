@@ -5,3 +5,4 @@ docs/docs_manifest.csv whitespace=cr-at-eol
 # Keep the official vendored archive bytes unchanged.
 vendor/unicode-ident-1.0.26/** -text
 vendor/crates-io/** -text -whitespace
+crates/nova-cli/tests/GraphemeBreakTest.txt -text -whitespace

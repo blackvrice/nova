@@ -46,7 +46,7 @@ for profile in debug release; do
     "$nova" build ../../examples/hello.nova -o "안녕 $profile" --profile "$profile"
     test -x "안녕 $profile"
     test "$(./"안녕 $profile")" = 'Hello, Nova'
-    "$nova" test math.nova ../../examples/utf8.nova ../../examples/primitives.nova ../../examples/sums.nova \
+    "$nova" test math.nova ../../examples/utf8.nova ../../examples/graphemes.nova ../../examples/primitives.nova ../../examples/sums.nova \
         ../../examples/integer_parse.nova ../../examples/clock.nova ../../examples/random_secure.nova \
         ../../examples/random_seeded.nova ../../examples/array_new.nova ../../examples/atomics.nova ../../examples/threads.nova \
         ../../examples/mutex.nova \

@@ -1,0 +1,17 @@
+pure func clusters(text: string) -> uint64 {
+    return text.graphemeLength()
+}
+func show(text: string) {
+    print("{text.byteLength()} {text.scalarLength()} {clusters(text)}")
+}
+func main() {
+    show("")
+    show("é")
+    show("한")
+    show("🇰🇷🇺🇸")
+    show("👩🏽‍💻")
+    show("\r\n")
+    let text = "a".concat("́b")
+    show(text)
+    print(text)
+}

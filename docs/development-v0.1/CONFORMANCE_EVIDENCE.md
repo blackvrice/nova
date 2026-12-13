@@ -45,7 +45,7 @@
 | T039 | 이전 후보와 프로그램 출력, 거부된 입력, 잠금 파일과 캐시를 대조한다. Windows·Linux에서 ABI 1·2 오브젝트와 런타임을 교차 연결하고 실패 심벌까지 검사한다. [호환성 검사](../../TESTING.md#컴파일러-호환성-비교) | — |
 | T040 | 입력 깊이·개수·오류 예산·MIR 구조 변형에 대한 진단과 종료를 검사한다. [제한과 변형 입력](../../TESTING.md#제한과-변형-입력-검사) | |
 | T041 | 양 끝에서 분할한 뷰, 자식 범위 비중첩과 부모·소유자 수명을 검사한다. [안전성 수용 검사](../../TESTING.md#stage-c-안전성-수용-검사) · [Windows 네이티브 테스트](../../crates/nova-cli/tests/native.rs) | |
-| T042 | UTF-8 바이트·스칼라, 바이트 경계 오류, 검증 실패 시 원본 소유권을 검사한다. [UTF-8 검증](../../TESTING.md#utf-8-문자열-조회와-연결) | 그래핌 분할 데이터의 범위와 버전 |
+| T042 | UTF-8 바이트·스칼라·확장 그래핌 수, [Unicode 18.0.0 경계 853개 사례](../../crates/nova-cli/tests/graphemes.rs), 바이트 경계 오류, 검증 실패 시 원본 소유권을 검사한다. [UTF-8 검증](../../TESTING.md#utf-8-문자열-조회와-연결) | — |
 | T043 | 정수 checked·wrapping, 파싱 경계, NaN·음의 0의 출력을 검사한다. [기본 타입 메서드](../../TESTING.md#기본-타입-메서드) · [Windows 네이티브 테스트](../../crates/nova-cli/tests/native.rs) | |
 | T044 | 알 수 없는 파일·잘못된 UTF-8 경계·EOF 레이블을 검사한다. [소스 테스트](../../crates/nova-source/src/lib.rs) · [진단 테스트](../../crates/nova-diagnostics/src/lib.rs) | |
 | T045 | 소스 분석 캐시와 오브젝트 캐시의 변경 감지, 캐시 비활성화 때의 동등성을 검사한다. [소스 캐시](../../TESTING.md#소스-분석-캐시) · [오브젝트 메타데이터 테스트](../../crates/nova-driver/tests/artifact.rs) | |

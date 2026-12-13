@@ -248,6 +248,8 @@ pub enum Rvalue {
     CharIsAscii(Operand),
     SumIsVariant(Operand, nova_types::VariantId),
     StringByteLength(Operand),
+    StringScalarLength(Operand),
+    StringGraphemeLength(Operand),
     StringIsEmpty(Operand),
     StringScalarAt(Operand, Operand, nova_types::EnumId),
     StringSliceBytes(Operand, Operand, Operand, nova_types::EnumId),
