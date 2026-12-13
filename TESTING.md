@@ -268,6 +268,9 @@ nova test examples/clock.nova
 nova test examples/clock.nova --profile release
 ```
 
+Linux 네이티브 검사는 테스트 프로세스의 벽시계를 1,000.123초에서 900.123초로 되돌린다.
+Debug와 Release에서 `Clock::wallNow()`가 바뀐 시각을 반환하고 `Clock::elapsed(start)`가 계속 증가하는지 확인한다.
+
 ## 운영체제 난수
 
 `Random::fillSecure(buffer)`는 빌린 `Span<uint8>`만 채우고 `Result<(), RandomError>`를 반환한다.

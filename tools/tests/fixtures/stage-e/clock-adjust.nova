@@ -1,0 +1,36 @@
+foreign c ClockFixture {
+    library "nova_clock_fixture"
+
+    @symbol("clock_fixture_set_wall")
+    func setWall(seconds: int64)
+
+    @symbol("clock_fixture_pause")
+    func pause()
+}
+
+func wall() -> int64 {
+    match Clock::wallNow() {
+        Timestamp::UnixMilliseconds(value) => { return value }
+    }
+}
+
+func nanos(start: Instant) -> uint64 {
+    match Clock::elapsed(start) {
+        Duration::Nanoseconds(value) => { return value }
+    }
+}
+
+func main() {
+    unsafe { ClockFixture::setWall(1000) }
+    let begin = Clock::monotonicNow()
+    let previous = nanos(begin)
+    let wallBefore = wall()
+    unsafe {
+        ClockFixture::pause()
+        ClockFixture::setWall(900)
+    }
+    let wallAfter = wall()
+    let elapsed = nanos(begin)
+    print("wall {wallBefore} {wallAfter}")
+    print("elapsed advances {elapsed > previous}")
+}

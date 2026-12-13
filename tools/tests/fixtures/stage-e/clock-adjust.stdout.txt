@@ -1,0 +1,2 @@
+wall 1000123 900123
+elapsed advances true

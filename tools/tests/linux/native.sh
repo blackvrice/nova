@@ -40,6 +40,8 @@ printf '3\na b\n한글\n--flag\n' >args.expected
 cmp args.expected args.actual
 sed 's/library "ucrt"/library "m"/' ../../tools/tests/fixtures/stage-e/foreign-math.nova >math.nova
 cp ../../tools/tests/fixtures/stage-e/foreign-math.stdout.txt math.stdout.txt
+"$NOVA_CLANG" -std=c11 -Wall -Wextra -Werror -fPIC -shared \
+    ../../tools/tests/fixtures/stage-e/clock-adjust.c -o libnova_clock_fixture.so
 for profile in debug release; do
     "$nova" build ../../examples/hello.nova -o "안녕 $profile" --profile "$profile"
     test -x "안녕 $profile"
@@ -61,6 +63,11 @@ for profile in debug release; do
     "$nova" run ../../examples/streams.nova --profile "$profile" <stream.input >stream.out 2>stream.err
     cmp ../../examples/streams.stdout.txt stream.out
     cmp ../../examples/streams.stderr.txt stream.err
+    LIBRARY_PATH="$PWD${LIBRARY_PATH:+:$LIBRARY_PATH}" \
+        "$nova" build ../../tools/tests/fixtures/stage-e/clock-adjust.nova -o "clock-$profile" --profile "$profile"
+    LD_LIBRARY_PATH="$PWD${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" LD_PRELOAD=./libnova_clock_fixture.so \
+        "./clock-$profile" >clock.actual
+    cmp ../../tools/tests/fixtures/stage-e/clock-adjust.stdout.txt clock.actual
     for state in miss hit; do
         "$nova" run --manifest-path packages/app/nova.toml --locked --offline --profile "$profile" -v >actual 2>cache.log
         grep -Fx "object cache: $state" cache.log
