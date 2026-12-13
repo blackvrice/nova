@@ -1,5 +1,6 @@
 use nova_codegen::{CodegenBackend, CodegenOptions, CodegenUnit, OptimizationLevel, TargetSpec};
 use nova_codegen_llvm::{emit_ir, toolchain::ClangTool, LlvmBackend};
+use nova_driver::package::artifact::hash;
 use nova_driver::SourceCache;
 use nova_source::SourceDatabase;
 use serde_json::{json, Value};
@@ -147,7 +148,10 @@ fn benchmark_file(
         );
         assert_eq!(output.stdout, expected, "{name}: stdout differs");
     }
-    json!({ "name": name, "source_bytes": text.len(), "executable_sizes_bytes": sizes, "phases": statistics(samples) })
+    json!({
+        "name": name, "source_bytes": text.len(), "sources_sha256": hash(text.as_bytes()),
+        "stdout_sha256": hash(expected), "executable_sizes_bytes": sizes, "phases": statistics(samples)
+    })
 }
 
 fn benchmark_modules(directory: &Path, runs: usize) -> Value {
@@ -155,15 +159,19 @@ fn benchmark_modules(directory: &Path, runs: usize) -> Value {
     let mut source = String::new();
     let entry = directory.join("entry.nova");
     let mut bytes = 0;
+    let mut inputs = Vec::with_capacity(MODULES + 1);
     for module in 0..MODULES {
         writeln!(source, "use module{module}::value{module}").unwrap();
         let text = format!("public func value{module}() -> int {{ return {module} }}\n");
         bytes += text.len();
-        fs::write(directory.join(format!("module{module}.nova")), text).unwrap();
+        let name = format!("module{module}.nova");
+        fs::write(directory.join(&name), &text).unwrap();
+        inputs.push((name, text));
     }
     source.push_str("func main() { print(\"{value0()} {value31()}\") }\n");
     bytes += source.len();
-    fs::write(&entry, source).unwrap();
+    fs::write(&entry, &source).unwrap();
+    inputs.push(("entry.nova".to_owned(), source));
     let overlays = BTreeMap::new();
     let mut samples = Samples::new();
     for _ in 0..runs {
@@ -189,7 +197,10 @@ fn benchmark_modules(directory: &Path, runs: usize) -> Value {
         assert_eq!(uncached.module.as_ref(), Some(&module));
         assert_eq!(module.units().len(), MODULES + 1);
     }
-    json!({ "name": "module_discovery", "modules": MODULES + 1, "source_bytes": bytes, "phases": statistics(samples) })
+    json!({
+        "name": "module_discovery", "modules": MODULES + 1, "source_bytes": bytes,
+        "sources_sha256": hash(&serde_json::to_vec(&inputs).unwrap()), "phases": statistics(samples)
+    })
 }
 
 fn command_version(command: &OsStr) -> String {
@@ -268,7 +279,8 @@ fn main() {
     let high_water_kib = proc_value("/proc/self/status", "VmHWM")
         .and_then(|value| value.split_whitespace().next()?.parse::<u64>().ok());
     let report = json!({
-        "schema": 1,
+        "schema": 2,
+        "compiler_build": env!("NOVA_COMPILER_BUILD"),
         "target": target.triple(),
         "cpu": proc_value("/proc/cpuinfo", "model name").or_else(|| std::env::var("PROCESSOR_IDENTIFIER").ok()),
         "logical_cpus": std::thread::available_parallelism().ok().map(usize::from),

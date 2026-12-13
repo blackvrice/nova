@@ -244,6 +244,15 @@ JSON 보고서에 표본, 중앙값, 표준편차, 대상, 도구 버전과 CPU 
 Linux에서는 벤치마크 프로세스 자체의 최대 RSS도 기록한다. 외부 컴파일러 프로세스의 메모리는 이 값에 포함되지 않는다.
 새 세션 측정에는 파일 시스템 캐시가 남아 있다. 하드웨어와 도구 버전별로 보고서를 보관한다.
 
+같은 머신과 도구로 기준 빌드와 후보 빌드의 JSON을 각각 저장한다. 비교 도구는 CPU, 도구 버전, 반복 수, 최적화 옵션과 입력의 SHA-256이 일치하는 보고서에서 단계별 중앙값, 실행 파일 크기와 측정 가능한 최대 RSS를 비교한다. 마지막 인수로 허용할 증가율을 백분율로 지정한다.
+
+```sh
+cargo bench --locked --offline -p nova-cli --bench conformance -- 5 > target/benchmark-candidate.json
+node tools/tests/compare-benchmarks.mjs target/benchmark-baseline.json target/benchmark-candidate.json "$NOVA_MAX_REGRESSION_PERCENT"
+```
+
+종료 코드는 모든 지표 통과 시 0, 지정한 증가율보다 큰 지표가 있으면 1, 입력 보고서를 비교할 수 없으면 2다.
+
 ## 환경 변수 조회
 
 `Env::get(name)`은 현재 프로세스의 환경을 읽어 `Result<Option<string>, EnvError>`를 반환한다.

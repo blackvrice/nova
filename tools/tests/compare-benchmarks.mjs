@@ -1,0 +1,112 @@
+import { readFileSync } from "node:fs";
+
+const identity = [
+    "target", "cpu", "logical_cpus", "cpu_governor", "rustc",
+    "object_optimization", "runtime_optimization", "repetitions",
+];
+const sha256 = /^[0-9a-f]{64}$/;
+
+function loadReport(path) {
+    const report = JSON.parse(readFileSync(path, "utf8"));
+    if (report.schema !== 2 || !sha256.test(report.compiler_build) ||
+        typeof report.cpu !== "string" || report.cpu.length === 0 ||
+        !Number.isInteger(report.logical_cpus) || report.logical_cpus < 1 ||
+        !Number.isInteger(report.repetitions) || report.repetitions < 1 ||
+        !Array.isArray(report.cases) || report.cases.length === 0 ||
+        identity.some((key) => !Object.hasOwn(report, key))) {
+        throw new Error(`incomplete benchmark report: ${path}`);
+    }
+    const cases = new Map();
+    for (const item of report.cases) {
+        if (typeof item.name !== "string" || item.name.length === 0 || cases.has(item.name) ||
+            !sha256.test(item.sources_sha256) || !item.phases || Object.keys(item.phases).length === 0) {
+            throw new Error(`invalid or duplicate benchmark case in ${path}`);
+        }
+        cases.set(item.name, item);
+    }
+    return { ...report, cases };
+}
+
+function toolIdentity(output) {
+    return output.split(/\r?\n/).filter((line) => !line.startsWith("InstalledDir:")).join("\n");
+}
+
+function median(samples, expectedCount) {
+    if (!Array.isArray(samples) || samples.length !== expectedCount ||
+        samples.some((value) => !Number.isFinite(value) || value < 0)) {
+        throw new Error("invalid or missing benchmark samples");
+    }
+    const sorted = [...samples].sort((a, b) => a - b);
+    const middle = Math.floor(sorted.length / 2);
+    return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+function compare(baseline, candidate, limit) {
+    for (const key of identity) {
+        if (baseline[key] !== candidate[key]) {
+            throw new Error(`incompatible benchmark reports: ${key} differs`);
+        }
+    }
+    if (toolIdentity(baseline.clang) !== toolIdentity(candidate.clang)) {
+        throw new Error("incompatible benchmark reports: clang differs");
+    }
+    if (baseline.cases.size !== candidate.cases.size) {
+        throw new Error("incompatible benchmark reports: case sets differ");
+    }
+    const metrics = [];
+    const record = (name, unit, before, after) => {
+        if (![before, after].every((value) => Number.isFinite(value) && value >= 0) ||
+            (before === 0 && after !== 0)) {
+            throw new Error(`cannot compare ${name}: invalid or unmeasurable baseline`);
+        }
+        const change = before === 0 ? 0 : (after - before) * 100 / before;
+        metrics.push({ name, unit, baseline: before, candidate: after, change_percent: change, exceeded: change > limit });
+    };
+    const count = baseline.repetitions;
+    for (const [name, before] of baseline.cases) {
+        const after = candidate.cases.get(name);
+        if (!after || ["source_bytes", "sources_sha256", "stdout_sha256", "modules"].some((key) => before[key] !== after[key])) {
+            throw new Error(`incompatible benchmark reports: inputs differ for ${name}`);
+        }
+        const phases = Object.entries(before.phases);
+        if (phases.length !== Object.keys(after.phases).length ||
+            phases.some(([phase]) => !Object.hasOwn(after.phases, phase))) {
+            throw new Error(`incompatible benchmark reports: phases differ for ${name}`);
+        }
+        for (const [phase, samples] of phases) {
+            record(`${name}/${phase}`, "ms", median(samples.samples_ms, count),
+                median(after.phases[phase].samples_ms, count));
+        }
+        if (before.executable_sizes_bytes !== undefined || after.executable_sizes_bytes !== undefined) {
+            record(`${name}/executable_size`, "bytes", median(before.executable_sizes_bytes, count),
+                median(after.executable_sizes_bytes, count));
+        }
+    }
+    if (baseline.benchmark_process_peak_rss_kib !== null || candidate.benchmark_process_peak_rss_kib !== null) {
+        record("benchmark_process_peak_rss", "KiB", baseline.benchmark_process_peak_rss_kib,
+            candidate.benchmark_process_peak_rss_kib);
+    }
+    return {
+        baseline_build: baseline.compiler_build,
+        candidate_build: candidate.compiler_build,
+        max_regression_percent: limit,
+        metrics,
+    };
+}
+
+const [baselinePath, candidatePath, limitText, ...rest] = process.argv.slice(2);
+const limit = Number(limitText);
+if (!baselinePath || !candidatePath || !limitText?.trim() || rest.length ||
+    !Number.isFinite(limit) || limit < 0) {
+    console.error("usage: node tools/tests/compare-benchmarks.mjs <baseline.json> <candidate.json> <maximum-regression-percent>");
+    process.exitCode = 2;
+} else {
+    try {
+        const result = compare(loadReport(baselinePath), loadReport(candidatePath), limit);
+        console.log(JSON.stringify(result, null, 2));
+        process.exitCode = result.metrics.some((metric) => metric.exceeded) ? 1 : 0;
+    } catch (error) {
+        console.error(error.message);
+        process.exitCode = 2;
+    }
+}
