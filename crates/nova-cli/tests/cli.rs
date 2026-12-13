@@ -1092,6 +1092,11 @@ fn atomics_validate_integer_widths_order_types_and_ownership() {
             "pure func f(a:Atomic<int>){let r=a.load(MemoryOrder::Relaxed)}",
             "N3301",
         ),
+        ("func f(a:Atomic<int>){let clone=a.clone(1)}", "N2201"),
+        (
+            "func f(){let a=Atomic::new(1);let b=take a;let cloned=a.clone()}",
+            "N4101",
+        ),
         (
             "func f(){let a=Atomic::new(1);let b=take a;let r=a.load(MemoryOrder::Acquire)}",
             "N4101",

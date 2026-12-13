@@ -746,9 +746,9 @@ nova test examples/threads.nova --profile release
 
 [원자 연산](crates/nova-runtime/src/atomic.rs)은 부호 있는 정수와 부호 없는 정수의 8·16·32·64비트 폭을 지원한다. 읽기에는 Relaxed·Acquire·SeqCst, 쓰기에는 Relaxed·Release·SeqCst만 허용한다. 비교 교환이 실패했을 때의 메모리 순서는 읽기에 유효해야 하며 성공했을 때보다 강할 수 없다. 잘못된 순서는 값을 변경하기 전에 거부한다.
 
-`Atomic::new(value)`는 원소 타입이 고정 폭 정수인 `Atomic<T>`를 만든다. `load(order)`와 `store(value, order)`는 각각 `Result<T, AtomicOrderError>`와 `Result<(), AtomicOrderError>`를 반환한다. `compareExchange(expected, desired, success, failure)`의 성공 페이로드는 `(교환 여부, 관측한 이전 값)`이다. 순서 오류는 연산별 `AtomicOrderError` 변형으로 반환하며 값을 유지한다. `Atomic<T>`는 이동할 수 있고, 읽기 매개변수로 전달한 참조에서도 원자 연산을 호출할 수 있다. 이 연산은 `pure` 함수에서 거부된다.
+`Atomic::new(value)`는 원소 타입이 고정 폭 정수인 `Atomic<T>`를 만든다. `clone()`은 같은 저장소를 공유하는 새 소유 핸들을 반환한다. `load(order)`와 `store(value, order)`는 각각 `Result<T, AtomicOrderError>`와 `Result<(), AtomicOrderError>`를 반환한다. `compareExchange(expected, desired, success, failure)`의 성공 페이로드는 `(교환 여부, 관측한 이전 값)`이다. 순서 오류는 연산별 `AtomicOrderError` 변형으로 반환하며 값을 유지한다. 핸들은 이동할 수 있고 읽기 매개변수로 받은 핸들에서 원자 연산을 호출할 수 있다. 읽기·쓰기·비교 교환은 `pure` 함수에서 거부된다.
 
-[원자 연산 예제](examples/atomics.nova)는 정수 8종의 경계, 제네릭 인수, 비교 교환과 순서 오류를 검사한다. 런타임 테스트는 순서 조합 전체를 대조하고, 여덟 스레드가 같은 저장소를 갱신해 최종 카운터를 확인한다. [Rust의 메모리 순서](https://doc.rust-lang.org/std/sync/atomic/enum.Ordering.html)
+[원자 연산 예제](examples/atomics.nova)는 정수 8종의 경계, 제네릭 인수, 비교 교환과 순서 오류를 검사한다. [스레드 예제](examples/threads.nova)는 두 Nova 작업에 복제한 핸들을 넘겨 같은 카운터를 각각 512번 갱신하고, 두 작업이 끝난 뒤 값 1,024를 확인한다. 런타임 테스트는 순서 조합 전체와 여덟 스레드의 갱신도 검증한다. [Rust의 메모리 순서](https://doc.rust-lang.org/std/sync/atomic/enum.Ordering.html)
 
 ```powershell
 cargo test --locked --offline -p nova-cli --test cli atomics_validate

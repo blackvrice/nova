@@ -1266,6 +1266,11 @@ impl Validator<'_> {
                 let receiver = self.operand_type(body, op);
                 let result = match (value, receiver) {
                     (Rvalue::HandleClone(_), Some(Type::Shared(_) | Type::Weak(_))) => receiver,
+                    (Rvalue::HandleClone(_), Some(Type::Enum(atomic)))
+                        if self.module.atomic_storage(atomic).is_some() =>
+                    {
+                        receiver
+                    }
                     (Rvalue::Downgrade(_), Some(Type::Shared(id))) => Some(Type::Weak(id)),
                     (Rvalue::SharedGet(_), Some(Type::Shared(id))) => self
                         .module

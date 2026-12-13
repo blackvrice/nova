@@ -2821,6 +2821,17 @@ impl Emitter<'_> {
                     | Rvalue::Upgrade(op, _)
                     | Rvalue::SharedGet(op) => {
                         let (receiver, handle) = self.operand(body, op);
+                        let (receiver, handle, variant) = match receiver {
+                            Type::Enum(atomic) => {
+                                let variant = VariantId {
+                                    enumeration: atomic,
+                                    index: 0,
+                                };
+                                let (storage, pointer) = self.enum_payload(&handle, variant, 0);
+                                (storage, pointer, Some(variant))
+                            }
+                            _ => (receiver, handle, None),
+                        };
                         let payload = receiver.shared_payload().expect("verified handle operand");
                         let result = body.locals[destination.0].ty;
                         let value = match rvalue {
@@ -2845,6 +2856,11 @@ impl Emitter<'_> {
                                 ))
                             }
                             _ => unreachable!(),
+                        };
+                        let value = if let Some(variant) = variant {
+                            self.enum_value(variant, vec![(receiver, value)])
+                        } else {
+                            value
                         };
                         Some((result, value))
                     }

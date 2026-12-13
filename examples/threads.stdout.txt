@@ -2,4 +2,5 @@ worker 42 7
 joined 42
 without captures
 inline
+concurrent 1024
 done

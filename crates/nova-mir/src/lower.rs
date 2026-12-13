@@ -2657,6 +2657,7 @@ impl Builder<'_> {
                                         .collect::<Result<_, _>>()?;
                                     Rvalue::Atomic(operation, receiver, arguments, result)
                                 }
+                                PrimitiveMethod::AtomicClone => Rvalue::HandleClone(receiver),
                                 PrimitiveMethod::Checked(op) => {
                                     let Some(Type::Enum(option)) =
                                         self.checked.types.get(self.checked.type_table[id.0])

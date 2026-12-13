@@ -1,3 +1,53 @@
+func increment(gate: Atomic<int>, counter: Atomic<int>) -> Result<(), AtomicOrderError> {
+    var ready = try gate.load(MemoryOrder::Acquire)
+    while ready == 0 {
+        ready = try gate.load(MemoryOrder::Acquire)
+    }
+    for i in 0 until 512 {
+        var updated = false
+        while !updated {
+            let before = try counter.load(MemoryOrder::Relaxed)
+            let exchange = try counter.compareExchange(before, before + 1, MemoryOrder::Relaxed, MemoryOrder::Relaxed)
+            updated = exchange.0
+        }
+    }
+    return Result::Success(())
+}
+
+func increments() -> Result<(), ThreadError> {
+    let gate = Atomic::new(0)
+    let counter = Atomic::new(0)
+    let leftGate = gate.clone()
+    let rightGate = gate.clone()
+    let leftCounter = counter.clone()
+    let rightCounter = counter.clone()
+    let left = lambda [take leftGate, take leftCounter]() => {
+        match increment(leftGate, leftCounter) {
+            Result::Success(_) => {}
+            Result::Error(_) => { print("unexpected left increment error") }
+        }
+    }
+    let right = lambda [take rightGate, take rightCounter]() => {
+        match increment(rightGate, rightCounter) {
+            Result::Success(_) => {}
+            Result::Error(_) => { print("unexpected right increment error") }
+        }
+    }
+    let first = try Thread::spawn(take left)
+    let second = try Thread::spawn(take right)
+    match gate.store(1, MemoryOrder::Release) {
+        Result::Success(_) => {}
+        Result::Error(_) => { print("unexpected gate error") }
+    }
+    try Thread::join(take first)
+    try Thread::join(take second)
+    match counter.load(MemoryOrder::Acquire) {
+        Result::Success(total) => { print("concurrent {total}") }
+        Result::Error(_) => { print("unexpected count error") }
+    }
+    return Result::Success(())
+}
+
 func run() -> Result<(), ThreadError> {
     let number = Shared::new(42)
     let observer = number.clone()
@@ -17,6 +67,7 @@ func run() -> Result<(), ThreadError> {
     try Thread::join(take second)
     let third = try Thread::spawn(take (lambda () => { print("inline") }))
     try Thread::join(take third)
+    try increments()
     return Result::Success(())
 }
 

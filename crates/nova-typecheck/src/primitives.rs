@@ -11,6 +11,7 @@ use nova_types::{
 pub enum PrimitiveMethod {
     ArrayNew,
     AtomicNew,
+    AtomicClone,
     Atomic(AtomicOp, IntKind),
     ThreadSpawn,
     ThreadJoin,
@@ -279,6 +280,7 @@ impl Checker<'_> {
                         "load" => AtomicOp::Load,
                         "store" => AtomicOp::Store,
                         "compareExchange" => AtomicOp::CompareExchange,
+                        "clone" => return Some(PrimitiveMethod::AtomicClone),
                         _ => return None,
                     };
                     self.prelude_enum(nova_types::MEMORY_ORDER);
@@ -532,7 +534,9 @@ impl Checker<'_> {
                     true,
                 )
             }
-            PrimitiveMethod::Wrapping(_) | PrimitiveMethod::Abs => ty,
+            PrimitiveMethod::Wrapping(_) | PrimitiveMethod::Abs | PrimitiveMethod::AtomicClone => {
+                ty
+            }
             PrimitiveMethod::Clock(op) => self.prelude_enum(op.result()),
             PrimitiveMethod::RandomSeeded => self.prelude_enum(nova_types::RANDOM_STATE),
             PrimitiveMethod::RandomNext => {
