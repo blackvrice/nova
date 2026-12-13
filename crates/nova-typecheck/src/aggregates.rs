@@ -1,4 +1,5 @@
 //! P12 declarations, nominal fields and finite by-value layouts.
+use crate::interfaces::MethodAccess;
 use crate::Checker;
 use nova_hir::{HirId, HirKind, PassingMode, SymbolId};
 use nova_resolve::{DefId, DefinitionKind, Resolution};
@@ -630,7 +631,16 @@ impl Checker<'_> {
                     None,
                 );
                 self.set(id, Type::Error);
-            } else if !self.module.visible_from(method, span.file()) {
+                return;
+            }
+            let access = self.check_constrained_method(id, recv, name, span, def);
+            if access == MethodAccess::Denied {
+                self.set(id, Type::Error);
+                return;
+            }
+            // An interface call uses its proven witness. Direct lookup still
+            // requires access to the concrete declaration.
+            if access == MethodAccess::Direct && !self.module.visible_from(method, span.file()) {
                 self.report(
                     2004,
                     span,
@@ -641,8 +651,6 @@ impl Checker<'_> {
                     },
                     self.resolved.definitions[def.0].span,
                 );
-                self.set(id, Type::Error);
-            } else if !self.check_constrained_method(id, recv, name, span, def) {
                 self.set(id, Type::Error);
             } else {
                 let parameter = self.parameter(def, 0).expect("method receiver");

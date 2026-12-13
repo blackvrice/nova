@@ -882,10 +882,13 @@ bash tools/tests/stage-c-asan.sh tools/tests/fixtures/stage-d/generic-enums.nova
 
 `struct Layer<T> implements Readable where T implements Readable`에서 `T`가 `Readable`을 구현하면 `Layer<T>`의 `read` 메서드가 활성화된다. 모든 조건을 충족해야 하며, 중첩된 `Layer`는 안쪽 구현부터 증명한다. 조건을 충족하지 않은 타입도 구조체를 생성하고 일반 필드와 독립적인 메서드를 사용할 수 있다. 실행 예제와 모듈 간 검사에서 두 경우를 모두 확인한다.
 
+패키지를 넘는 제네릭 호출은 제약이 가리키는 인터페이스의 구현을 선택한다. 구현 메서드가 `internal`이어도 인터페이스를 경유해 호출할 수 있다. 구체 타입의 메서드를 직접 호출할 때는 해당 선언의 패키지 가시성을 검사한다. 같은 이름의 인터페이스를 다른 패키지에 선언하면 별개로 판정하며, 하나의 인터페이스를 두 별칭으로 나열한 구현에는 중복 진단을 보고한다.
+
 ```powershell
 cargo test -p nova-cli --offline --test cli interface
 cargo test -p nova-cli --offline --test cli generic_aliases
 cargo test -p nova-cli --offline --test cli conditional_implementations
+cargo test --locked --offline -p nova-cli --test cli package_interface_witnesses
 cargo test -p nova-cli --offline --test native interfaces_ -- --ignored
 ```
 

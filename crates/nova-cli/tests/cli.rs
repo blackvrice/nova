@@ -1534,6 +1534,139 @@ fn lock_offline_never_rewrites_a_missing_or_stale_lock_during_check() {
 }
 
 #[test]
+fn package_interface_witnesses_follow_nominal_identity_and_import_aliases() {
+    let root = directory();
+    let package = |name: &str, target: &str, dependencies: &str, code: &str| {
+        let root = root.join(name);
+        let relative = if target == "bin" {
+            "src/main.nova"
+        } else {
+            "src/lib.nova"
+        };
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::write(
+            root.join("nova.toml"),
+            format!(
+                "schema-version = 1\n[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"0.1\"\n\
+                 [[target]]\nname = \"{name}\"\nkind = \"{target}\"\npath = \"{relative}\"\n\
+                 [dependencies]\n{dependencies}\n"
+            ),
+        )
+        .unwrap();
+        std::fs::write(root.join(relative), code).unwrap();
+        root.join(relative)
+    };
+    package(
+        "contracts",
+        "lib",
+        "",
+        "public interface Readable { func read(self)->int }\n\
+         public func invoke<T>(value:T)->int where T implements Readable { return value.read() }",
+    );
+    let witness_code = "use contract::Readable as Imported\n\
+         public struct Counter implements Imported { func read(self)->int { return 42 } }\n\
+         public func counter()->Counter { return Counter() }";
+    let witness = package(
+        "witness",
+        "lib",
+        "contract = { path = \"../contracts\" }",
+        witness_code,
+    );
+    package(
+        "other",
+        "lib",
+        "",
+        "public interface Readable { func read(self)->int }\n\
+         public struct Counter implements Readable { func read(self)->int { return 99 } }\n\
+         public func counter()->Counter { return Counter() }",
+    );
+    let application = "use api::invoke\nuse values::counter\nuse decoy::counter as unrelated\n";
+    let main = package(
+        "app",
+        "bin",
+        "api = { path = \"../contracts\" }\nvalues = { path = \"../witness\" }\n\
+         decoy = { path = \"../other\" }",
+        &format!("{application}func main() {{ let answer = invoke(counter()) }}"),
+    );
+    let manifest = root.join("app/nova.toml");
+    let check = || {
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .args(["check", "--manifest-path"])
+            .arg(&manifest)
+            .args(["--offline", "--diagnostic-format", "json"])
+            .env("NOVA_CLANG", "absent-clang")
+            .output()
+            .unwrap()
+    };
+    let success = check();
+    assert!(success.status.success(), "{success:?}");
+    std::fs::write(
+        &main,
+        format!("{application}func main() {{ let answer = counter().read() }}"),
+    )
+    .unwrap();
+    let direct = check();
+    let stderr = String::from_utf8_lossy(&direct.stderr);
+    assert_eq!(direct.status.code(), Some(1), "{direct:?}");
+    assert!(
+        stderr.contains("N2004") && stderr.contains("internal to another package"),
+        "{stderr}"
+    );
+    std::fs::write(
+        &main,
+        format!("{application}func main() {{ let answer = invoke(unrelated()) }}"),
+    )
+    .unwrap();
+    let mismatched = check();
+    let stderr = String::from_utf8_lossy(&mismatched.stderr);
+    assert_eq!(mismatched.status.code(), Some(1), "{mismatched:?}");
+    assert!(stderr.contains("does not implement Readable"), "{stderr}");
+    assert!(
+        stderr.contains("contracts") && stderr.contains("main.nova"),
+        "{stderr}"
+    );
+
+    std::fs::write(
+        &main,
+        format!("{application}func main() {{ let answer = invoke(counter()) }}"),
+    )
+    .unwrap();
+    std::fs::write(
+        &witness,
+        witness_code.replace("func read", "private func read"),
+    )
+    .unwrap();
+    let private = check();
+    let stderr = String::from_utf8_lossy(&private.stderr);
+    assert_eq!(private.status.code(), Some(1), "{private:?}");
+    assert!(
+        stderr.contains("N2004") && stderr.contains("a private method cannot satisfy an interface"),
+        "{stderr}"
+    );
+    std::fs::write(
+        &witness,
+        witness_code
+            .replace(
+                "use contract::Readable as Imported\n",
+                "use contract::Readable as Imported\nuse contract::Readable as Repeated\n",
+            )
+            .replace("implements Imported", "implements Imported, Repeated"),
+    )
+    .unwrap();
+    let duplicate = check();
+    let stderr = String::from_utf8_lossy(&duplicate.stderr);
+    assert_eq!(duplicate.status.code(), Some(1), "{duplicate:?}");
+    assert!(
+        stderr.contains("N2002") && stderr.contains("duplicate interface implementation"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("secondary") && stderr.contains("witness"),
+        "{stderr}"
+    );
+}
+
+#[test]
 fn manifest_check_selects_an_entry_without_building_or_invoking_native_tools() {
     let root = directory();
     std::fs::create_dir_all(root.join("src")).unwrap();

@@ -1051,21 +1051,21 @@ impl Checker<'_> {
         method: SymbolId,
         span: Span,
         def: DefId,
-    ) -> bool {
+    ) -> MethodAccess {
         let Some((instance, template)) = self.current_specialization else {
-            return true;
+            return MethodAccess::Direct;
         };
         let Some(original) = self.module.specialization_source(projection) else {
-            return true;
+            return MethodAccess::Direct;
         };
         let index = match self.generic_receivers.get(&original) {
             Some(GenericReceiver::Constrained(index)) => *index,
-            Some(GenericReceiver::Rejected) => return false,
-            None => return true,
+            Some(GenericReceiver::Rejected) => return MethodAccess::Denied,
+            None => return MethodAccess::Direct,
         };
         let variables = self.module.generic_parameters(template).unwrap();
         if !matches!(self.ty(self.result.type_table[receiver.0]), Type::Struct(_)) {
-            return true;
+            return MethodAccess::Direct;
         }
         let arguments = self.module.specialization_arguments(instance).unwrap();
         let signature = &self.generic_signatures[&template];
@@ -1081,14 +1081,22 @@ impl Checker<'_> {
                 self.interface_witness(bound, arguments)
                     .is_some_and(|methods| methods.get(&requirement.declaration.0) == Some(&def))
             });
-        if !proven {
-            self.report(
-                2101,
-                span,
-                "the type parameter needs an interface constraint declaring this method",
-                Some(variables[index].1),
-            );
+        if proven {
+            return MethodAccess::Interface;
         }
-        proven
+        self.report(
+            2101,
+            span,
+            "the type parameter needs an interface constraint declaring this method",
+            Some(variables[index].1),
+        );
+        MethodAccess::Denied
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum MethodAccess {
+    Direct,
+    Interface,
+    Denied,
 }
