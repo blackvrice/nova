@@ -1919,6 +1919,7 @@ fn p14_mixed_enum_constants_convert_validate_and_drop_without_host_recursion() {
     let mut malformed = pass("enum E{A(int);}func main(){let e=E::A(1)}");
     let enumeration = *malformed.enums.keys().next().unwrap();
     std::thread::Builder::new()
+        .name(std::thread::current().name().unwrap_or("mir").to_owned())
         .stack_size(64 * 1024)
         .spawn(move || {
             let v = nova_types::VariantId {
@@ -2021,6 +2022,7 @@ fn p15_deep_sum_constant_gate_and_drop_are_iterative() {
     let mut m = pass("func main(){let x=Option::Some(1)}");
     let eid = *m.sums.keys().next().unwrap();
     std::thread::Builder::new()
+        .name(std::thread::current().name().unwrap_or("mir").to_owned())
         .stack_size(64 * 1024)
         .spawn(move || {
             let v = nova_types::VariantId {
@@ -2224,6 +2226,7 @@ fn p16_flat_try_cfg_is_iterative_and_nested_success_is_typed() {
     pass("func f(r:Result<Result<int8,()>,()>)->Result<int8,()>{let n=try try r;return Result::Success(n)}");
     pass("func f(r:Result<(),()>)->Result<(),()>{try r;return Result::Success(())}");
     std::thread::Builder::new()
+        .name(std::thread::current().name().unwrap_or("mir").to_owned())
         .stack_size(256 * 1024)
         .spawn(|| {
             let mut source = String::from("func f(r:Result<int,bool>)->Result<int,bool>{");
@@ -2335,6 +2338,7 @@ fn p17_named_call_order_snapshots_and_same_type_cfg_forgery_gate() {
 #[test]
 fn p17_flat_large_parameter_mapping_uses_bounded_host_stack() {
     std::thread::Builder::new()
+        .name(std::thread::current().name().unwrap_or("mir").to_owned())
         .stack_size(256 * 1024)
         .spawn(|| {
             let params = (0..1024)
@@ -2503,6 +2507,7 @@ fn p18_defaults_snapshot_order_values_sources_and_cfg_are_certified() {
 #[test]
 fn p18_flat_defaults_and_omissions_use_bounded_host_stack() {
     std::thread::Builder::new()
+        .name(std::thread::current().name().unwrap_or("mir").to_owned())
         .stack_size(256 * 1024)
         .spawn(|| {
             let params = (0..1024)
@@ -2686,6 +2691,7 @@ fn p19_public_range_metadata_and_try_bypass_are_rejected() {
 #[test]
 fn p19_flat_loops_small_host_stack_and_cfg_fixed_point() {
     std::thread::Builder::new()
+        .name(std::thread::current().name().unwrap_or("mir").to_owned())
         .stack_size(256 * 1024)
         .spawn(|| {
             let m = pass(&format!(
@@ -2883,6 +2889,7 @@ fn p20_exists_public_typed_forgery_try_bypass_and_flat_stack() {
     error.terminator.as_mut().unwrap().kind = TerminatorKind::Goto(target);
     assert!(!validate(&bad).is_empty());
     std::thread::Builder::new()
+        .name(std::thread::current().name().unwrap_or("mir").to_owned())
         .stack_size(256 * 1024)
         .spawn(|| {
             let m = pass(&format!(

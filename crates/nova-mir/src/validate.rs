@@ -740,7 +740,12 @@ impl Validator<'_> {
             }
             _ => {}
         }
-        let actual = self.rvalue_type(body, value);
+        // Constant validation has its own work list and does not need the
+        // large debug stack frame for computed operations.
+        let actual = match value {
+            Rvalue::Use(operand) => self.operand_type(body, operand),
+            _ => self.operation_type(body, value),
+        };
         self.same_type(expected, actual);
     }
 
@@ -921,7 +926,7 @@ impl Validator<'_> {
         (ty, indices)
     }
 
-    fn rvalue_type(&mut self, body: &Body, value: &Rvalue) -> Option<Type> {
+    fn operation_type(&mut self, body: &Body, value: &Rvalue) -> Option<Type> {
         match value {
             Rvalue::IntegerChecked(op, left, right, _)
             | Rvalue::IntegerWrapping(op, left, right) => {
@@ -1682,7 +1687,7 @@ impl Validator<'_> {
                 field.map(|f| f.ty)
             }
             Rvalue::TakePayload(root, path) => self.take_payload_type(body, *root, path),
-            Rvalue::Use(operand) => self.operand_type(body, operand),
+            Rvalue::Use(_) => unreachable!("plain operands are checked by check_statement"),
             Rvalue::FunctionPointer(callee, signature) => {
                 if self
                     .source
