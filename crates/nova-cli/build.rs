@@ -14,6 +14,10 @@ fn gather(dir: &Path, output: &mut Vec<PathBuf>) -> io::Result<()> {
         let entry = entry?;
         let path = entry.path();
         if entry.file_type()?.is_dir() {
+            // Native runs can leave generated runtime Rust beside a crate.
+            if entry.file_name() == "target" && dir.join("Cargo.toml").is_file() {
+                continue;
+            }
             gather(&path, output)?;
         } else if matches!(
             path.extension().and_then(|suffix| suffix.to_str()),

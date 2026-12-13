@@ -24,12 +24,15 @@ for field in language_version runtime_abi llvm_version; do
     test "$old" = "$new"
 done
 
-# Fixture stdout includes drop traces and ownership-sensitive output.
+# These fixtures run on the pinned baseline in CI, including ownership traces.
+stage_d="$repo/tools/tests/fixtures/stage-d"
+set -- "$stage_d/classes.nova" "$stage_d/generic-enums.nova" "$stage_d/generic-structs.nova" \
+    "$stage_d/generics.nova" "$stage_d/interfaces.nova" "$stage_d/lambdas.nova" \
+    "$stage_d/pure.nova" "$stage_d/shared.nova" \
+    "$repo/examples/utf8.nova" "$repo/examples/primitives.nova" "$repo/examples/sums.nova"
 for profile in debug release; do
     for compiler in "$baseline" "$candidate"; do
-        "$compiler" test "$repo"/tools/tests/fixtures/stage-d/*.nova \
-            "$repo/examples/utf8.nova" "$repo/examples/primitives.nova" \
-            "$repo/examples/sums.nova" --profile "$profile" --jobs 2
+        "$compiler" test "$@" --profile "$profile" --jobs 2
     done
 done
 
@@ -60,4 +63,23 @@ grep -F '"compiler_build":"' packages/app/target/nova-build-v1/*/module.metadata
 "$candidate" clean --manifest-path packages/app/nova.toml
 test -z "$(find packages/app/target/nova-build-v1 -mindepth 1 -print -quit)"
 cmp old.nova.lock packages/app/nova.lock
+
+# Compile the actual build script and exercise it on a clean source snapshot.
+rustc --edition 2021 "$repo/crates/nova-cli/build.rs" -o "$scratch/fingerprint"
+identity="$scratch/identity"
+crate="$identity/crates/nova-cli"
+mkdir -p "$crate/src/target" "$crate/target/native" "$identity/.cargo" "$identity/vendor"
+touch "$identity/Cargo.toml" "$identity/Cargo.lock" "$identity/.cargo/config.toml" "$crate/Cargo.toml"
+printf '%s\n' 'fn old_source() {}' >"$crate/src/target/abi.rs"
+fingerprint() {
+    CARGO_MANIFEST_DIR="$crate" "$scratch/fingerprint" | sed -n 's/^cargo:rustc-env=NOVA_COMPILER_BUILD=//p'
+}
+before=$(fingerprint)
+test -n "$before"
+printf '%s\n' 'fn generated_runtime() {}' >"$crate/target/native/runtime.rs"
+test "$(fingerprint)" = "$before"
+printf '%s\n' 'fn new_source() {}' >"$crate/src/target/abi.rs"
+after=$(fingerprint)
+test -n "$after"
+test "$after" != "$before"
 printf '%s\n' "Compatibility checks passed. Results: $scratch"
