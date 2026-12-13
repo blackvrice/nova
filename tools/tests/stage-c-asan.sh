@@ -46,16 +46,24 @@ bridge="$repo/tools/tests/fixtures/stage-e/bridge"
 sed -E '/^define / s/ \{$/ sanitize_address {/' "$out/bridge.ll" >"$out/bridge.asan.ll"
 for optimization in 0 2; do
     prefix="$out/bridge-O$optimization"
-    "$clang" --target="$target" "-O$optimization" -fsanitize=address -Werror \
+    host_flags=(-fsanitize=address,undefined -fno-sanitize-recover=undefined -Werror)
+    "$clang" --target="$target" "-O$optimization" "${host_flags[@]}" \
         -c "$bridge.c" -o "$prefix.host.o"
     assert_instrumented "$prefix.host.o"
-    "$clang" --target="$target" "-O$optimization" -fsanitize=address -Werror \
+    "$clang" --target="$target" "-O$optimization" "${host_flags[@]}" \
         -std=c++17 -fexceptions -fcxx-exceptions -c "$bridge.cpp" -o "$prefix.shim.o"
+    for object in "$prefix.host.o" "$prefix.shim.o"; do
+        nm -u -- "$object" >"$object.symbols"
+        if ! grep -q '__ubsan_handle_.*_abort' "$object.symbols"; then
+            printf 'Missing fatal UBSan instrumentation in %s\n' "$object" >&2
+            exit 1
+        fi
+    done
     "$clang" --target="$target" "-O$optimization" -fsanitize=address -Werror \
         -c "$out/bridge.asan.ll" -o "$prefix.nova.o"
     "${rustc[@]}" --edition 2021 --target "$target" --crate-name nova_bridge_runtime \
         -Zsanitizer=address -Zexternal-clangrt -Cpanic=abort "-Copt-level=$optimization" \
-        "-Clinker=$clang" -Clink-arg=-fsanitize=address "-Clink-arg=$prefix.nova.o" \
+        "-Clinker=$clang" -Clink-arg=-fsanitize=address,undefined "-Clink-arg=$prefix.nova.o" \
         "-Clink-arg=$prefix.host.o" "-Clink-arg=$prefix.shim.o" -Clink-arg=-lstdc++ \
         -o "$prefix" "$bridge.rs"
     ASAN_OPTIONS=halt_on_error=1:detect_leaks=1:detect_stack_use_after_return=1 \
