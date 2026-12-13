@@ -124,6 +124,7 @@ pub(super) fn lift_static_lambdas(
 ) -> Result<bool, crate::CheckError> {
     let annotations = lambda_annotations(module);
     let mut heads = BTreeMap::new();
+    let mut arguments = BTreeMap::new();
     let mut spawns = BTreeMap::new();
     let mut bindings = BTreeMap::new();
     let mut blocks = BTreeMap::new();
@@ -143,6 +144,20 @@ pub(super) fn lift_static_lambdas(
             HirKind::Call => {
                 let head = module.ungroup(node.children[0]);
                 heads.insert(head, HirId(i));
+                for (index, &argument) in node.children[1..].iter().enumerate() {
+                    let value = if matches!(
+                        module.nodes()[argument.0].kind,
+                        HirKind::NamedArgument { .. }
+                    ) {
+                        module.nodes()[argument.0].children[0]
+                    } else {
+                        argument
+                    };
+                    let parameter = checked.named_calls[i]
+                        .as_ref()
+                        .map_or(index, |mapping| mapping.parameters[index]);
+                    arguments.insert(module.ungroup(value), (HirId(i), parameter, argument));
+                }
                 if checked.primitive_methods.get(&head)
                     == Some(&crate::PrimitiveMethod::ThreadSpawn)
                 {
@@ -197,6 +212,8 @@ pub(super) fn lift_static_lambdas(
     });
     let mut changed = false;
     let mut lifted = BTreeSet::new();
+    let mut callbacks = BTreeMap::<_, Vec<_>>::new();
+    let mut callback_budget = MAX_CHOICE_SIGNATURE_NODES;
     let binding_of = |id: HirId| {
         let Resolution::Definition(def) = resolved.references.get(id.0).copied().flatten()? else {
             return None;
@@ -242,6 +259,39 @@ pub(super) fn lift_static_lambdas(
             });
         if missing_type && !annotations.contains_key(&literal) && signature.is_none() {
             continue;
+        }
+        if !environment.is_empty() {
+            if let (Some(&(call, index, argument)), Some(signature)) =
+                (arguments.get(&literal), signature)
+            {
+                if let Some((function, invocations)) = callback_site(
+                    module,
+                    resolved,
+                    &uses,
+                    &heads,
+                    call,
+                    index,
+                    &mut callback_budget,
+                ) {
+                    let cost = environment.len().saturating_mul(invocations.len() + 1);
+                    let Some(remaining) = callback_budget.checked_sub(cost) else {
+                        continue;
+                    };
+                    callback_budget = remaining;
+                    callbacks
+                        .entry((call, function))
+                        .or_default()
+                        .push(nova_hir::CallbackSite {
+                            literal,
+                            captures: environment,
+                            argument,
+                            index,
+                            invocations,
+                            signature: signature.clone(),
+                        });
+                    continue;
+                }
+            }
         }
         let mut site = LambdaSite::Direct;
         let worker = if let Some(&spawn) = spawns.get(&literal) {
@@ -328,6 +378,12 @@ pub(super) fn lift_static_lambdas(
             .map_err(|_| crate::CheckError::InvalidResolution)?;
         changed = true;
     }
+    for ((call, function), sites) in callbacks {
+        module
+            .lift_callbacks(call, function, sites, binding_of)
+            .map_err(|_| crate::CheckError::InvalidResolution)?;
+        changed = true;
+    }
     for (factory, signature, literals) in choices {
         let alternatives = literals
             .into_iter()
@@ -370,6 +426,67 @@ pub(super) fn lift_static_lambdas(
         changed = true;
     }
     Ok(changed)
+}
+
+fn callback_site(
+    module: &Module,
+    resolved: &nova_resolve::Resolved,
+    uses: &BTreeMap<usize, Vec<HirId>>,
+    heads: &BTreeMap<HirId, HirId>,
+    call: HirId,
+    index: usize,
+    budget: &mut usize,
+) -> Option<(HirId, Vec<HirId>)> {
+    let args = &module.node(call)?.children;
+    let head = module.ungroup(args[0]);
+    let Resolution::Definition(def) = resolved.references.get(head.0).copied().flatten()? else {
+        return None;
+    };
+    let DefinitionKind::Function(function) = resolved.definitions[def.0].kind else {
+        return None;
+    };
+    let node = module.node(function)?;
+    let HirKind::Function { parameters, .. } = node.kind else {
+        return None;
+    };
+    if module.is_template_node(function)
+        || index >= parameters
+        || !matches!(module.node(*node.children.last()?)?.kind, HirKind::Block)
+    {
+        return None;
+    }
+    let parameter = node.children[index];
+    let param = module.node(parameter)?;
+    if param.kind.passing_mode() != PassingMode::Read
+        || !matches!(
+            module.node(*param.children.first()?)?.kind,
+            HirKind::FunctionType
+        )
+    {
+        return None;
+    }
+    let binding = resolved.declaration_ids[parameter.0]?;
+    let invocations = uses
+        .get(&binding.0)
+        .into_iter()
+        .flatten()
+        .map(|id| heads.get(id).copied())
+        .collect::<Option<Vec<_>>>()?;
+    // Template copying requires a postorder source tree. Do not duplicate
+    // previously lifted environments or recursively expand nested closures.
+    let mut pending = vec![function];
+    while let Some(id) = pending.pop() {
+        *budget = budget.checked_sub(1)?;
+        let item = module.node(id)?;
+        if matches!(item.kind, HirKind::Lambda { .. })
+            || module.captured_local(id).is_some()
+            || item.children.iter().any(|child| child.0 >= id.0)
+        {
+            return None;
+        }
+        pending.extend_from_slice(&item.children);
+    }
+    Some((function, invocations))
 }
 
 struct FactoryCalls {

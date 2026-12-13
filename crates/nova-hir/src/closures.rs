@@ -1,5 +1,7 @@
 use super::*;
+mod callback;
 mod choice;
+pub use callback::CallbackSite;
 pub use choice::LambdaChoices;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -16,6 +18,9 @@ pub struct LambdaCapture {
 /// Static calling convention chosen only after checking every use of a value.
 pub enum LambdaSite {
     Direct,
+    Callback {
+        signature: SpecializationType,
+    },
     /// A capture-free literal becomes the value of its lifted function.
     Pointer {
         signature: Option<SpecializationType>,
@@ -171,10 +176,11 @@ impl Module {
         {
             return Err(LoweringError::MalformedAst);
         }
-        let immediate = calls.iter().any(|&(head, _)| head == literal);
+        let immediate = matches!(site, LambdaSite::Callback { .. })
+            || calls.iter().any(|&(head, _)| head == literal);
         // A consuming call takes the whole owned environment, including fields
         // only read by its body. Ordinary calls borrow those fields repeatedly.
-        let consumes = immediate
+        let consumes = (immediate && !matches!(site, LambdaSite::Callback { .. }))
             || environment.iter().any(|capture| capture.consumed)
             || matches!(site, LambdaSite::Worker { .. })
             || matches!(site, LambdaSite::Choice { consumes: true, .. });
@@ -322,7 +328,10 @@ impl Module {
                 self.captured_locals.insert(head, function);
             }
         }
-        if matches!(site, LambdaSite::Pointer { .. }) {
+        if matches!(
+            site,
+            LambdaSite::Pointer { .. } | LambdaSite::Callback { .. }
+        ) {
             self.nodes[literal.0].kind = HirKind::Name(name);
             self.captured_locals.insert(literal, function);
         }
@@ -351,6 +360,9 @@ impl Module {
                 statement: None, ..
             } => None,
             LambdaSite::Choice { signature, .. } => Some(*signature),
+            LambdaSite::Callback { signature } => {
+                Some(self.append_specialization_type(signature, span, origin))
+            }
             LambdaSite::Pointer { signature } => signature
                 .as_ref()
                 .map(|ty| self.append_specialization_type(ty, span, origin)),

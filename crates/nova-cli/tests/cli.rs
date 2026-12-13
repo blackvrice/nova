@@ -3921,7 +3921,7 @@ fn lambda_calls_infer_returns_and_preserve_call_rules() {
     assert!(result.status.success(), "{result:?}");
     let dump = String::from_utf8(result.stdout).unwrap();
     assert_eq!(dump.matches("name: \"$lambda").count(), 22);
-    std::fs::write(root.join("lib.nova"), "func twice(x:int)->int{return x*2}public func make(x:int)->int{let g=lambda(n:int)=>twice(n);return g(x)}").unwrap();
+    std::fs::write(root.join("lib.nova"), "func twice(x:int)->int{return x*2}public func make(x:int)->int{let g=lambda(n:int)=>twice(n);return g(x)}public func invoke(g:func(int)->int)->int{return g(twice(2))}").unwrap();
     for source in [
         "use lib::make;func main(){let n=make(2)}",
         "func f(){let inc=lambda(x:int)=>x+1;let twice=lambda(x:int)=>inc(inc(x));let n=twice(2)}",
@@ -3933,6 +3933,8 @@ fn lambda_calls_infer_returns_and_preserve_call_rules() {
         "func f(){let a=lambda()=>1;let pair=(a,1);let n=pair.0()}",
         "func f(){var a=lambda()=>1;a=lambda()=>2;let n=a()}",
         "func apply(g:func(int)->int)->int{return g(4)} func f(){let n=apply(lambda(x)=>x+1)}",
+        "func apply(g:func(int)->int){} func f(v:int){apply(lambda(x:int)=>x+v)}",
+        "use lib::invoke;func f(v:int){let n=invoke(lambda(x)=>x+v)}",
         "func f(){let g:func(int, int)->int=lambda(x:int,y)=>x+y;let n=g(y:2,x:1)}",
         "func f(){let g:func(take Array<int>)->Array<int>=lambda(take x)=>take x;let a=[1];let b=g(take a)}",
         "func f(){let g:func()->int64=lambda()=>2147483648;let y:int64=g()}",
@@ -3970,7 +3972,11 @@ fn lambda_calls_infer_returns_and_preserve_call_rules() {
         (r#"pure func f(){let a=lambda()=>print("x");a()}"#, "N3301"),
         ("func f(v:int){let a=lambda()=>v;let bad=(a,1)}", "N1102"),
         ("func f(v:int){var a=lambda()=>v;a()}", "N1102"),
-        ("func apply(g:func(int)->int){} func f(v:int){apply(lambda(x:int)=>x+v)}", "N1102"),
+        ("func save(g:func(int)->int)->func(int)->int{return g} func f(v:int){let h=save(lambda(x:int)=>x+v)}", "N1102"),
+        ("func apply(g:func(int)->int){} func f(v:int){apply(lambda(x:bool)=>v)}", "N2101"),
+        ("func twice(g:func()->Array<int>){let a=g();let b=g()} func f(){let v=[1];twice(lambda[take v]()=>take v)}", "N4101"),
+        ("func useOnce(g:func()->int){}func f(){let v=[1];useOnce(lambda[take v]()=>v[0]);let n=v[0]}", "N4101"),
+        ("func apply(g:func()->int,change v:int)->int{return g()}func f(){var v=42;let n=apply(lambda()=>v,change v)}", "N4201"),
         ("func apply(g:func(change int)->int){} func f(){apply(lambda(x)=>x)}", "N2101"),
         ("func f(x:int){let g=lambda(y:int)=>x+y;let n=g(x:2)}", "known parameter labels: y"),
         ("func f(){let x=[1];let g=lambda()=>x[0];let v=take x;let n=g()}", "N4101"),

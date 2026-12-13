@@ -40,7 +40,29 @@ func choose(increase: bool) -> func(int) -> int {
     }
     return lambda(value) => value - 2
 }
+func twice(op: func() -> int) -> int {
+    return op() + op()
+}
+func compose(first: func(int) -> int, value: int, second: func(int) -> int) -> int {
+    return second(first(value))
+}
+func extract(op: func() -> Array<int>) -> Array<int> {
+    return op()
+}
 func main() {
+    let base = 20
+    let extra = 1
+    let sum = compose(second: lambda(y) => y + base, value: 1, first: lambda(x) => x + base + extra)
+    var calls = 0
+    let total = twice(lambda[change calls]() => {
+        calls = calls + 1
+        return calls
+    })
+    let numbers = [21]
+    let repeated = twice(lambda[take numbers]() => numbers[0])
+    let owned = [42]
+    let returned = extract(lambda[take owned]() => take owned)
+    print("{sum} {total} {calls} {repeated} {returned[0]}")
     let dynamic = identity(select(true))
     let configured = Operation(dynamic)
     var state = State(0)

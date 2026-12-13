@@ -1418,10 +1418,10 @@ impl Checker<'_> {
             let node = &self.module.nodes()[id.0];
             if matches!(node.kind, HirKind::Lambda { .. }) {
                 // The next specialization round checks the lifted body's own return context.
-                if let Some(expected) = context.expected.filter(|&ty| {
-                    matches!(self.ty(ty), Type::FunctionPointer(_))
-                        && self.resolved.captures.get(&id).is_some_and(Vec::is_empty)
-                }) {
+                if let Some(expected) = context
+                    .expected
+                    .filter(|&ty| matches!(self.ty(ty), Type::FunctionPointer(_)))
+                {
                     let mut budget = generics::MAX_TYPE_ARGUMENT_NODES;
                     if let Some(signature) =
                         self.specialization_type(self.ty(expected), 0, &mut budget)

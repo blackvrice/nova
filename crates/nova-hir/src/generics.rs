@@ -447,7 +447,7 @@ impl Module {
         Ok(instance)
     }
 
-    fn instantiate_template(
+    pub(super) fn instantiate_template(
         &mut self,
         declaration: HirId,
         substitutions: &[(SymbolId, &SpecializationType)],
@@ -492,11 +492,15 @@ impl Module {
                 else {
                     return Err(LoweringError::MalformedAst);
                 };
-                let spelling = format!(
-                    "{}$mono{}",
-                    self.symbol(*name).ok_or(LoweringError::MalformedAst)?,
-                    self.generics.instances.len()
-                );
+                let spelling = if substitutions.is_empty() {
+                    format!("$callback{}", self.nodes.len())
+                } else {
+                    format!(
+                        "{}$mono{}",
+                        self.symbol(*name).ok_or(LoweringError::MalformedAst)?,
+                        self.generics.instances.len()
+                    )
+                };
                 *name = self.append_symbol(&spelling);
             }
             let fresh = HirId(self.nodes.len());
