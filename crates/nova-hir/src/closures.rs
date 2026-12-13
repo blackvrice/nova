@@ -58,6 +58,13 @@ struct OwnedBundle {
 type ForwardedLoans = HashMap<HirId, std::collections::BTreeSet<(HirId, bool)>>;
 type CaptureField = (HirId, Option<(HirId, bool)>);
 
+#[derive(Clone)]
+pub struct LiftedLambda {
+    pub function: HirId,
+    fields: Vec<CaptureField>,
+    local: bool,
+}
+
 struct LambdaLayout<'a> {
     literal: HirId,
     site: &'a LambdaSite,
@@ -156,6 +163,18 @@ impl Module {
         site: LambdaSite,
         binding_of: impl Fn(HirId) -> Option<HirId>,
     ) -> Result<HirId, LoweringError> {
+        self.lift_callback_value(literal, calls, environment, site, binding_of)
+            .map(|lifted| lifted.function)
+    }
+
+    pub fn lift_callback_value(
+        &mut self,
+        literal: HirId,
+        calls: &[(HirId, HirId)],
+        environment: &[LambdaCapture],
+        site: LambdaSite,
+        binding_of: impl Fn(HirId) -> Option<HirId>,
+    ) -> Result<LiftedLambda, LoweringError> {
         let unit = self.owner(literal).ok_or(LoweringError::MalformedAst)?;
         let node = &self.nodes[literal.0];
         let HirKind::Lambda {
@@ -335,7 +354,11 @@ impl Module {
             self.nodes[literal.0].kind = HirKind::Name(name);
             self.captured_locals.insert(literal, function);
         }
-        Ok(function)
+        Ok(LiftedLambda {
+            function,
+            fields,
+            local: matches!(site, LambdaSite::Local { .. }),
+        })
     }
 
     fn apply_lambda_signature(

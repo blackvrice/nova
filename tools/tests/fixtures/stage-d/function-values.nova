@@ -63,6 +63,20 @@ func main() {
     let owned = [42]
     let returned = extract(lambda[take owned]() => take owned)
     print("{sum} {total} {calls} {repeated} {returned[0]}")
+    var counter = 0
+    let next = lambda[change counter]() => {
+        counter = counter + 1
+        return counter
+    }
+    let first = twice(next)
+    let middle = next()
+    let last = twice(next)
+    let values = [21]
+    let readValue = lambda[take values]() => values[0]
+    let pair = twice(readValue) + twice(readValue)
+    let add: func(int) -> int = lambda(x) => x + base
+    let result = compose(second: add, value: 2, first: add)
+    print("{first} {middle} {last} {counter} {pair} {result}")
     let dynamic = identity(select(true))
     let configured = Operation(dynamic)
     var state = State(0)

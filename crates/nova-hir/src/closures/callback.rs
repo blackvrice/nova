@@ -2,12 +2,12 @@ use super::*;
 
 /// A nonescaping function parameter used exclusively as a call head.
 pub struct CallbackSite<'a> {
-    pub literal: HirId,
+    pub reference: HirId,
     pub captures: &'a [LambdaCapture],
     pub argument: HirId,
     pub index: usize,
     pub invocations: Vec<HirId>,
-    pub signature: SpecializationType,
+    pub lifted: LiftedLambda,
 }
 
 impl Module {
@@ -18,7 +18,6 @@ impl Module {
         call: HirId,
         function: HirId,
         mut sites: Vec<CallbackSite<'_>>,
-        binding_of: impl Fn(HirId) -> Option<HirId>,
     ) -> Result<(), LoweringError> {
         let start = self.nodes.len();
         let instance = self.instantiate_template(function, &[])?;
@@ -33,12 +32,12 @@ impl Module {
         // Insert from right to left so all original argument indices stay valid.
         sites.sort_unstable_by_key(|site| std::cmp::Reverse(site.index));
         for CallbackSite {
-            literal,
+            reference,
             captures,
             argument: original,
             index,
             invocations,
-            signature,
+            lifted,
         } in sites
         {
             let callback = self.nodes[instance.0].children[index];
@@ -51,26 +50,28 @@ impl Module {
             let callback_type = self.nodes[callback.0].children[0];
             let (span, origin) = (self.nodes[callback.0].span, self.nodes[callback.0].origin);
             let (caller_span, caller_origin) =
-                (self.nodes[literal.0].span, self.nodes[literal.0].origin);
+                (self.nodes[reference.0].span, self.nodes[reference.0].origin);
             let consumes = captures.iter().any(|c| c.consumed);
-            self.lift_static_lambda(
-                literal,
-                &[],
-                captures,
-                LambdaSite::Callback { signature },
-                &binding_of,
-            )?;
+            if lifted.local {
+                let HirKind::Function { name, .. } = self.nodes[lifted.function.0].kind else {
+                    return Err(LoweringError::MalformedAst);
+                };
+                self.nodes[reference.0].kind = HirKind::Name(name);
+                self.captured_locals.insert(reference, lifted.function);
+            }
             for (offset, capture) in captures.iter().enumerate() {
                 let change = capture.mode == PassingMode::Change;
                 let owned = capture.mode == PassingMode::Take;
+                let transfer = owned && (!lifted.local || consumes);
+                let (storage, loan) = lifted.fields[offset];
                 let ty = self.append_specialization_type(&capture.ty, span, origin);
-                let name = self.append_symbol(&format!("$env{}_{}", literal.0, offset));
+                let name = self.append_symbol(&format!("$env{}_{}", reference.0, offset));
                 let field = HirId(self.nodes.len());
                 self.nodes.push(HirNode {
                     kind: HirKind::Parameter {
                         name,
                         name_span: span,
-                        take: owned.then_some(span),
+                        take: transfer.then_some(span),
                         change: change.then_some(span),
                     },
                     span,
@@ -80,13 +81,11 @@ impl Module {
                 self.nodes[instance.0]
                     .children
                     .insert(index + offset, field);
-                let argument = self.callback_argument(
-                    capture,
-                    capture.binding,
-                    owned,
-                    caller_span,
-                    caller_origin,
-                );
+                let argument =
+                    self.callback_argument(capture, storage, transfer, caller_span, caller_origin);
+                if let Some(loan) = loan {
+                    self.capture_loans.insert(argument, vec![loan]);
+                }
                 let argument = if named {
                     let id = HirId(self.nodes.len());
                     self.nodes.push(HirNode {

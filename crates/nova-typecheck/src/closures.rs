@@ -261,10 +261,24 @@ pub(super) fn lift_static_lambdas(
             continue;
         }
         if !environment.is_empty() {
-            if let (Some(&(call, index, argument)), Some(signature)) =
-                (arguments.get(&literal), signature)
-            {
-                if let Some((function, invocations)) = callback_site(
+            // Decide every use before changing the binding. A single escaping
+            // reference disqualifies the entire static environment.
+            let local = bindings.get(&literal);
+            let references = match local {
+                Some((_, def)) => uses.get(&def.0).map_or(&[][..], Vec::as_slice),
+                None => std::slice::from_ref(&literal),
+            };
+            let mut direct = Vec::new();
+            let mut passed = Vec::new();
+            for &reference in references {
+                if let Some(&call) = heads.get(&reference) {
+                    direct.push((reference, call));
+                    continue;
+                }
+                let Some(&(call, index, argument)) = arguments.get(&reference) else {
+                    break;
+                };
+                let Some((function, invocations)) = callback_site(
                     module,
                     resolved,
                     &uses,
@@ -272,25 +286,47 @@ pub(super) fn lift_static_lambdas(
                     call,
                     index,
                     &mut callback_budget,
-                ) {
-                    let cost = environment.len().saturating_mul(invocations.len() + 1);
-                    let Some(remaining) = callback_budget.checked_sub(cost) else {
+                ) else {
+                    break;
+                };
+                let cost = environment.len().saturating_mul(invocations.len() + 1);
+                let Some(remaining) = callback_budget.checked_sub(cost) else {
+                    break;
+                };
+                callback_budget = remaining;
+                passed.push((reference, call, function, argument, index, invocations));
+            }
+            if !passed.is_empty() && direct.len() + passed.len() == references.len() {
+                let site = if let Some(&(statement, _)) = local {
+                    let Some(&block) = blocks.get(&statement) else {
                         continue;
                     };
-                    callback_budget = remaining;
+                    LambdaSite::Local { block, statement }
+                } else if let Some(signature) = signature {
+                    LambdaSite::Callback {
+                        signature: signature.clone(),
+                    }
+                } else {
+                    continue;
+                };
+                let lifted = module
+                    .lift_callback_value(literal, &direct, environment, site, binding_of)
+                    .map_err(|_| crate::CheckError::InvalidResolution)?;
+                for (reference, call, function, argument, index, invocations) in passed {
                     callbacks
                         .entry((call, function))
                         .or_default()
                         .push(nova_hir::CallbackSite {
-                            literal,
+                            reference,
                             captures: environment,
                             argument,
                             index,
                             invocations,
-                            signature: signature.clone(),
+                            lifted: lifted.clone(),
                         });
-                    continue;
                 }
+                changed = true;
+                continue;
             }
         }
         let mut site = LambdaSite::Direct;
@@ -380,7 +416,7 @@ pub(super) fn lift_static_lambdas(
     }
     for ((call, function), sites) in callbacks {
         module
-            .lift_callbacks(call, function, sites, binding_of)
+            .lift_callbacks(call, function, sites)
             .map_err(|_| crate::CheckError::InvalidResolution)?;
         changed = true;
     }
