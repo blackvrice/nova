@@ -3,6 +3,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum BuiltinType {
+    Atomic,
+    MemoryOrder,
+    AtomicOrderError,
     Array,
     Shared,
     Weak,

@@ -834,6 +834,7 @@ impl Checker<'_> {
                     .generic_nominal_type(at)
                     .or_else(|| self.generic_alias_type(at))
                     .or_else(|| self.array_type_syntax(at))
+                    .or_else(|| self.atomic_type_syntax(at))
                     .or_else(|| self.span_type_syntax(at))
                     .unwrap_or_else(|| self.sum_type_syntax(at));
                 self.set(at, ty);
@@ -1633,13 +1634,18 @@ impl Checker<'_> {
                     if let Some(method) = self.static_primitive_method(head) {
                         self.set(head, Type::Function);
                         self.result.primitive_methods.insert(head, method);
-                        let argument = self.static_argument_type(method);
+                        let argument = if method == PrimitiveMethod::AtomicNew {
+                            self.atomic_initializer_expected(context)
+                        } else {
+                            self.static_argument_type(method)
+                        };
                         let arguments = method.arguments(argument);
                         for (index, &child) in node.children[1..].iter().enumerate().rev() {
                             let expected = arguments
                                 .get(index)
                                 .copied()
                                 .flatten()
+                                .filter(|ty| *ty != Type::Error)
                                 .map(|ty| self.result.types.intern(ty));
                             pending.push(Work::Enter(
                                 child,

@@ -1,0 +1,43 @@
+func read<T>(cell: Atomic<T>) -> Result<T, AtomicOrderError> {
+    return cell.load(MemoryOrder::Relaxed)
+}
+
+func samples() -> Result<(), AtomicOrderError> {
+    let signed8: Atomic<int8> = Atomic::new(-128)
+    let unsigned8: Atomic<uint8> = Atomic::new(255)
+    let signed16: Atomic<int16> = Atomic::new(-32768)
+    let unsigned16: Atomic<uint16> = Atomic::new(65535)
+    let signed32 = Atomic::new(-2147483648)
+    let unsigned32: Atomic<uint32> = Atomic::new(4294967295)
+    let signed64: Atomic<int64> = Atomic::new(-9223372036854775808)
+    let unsigned64: Atomic<uint64> = Atomic::new(18446744073709551615)
+    print("{try read(signed8)} {try read(unsigned8)} {try read(signed16)} {try read(unsigned16)}")
+    print("{try read(signed32)} {try read(unsigned32)} {try read(signed64)} {try read(unsigned64)}")
+
+    let (exchanged, old) = try signed8.compareExchange(-128, 127, MemoryOrder::AcqRel, MemoryOrder::Acquire)
+    let (mismatch, observed) = try signed8.compareExchange(-128, 1, MemoryOrder::SeqCst, MemoryOrder::Relaxed)
+    print("exchange {exchanged} {old} {mismatch} {observed}")
+    try signed8.store(7, MemoryOrder::Release)
+
+    match signed8.load(MemoryOrder::Release) {
+        Result::Error(AtomicOrderError::InvalidLoad) => { print("invalid load") }
+        _ => { print("unexpected load") }
+    }
+    match signed8.store(99, MemoryOrder::Acquire) {
+        Result::Error(AtomicOrderError::InvalidStore) => { print("invalid store") }
+        _ => { print("unexpected store") }
+    }
+    match signed8.compareExchange(7, 99, MemoryOrder::Release, MemoryOrder::Acquire) {
+        Result::Error(AtomicOrderError::InvalidCompareExchange) => { print("invalid exchange") }
+        _ => { print("unexpected exchange") }
+    }
+    print("after {try signed8.load(MemoryOrder::Acquire)}")
+    return Result::Success(())
+}
+
+func main() {
+    match samples() {
+        Result::Success(()) => {}
+        Result::Error(_) => { print("unexpected error") }
+    }
+}

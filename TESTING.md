@@ -713,6 +713,15 @@ T029의 [플랫폼 런타임](crates/nova-runtime/src/lib.rs)은 작업을 한 �
 
 [원자 연산](crates/nova-runtime/src/atomic.rs)은 부호 있는 정수와 부호 없는 정수의 8·16·32·64비트 폭을 지원한다. 읽기에는 Relaxed·Acquire·SeqCst, 쓰기에는 Relaxed·Release·SeqCst만 허용한다. 비교 교환이 실패했을 때의 메모리 순서는 읽기에 유효해야 하며 성공했을 때보다 강할 수 없다. 잘못된 순서는 값을 변경하기 전에 거부한다.
 
+`Atomic::new(value)`는 원소 타입이 고정 폭 정수인 `Atomic<T>`를 만든다. `load(order)`와 `store(value, order)`는 각각 `Result<T, AtomicOrderError>`와 `Result<(), AtomicOrderError>`를 반환한다. `compareExchange(expected, desired, success, failure)`의 성공 페이로드는 `(교환 여부, 관측한 이전 값)`이다. 순서 오류는 연산별 `AtomicOrderError` 변형으로 반환하며 값을 유지한다. `Atomic<T>`는 이동할 수 있고, 읽기 매개변수로 전달한 참조에서도 원자 연산을 호출할 수 있다. 이 연산은 `pure` 함수에서 거부된다.
+
+[원자 연산 예제](examples/atomics.nova)는 정수 8종의 경계, 제네릭 인수, 비교 교환과 순서 오류를 검사한다. 런타임 테스트는 순서 조합 전체를 대조하고, 여덟 스레드가 같은 저장소를 갱신해 최종 카운터를 확인한다. [Rust의 메모리 순서](https://doc.rust-lang.org/std/sync/atomic/enum.Ordering.html)
+
+```powershell
+cargo test --locked --offline -p nova-cli --test cli atomics_validate
+cargo test --locked --offline -p nova-cli --test native -- --ignored atomics_observe
+```
+
 [네이티브 호스트](tools/tests/fixtures/stage-e/bridge.rs)는 정수만 받는 [Nova 콜백](tools/tests/fixtures/stage-e/bridge.nova)을 8개 스레드에서 호출한다. 각 스레드는 잠금 안에서 제곱값을 합계에 더하고 Release로 완료를 알린다. 종료 대기 후 Acquire로 각 완료 표시와 합계 204를 확인한다. 이 예제에서 작업 스레드로 전달하는 함수는 공유 상태를 읽거나 변경하지 않는다.
 
 ```powershell

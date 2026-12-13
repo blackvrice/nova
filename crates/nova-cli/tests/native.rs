@@ -1962,6 +1962,15 @@ fn file_handles_open_unicode_paths_and_close_in_both_profiles() {
 
 #[test]
 #[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn atomics_observe_widths_ordering_errors_and_exchange_results() {
+    check_stage_d_profiles(
+        include_str!("../../../examples/atomics.nova"),
+        include_bytes!("../../../examples/atomics.stdout.txt"),
+    );
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
 fn file_transfers_preserve_binary_data_and_observe_eof() {
     for profile in ["debug", "release"] {
         let output = program_profile_with(

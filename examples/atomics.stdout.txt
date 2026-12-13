@@ -1,0 +1,7 @@
+-128 255 -32768 65535
+-2147483648 4294967295 -9223372036854775808 18446744073709551615
+exchange true -128 false 127
+invalid load
+invalid store
+invalid exchange
+after 7

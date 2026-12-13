@@ -1047,6 +1047,64 @@ fn file_handles_transfer_ownership_and_report_io_effects() {
 }
 
 #[test]
+fn atomics_validate_integer_widths_order_types_and_ownership() {
+    let root = directory();
+    let path = root.join("atomic.nova");
+    let invoke = |source| {
+        std::fs::write(&path, source).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("mir")
+            .arg(&path)
+            .args(["--diagnostic-format", "json"])
+            .output()
+            .unwrap()
+    };
+    let valid = invoke(include_str!("../../../examples/atomics.nova"));
+    assert!(valid.status.success(), "{valid:?}");
+    let mir = String::from_utf8(valid.stdout).unwrap();
+    for operation in [
+        "AtomicNew(",
+        "Atomic(Load,",
+        "Atomic(Store,",
+        "Atomic(CompareExchange,",
+    ] {
+        assert!(mir.contains(operation), "{operation}");
+    }
+    let promoted = invoke(
+        "func f(n:int8){let a:Atomic<int64>=Atomic::new(n);let r=a.load(MemoryOrder::Relaxed)}",
+    );
+    assert!(promoted.status.success(), "{promoted:?}");
+    for (source, expected) in [
+        ("func f(){let a=Atomic::new(true)}", "N2101"),
+        ("func f(a:Atomic<float64>){}", "N2101"),
+        ("func f(a:Atomic<int, int>){}", "N2101"),
+        ("func f(){let a=Atomic::new()}", "N2201"),
+        (
+            "func f(a:Atomic<int8>){let r=a.store(128,MemoryOrder::Release)}",
+            "N2102",
+        ),
+        ("func f(a:Atomic<int>){let r=a.load(1)}", "N2101"),
+        (
+            "enum MemoryOrder{Acquire}func f(a:Atomic<int>){let r=a.load(MemoryOrder::Acquire)}",
+            "N2101",
+        ),
+        (
+            "pure func f(a:Atomic<int>){let r=a.load(MemoryOrder::Relaxed)}",
+            "N3301",
+        ),
+        (
+            "func f(){let a=Atomic::new(1);let b=take a;let r=a.load(MemoryOrder::Acquire)}",
+            "N4101",
+        ),
+    ] {
+        let result = invoke(source);
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert_eq!(result.status.code(), Some(1), "{source}: {stderr}");
+        assert!(stderr.contains(expected), "{source}: {stderr}");
+    }
+}
+
+#[test]
 fn file_transfers_check_byte_borrows_and_effects() {
     let root = directory();
     let file = root.join("file_transfer.nova");

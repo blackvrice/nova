@@ -248,6 +248,25 @@ pub fn lower(
             array_elements.insert(element, element_type);
         }
     }
+    for (_, shape) in checked
+        .enums
+        .iter()
+        .filter(|(&id, _)| nova_types::atomic_kind(id).is_some())
+    {
+        let [variant] = shape.variants.as_slice() else {
+            return Err(LoweringError::InvalidAnalysis);
+        };
+        let [field] = variant.fields.as_slice() else {
+            return Err(LoweringError::InvalidAnalysis);
+        };
+        let Type::Shared(payload) = field.ty else {
+            return Err(LoweringError::InvalidAnalysis);
+        };
+        if checked.types.get(payload) != Some(Type::UInt64) {
+            return Err(LoweringError::InvalidAnalysis);
+        }
+        shared_payloads.insert(payload, Type::UInt64);
+    }
     let has_handles =
         !shared_payloads.is_empty() || checked.structs.values().any(|shape| shape.class);
     let mut result = Module {
@@ -2481,6 +2500,11 @@ impl Builder<'_> {
                                     Rvalue::Array(element, vec![])
                                 }
                                 (
+                                    PrimitiveMethod::AtomicNew,
+                                    Some(value),
+                                    Some(Type::Enum(result)),
+                                ) => Rvalue::AtomicNew(value, result),
+                                (
                                     PrimitiveMethod::FromUtf8,
                                     Some(argument),
                                     Some(Type::Enum(result)),
@@ -2545,6 +2569,7 @@ impl Builder<'_> {
                             let receiver = self.value(self.hir.nodes()[head.0].children[0])?;
                             match self.checked.primitive_methods[&head] {
                                 PrimitiveMethod::ArrayNew
+                                | PrimitiveMethod::AtomicNew
                                 | PrimitiveMethod::Bytes
                                 | PrimitiveMethod::FromUtf8
                                 | PrimitiveMethod::EnvironmentGet
@@ -2557,6 +2582,18 @@ impl Builder<'_> {
                                 | PrimitiveMethod::Stream(_)
                                 | PrimitiveMethod::ParseInteger(_) => {
                                     return Err(LoweringError::InvalidAnalysis);
+                                }
+                                PrimitiveMethod::Atomic(operation, _) => {
+                                    let Some(Type::Enum(result)) =
+                                        self.checked.types.get(self.checked.type_table[id.0])
+                                    else {
+                                        return Err(LoweringError::InvalidAnalysis);
+                                    };
+                                    let arguments = node.children[1..]
+                                        .iter()
+                                        .map(|&argument| self.value(argument))
+                                        .collect::<Result<_, _>>()?;
+                                    Rvalue::Atomic(operation, receiver, arguments, result)
                                 }
                                 PrimitiveMethod::Checked(op) => {
                                     let Some(Type::Enum(option)) =

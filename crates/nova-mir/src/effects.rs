@@ -191,6 +191,7 @@ impl Effects {
                     Rvalue::ForeignCall(..)
                     | Rvalue::EnvironmentGet(..)
                     | Rvalue::Clock(..)
+                    | Rvalue::Atomic(..)
                     | Rvalue::FileOpen(..)
                     | Rvalue::FileClose(..)
                     | Rvalue::FileWrite(..)

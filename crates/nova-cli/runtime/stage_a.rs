@@ -257,6 +257,85 @@ pub unsafe extern "C" fn nova_shared_data(handle: *mut u8) -> *const u8 {
     unsafe { handle.add(block.offset) }
 }
 
+fn atomic_order(tag: u32) -> Option<Ordering> {
+    match tag {
+        0 => Some(Ordering::Relaxed),
+        1 => Some(Ordering::Acquire),
+        2 => Some(Ordering::Release),
+        3 => Some(Ordering::AcqRel),
+        4 => Some(Ordering::SeqCst),
+        _ => None,
+    }
+}
+
+// The compiler's opaque Atomic value owns a Shared allocation whose aligned
+// u64 payload is initialized before publication and accessed only atomically.
+unsafe fn atomic_payload<'a>(handle: *mut u8) -> &'a std::sync::atomic::AtomicU64 {
+    let pointer = unsafe { nova_shared_data(handle) }.cast_mut().cast::<u64>();
+    unsafe { std::sync::atomic::AtomicU64::from_ptr(pointer) }
+}
+
+/// # Safety
+/// `handle` is a live Atomic storage allocation and `out` is writable.
+#[no_mangle]
+pub unsafe extern "C" fn nova_atomic_load(handle: *mut u8, order: u32, out: *mut u64) -> u32 {
+    let Some(order @ (Ordering::Relaxed | Ordering::Acquire | Ordering::SeqCst)) =
+        atomic_order(order)
+    else {
+        return 1;
+    };
+    let value = unsafe { atomic_payload(handle) }.load(order);
+    unsafe { out.write(value) };
+    0
+}
+
+/// # Safety
+/// `handle` is a live Atomic storage allocation.
+#[no_mangle]
+pub unsafe extern "C" fn nova_atomic_store(handle: *mut u8, value: u64, order: u32) -> u32 {
+    let Some(order @ (Ordering::Relaxed | Ordering::Release | Ordering::SeqCst)) =
+        atomic_order(order)
+    else {
+        return 1;
+    };
+    unsafe { atomic_payload(handle) }.store(value, order);
+    0
+}
+
+/// # Safety
+/// `handle` is a live Atomic storage allocation and `out` is writable. The
+/// caller reads `out` only on exchange or mismatch (status 0 or 1).
+#[no_mangle]
+pub unsafe extern "C" fn nova_atomic_exchange(
+    handle: *mut u8,
+    expected: u64,
+    desired: u64,
+    success: u32,
+    failure: u32,
+    out: *mut u64,
+) -> u32 {
+    use Ordering::*;
+    let (Some(success), Some(failure)) = (atomic_order(success), atomic_order(failure)) else {
+        return 2;
+    };
+    if !matches!(
+        (success, failure),
+        (Relaxed | Release, Relaxed)
+            | (Acquire | AcqRel, Relaxed | Acquire)
+            | (SeqCst, Relaxed | Acquire | SeqCst)
+    ) {
+        return 2;
+    }
+    let (old, status) = match unsafe { atomic_payload(handle) }
+        .compare_exchange(expected, desired, success, failure)
+    {
+        Ok(old) => (old, 0),
+        Err(actual) => (actual, 1),
+    };
+    unsafe { out.write(old) };
+    status
+}
+
 fn increment_live(block: &SharedControl, counter: &AtomicUsize, order: Ordering) -> bool {
     let mut current = counter.load(Ordering::Relaxed);
     loop {
@@ -2020,6 +2099,78 @@ mod tests {
         assert_eq!(unix_milliseconds(UNIX_EPOCH), 0);
         assert!(nova_clock_elapsed(start) >= first);
         assert_eq!(nova_clock_elapsed(u64::MAX), 0);
+    }
+
+    #[test]
+    fn atomic_orders_reject_invalid_operations_and_preserve_concurrent_updates() {
+        let value = 0u64;
+        let handle = unsafe { nova_shared_new((&value as *const u64).cast(), 8, 8, None, 0, 0, 0) };
+        let address = handle as usize;
+        let mut observed = 99;
+        unsafe {
+            assert_eq!(nova_atomic_load(handle, 2, &mut observed), 1);
+            assert_eq!(nova_atomic_store(handle, 55, 1), 1);
+            assert_eq!(nova_atomic_exchange(handle, 0, 55, 0, 1, &mut observed), 2);
+            assert_eq!(observed, 99);
+            assert_eq!(nova_atomic_load(handle, 0, &mut observed), 0);
+            assert_eq!(observed, 0);
+        }
+        let comparisons = [
+            [true, false, false, false, false],
+            [true, true, false, false, false],
+            [true, false, false, false, false],
+            [true, true, false, false, false],
+            [true, true, false, false, true],
+        ];
+        for (success, allowed_failures) in comparisons.into_iter().enumerate() {
+            for (failure, allowed) in allowed_failures.into_iter().enumerate() {
+                observed = 99;
+                unsafe {
+                    assert_eq!(nova_atomic_store(handle, 0, 0), 0);
+                    let status = nova_atomic_exchange(
+                        handle,
+                        0,
+                        1,
+                        success as u32,
+                        failure as u32,
+                        &mut observed,
+                    );
+                    assert_eq!((status, observed), if allowed { (0, 0) } else { (2, 99) });
+                    assert_eq!(nova_atomic_load(handle, 0, &mut observed), 0);
+                    assert_eq!(observed, u64::from(allowed));
+                }
+            }
+        }
+        assert_eq!(unsafe { nova_atomic_store(handle, 0, 0) }, 0);
+        std::thread::scope(|scope| {
+            for _ in 0..8 {
+                scope.spawn(move || {
+                    let handle = address as *mut u8;
+                    for _ in 0..128 {
+                        let mut old = 0;
+                        loop {
+                            let mut observed = 0;
+                            let status = unsafe {
+                                nova_atomic_exchange(handle, old, old + 1, 3, 1, &mut observed)
+                            };
+                            if status == 0 {
+                                break;
+                            }
+                            assert_eq!(status, 1);
+                            old = observed;
+                        }
+                    }
+                });
+            }
+        });
+        unsafe {
+            assert_eq!(nova_atomic_load(handle, 1, &mut observed), 0);
+            assert_eq!(observed, 8 * 128);
+            assert_eq!(nova_atomic_store(handle, u64::MAX, 2), 0);
+            assert_eq!(nova_atomic_load(handle, 4, &mut observed), 0);
+            assert_eq!(observed, u64::MAX);
+            nova_shared_release(handle);
+        }
     }
 
     #[test]

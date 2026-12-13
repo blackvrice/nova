@@ -4,7 +4,7 @@ use nova_codegen::{
 };
 use nova_mir::*;
 use nova_syntax::Symbol;
-use nova_types::{ClockOp, StreamOp, Type, VariantId};
+use nova_types::{AtomicOp, ClockOp, StreamOp, Type, VariantId};
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
@@ -174,6 +174,17 @@ pub fn emit_ir(
             "declare void @nova_shared_element_release(ptr)\n",
             "declare void @nova_weak_element_retain(ptr)\n",
             "declare void @nova_weak_element_release(ptr)\n",
+        ));
+    }
+    if mir
+        .enums
+        .keys()
+        .any(|&id| nova_types::atomic_kind(id).is_some())
+    {
+        emitter.output.push_str(concat!(
+            "declare i32 @nova_atomic_load(ptr, i32, ptr)\n",
+            "declare i32 @nova_atomic_store(ptr, i64, i32)\n",
+            "declare i32 @nova_atomic_exchange(ptr, i64, i64, i32, i32, ptr)\n",
         ));
     }
     if mir.has_file_handles() {
@@ -1436,6 +1447,112 @@ impl Emitter<'_> {
         (type_, value)
     }
 
+    fn atomic_bits(&mut self, body: &Body, operand: &Operand) -> String {
+        let (kind, value) = self.operand(body, operand);
+        if kind.integer().expect("verified atomic integer").bits() == 64 {
+            value
+        } else {
+            self.instruction(format!("zext {} {value} to i64", ty(kind)))
+        }
+    }
+
+    fn atomic_order(&mut self, body: &Body, operand: &Operand) -> String {
+        let (order, value) = self.operand(body, operand);
+        self.instruction(format!("extractvalue {} {value}, 0", ty(order)))
+    }
+
+    fn atomic_call(
+        &mut self,
+        body: &Body,
+        operation: AtomicOp,
+        receiver: &Operand,
+        arguments: &[Operand],
+        result: nova_types::EnumId,
+        scratch: &str,
+    ) -> (Type, String) {
+        let (Type::Enum(atomic), value) = self.operand(body, receiver) else {
+            unreachable!("verified atomic");
+        };
+        let kind = nova_types::atomic_kind(atomic).expect("verified atomic kind");
+        let (_, handle) = self.enum_payload(
+            &value,
+            VariantId {
+                enumeration: atomic,
+                index: 0,
+            },
+            0,
+        );
+        let (call, invalid, operation_index) = match operation {
+            AtomicOp::Load => {
+                let order = self.atomic_order(body, &arguments[0]);
+                (
+                    format!("call i32 @nova_atomic_load(ptr {handle}, i32 {order}, ptr {scratch})"),
+                    1,
+                    0,
+                )
+            }
+            AtomicOp::Store => {
+                let input = self.atomic_bits(body, &arguments[0]);
+                let order = self.atomic_order(body, &arguments[1]);
+                (
+                    format!("call i32 @nova_atomic_store(ptr {handle}, i64 {input}, i32 {order})"),
+                    1,
+                    1,
+                )
+            }
+            AtomicOp::CompareExchange => {
+                let expected = self.atomic_bits(body, &arguments[0]);
+                let desired = self.atomic_bits(body, &arguments[1]);
+                let success = self.atomic_order(body, &arguments[2]);
+                let failure = self.atomic_order(body, &arguments[3]);
+                (format!("call i32 @nova_atomic_exchange(ptr {handle}, i64 {expected}, i64 {desired}, i32 {success}, i32 {failure}, ptr {scratch})"), 2, 2)
+            }
+        };
+        if operation != AtomicOp::Store {
+            self.line(format!("store i64 0, ptr {scratch}"));
+        }
+        let status = self.instruction(call);
+        let ok = self.instruction(format!("icmp ult i32 {status}, {invalid}"));
+        let success = if operation == AtomicOp::Store {
+            (Type::Unit, "zeroinitializer".into())
+        } else {
+            let value = self.instruction(format!("load i64, ptr {scratch}"));
+            let integer = kind.ty();
+            let value = if kind.bits() == 64 {
+                value
+            } else {
+                self.instruction(format!("trunc i64 {value} to {}", ty(integer)))
+            };
+            if operation == AtomicOp::CompareExchange {
+                let pair = self.mir.enums[&result].variants[0].fields[0].ty;
+                let exchanged = self.instruction(format!("icmp eq i32 {status}, 0"));
+                let tuple = self.instruction(format!(
+                    "insertvalue {} zeroinitializer, i1 {exchanged}, 0",
+                    ty(pair)
+                ));
+                (
+                    pair,
+                    self.instruction(format!(
+                        "insertvalue {} {tuple}, {} {value}, 1",
+                        ty(pair),
+                        ty(integer)
+                    )),
+                )
+            } else {
+                (integer, value)
+            }
+        };
+        let error_type = Type::Enum(nova_types::ATOMIC_ORDER_ERROR);
+        let error = self.enum_value(
+            VariantId {
+                enumeration: nova_types::ATOMIC_ORDER_ERROR,
+                index: operation_index,
+            },
+            vec![],
+        );
+        self.sum_value(result, &ok, success, Some((error_type, error)))
+    }
+
     fn sum_value(
         &mut self,
         result: nova_types::EnumId,
@@ -1773,6 +1890,12 @@ impl Emitter<'_> {
                         .shared_payload(*payload)
                         .expect("verified shared payload");
                     self.line(format!("%shared.{bb}.{s} = alloca {}", ty(payload)));
+                }
+                if matches!(
+                    statement.kind,
+                    StatementKind::Assign(_, Rvalue::AtomicNew(..) | Rvalue::Atomic(..))
+                ) {
+                    self.line(format!("%atomic.{bb}.{s} = alloca i64"));
                 }
                 if let StatementKind::Assign(_, Rvalue::Interpolate(parts)) = &statement.kind {
                     self.line(format!(
@@ -2146,6 +2269,37 @@ impl Emitter<'_> {
                             statement.source,
                         );
                         Some((Type::Shared(*payload), value))
+                    }
+                    Rvalue::AtomicNew(operand, atomic) => {
+                        let scratch = format!("%atomic.{bb}.{s}");
+                        let value = self.atomic_bits(body, operand);
+                        self.line(format!("store i64 {value}, ptr {scratch}"));
+                        let handle = self.instruction(format!(
+                            "call ptr @nova_shared_new(ptr {scratch}, i64 8, i64 8, ptr null, {})",
+                            Self::location(statement.source)
+                        ));
+                        let storage = self
+                            .mir
+                            .atomic_storage(*atomic)
+                            .expect("verified atomic storage");
+                        let variant = VariantId {
+                            enumeration: *atomic,
+                            index: 0,
+                        };
+                        Some((
+                            Type::Enum(*atomic),
+                            self.enum_value(variant, vec![(storage, handle)]),
+                        ))
+                    }
+                    Rvalue::Atomic(operation, receiver, arguments, result) => {
+                        Some(self.atomic_call(
+                            body,
+                            *operation,
+                            receiver,
+                            arguments,
+                            *result,
+                            &format!("%atomic.{bb}.{s}"),
+                        ))
                     }
                     Rvalue::IntegerChecked(op, left, right, _)
                     | Rvalue::IntegerWrapping(op, left, right) => {
@@ -2881,6 +3035,7 @@ impl Emitter<'_> {
                             | Rvalue::Enum(..)
                             | Rvalue::Aggregate(..)
                             | Rvalue::SharedNew(..)
+                            | Rvalue::AtomicNew(..)
                             | Rvalue::HandleClone(_)
                             | Rvalue::Downgrade(_)
                             | Rvalue::Upgrade(..)

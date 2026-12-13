@@ -18,6 +18,37 @@ pub const RANDOM_STATE: EnumId = EnumId(usize::MAX - 8);
 pub const FILE_MODE: EnumId = EnumId(usize::MAX - 9);
 pub const IO_ERROR_KIND: EnumId = EnumId(usize::MAX - 10);
 pub const IO_ERROR: EnumId = EnumId(usize::MAX - 11);
+pub const MEMORY_ORDER: EnumId = EnumId(usize::MAX - 12);
+pub const ATOMIC_ORDER_ERROR: EnumId = EnumId(usize::MAX - 13);
+const FIRST_ATOMIC: usize = usize::MAX - 14;
+
+pub const fn atomic_type(kind: crate::IntKind) -> EnumId {
+    EnumId(FIRST_ATOMIC - kind as usize)
+}
+
+pub fn atomic_kind(id: EnumId) -> Option<crate::IntKind> {
+    crate::IntKind::ALL
+        .get(FIRST_ATOMIC.checked_sub(id.0)?)
+        .copied()
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AtomicOp {
+    Load,
+    Store,
+    CompareExchange,
+}
+
+impl AtomicOp {
+    pub const fn arguments(self, kind: crate::IntKind) -> [Option<crate::Type>; 4] {
+        let order = Some(crate::Type::Enum(MEMORY_ORDER));
+        match self {
+            Self::Load => [order, None, None, None],
+            Self::Store => [Some(kind.ty()), order, None, None],
+            Self::CompareExchange => [Some(kind.ty()), Some(kind.ty()), order, order],
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ClockOp {

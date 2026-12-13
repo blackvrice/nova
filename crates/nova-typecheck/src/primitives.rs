@@ -3,11 +3,15 @@ use crate::{Checker, Context};
 use nova_hir::{HirId, HirKind, SymbolId};
 use nova_source::Span;
 use nova_syntax::Symbol;
-use nova_types::{ClockOp, IntKind, StreamOp, SumFamily, SumKey, Type, TypeId, VariantId};
+use nova_types::{
+    AtomicOp, ClockOp, IntKind, StreamOp, SumFamily, SumKey, Type, TypeId, VariantId,
+};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PrimitiveMethod {
     ArrayNew,
+    AtomicNew,
+    Atomic(AtomicOp, IntKind),
     ByteLength,
     Bytes,
     IsEmpty,
@@ -42,6 +46,7 @@ impl PrimitiveMethod {
         matches!(
             self,
             Self::ArrayNew
+                | Self::AtomicNew
                 | Self::FromUtf8
                 | Self::ParseInteger(_)
                 | Self::EnvironmentGet
@@ -55,17 +60,24 @@ impl PrimitiveMethod {
         )
     }
 
-    pub(super) fn arguments(self, receiver: Type) -> [Option<Type>; 2] {
+    pub(super) fn arguments(self, receiver: Type) -> [Option<Type>; 4] {
         match self {
-            Self::ScalarAt => [Some(Type::UInt64), None],
-            Self::SliceBytes => [Some(Type::UInt64); 2],
-            Self::FileOpen => [Some(Type::String), Some(Type::Enum(nova_types::FILE_MODE))],
-            Self::FileRead(byte) => [Some(Type::Span(byte)), None],
-            Self::FileWrite(byte) => [Some(Type::ReadOnlySpan(byte)), None],
+            Self::Atomic(operation, kind) => operation.arguments(kind),
+            Self::ScalarAt => [Some(Type::UInt64), None, None, None],
+            Self::SliceBytes => [Some(Type::UInt64), Some(Type::UInt64), None, None],
+            Self::FileOpen => [
+                Some(Type::String),
+                Some(Type::Enum(nova_types::FILE_MODE)),
+                None,
+                None,
+            ],
+            Self::FileRead(byte) => [Some(Type::Span(byte)), None, None, None],
+            Self::FileWrite(byte) => [Some(Type::ReadOnlySpan(byte)), None, None, None],
             Self::Concat | Self::ParseInteger(_) | Self::EnvironmentGet => {
-                [Some(Type::String), None]
+                [Some(Type::String), None, None, None]
             }
-            Self::Checked(_)
+            Self::AtomicNew
+            | Self::Checked(_)
             | Self::Wrapping(_)
             | Self::FromUtf8
             | Self::Clock(ClockOp::Elapsed)
@@ -73,8 +85,8 @@ impl PrimitiveMethod {
             | Self::RandomSeeded
             | Self::FileClose
             | Self::Stream(StreamOp::Read | StreamOp::Write { .. })
-            | Self::RandomNext => [Some(receiver), None],
-            _ => [None; 2],
+            | Self::RandomNext => [Some(receiver), None, None, None],
+            _ => [None; 4],
         }
     }
 
@@ -103,6 +115,43 @@ impl PrimitiveMethod {
 }
 
 impl Checker<'_> {
+    pub(super) fn atomic_of(&mut self, origin: HirId, element: Type) -> Type {
+        if let Some(kind) = element.integer() {
+            return self.prelude_enum(nova_types::atomic_type(kind));
+        }
+        if element != Type::Error {
+            self.report(
+                2101,
+                self.module.nodes()[origin.0].span,
+                "Atomic requires a fixed-width integer type",
+                None,
+            );
+        }
+        Type::Error
+    }
+
+    pub(super) fn atomic_type_syntax(&mut self, id: HirId) -> Option<Type> {
+        let node = &self.module.nodes()[id.0];
+        let HirKind::GenericType { name, .. } = node.kind else {
+            return None;
+        };
+        if self.module.symbol(name) != Some("Atomic") || self.type_definition(id, name).is_some() {
+            return None;
+        }
+        let [element] = node.children.as_slice() else {
+            self.report(2101, node.span, "Atomic requires one type argument", None);
+            return Some(Type::Error);
+        };
+        Some(self.atomic_of(id, self.ty(self.result.type_table[element.0])))
+    }
+
+    pub(super) fn atomic_initializer_expected(&self, context: Context) -> Type {
+        match context.expected.map(|ty| self.ty(ty)) {
+            Some(Type::Enum(id)) => nova_types::atomic_kind(id).map_or(Type::Error, IntKind::ty),
+            _ => Type::Error,
+        }
+    }
+
     pub(super) fn byte_array_type(&mut self) -> Type {
         Type::Array(self.result.types.intern(Type::UInt8))
     }
@@ -119,6 +168,7 @@ impl Checker<'_> {
         }
         let owner = self.module.symbol(owner)?;
         match self.module.symbol(name)? {
+            "new" if owner == "Atomic" => Some(PrimitiveMethod::AtomicNew),
             "fromUtf8" if owner == "string" => Some(PrimitiveMethod::FromUtf8),
             "get" if owner == "Env" => Some(PrimitiveMethod::EnvironmentGet),
             "monotonicNow" if owner == "Clock" => {
@@ -160,6 +210,7 @@ impl Checker<'_> {
     pub(super) fn static_argument_type(&mut self, method: PrimitiveMethod) -> Type {
         match method {
             PrimitiveMethod::ArrayNew => Type::Unit,
+            PrimitiveMethod::AtomicNew => Type::Error,
             PrimitiveMethod::FromUtf8 => self.byte_array_type(),
             PrimitiveMethod::ParseInteger(_) | PrimitiveMethod::EnvironmentGet => Type::String,
             PrimitiveMethod::Clock(ClockOp::Elapsed) => self.prelude_enum(nova_types::INSTANT),
@@ -205,6 +256,16 @@ impl Checker<'_> {
                 };
             }
             if let Type::Enum(enumeration) = ty {
+                if let Some(kind) = nova_types::atomic_kind(enumeration) {
+                    let operation = match name {
+                        "load" => AtomicOp::Load,
+                        "store" => AtomicOp::Store,
+                        "compareExchange" => AtomicOp::CompareExchange,
+                        _ => return None,
+                    };
+                    self.prelude_enum(nova_types::MEMORY_ORDER);
+                    return Some(PrimitiveMethod::Atomic(operation, kind));
+                }
                 let index = match (self.result.sums.get(&enumeration)?.family, name) {
                     (SumFamily::Option, "isSome") | (SumFamily::Result, "isSuccess") => 0,
                     (SumFamily::Option, "isNone") | (SumFamily::Result, "isError") => 1,
@@ -304,6 +365,48 @@ impl Checker<'_> {
         let result = match method {
             PrimitiveMethod::ArrayNew => {
                 self.empty_array_type(node.span, context.expected, context.expected_span)
+            }
+            PrimitiveMethod::AtomicNew => {
+                let value = node.children[1];
+                let expected = self.atomic_initializer_expected(context);
+                if expected == Type::Error {
+                    self.atomic_of(id, self.ty(self.result.type_table[value.0]))
+                } else {
+                    let required = self.result.types.intern(expected);
+                    if self.mismatch(value, required, context.expected_span) {
+                        Type::Error
+                    } else {
+                        self.atomic_of(id, expected)
+                    }
+                }
+            }
+            PrimitiveMethod::Atomic(operation, kind) => {
+                let expected = method.arguments(ty).into_iter().flatten();
+                let mut valid = true;
+                for (&argument, ty) in node.children[1..].iter().zip(expected) {
+                    let required = self.result.types.intern(ty);
+                    valid &= !self.mismatch(argument, required, None);
+                }
+                if !valid {
+                    Type::Error
+                } else {
+                    let value = match operation {
+                        AtomicOp::Load => kind.ty(),
+                        AtomicOp::Store => Type::Unit,
+                        AtomicOp::CompareExchange => {
+                            self.intern_tuple(id, vec![Type::Bool, kind.ty()], true)
+                        }
+                    };
+                    let error = self.prelude_enum(nova_types::ATOMIC_ORDER_ERROR);
+                    self.intern_sum(
+                        id,
+                        SumKey {
+                            family: SumFamily::Result,
+                            arguments: vec![value, error],
+                        },
+                        true,
+                    )
+                }
             }
             PrimitiveMethod::ByteLength => Type::UInt64,
             PrimitiveMethod::Bytes => {

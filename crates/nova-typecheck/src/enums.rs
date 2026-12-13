@@ -6,7 +6,7 @@ use nova_types::{
     BOUNDARY_ERROR, DURATION, ENV_ERROR, INSTANT, PARSE_ERROR, RANDOM_ERROR, RANDOM_STATE,
     TIMESTAMP, UTF8_ERROR,
 };
-use nova_types::{FILE_MODE, IO_ERROR, IO_ERROR_KIND};
+use nova_types::{ATOMIC_ORDER_ERROR, FILE_MODE, IO_ERROR, IO_ERROR_KIND, MEMORY_ORDER};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -31,6 +31,8 @@ impl Checker<'_> {
             "FileMode" => FILE_MODE,
             "IoErrorKind" => IO_ERROR_KIND,
             "IoError" => IO_ERROR,
+            "MemoryOrder" => MEMORY_ORDER,
+            "AtomicOrderError" => ATOMIC_ORDER_ERROR,
             _ => return None,
         };
         Some(self.prelude_enum(id))
@@ -86,6 +88,30 @@ impl Checker<'_> {
                             ("FlushFailed", &[kind, Type::Int32]),
                         ],
                     )
+                }
+                MEMORY_ORDER => (
+                    "MemoryOrder",
+                    &[
+                        ("Relaxed", &[]),
+                        ("Acquire", &[]),
+                        ("Release", &[]),
+                        ("AcqRel", &[]),
+                        ("SeqCst", &[]),
+                    ],
+                ),
+                ATOMIC_ORDER_ERROR => (
+                    "AtomicOrderError",
+                    &[
+                        ("InvalidLoad", &[]),
+                        ("InvalidStore", &[]),
+                        ("InvalidCompareExchange", &[]),
+                    ],
+                ),
+                id if nova_types::atomic_kind(id).is_some() => {
+                    let bits = self.result.types.intern(Type::UInt64);
+                    let storage = Type::Shared(bits);
+                    self.result.types.intern(storage);
+                    ("Atomic", &[("$storage", &[storage])])
                 }
                 _ => unreachable!("unknown prelude enum"),
             };

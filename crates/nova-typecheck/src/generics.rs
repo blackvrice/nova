@@ -614,6 +614,7 @@ impl Checker<'_> {
             HirKind::GenericType { name, .. } if self.type_definition(id, name).is_none() => {
                 match self.module.symbol(name) {
                     Some("Array") => Some(BuiltinType::Array),
+                    Some("Atomic") => Some(BuiltinType::Atomic),
                     Some("Span") => Some(BuiltinType::Span),
                     Some("ReadOnlySpan") => Some(BuiltinType::ReadOnlySpan),
                     Some("Option") => Some(BuiltinType::Option),
@@ -758,6 +759,10 @@ impl Checker<'_> {
             (BuiltinType::FileMode, &[]) => self.prelude_enum(nova_types::FILE_MODE),
             (BuiltinType::IoErrorKind, &[]) => self.prelude_enum(nova_types::IO_ERROR_KIND),
             (BuiltinType::IoError, &[]) => self.prelude_enum(nova_types::IO_ERROR),
+            (BuiltinType::MemoryOrder, &[]) => self.prelude_enum(nova_types::MEMORY_ORDER),
+            (BuiltinType::AtomicOrderError, &[]) => {
+                self.prelude_enum(nova_types::ATOMIC_ORDER_ERROR)
+            }
             (BuiltinType::BoundaryError, &[]) => self.prelude_enum(nova_types::BOUNDARY_ERROR),
             (BuiltinType::Utf8Error, &[]) => self.prelude_enum(nova_types::UTF8_ERROR),
             (BuiltinType::ParseError, &[]) => self.prelude_enum(nova_types::PARSE_ERROR),
@@ -768,6 +773,7 @@ impl Checker<'_> {
             (BuiltinType::RandomError, &[]) => self.prelude_enum(nova_types::RANDOM_ERROR),
             (BuiltinType::RandomState, &[]) => self.prelude_enum(nova_types::RANDOM_STATE),
             (BuiltinType::Array, &[element]) => Type::Array(element),
+            (BuiltinType::Atomic, &[element]) => self.atomic_of(origin, self.ty(element)),
             (BuiltinType::Pointer { mutable }, &[pointee]) => {
                 let element = self.ty(pointee);
                 if element == Type::Error {
@@ -816,6 +822,7 @@ impl Checker<'_> {
 
     fn builtin_components(&self, ty: Type, kind: BuiltinType) -> Option<Vec<Type>> {
         match (ty, kind) {
+            (Type::Enum(id), BuiltinType::Atomic) => Some(vec![nova_types::atomic_kind(id)?.ty()]),
             (Type::RawPointer { pointee, mutable }, BuiltinType::Pointer { mutable: expected })
                 if mutable == expected =>
             {
@@ -911,8 +918,26 @@ impl Checker<'_> {
             Type::Enum(nova_types::IO_ERROR) => {
                 return Some(SpecializationType::Builtin(BuiltinType::IoError, vec![]));
             }
+            Type::Enum(nova_types::MEMORY_ORDER) => {
+                return Some(SpecializationType::Builtin(
+                    BuiltinType::MemoryOrder,
+                    vec![],
+                ));
+            }
+            Type::Enum(nova_types::ATOMIC_ORDER_ERROR) => {
+                return Some(SpecializationType::Builtin(
+                    BuiltinType::AtomicOrderError,
+                    vec![],
+                ));
+            }
             Type::Struct(_) | Type::Enum(_) => {
                 let id = ty.aggregate()?.0;
+                if let Some(kind) = nova_types::atomic_kind(EnumId(id)) {
+                    return Some(SpecializationType::Builtin(
+                        BuiltinType::Atomic,
+                        vec![self.specialization_type(kind.ty(), depth + 1, budget)?],
+                    ));
+                }
                 if let Some(sum) = self.result.sums.get(&EnumId(id)) {
                     let kind = if sum.family == SumFamily::Option {
                         BuiltinType::Option

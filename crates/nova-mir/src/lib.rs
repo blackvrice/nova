@@ -222,6 +222,13 @@ pub enum Rvalue {
     RandomFillSecure(Operand, nova_types::EnumId),
     RandomSeeded(Operand),
     RandomNext(Operand, nova_types::StructId),
+    AtomicNew(Operand, nova_types::EnumId),
+    Atomic(
+        nova_types::AtomicOp,
+        Operand,
+        Vec<Operand>,
+        nova_types::EnumId,
+    ),
     FileOpen(Operand, Operand, nova_types::EnumId),
     FileClose(Operand, nova_types::EnumId),
     FileRead(Operand, Operand, nova_types::EnumId),
@@ -457,6 +464,20 @@ impl Module {
 
     pub fn shared_payload(&self, id: nova_types::TypeId) -> Option<Type> {
         self.shared_payloads.get(&id).copied()
+    }
+
+    pub fn atomic_storage(&self, id: nova_types::EnumId) -> Option<Type> {
+        nova_types::atomic_kind(id)?;
+        let [variant] = self.enums.get(&id)?.variants.as_slice() else {
+            return None;
+        };
+        let [field] = variant.fields.as_slice() else {
+            return None;
+        };
+        let Type::Shared(payload) = field.ty else {
+            return None;
+        };
+        (self.shared_payload(payload) == Some(Type::UInt64)).then_some(field.ty)
     }
 
     pub fn foreign_call(&self, site: HirId) -> Option<&nova_typecheck::ForeignFunction> {

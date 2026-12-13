@@ -1079,6 +1079,62 @@ impl Validator<'_> {
                 }
                 Some(Type::Tuple(*pair))
             }
+            Rvalue::AtomicNew(input, atomic) => {
+                let kind = nova_types::atomic_kind(*atomic);
+                if self.module.atomic_storage(*atomic).is_none()
+                    || self.operand_type(body, input) != kind.map(nova_types::IntKind::ty)
+                {
+                    self.report(Violation::InvalidType);
+                    return None;
+                }
+                Some(Type::Enum(*atomic))
+            }
+            Rvalue::Atomic(operation, receiver, arguments, result) => {
+                use nova_types::AtomicOp;
+                let receiver = self.operand_type(body, receiver);
+                let kind = receiver.and_then(|ty| {
+                    let Type::Enum(id) = ty else { return None };
+                    self.module.atomic_storage(id)?;
+                    nova_types::atomic_kind(id)
+                });
+                let Some(kind) = kind else {
+                    self.report(Violation::InvalidType);
+                    return None;
+                };
+                let expected = operation.arguments(kind).into_iter().flatten().map(Some);
+                let valid_arguments = arguments
+                    .iter()
+                    .map(|argument| self.operand_type(body, argument))
+                    .eq(expected);
+                let valid_result = self.module.sums.get(result).is_some_and(|key| {
+                    let [success, Type::Enum(nova_types::ATOMIC_ORDER_ERROR)] =
+                        key.arguments.as_slice()
+                    else {
+                        return false;
+                    };
+                    key.family == nova_types::SumFamily::Result
+                        && match (operation, *success) {
+                            (AtomicOp::Load, ty) => ty == kind.ty(),
+                            (AtomicOp::Store, ty) => ty == Type::Unit,
+                            (AtomicOp::CompareExchange, Type::Tuple(pair)) => {
+                                self.module.tuple_ids.contains(&pair)
+                                    && self.module.structs.get(&pair).is_some_and(|shape| {
+                                        shape
+                                            .fields
+                                            .iter()
+                                            .map(|field| field.ty)
+                                            .eq([Type::Bool, kind.ty()])
+                                    })
+                            }
+                            _ => false,
+                        }
+                });
+                if !valid_result || !valid_arguments {
+                    self.report(Violation::InvalidType);
+                    return None;
+                }
+                Some(Type::Enum(*result))
+            }
             Rvalue::FileOpen(path, mode, result) => {
                 if self.operand_type(body, path) != Some(Type::String)
                     || self.operand_type(body, mode) != Some(Type::Enum(nova_types::FILE_MODE))
@@ -2638,6 +2694,7 @@ impl Validator<'_> {
                     | Rvalue::RandomFillSecure(op, _)
                     | Rvalue::RandomSeeded(op)
                     | Rvalue::RandomNext(op, _)
+                    | Rvalue::AtomicNew(op, _)
                     | Rvalue::FileClose(op, _)
                     | Rvalue::FileFlush(op, _)
                     | Rvalue::Stream(_, Some(op), _)
@@ -2670,6 +2727,12 @@ impl Validator<'_> {
                         read(self, &state, &Operand::Place(*array), before);
                         read(self, &state, index, before);
                         read(self, &state, value, before);
+                    }
+                    Rvalue::Atomic(_, receiver, arguments, _) => {
+                        read(self, &state, receiver, before);
+                        for argument in arguments {
+                            read(self, &state, argument, before);
+                        }
                     }
                     Rvalue::StringSliceBytes(string, start, end, _) => {
                         read(self, &state, string, before);
