@@ -8,6 +8,7 @@ pub(in crate::lsp) struct Function {
     pub path: PathBuf,
     pub name: String,
     start: usize,
+    parameter: bool,
 }
 
 pub(super) fn validate_name(new_name: &str) -> Result<(), &'static str> {
@@ -28,6 +29,69 @@ pub(super) fn validate_name(new_name: &str) -> Result<(), &'static str> {
 }
 
 impl Symbols {
+    fn parameter_owner(&self, id: DefId) -> Option<DefId> {
+        let DefinitionKind::Parameter(parameter) = self.resolved.definitions[id.0].kind else {
+            return None;
+        };
+        self.resolved
+            .definitions
+            .iter()
+            .enumerate()
+            .find_map(|(index, def)| {
+                let DefinitionKind::Function(item) = def.kind else {
+                    return None;
+                };
+                (self.module.method_owner(item).is_none()
+                    && self.module.function_parameters(item).contains(&parameter))
+                .then_some(DefId(index))
+            })
+    }
+
+    fn direct_calls(&self) -> impl Iterator<Item = (DefId, &[HirId])> {
+        let file = self.module.units()[0].file;
+        self.module.nodes().iter().filter_map(move |node| {
+            if node.span.file() != file || node.kind != HirKind::Call {
+                return None;
+            }
+            let (head, arguments) = node.children.split_first()?;
+            let Resolution::Definition(id) =
+                self.resolved.references[self.module.ungroup(*head).0]?
+            else {
+                return None;
+            };
+            Some((id, arguments))
+        })
+    }
+
+    pub(super) fn parameter_at(&self, byte: usize) -> Option<(DefId, Span)> {
+        if let Some((id, span)) = self.selected(byte) {
+            self.parameter_owner(id)?;
+            return Some((id, span));
+        }
+        for (callee, arguments) in self.direct_calls() {
+            let DefinitionKind::Function(item) = self.resolved.definitions[callee.0].kind else {
+                continue;
+            };
+            for &argument in arguments {
+                let HirKind::NamedArgument {
+                    name, name_span, ..
+                } = self.module.nodes()[argument.0].kind
+                else {
+                    continue;
+                };
+                if (name_span.start()..name_span.end()).contains(&byte) {
+                    let parameter = self.module.function_parameters(item).iter().find(|p| {
+                        matches!(self.module.nodes()[p.0].kind, HirKind::Parameter { name: label, .. } if label == name)
+                    })?;
+                    let id = self.resolved.declaration_ids[parameter.0]?;
+                    self.parameter_owner(id)?;
+                    return Some((id, name_span));
+                }
+            }
+        }
+        None
+    }
+
     fn function_definition(&self, id: DefId) -> Option<Span> {
         let def = &self.resolved.definitions[id.0];
         let DefinitionKind::Function(function) = def.kind else {
@@ -62,15 +126,16 @@ impl Symbols {
         byte: usize,
         new_name: &str,
     ) -> Result<Option<Function>, &'static str> {
-        let Some((id, _)) = self.function_at(byte) else {
+        let parameter = self.parameter_at(byte);
+        let Some((id, _)) = parameter.or_else(|| self.function_at(byte)) else {
             return Ok(None);
         };
         validate_name(new_name)?;
-        if matches!(new_name, "main" | "args" | "print") {
+        if parameter.is_none() && matches!(new_name, "main" | "args" | "print") {
             return Err("new name has a special entry point or prelude meaning");
         }
-        let declaration = self
-            .function_definition(id)
+        let declaration = self.resolved.definitions[id.0]
+            .span
             .ok_or("invalid function selection")?;
         let file = self
             .sources
@@ -80,6 +145,7 @@ impl Symbols {
             path: file.path().to_owned(),
             name: self.resolved.definitions[id.0].name.clone(),
             start: declaration.start(),
+            parameter: parameter.is_some(),
         }))
     }
 
@@ -128,7 +194,7 @@ impl Symbols {
             .iter()
             .enumerate()
             .find_map(|(index, def)| {
-                let span = self.function_definition(DefId(index))?;
+                let span = def.span?;
                 let file = self.sources.file(span.file()).ok()?;
                 (def.name == function.name
                     && span.start() == function.start
@@ -138,6 +204,40 @@ impl Symbols {
         let Some((target, declaration)) = target else {
             return Ok(vec![]);
         };
+        if function.parameter {
+            let owner = self
+                .parameter_owner(target)
+                .ok_or("parameter owner changed")?;
+            let mut edits = if declaration.file() == unit.file {
+                self.binding_edits(target, new_name)?
+            } else {
+                vec![]
+            };
+            for (callee, arguments) in self.direct_calls() {
+                if callee != owner {
+                    continue;
+                }
+                for &argument in arguments {
+                    let HirKind::NamedArgument {
+                        name, name_span, ..
+                    } = self.module.nodes()[argument.0].kind
+                    else {
+                        continue;
+                    };
+                    let label = self.module.symbol(name);
+                    if label == Some(new_name) {
+                        return Err("new name collides with an argument label");
+                    }
+                    if label == Some(function.name.as_str()) {
+                        edits.push(serde_json::json!({
+                            "range": range(&self.sources, name_span).ok_or("invalid label range")?,
+                            "newText": new_name
+                        }));
+                    }
+                }
+            }
+            return Ok(edits);
+        }
         let mut spans = Vec::new();
         let owns_declaration = declaration.file() == unit.file;
         if owns_declaration {

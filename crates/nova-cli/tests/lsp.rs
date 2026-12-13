@@ -307,6 +307,74 @@ fn rename_captured_local_edits_only_bound_identifiers() {
 }
 
 #[test]
+fn parameter_rename_tracks_alias_labels_and_captures() {
+    let root = workspace();
+    let library = root.join("helper.nova");
+    let main = root.join("main.nova");
+    let definition =
+        "public func add(x:int,y:int)->int{let g=lambda [x,y]()=>x+y;return g()}".to_owned();
+    std::fs::write(&library, &definition).unwrap();
+    let code = "use helper::add as sum\nfunc main(){let x=3;let n=sum(y:1,x:x)}";
+    let main_uri = uri(&main);
+    let selection = json!({"textDocument":{"uri":main_uri},"position":{"line":1,"character":code.lines().nth(1).unwrap().find("x:x").unwrap()}});
+    let rename = |name| {
+        let mut params = selection.clone();
+        params["newName"] = json!(name);
+        params
+    };
+    let frames = messages(vec![
+        request(1, "initialize", json!({"rootUri":uri(&root)})),
+        open(&main_uri, 9, code),
+        request(2, "textDocument/prepareRename", selection.clone()),
+        request(3, "textDocument/rename", rename("left")),
+        request(4, "textDocument/rename", rename("y")),
+        request(5, "shutdown", Value::Null),
+        notify("exit", Value::Null),
+    ]);
+    assert_eq!(result(&frames, 2)["placeholder"], "x", "{frames:?}");
+    let changes = result(&frames, 3)["documentChanges"].as_array().unwrap();
+    assert_eq!(changes.len(), 2);
+    for change in changes {
+        let edits = change["edits"].as_array().unwrap();
+        let caller = change["textDocument"]["uri"] == main_uri;
+        let mut text = if caller {
+            code.to_owned()
+        } else {
+            definition.clone()
+        };
+        let offset = if caller {
+            code.find('\n').unwrap() + 1
+        } else {
+            0
+        };
+        for edit in edits.iter().rev() {
+            let from = offset + edit["range"]["start"]["character"].as_u64().unwrap() as usize;
+            let to = offset + edit["range"]["end"]["character"].as_u64().unwrap() as usize;
+            text.replace_range(from..to, edit["newText"].as_str().unwrap());
+        }
+        assert_eq!(
+            text,
+            if caller {
+                code.replace("x:x", "left:x")
+            } else {
+                definition.replace('x', "left")
+            }
+        );
+        std::fs::write(if caller { &main } else { &library }, text).unwrap();
+    }
+    assert!(frames
+        .iter()
+        .any(|frame| frame["id"] == 4 && frame["error"]["code"] == -32602));
+    assert!(Command::new(env!("CARGO_BIN_EXE_nova"))
+        .arg("check")
+        .arg(&main)
+        .status()
+        .unwrap()
+        .success());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn lsp_renames_functions_across_open_and_closed_modules() {
     let root = workspace();
     let main = root.join("main.nova");

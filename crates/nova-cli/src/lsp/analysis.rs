@@ -226,6 +226,7 @@ impl Symbols {
     pub(super) fn prepare_rename(&self, byte: usize) -> Option<Value> {
         let (id, span) = self
             .local_binding(byte)
+            .or_else(|| self.parameter_at(byte))
             .or_else(|| self.function_at(byte))?;
         Some(
             json!({"range": range(&self.sources, span)?, "placeholder": self.resolved.definitions[id.0].name}),
@@ -247,6 +248,10 @@ impl Symbols {
         let (id, _) = self
             .local_binding(byte)
             .ok_or("rename requires a local binding")?;
+        self.binding_edits(id, new_name)
+    }
+
+    fn binding_edits(&self, id: DefId, new_name: &str) -> Result<Vec<Value>, &'static str> {
         let definition = &self.resolved.definitions[id.0];
         let declaration = definition.span.ok_or("binding has no source range")?;
         if new_name == definition.name {
@@ -298,7 +303,16 @@ impl Symbols {
                     return Err("reference has no replaceable source name");
                 }
                 spans.push(span);
-            } else if self.resolved.definitions[target.0].name == new_name && inside_binding {
+            } else if inside_binding
+                && self
+                    .sources
+                    .slice(
+                        self.value_reference_span(HirId(index))
+                            .ok_or("missing reference source")?,
+                    )
+                    .ok()
+                    == Some(new_name)
+            {
                 return Err("new name would shadow a reference in the binding scope");
             }
         }
