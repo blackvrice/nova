@@ -516,6 +516,8 @@ Windows x64에서 패키지의 `build`와 `run`은 빌드 디렉터리에 `modul
 
 오브젝트 재사용은 기본적으로 꺼져 있다. `NOVA_OBJECT_CACHE`에 기존 디렉터리의 절대 경로를 지정하면 활성화된다. **본인만 쓸 수 있는 신뢰할 수 있는 디렉터리를 사용한다.** 체크섬은 손상을 감지하지만 오브젝트와 메타데이터를 함께 바꿀 수 있는 작성자를 인증하지 않는다. `--no-cache`는 해당 빌드의 오브젝트 캐시 읽기와 쓰기를 모두 끈다. Git 소스 캐시에는 영향을 주지 않는다.
 
+Linux에서는 캐시 루트나 nova-objects-v1 디렉터리에 그룹 또는 기타 사용자 쓰기 권한이 있으면 캐시를 비활성화한다. 같은 권한이 있는 개별 기록은 무시한다. 새 디렉터리와 기록의 권한 상한은 각각 0700과 0600이다. 소유자 신원과 상위 경로는 사용자가 확인해야 한다. Windows에서는 사용자별 접근 권한을 직접 제한해야 한다.
+
 컴파일러는 캐시의 Windows x64 COFF와 Linux x64 ELF 오브젝트에서 헤더 형식과 섹션 범위를 검사한다.
 COFF의 심볼·재배치 테이블도 파일 범위 안에 있어야 한다. 체크섬이 맞아도 오브젝트가 잘렸으면 새로 컴파일한다.
 [Microsoft COFF 형식](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format) · [ELF 헤더](https://gabi.xinuos.com/elf/02-eheader.html) · [ELF 섹션](https://gabi.xinuos.com/elf/03-sheader.html)

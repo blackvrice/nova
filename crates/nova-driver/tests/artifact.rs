@@ -18,7 +18,42 @@ fn directory() -> PathBuf {
                 .as_nanos()
         ));
     fs::create_dir_all(&path).unwrap();
+    #[cfg(unix)]
+    fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
     path.canonicalize().unwrap()
+}
+
+#[cfg(unix)]
+#[test]
+fn cache_rejects_group_and_world_writable_directories_and_records() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = directory();
+    let cache = root.join("nova-objects-v1");
+    let packages = packages();
+    let artifact = Artifact::new(inputs(&packages)).unwrap();
+    for bit in [0o020, 0o002] {
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o700 | bit)).unwrap();
+        assert!(artifact.slot(&root).is_none());
+    }
+    assert!(!cache.exists());
+    fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+    let slot = artifact.slot(&root).unwrap();
+    slot.publish(b"valid").unwrap();
+    let record = fs::read_dir(&cache)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    for bit in [0o020, 0o002] {
+        fs::set_permissions(&cache, fs::Permissions::from_mode(0o700 | bit)).unwrap();
+        assert!(artifact.slot(&root).is_none());
+        fs::set_permissions(&cache, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::set_permissions(&record, fs::Permissions::from_mode(0o600 | bit)).unwrap();
+        assert!(slot.read().is_none());
+        slot.publish(b"valid").unwrap();
+        assert_eq!(slot.read().unwrap(), b"valid");
+    }
 }
 
 fn packages() -> Vec<PackageIdentity> {

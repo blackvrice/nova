@@ -119,14 +119,20 @@ impl Artifact {
         let directory = trusted.join("nova-objects-v1");
         for dir in [trusted, &directory] {
             if dir == directory {
-                match fs::create_dir(dir) {
+                #[cfg(unix)]
+                let created =
+                    std::os::unix::fs::DirBuilderExt::mode(&mut fs::DirBuilder::new(), 0o700)
+                        .create(dir);
+                #[cfg(not(unix))]
+                let created = fs::create_dir(dir);
+                match created {
                     Ok(()) => (),
                     Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => (),
                     Err(_) => return None,
                 }
             }
             let meta = fs::symlink_metadata(dir).ok()?;
-            if !meta.is_dir() || super::is_link(&meta) {
+            if !meta.is_dir() || !cache_permissions_allowed(&meta) {
                 return None;
             }
         }
@@ -140,6 +146,15 @@ impl Artifact {
     }
 }
 
+// This is an additional guard, not authentication of the cache owner.
+fn cache_permissions_allowed(meta: &fs::Metadata) -> bool {
+    #[cfg(unix)]
+    if std::os::unix::fs::MetadataExt::mode(meta) & 0o022 != 0 {
+        return false;
+    }
+    !super::is_link(meta)
+}
+
 pub struct Slot<'a> {
     artifact: &'a Artifact,
     path: PathBuf,
@@ -149,7 +164,7 @@ impl Slot<'_> {
     pub fn read(&self) -> Option<Vec<u8>> {
         let meta = fs::symlink_metadata(&self.path).ok()?;
         let limit = (MAX_OBJECT + MAX_METADATA) as u64;
-        if !meta.is_file() || super::is_link(&meta) || meta.len() > limit {
+        if !meta.is_file() || !cache_permissions_allowed(&meta) || meta.len() > limit {
             return None;
         }
         let mut bytes = Vec::new();
@@ -184,7 +199,11 @@ impl Slot<'_> {
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
-        let mut file = File::create_new(&stage)?;
+        let mut options = File::options();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        let mut file = options.open(&stage)?;
         let result = file
             .write_all(self.artifact.metadata(object).as_bytes())
             .and_then(|_| file.write_all(object))
