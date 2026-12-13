@@ -1,10 +1,12 @@
 use crate::{Checker, DefinitionKind, HirId, HirKind, Resolution};
-use nova_hir::{Module, PassingMode};
+use nova_hir::{LambdaChoices, Module, PassingMode};
 use std::collections::{BTreeMap, BTreeSet};
 
-// A single return site identifies the concrete closure body without a dynamic
-// dispatch table. Never rewrite a function with an alternative return path.
-fn returned_lambda(module: &Module, item: HirId) -> Option<(HirId, HirId)> {
+const MAX_CLOSURE_ALTERNATIVES: usize = 1024;
+const MAX_CHOICE_SIGNATURE_NODES: usize = 262_144;
+
+// Only direct lambda returns participate. Nested lambdas own their return sites.
+fn returned_lambdas(module: &Module, item: HirId) -> Option<(HirId, Vec<HirId>)> {
     let node = module.node(item)?;
     let HirKind::Function { parameters, .. } = node.kind else {
         return None;
@@ -17,26 +19,23 @@ fn returned_lambda(module: &Module, item: HirId) -> Option<(HirId, HirId)> {
     {
         return None;
     }
-    let body = module.node(*node.children.last()?)?;
-    let (&last, prefix) = body.children.split_last()?;
-    let returned = module.node(last)?;
-    if returned.kind != HirKind::Return {
-        return None;
-    }
-    let literal = module.ungroup(*returned.children.first()?);
-    if !matches!(module.node(literal)?.kind, HirKind::Lambda { .. }) {
-        return None;
-    }
-    let mut pending = prefix.to_vec();
+    let mut returns = Vec::new();
+    let mut pending = vec![*node.children.last()?];
     while let Some(id) = pending.pop() {
         let nested = module.node(id)?;
         match nested.kind {
-            HirKind::Return => return None,
+            HirKind::Return => {
+                let literal = module.ungroup(*nested.children.first()?);
+                if !matches!(module.node(literal)?.kind, HirKind::Lambda { .. }) {
+                    return None;
+                }
+                returns.push(literal);
+            }
             HirKind::Lambda { .. } => {}
-            _ => pending.extend_from_slice(&nested.children),
+            _ => pending.extend(nested.children.iter().rev().copied()),
         }
     }
-    Some((literal, signature))
+    (!returns.is_empty()).then_some((signature, returns))
 }
 
 /// The signature supplies missing types. Passing modes are part of the source
@@ -44,45 +43,63 @@ fn returned_lambda(module: &Module, item: HirId) -> Option<(HirId, HirId)> {
 pub(super) fn lambda_annotations(module: &Module) -> BTreeMap<HirId, Result<(), &'static str>> {
     let mut annotations = BTreeMap::new();
     for (index, node) in module.nodes().iter().enumerate() {
-        let (literal, signature) = match node.kind {
+        let (signature, literals) = match node.kind {
             HirKind::Binding {
                 has_type: true,
                 mutable: false,
                 constant: false,
                 ..
-            } => (module.ungroup(node.children[1]), node.children[0]),
+            } => (node.children[0], vec![module.ungroup(node.children[1])]),
             HirKind::Function { .. } => {
-                let Some(pair) = returned_lambda(module, HirId(index)) else {
+                let Some(pair) = returned_lambdas(module, HirId(index)) else {
                     continue;
                 };
                 pair
             }
             _ => continue,
         };
-        let lambda = &module.nodes()[literal.0];
-        let HirKind::Lambda { captures, .. } = lambda.kind else {
-            continue;
-        };
         let ty = &module.nodes()[signature.0];
         if ty.kind != HirKind::FunctionType {
             continue;
         }
-        let parameters = &lambda.children[captures..lambda.children.len() - 1];
-        let result = if ty.children.len() != parameters.len() + 1 {
-            Err("lambda parameter count does not match its function type")
-        } else if parameters
-            .iter()
-            .zip(&ty.children)
-            .any(|(actual, expected)| {
-                module.nodes()[actual.0].kind.passing_mode()
-                    != module.nodes()[expected.0].kind.passing_mode()
-            })
-        {
-            Err("lambda parameter mode does not match its function type")
-        } else {
-            Ok(())
-        };
-        annotations.insert(literal, result);
+        let alternatives = literals.len();
+        let mut limit_hit = alternatives > MAX_CLOSURE_ALTERNATIVES;
+        if alternatives > 1 && !limit_hit {
+            let mut pending = vec![signature];
+            let mut nodes = 0;
+            while let Some(id) = pending.pop() {
+                nodes += 1;
+                if nodes > MAX_CHOICE_SIGNATURE_NODES / alternatives {
+                    limit_hit = true;
+                    break;
+                }
+                pending.extend(module.nodes()[id.0].children.iter().copied());
+            }
+        }
+        for literal in literals {
+            let lambda = &module.nodes()[literal.0];
+            let HirKind::Lambda { captures, .. } = lambda.kind else {
+                continue;
+            };
+            let parameters = &lambda.children[captures..lambda.children.len() - 1];
+            let result = if limit_hit {
+                Err("returned closure alternatives exceed the variant or signature expansion limit")
+            } else if ty.children.len() != parameters.len() + 1 {
+                Err("lambda parameter count does not match its function type")
+            } else if parameters
+                .iter()
+                .zip(&ty.children)
+                .any(|(actual, expected)| {
+                    module.nodes()[actual.0].kind.passing_mode()
+                        != module.nodes()[expected.0].kind.passing_mode()
+                })
+            {
+                Err("lambda parameter mode does not match its function type")
+            } else {
+                Ok(())
+            };
+            annotations.insert(literal, result);
+        }
     }
     annotations
 }
@@ -98,11 +115,16 @@ pub(super) fn lift_static_lambdas(
     let mut bindings = BTreeMap::new();
     let mut blocks = BTreeMap::new();
     let mut factories = BTreeMap::new();
+    let mut choices = Vec::new();
     for (i, node) in module.nodes().iter().enumerate() {
         match node.kind {
             HirKind::Function { .. } => {
-                if let Some((literal, _)) = returned_lambda(module, HirId(i)) {
-                    factories.insert(literal, HirId(i));
+                if let Some((signature, literals)) = returned_lambdas(module, HirId(i)) {
+                    if let [literal] = literals.as_slice() {
+                        factories.insert(*literal, HirId(i));
+                    } else {
+                        choices.push((HirId(i), signature, literals));
+                    }
                 }
             }
             HirKind::Call => {
@@ -139,7 +161,16 @@ pub(super) fn lift_static_lambdas(
     }
     let mut changed = false;
     let mut lifted = BTreeSet::new();
-    'lambdas: for (&literal, captures) in &resolved.captures {
+    let binding_of = |id: HirId| {
+        let Resolution::Definition(def) = resolved.references.get(id.0).copied().flatten()? else {
+            return None;
+        };
+        match resolved.definitions[def.0].kind {
+            DefinitionKind::Local(binding) | DefinitionKind::Parameter(binding) => Some(binding),
+            _ => None,
+        }
+    };
+    for (&literal, captures) in &resolved.captures {
         let node = &module.nodes()[literal.0];
         let HirKind::Lambda {
             captures: count, ..
@@ -191,52 +222,93 @@ pub(super) fn lift_static_lambdas(
             {
                 continue;
             }
-            let Some(factory) = resolved.declaration_ids[function.0] else {
+            let Some(FactoryCalls { calls, storage }) =
+                factory_calls(module, resolved, function, &uses, &heads, &bindings)
+            else {
                 continue;
             };
-            let mut storage = BTreeMap::new();
-            let mut calls = Vec::new();
-            for head in uses.get(&factory.0).into_iter().flatten() {
-                let Some(call) = heads.get(head) else {
-                    continue 'lambdas;
-                };
-                let Some(&(statement, instance)) = bindings.get(call) else {
-                    continue 'lambdas;
-                };
-                if module.is_template_node(statement) {
-                    continue 'lambdas;
-                }
-                for &reference in uses.get(&instance.0).into_iter().flatten() {
-                    let Some(&invoke) = heads.get(&reference) else {
-                        continue 'lambdas;
-                    };
-                    storage.insert(reference, statement);
-                    calls.push((reference, invoke));
-                }
-            }
             site = nova_hir::LambdaSite::Returned { function, storage };
             calls
         } else {
             continue;
         };
         module
-            .lift_static_lambda(literal, &calls, environment, site, |id| {
-                let Resolution::Definition(def) =
-                    resolved.references.get(id.0).copied().flatten()?
-                else {
+            .lift_static_lambda(literal, &calls, environment, site, binding_of)
+            .map_err(|_| crate::CheckError::InvalidResolution)?;
+        changed = true;
+    }
+    for (factory, signature, literals) in choices {
+        let alternatives = literals
+            .into_iter()
+            .map(|literal| {
+                if !matches!(annotations.get(&literal), Some(Ok(()))) {
                     return None;
-                };
-                match resolved.definitions[def.0].kind {
-                    DefinitionKind::Local(binding) | DefinitionKind::Parameter(binding) => {
-                        Some(binding)
-                    }
-                    _ => None,
                 }
+                let captures = resolved.captures.get(&literal)?;
+                let environment = if captures.is_empty() {
+                    &[][..]
+                } else {
+                    environments.get(&literal)?.as_slice()
+                };
+                environment
+                    .iter()
+                    .all(|capture| capture.mode == PassingMode::Take)
+                    .then_some((literal, environment))
             })
+            .collect::<Option<Vec<_>>>();
+        let Some(alternatives) = alternatives else {
+            continue;
+        };
+        let Some(FactoryCalls { calls, storage }) =
+            factory_calls(module, resolved, factory, &uses, &heads, &bindings)
+        else {
+            continue;
+        };
+        module
+            .lift_lambda_choices(
+                LambdaChoices {
+                    factory,
+                    signature,
+                    alternatives,
+                    calls,
+                    storage,
+                },
+                binding_of,
+            )
             .map_err(|_| crate::CheckError::InvalidResolution)?;
         changed = true;
     }
     Ok(changed)
+}
+
+struct FactoryCalls {
+    calls: Vec<(HirId, HirId)>,
+    storage: BTreeMap<HirId, HirId>,
+}
+
+fn factory_calls(
+    module: &Module,
+    resolved: &nova_resolve::Resolved,
+    function: HirId,
+    uses: &BTreeMap<usize, Vec<HirId>>,
+    heads: &BTreeMap<HirId, HirId>,
+    bindings: &BTreeMap<HirId, (HirId, nova_resolve::DefId)>,
+) -> Option<FactoryCalls> {
+    let factory = resolved.declaration_ids[function.0]?;
+    let mut storage = BTreeMap::new();
+    let mut calls = Vec::new();
+    for head in uses.get(&factory.0).into_iter().flatten() {
+        let call = heads.get(head)?;
+        let &(statement, instance) = bindings.get(call)?;
+        if module.is_template_node(statement) {
+            return None;
+        }
+        for reference in uses.get(&instance.0).into_iter().flatten() {
+            storage.insert(*reference, statement);
+            calls.push((*reference, *heads.get(reference)?));
+        }
+    }
+    Some(FactoryCalls { calls, storage })
 }
 
 impl Checker<'_> {

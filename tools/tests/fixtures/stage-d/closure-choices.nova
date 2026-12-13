@@ -1,0 +1,60 @@
+struct Resource {
+    let id: int
+    drop { print("drop {self.id}") }
+}
+
+func choose(flag: bool) -> func(int) -> int {
+    if flag { return lambda (value) => value + 1 }
+    return lambda (value) => value * 2
+}
+
+func makeReader(flag: bool) -> func(int) -> int {
+    if flag {
+        let only = Resource(10)
+        return lambda [take only](value) => only.id + value
+    }
+    let left = Resource(20)
+    let right = Resource(21)
+    return lambda [take left, take right](value) => left.id + right.id + value
+}
+
+func makeOwner(id: int, flag: bool) -> func() -> Resource {
+    if flag {
+        let first = Resource(id)
+        return lambda [take first]() => take first
+    }
+    let left = Resource(id)
+    let right = Resource(id + 1)
+    return lambda [take left, take right]() => take right
+}
+
+func makeEditor(flag: bool) -> func(change int) -> int {
+    if flag {
+        return lambda (change value) => {
+            value = value + 1
+            return value
+        }
+    }
+    return lambda (change value) => {
+        value = value * 2
+        return value
+    }
+}
+
+func main() {
+    let add = choose(true)
+    let times = choose(false)
+    print("choose {add(32)} {times(9)} {add(5)}")
+    let one = makeReader(true)
+    let two = makeReader(false)
+    print("read {one(1)} {two(1)} {two(2)}")
+    let unused = makeOwner(50, false)
+    let first = makeOwner(30, true)
+    let second = makeOwner(40, false)
+    let a = first()
+    let b = second()
+    print("taken {a.id} {b.id}")
+    let edit = makeEditor(false)
+    var n = 11
+    print("change {edit(change n)} {n}")
+}

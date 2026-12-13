@@ -8,7 +8,7 @@ use std::fmt::{self, Write};
 mod closures;
 mod generics;
 mod interface_syntax;
-pub use closures::{LambdaCapture, LambdaSite};
+pub use closures::{LambdaCapture, LambdaChoices, LambdaSite};
 pub use generics::{BuiltinType, SpecializationType};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
@@ -378,6 +378,7 @@ pub struct Module {
     method_sources: HashMap<usize, MethodSource>,
     captured_locals: HashMap<HirId, HirId>,
     capture_loans: HashMap<HirId, Vec<(HirId, bool)>>,
+    closure_reads: std::collections::BTreeSet<HirId>,
     generics: generics::Generics,
     interface_nodes: std::collections::BTreeSet<HirId>,
     nodes: Vec<HirNode>,
@@ -579,6 +580,7 @@ impl Module {
             method_sources: HashMap::new(),
             captured_locals: HashMap::new(),
             capture_loans: HashMap::new(),
+            closure_reads: Default::default(),
             generics: Default::default(),
             interface_nodes: Default::default(),
             nodes: vec![],
@@ -1893,6 +1895,7 @@ pub fn lower(
         method_sources: HashMap::new(),
         captured_locals: HashMap::new(),
         capture_loans: HashMap::new(),
+        closure_reads: Default::default(),
         generics: Default::default(),
         interface_nodes: Default::default(),
         nodes: vec![],

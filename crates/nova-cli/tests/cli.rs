@@ -3928,6 +3928,7 @@ fn lambda_returned_environments_preserve_ownership_and_module_identity() {
             .unwrap()
     };
     for source in [
+        include_str!("../../../tools/tests/fixtures/stage-d/closure-choices.nova"),
         "use library::make;func main(){let items=[9];let g=make(take items);let n=g(0)}",
         "func make()->func(int)->int{return lambda(x)=>x+1}func f(){let g=make();let n=g(4)}",
         "func make()->func()->int{let a=[2];let b=[3];return lambda[take a,take b]()=>a[0]+b[0]}func f(){let g=make();let z=g()+g()}",
@@ -3942,6 +3943,10 @@ fn lambda_returned_environments_preserve_ownership_and_module_identity() {
         assert!(result.status.success(), "{source}: {result:?}");
     }
     for (source, code) in [
+        ("func make(flag:bool)->func()->Array<int>{if flag{let a=[1];return lambda[take a]()=>take a}return lambda()=>[2]}func f(){let g=make(false);let a=g();let b=g()}", "N4101"),
+        ("func make(flag:bool)->func()->int{let a=[1];if flag{return lambda()=>a[0]}return lambda()=>2}", "N4202"),
+        ("func make(flag:bool)->func(int)->int{if flag{return lambda()=>1}return lambda(x)=>x}", "lambda parameter count"),
+        ("func make(flag:bool)->func(int)->int{if flag{return lambda(x)=>false}return lambda(x)=>x}", "N2101"),
         ("func make(take xs:Array<int>)->func()->Array<int>{return lambda[take xs]()=>take xs}func f(){let x=[1];let g=make(take x);let n=g();let z=g()}", "N4101"),
         ("func make()->func()->Array<int>{let a=[2];let b=[3];return lambda[take a,take b]()=>take b}func f(){let g=make();let z=g();let y=g()}", "N4101"),
         ("func make()->func()->int{let a=[2];let b=[3];return lambda[take a,b]()=>a[0]+b[0]}func f(){let g=make();let z=g()+g()}", "N4202"),
@@ -3957,6 +3962,13 @@ fn lambda_returned_environments_preserve_ownership_and_module_identity() {
         assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
         assert!(String::from_utf8_lossy(&result.stderr).contains(code), "{source}: {result:?}");
     }
+    std::fs::write(
+        root.join("library.nova"),
+        "func adjust(x:int)->int{return x+1}public func make(flag:bool)->func(int)->int{if flag{return lambda(x)=>adjust(x)}return lambda(value)=>value*2}",
+    )
+    .unwrap();
+    let result = invoke("use library::make;func main(){let g=make(false);let x=g(x:4);let y=g(5)}");
+    assert!(result.status.success(), "{result:?}");
 }
 
 #[test]

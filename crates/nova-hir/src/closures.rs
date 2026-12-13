@@ -1,4 +1,6 @@
 use super::*;
+mod choice;
+pub use choice::LambdaChoices;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LambdaCapture {
@@ -22,6 +24,12 @@ pub enum LambdaSite {
     Returned {
         function: HirId,
         storage: std::collections::BTreeMap<HirId, HirId>,
+    },
+    Choice {
+        signature: HirId,
+        owner: SymbolId,
+        variant: SymbolId,
+        consumes: bool,
     },
 }
 
@@ -130,7 +138,7 @@ impl Module {
         environment: &[LambdaCapture],
         site: LambdaSite,
         binding_of: impl Fn(HirId) -> Option<HirId>,
-    ) -> Result<(), LoweringError> {
+    ) -> Result<HirId, LoweringError> {
         let unit = self.owner(literal).ok_or(LoweringError::MalformedAst)?;
         let node = &self.nodes[literal.0];
         let HirKind::Lambda {
@@ -149,7 +157,9 @@ impl Module {
         let immediate = calls.iter().any(|&(head, _)| head == literal);
         // A consuming call takes the whole owned environment, including fields
         // only read by its body. Ordinary calls borrow those fields repeatedly.
-        let consumes = immediate || environment.iter().any(|capture| capture.consumed);
+        let consumes = immediate
+            || environment.iter().any(|capture| capture.consumed)
+            || matches!(site, LambdaSite::Choice { consumes: true, .. });
         let mut layout = LambdaLayout {
             literal,
             site: &site,
@@ -280,7 +290,7 @@ impl Module {
                 self.captured_locals.insert(head, function);
             }
         }
-        Ok(())
+        Ok(function)
     }
 
     fn apply_lambda_signature(
@@ -301,6 +311,7 @@ impl Module {
         // aliases and generic instances are compared by resolved type identity.
         let signature = match site {
             LambdaSite::Direct => None,
+            LambdaSite::Choice { signature, .. } => Some(*signature),
             LambdaSite::Local { statement, .. } => {
                 let binding = &mut self.nodes[statement.0];
                 let HirKind::Binding { has_type, .. } = &mut binding.kind else {
@@ -470,13 +481,17 @@ impl Module {
         let (span, origin) = (self.nodes[literal.0].span, self.nodes[literal.0].origin);
         self.nodes[literal.0].children.clear();
         self.nodes[literal.0].kind = HirKind::Unit;
-        if let Some(bundle) = bundle {
+        let variant = match site {
+            LambdaSite::Choice { owner, variant, .. } => Some((*owner, *variant)),
+            _ => bundle.map(|bundle| (bundle.owner, bundle.variant)),
+        };
+        if let Some((owner, variant)) = variant {
             let head = HirId(self.nodes.len());
             self.nodes.push(HirNode {
                 kind: HirKind::VariantPath {
-                    owner: bundle.owner,
+                    owner,
                     owner_span: span,
-                    name: bundle.variant,
+                    name: variant,
                     name_span: span,
                 },
                 span,
@@ -494,7 +509,11 @@ impl Module {
             let span = self.nodes[capture.source.0].span;
             let mut field = capture.binding;
             let mut loan = None;
-            if matches!(site, LambdaSite::Returned { .. }) {
+            if matches!(site, LambdaSite::Choice { .. }) {
+                let source = self.capture_argument(capture, field, span, origin);
+                let value = self.take_capture(source, span, origin);
+                self.nodes[literal.0].children.push(value);
+            } else if matches!(site, LambdaSite::Returned { .. }) {
                 let argument = self.capture_argument(capture, field, span, origin);
                 let value = if multiple {
                     self.take_capture(argument, span, origin)

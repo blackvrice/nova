@@ -1128,7 +1128,9 @@ impl Builder<'_> {
             let local = self.local(binder, Some(def))?;
             let destination = Place(local);
             self.declarations.insert(def.0, local);
-            if self.checked.requires_move(self.body.locals[local.0].ty) {
+            if self.checked.requires_move(self.body.locals[local.0].ty)
+                && !self.hir.borrows_closure_payload(binder)
+            {
                 let mut path = vec![];
                 let mut place = component;
                 while place != snapshot {

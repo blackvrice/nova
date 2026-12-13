@@ -1386,6 +1386,10 @@ fn lambda_calls_use_typed_parameters_and_transfer_ownership() {
     let source = include_str!("../../../tools/tests/fixtures/stage-d/lambdas.nova");
     let expected = include_bytes!("../../../tools/tests/fixtures/stage-d/lambdas.stdout.txt");
     check_stage_d_profiles(source, expected);
+    check_stage_d_profiles(
+        include_str!("../../../tools/tests/fixtures/stage-d/closure-choices.nova"),
+        include_bytes!("../../../tools/tests/fixtures/stage-d/closure-choices.stdout.txt"),
+    );
 }
 
 #[test]
