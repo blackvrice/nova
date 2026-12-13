@@ -109,6 +109,7 @@ pub struct Checked {
     pub function_pointer_signatures: Vec<FunctionPointerSignature>,
     pub function_values: std::collections::BTreeMap<HirId, DefId>,
     pub function_pointer_calls: std::collections::BTreeMap<HirId, nova_types::FunctionTypeId>,
+    lambda_pointer_contexts: std::collections::BTreeMap<HirId, nova_hir::SpecializationType>,
     pub calls: Vec<Option<DefId>>,
     /// P17 source argument order and its bijection to declaration parameter order.
     pub named_calls: Vec<Option<NamedCall>>,
@@ -475,6 +476,7 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
         function_pointer_signatures: vec![],
         function_values: Default::default(),
         function_pointer_calls: Default::default(),
+        lambda_pointer_contexts: Default::default(),
         types,
         structs: Default::default(),
         enums: Default::default(),
@@ -1411,8 +1413,21 @@ impl Checker<'_> {
             }
             let node = &self.module.nodes()[id.0];
             if matches!(node.kind, HirKind::Lambda { .. }) {
-                // Its body belongs to its own control-flow and return context.
-                self.set(id, Type::Error);
+                // The next specialization round checks the lifted body's own return context.
+                if let Some(expected) = context.expected.filter(|&ty| {
+                    matches!(self.ty(ty), Type::FunctionPointer(_))
+                        && self.resolved.captures.get(&id).is_some_and(Vec::is_empty)
+                }) {
+                    let mut budget = generics::MAX_TYPE_ARGUMENT_NODES;
+                    if let Some(signature) =
+                        self.specialization_type(self.ty(expected), 0, &mut budget)
+                    {
+                        self.result.lambda_pointer_contexts.insert(id, signature);
+                    }
+                    self.result.type_table[id.0] = expected;
+                } else {
+                    self.set(id, Type::Error);
+                }
                 continue;
             }
             if node.kind == HirKind::Call

@@ -1,5 +1,5 @@
 use crate::{Checker, DefinitionKind, HirId, HirKind, Resolution};
-use nova_hir::{LambdaChoices, Module, PassingMode};
+use nova_hir::{LambdaChoices, LambdaSite, Module, PassingMode, SpecializationType};
 use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_CLOSURE_ALTERNATIVES: usize = 1024;
@@ -171,6 +171,18 @@ pub(super) fn lift_static_lambdas(
             uses.entry(def.0).or_default().push(HirId(i));
         }
     }
+    let mut static_choices = BTreeSet::new();
+    choices.retain(|(factory, _, literals)| {
+        let capture_free = literals
+            .iter()
+            .all(|literal| resolved.captures.get(literal).is_some_and(Vec::is_empty));
+        let preserve = !capture_free
+            || factory_calls(module, resolved, *factory, &uses, &heads, &bindings).is_some();
+        if preserve {
+            static_choices.extend(literals.iter().copied());
+        }
+        preserve
+    });
     let mut changed = false;
     let mut lifted = BTreeSet::new();
     let binding_of = |id: HirId| {
@@ -200,15 +212,26 @@ pub(super) fn lift_static_lambdas(
         } else {
             continue;
         };
-        if module.is_template_node(literal)
-            || (!annotations.contains_key(&literal)
-                && node.children[count..node.children.len() - 1]
-                    .iter()
-                    .any(|p| module.nodes()[p.0].children.is_empty()))
-        {
+        if module.is_template_node(literal) || matches!(annotations.get(&literal), Some(Err(_))) {
             continue;
         }
-        let mut site = nova_hir::LambdaSite::Direct;
+        let parameters = &node.children[count..node.children.len() - 1];
+        let missing_type = parameters
+            .iter()
+            .any(|p| module.nodes()[p.0].children.is_empty());
+        let signature = checked
+            .lambda_pointer_contexts
+            .get(&literal)
+            .filter(|signature| {
+                let SpecializationType::FunctionPointer(expected, _) = signature else {
+                    return false;
+                };
+                expected.len() == parameters.len()
+            });
+        if missing_type && !annotations.contains_key(&literal) && signature.is_none() {
+            continue;
+        }
+        let mut site = LambdaSite::Direct;
         let worker = if let Some(&spawn) = spawns.get(&literal) {
             Some((None, vec![spawn]))
         } else {
@@ -232,40 +255,59 @@ pub(super) fn lift_static_lambdas(
             {
                 continue;
             }
-            site = nova_hir::LambdaSite::Worker { statement, spawns };
+            site = LambdaSite::Worker { statement, spawns };
             Vec::new()
         } else if let Some(&call) = heads.get(&literal) {
             vec![(literal, call)]
-        } else if let Some(&(statement, binding)) = bindings.get(&literal) {
+        } else if let Some((&(statement, binding), calls)) =
+            bindings
+                .get(&literal)
+                .and_then(|binding @ &(_, definition)| {
+                    let references = uses.get(&definition.0).map_or(&[][..], Vec::as_slice);
+                    let calls = references
+                        .iter()
+                        .map(|id| Some((*id, *heads.get(id)?)))
+                        .collect::<Option<Vec<_>>>()?;
+                    Some((binding, calls))
+                })
+        {
             if annotations.contains_key(&literal)
                 || environment.iter().any(|c| c.mode == PassingMode::Take)
             {
                 let Some(&block) = blocks.get(&statement) else {
                     continue;
                 };
-                site = nova_hir::LambdaSite::Local { block, statement };
-            }
-            let calls = uses.remove(&binding.0).unwrap_or_default();
-            if !calls.iter().all(|id| heads.contains_key(id)) {
-                continue;
+                site = LambdaSite::Local { block, statement };
             }
             if environment.is_empty() {
                 lifted.insert(binding.0);
             }
-            calls.into_iter().map(|id| (id, heads[&id])).collect()
-        } else if let Some(&function) = factories.get(&literal) {
-            if !matches!(annotations.get(&literal), Some(Ok(())))
-                || environment.iter().any(|c| c.mode != PassingMode::Take)
-            {
-                continue;
-            }
-            let Some(FactoryCalls { calls, storage }) =
-                factory_calls(module, resolved, function, &uses, &heads, &bindings)
-            else {
-                continue;
-            };
-            site = nova_hir::LambdaSite::Returned { function, storage };
             calls
+        } else if let Some((function, FactoryCalls { calls, storage })) =
+            factories.get(&literal).and_then(|&function| {
+                if !matches!(annotations.get(&literal), Some(Ok(())))
+                    || environment
+                        .iter()
+                        .any(|capture| capture.mode != PassingMode::Take)
+                {
+                    return None;
+                }
+                Some((
+                    function,
+                    factory_calls(module, resolved, function, &uses, &heads, &bindings)?,
+                ))
+            })
+        {
+            site = LambdaSite::Returned { function, storage };
+            calls
+        } else if captures.is_empty()
+            && !static_choices.contains(&literal)
+            && (!missing_type || signature.is_some())
+        {
+            site = LambdaSite::Pointer {
+                signature: signature.cloned(),
+            };
+            Vec::new()
         } else {
             continue;
         };

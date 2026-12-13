@@ -897,7 +897,7 @@ func main() {
 
 `nova check`는 빌린 값을 포함한 람다를 직접 반환하거나 불변 별칭·튜플·배열에 담아 반환하면 `N4202`를 보고한다. 매개변수 타입을 추론할 문맥이 없으면 `N2103`을 보고한다. 뷰를 캡처하는 람다와 캡처 환경을 일반 `func` 인수로 넘기는 경우는 `N1102`로 진단한다.
 
-이름 있는 자유 함수는 `func(매개변수 타입) -> 반환 타입` 값으로 다른 함수에 전달하거나 반환할 수 있다. 구조체 필드에 저장하거나 제네릭 타입 인자로 사용할 수도 있다. 이 값으로 호출하면 호출 대상을 먼저 평가한 다음 인자를 왼쪽에서 오른쪽으로 평가한다. 호출에는 위치 인자를 모두 쓰고 `take`와 `change`를 타입에 맞게 표시한다. 호출 대상을 정적으로 증명할 수 없으므로 `pure` 함수 안의 간접 호출은 `N3301`이다. [함수 값 예제](tools/tests/fixtures/stage-d/function-values.nova)는 Windows와 Linux의 Debug 및 Release에서 확인한다.
+이름 있는 자유 함수와 캡처 없는 람다는 `func(매개변수 타입) -> 반환 타입` 값으로 다른 함수에 전달하거나 반환할 수 있다. 예를 들어 `apply(lambda (value) => value * 2, 21)`에서 `apply`의 매개변수 타입으로 `value`를 추론한다. 함수 값은 구조체 필드와 배열에 저장하거나 제네릭 타입 인자로 사용할 수도 있다. 이 값으로 호출하면 호출 대상을 먼저 평가한 다음 인자를 왼쪽에서 오른쪽으로 평가한다. 호출에는 위치 인자를 모두 쓰고 `take`와 `change`를 타입에 맞게 표시한다. 호출 대상을 정적으로 증명할 수 없으므로 `pure` 함수 안의 간접 호출은 `N3301`이다. [함수 값 예제](tools/tests/fixtures/stage-d/function-values.nova)는 Windows와 Linux의 Debug 및 Release에서 확인한다.
 
 ```powershell
 cargo test -p nova-parser -p nova-hir -p nova-cli --test parser --test lowering --test cli --offline lambda_

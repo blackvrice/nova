@@ -34,6 +34,12 @@ func record(change state: State, take samples: Array<int>) -> Array<int> {
 func read(values: ReadOnlySpan<int>) -> ReadOnlySpan<int> {
     return values
 }
+func choose(increase: bool) -> func(int) -> int {
+    if increase {
+        return lambda(value) => value + 2
+    }
+    return lambda(value) => value - 2
+}
 func main() {
     let dynamic = identity(select(true))
     let configured = Operation(dynamic)
@@ -44,4 +50,7 @@ func main() {
     let forwardSpan = read
     let borrowed = forwardSpan(output.asReadOnlySpan())
     print("{apply(dynamic, borrowed[0])} {select(false)(mark(42))} {configured.apply(state.value)}")
+    let local: func(int) -> int = lambda(value) => value + 1
+    let alternatives = [choose(false), local, lambda(value: int) => value - 3]
+    print("{apply(lambda (value) => value * 2, 21)} {apply(alternatives[1], 41)} {apply(choose(true), 40)} {alternatives[0](44)} {alternatives[2](45)}")
 }

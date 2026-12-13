@@ -16,6 +16,10 @@ pub struct LambdaCapture {
 /// Static calling convention chosen only after checking every use of a value.
 pub enum LambdaSite {
     Direct,
+    /// A capture-free literal becomes the value of its lifted function.
+    Pointer {
+        signature: Option<SpecializationType>,
+    },
     Local {
         block: HirId,
         statement: HirId,
@@ -162,6 +166,11 @@ impl Module {
         let mut children = node.children.clone();
         let mut body = children.pop().ok_or(LoweringError::MalformedAst)?;
         let explicit: Vec<_> = children.drain(..captures).collect();
+        if matches!(site, LambdaSite::Pointer { .. })
+            && (!explicit.is_empty() || !environment.is_empty())
+        {
+            return Err(LoweringError::MalformedAst);
+        }
         let immediate = calls.iter().any(|&(head, _)| head == literal);
         // A consuming call takes the whole owned environment, including fields
         // only read by its body. Ordinary calls borrow those fields repeatedly.
@@ -313,6 +322,10 @@ impl Module {
                 self.captured_locals.insert(head, function);
             }
         }
+        if matches!(site, LambdaSite::Pointer { .. }) {
+            self.nodes[literal.0].kind = HirKind::Name(name);
+            self.captured_locals.insert(literal, function);
+        }
         Ok(function)
     }
 
@@ -338,6 +351,9 @@ impl Module {
                 statement: None, ..
             } => None,
             LambdaSite::Choice { signature, .. } => Some(*signature),
+            LambdaSite::Pointer { signature } => signature
+                .as_ref()
+                .map(|ty| self.append_specialization_type(ty, span, origin)),
             LambdaSite::Local { statement, .. }
             | LambdaSite::Worker {
                 statement: Some(statement),
