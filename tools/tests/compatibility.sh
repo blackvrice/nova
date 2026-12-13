@@ -69,13 +69,16 @@ rustc --edition 2021 "$repo/crates/nova-cli/build.rs" -o "$scratch/fingerprint"
 identity="$scratch/identity"
 crate="$identity/crates/nova-cli"
 mkdir -p "$crate/src/target" "$crate/target/native" "$identity/.cargo" "$identity/vendor"
+cp -R "$repo/crates/nova-cli/runtime" "$crate/runtime"
+mkdir "$scratch/out"
 touch "$identity/Cargo.toml" "$identity/Cargo.lock" "$identity/.cargo/config.toml" "$crate/Cargo.toml"
 printf '%s\n' 'fn old_source() {}' >"$crate/src/target/abi.rs"
 fingerprint() {
-    CARGO_MANIFEST_DIR="$crate" "$scratch/fingerprint" | sed -n 's/^cargo:rustc-env=NOVA_COMPILER_BUILD=//p'
+    OUT_DIR="$scratch/out" CARGO_MANIFEST_DIR="$crate" "$scratch/fingerprint" | sed -n 's/^cargo:rustc-env=NOVA_COMPILER_BUILD=//p'
 }
 before=$(fingerprint)
 test -n "$before"
+grep -F "static TRANSITIONS:" "$scratch/out/runtime.rs" >/dev/null
 printf '%s\n' 'fn generated_runtime() {}' >"$crate/target/native/runtime.rs"
 test "$(fingerprint)" = "$before"
 printf '%s\n' 'fn new_source() {}' >"$crate/src/target/abi.rs"
