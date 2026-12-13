@@ -9,6 +9,7 @@ pub(in crate::lsp) struct WorkspaceSymbol {
     pub name: String,
     start: usize,
     parameter: bool,
+    requirement: bool,
 }
 
 pub(super) fn validate_name(new_name: &str) -> Result<(), &'static str> {
@@ -29,6 +30,20 @@ pub(super) fn validate_name(new_name: &str) -> Result<(), &'static str> {
 }
 
 impl Symbols {
+    pub(super) fn requirement_at(&self, byte: usize) -> Option<(&str, Span)> {
+        let file = self.module.units()[0].file;
+        self.module.nodes().iter().find_map(|node| {
+            let HirKind::InterfaceMethod {
+                name, name_span, ..
+            } = node.kind
+            else {
+                return None;
+            };
+            (name_span.file() == file && (name_span.start()..name_span.end()).contains(&byte))
+                .then_some((self.module.symbol(name)?, name_span))
+        })
+    }
+
     fn lambda_calls(&self) -> impl Iterator<Item = (HirId, &[HirId])> {
         let file = self.module.units()[0].file;
         let factories = nova_typecheck::returned_lambda_labels(&self.module);
@@ -457,6 +472,21 @@ impl Symbols {
         byte: usize,
         new_name: &str,
     ) -> Result<Option<WorkspaceSymbol>, &'static str> {
+        if let Some((name, span)) = self.requirement_at(byte) {
+            validate_name(new_name)?;
+            return Ok(Some(WorkspaceSymbol {
+                path: self
+                    .sources
+                    .file(span.file())
+                    .map_err(|_| "missing interface source")?
+                    .path()
+                    .to_owned(),
+                name: name.to_owned(),
+                start: span.start(),
+                parameter: false,
+                requirement: true,
+            }));
+        }
         let parameter = self.parameter_at(byte).or_else(|| {
             let (id, span, literal) = self.lambda_parameter_at(byte)?;
             nova_typecheck::returned_lambda_labels(&self.module)
@@ -486,6 +516,7 @@ impl Symbols {
             name: self.resolved.definitions[id.0].name.clone(),
             start: declaration.start(),
             parameter: parameter.is_some(),
+            requirement: false,
         }))
     }
 
@@ -533,11 +564,128 @@ impl Symbols {
         Some((self.module.units()[target].file, name, segment.span))
     }
 
+    fn requirement_edits(
+        &self,
+        symbol: &WorkspaceSymbol,
+        new_name: &str,
+    ) -> Result<Vec<Value>, &'static str> {
+        use std::collections::{BTreeMap, BTreeSet};
+        let Some((requirement, declaration)) =
+            self.module
+                .nodes()
+                .iter()
+                .enumerate()
+                .find_map(|(index, node)| {
+                    let HirKind::InterfaceMethod { name_span, .. } = node.kind else {
+                        return None;
+                    };
+                    (name_span.start() == symbol.start
+                        && self.sources.file(name_span.file()).ok()?.path() == symbol.path
+                        && self.sources.slice(name_span).ok()? == symbol.name)
+                        .then_some((HirId(index), name_span))
+                })
+        else {
+            return Ok(vec![]);
+        };
+        let unit = nova_typecheck::specialize(self.module.clone())
+            .map_err(|_| "interface resolution failed")?;
+        if unit.checked.has_errors() || !unit.resolved.diagnostics.is_empty() {
+            return Err("interface rename requires valid implementations");
+        }
+        let file = self.module.units()[0].file;
+        let mut edits = BTreeMap::new();
+        if declaration.file() == file {
+            edits.insert(declaration.start(), declaration);
+        }
+        let key = |span: Span| (span.file().as_u32(), span.start());
+        let mut members = BTreeSet::new();
+        let mut unrelated = BTreeSet::new();
+        for &(contract, site) in &unit.checked.interface_method_sites {
+            let span = match unit.module.nodes()[site.0].kind {
+                HirKind::Function { name_span, .. } | HirKind::Projection { name_span, .. } => {
+                    name_span
+                }
+                _ => return Err("unknown interface reference"),
+            };
+            if contract != requirement {
+                unrelated.insert(key(span));
+                continue;
+            }
+            members.insert(key(span));
+            if span.file() == file {
+                edits.insert(span.start(), span);
+            }
+        }
+        if !members.is_disjoint(&unrelated) {
+            return Err("a method also satisfies another interface requirement");
+        }
+        for node in self
+            .module
+            .nodes()
+            .iter()
+            .filter(|node| node.span.file() == file)
+        {
+            if !matches!(
+                node.kind,
+                HirKind::Struct { .. } | HirKind::Interface { .. }
+            ) {
+                continue;
+            }
+            let mut affected = false;
+            let mut collision = false;
+            for &child in &node.children {
+                let (name, span) = match self.module.nodes()[child.0].kind {
+                    HirKind::InterfaceMethod {
+                        name, name_span, ..
+                    }
+                    | HirKind::Function {
+                        name, name_span, ..
+                    }
+                    | HirKind::Field {
+                        name, name_span, ..
+                    } => (name, name_span),
+                    _ => continue,
+                };
+                affected |= child == requirement || members.contains(&key(span));
+                collision |= self.module.symbol(name) == Some(new_name);
+            }
+            if affected && collision {
+                return Err("new name collides with an existing member");
+            }
+        }
+        for (index, callee) in unit.checked.method_callees.iter().enumerate() {
+            let Some(callee) = callee else { continue };
+            let HirKind::Projection { name_span, .. } = unit.module.nodes()[index].kind else {
+                continue;
+            };
+            if name_span.file() != file {
+                continue;
+            }
+            let callee_span = unit.resolved.definitions[callee.0]
+                .span
+                .ok_or("missing implementation span")?;
+            if members.contains(&key(callee_span)) {
+                edits.insert(name_span.start(), name_span);
+            } else {
+                unrelated.insert(key(name_span));
+            }
+        }
+        edits.into_values().map(|span| {
+            if unrelated.contains(&key(span)) || self.sources.slice(span).ok() != Some(symbol.name.as_str()) {
+                return Err("ambiguous interface method reference");
+            }
+            Ok(serde_json::json!({"range":range(&self.sources,span).ok_or("invalid method range")?,"newText":new_name}))
+        }).collect()
+    }
+
     pub(in crate::lsp) fn workspace_edits(
         &self,
         symbol: &WorkspaceSymbol,
         new_name: &str,
     ) -> Result<Vec<Value>, &'static str> {
+        if symbol.requirement {
+            return self.requirement_edits(symbol, new_name);
+        }
         let unit = &self.module.units()[0];
         let target = self
             .resolved

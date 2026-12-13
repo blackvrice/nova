@@ -552,6 +552,60 @@ fn type_rename_covers_generic_constructors_aliases_and_interface_constraints() {
 }
 
 #[test]
+fn interface_rename_updates_implementations_and_constrained_calls() {
+    let root = workspace();
+    let contract = root.join("contract.nova");
+    let main = root.join("main.nova");
+    let declaration = "public interface Readable{func read(self)->int}";
+    let caller = "use contract::Readable as Source;struct A implements Source{let n:int;func read(self)->int{return self.n}} struct B implements Source{func read(self)->int{return 2}} func fetch<T>(v:T)->int where T implements Source{return v.read()} func main(){let n=A(1).read()+fetch(B())}";
+    std::fs::write(&main, caller).unwrap();
+    let selection = json!({"textDocument":{"uri":uri(&contract)},"position":{"line":0,"character":declaration.find("read").unwrap()}});
+    let rename = |name| {
+        let mut params = selection.clone();
+        params["newName"] = json!(name);
+        params
+    };
+    let frames = messages(vec![
+        request(1, "initialize", json!({"rootUri":uri(&root)})),
+        open(&uri(&contract), 2, declaration),
+        request(2, "textDocument/prepareRename", selection.clone()),
+        request(3, "textDocument/rename", rename("load")),
+        request(4, "textDocument/rename", rename("n")),
+        request(5, "shutdown", Value::Null),
+        notify("exit", Value::Null),
+    ]);
+    assert_eq!(result(&frames, 2)["placeholder"], "read", "{frames:?}");
+    assert!(frames
+        .iter()
+        .any(|frame| frame["id"] == 4 && frame["error"]["code"] == -32602));
+    let changes = result(&frames, 3)["documentChanges"].as_array().unwrap();
+    assert_eq!(changes.len(), 2);
+    for (path, original) in [(&main, caller), (&contract, declaration)] {
+        let change = changes
+            .iter()
+            .find(|change| change["textDocument"]["uri"] == uri(path))
+            .unwrap();
+        let mut updated = original.to_owned();
+        for edit in change["edits"].as_array().unwrap().iter().rev() {
+            let byte = |side: &str| edit["range"][side]["character"].as_u64().unwrap() as usize;
+            updated.replace_range(
+                byte("start")..byte("end"),
+                edit["newText"].as_str().unwrap(),
+            );
+        }
+        assert_eq!(updated, original.replace("read", "load"));
+        std::fs::write(path, updated).unwrap();
+    }
+    assert!(Command::new(env!("CARGO_BIN_EXE_nova"))
+        .arg("check")
+        .arg(&main)
+        .status()
+        .unwrap()
+        .success());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn method_rename_uses_receiver_identity_and_preserves_interface_contracts() {
     let root = workspace();
     let main = root.join("main.nova");

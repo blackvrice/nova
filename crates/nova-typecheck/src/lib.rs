@@ -81,6 +81,8 @@ pub struct Checked {
     pub pointer_null_tests: std::collections::BTreeSet<HirId>,
     /// P22 direct method projection identity; no bound function values.
     pub method_callees: Vec<Option<DefId>>,
+    /// Interface method declaration and its implementation or constrained use.
+    pub interface_method_sites: Vec<(HirId, HirId)>,
     /// P21 original alias DefId to canonical TypeId; source target remains in HIR.
     pub aliases: std::collections::BTreeMap<usize, TypeId>,
     pub ranges: Vec<Option<RangeInfo>>,
@@ -473,6 +475,7 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
         foreign_exports: Default::default(),
         pointer_null_tests: Default::default(),
         method_callees: vec![None; size],
+        interface_method_sites: Vec::new(),
         aliases: Default::default(),
         function_pointer_signatures: vec![],
         function_values: Default::default(),

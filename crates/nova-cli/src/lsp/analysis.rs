@@ -224,6 +224,9 @@ impl Symbols {
     }
 
     pub(super) fn prepare_rename(&self, byte: usize) -> Option<Value> {
+        if let Some((name, span)) = self.requirement_at(byte) {
+            return Some(json!({"range":range(&self.sources, span)?, "placeholder":name}));
+        }
         let (id, span) = self
             .local_binding(byte)
             .or_else(|| {

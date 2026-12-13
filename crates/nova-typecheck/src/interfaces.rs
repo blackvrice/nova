@@ -563,6 +563,9 @@ impl Checker<'_> {
                 continue;
             }
             methods.insert(required.declaration.0, def);
+            self.result
+                .interface_method_sites
+                .push((required.declaration, method));
         }
         (self.result.diagnostics.len() == prior_diagnostics).then_some(methods)
     }
@@ -827,6 +830,17 @@ impl Checker<'_> {
                             self.generic_receivers.insert(id, GenericReceiver::Rejected);
                             self.report(2101, name_span, "the type parameter needs an interface constraint declaring this method", Some(variables[index].1));
                         } else {
+                            for bound in
+                                signature.bounds.iter().filter(|bound| bound.index == index)
+                            {
+                                if let Some(requirement) =
+                                    self.interfaces[&bound.interface.0].methods.get(&name)
+                                {
+                                    self.result
+                                        .interface_method_sites
+                                        .push((requirement.declaration, id));
+                                }
+                            }
                             self.generic_receivers
                                 .insert(id, GenericReceiver::Constrained(index));
                         }
