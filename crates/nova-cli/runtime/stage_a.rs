@@ -470,6 +470,106 @@ pub unsafe extern "C" fn nova_weak_element_release(slot: *mut u8) {
 #[path = "shared_tests.rs"]
 mod shared_tests;
 
+struct WorkerTask {
+    entry: ElementOperation,
+    environment: *mut u8,
+}
+
+// The generated caller owns this allocation exclusively and certifies that all
+// captures and their cleanup can move between threads. The task never borrows it.
+unsafe impl Send for WorkerTask {}
+
+impl WorkerTask {
+    fn run(self) {
+        let data = if self.environment.is_null() {
+            std::ptr::null_mut()
+        } else {
+            unsafe { nova_shared_data(self.environment).cast_mut() }
+        };
+        unsafe { (self.entry)(data) };
+    }
+}
+
+impl Drop for WorkerTask {
+    fn drop(&mut self) {
+        unsafe { nova_shared_release(self.environment) };
+    }
+}
+
+type JoinSlot = Option<std::thread::JoinHandle<()>>;
+
+unsafe extern "C" fn drop_join_slot(data: *mut u8) {
+    unsafe { data.cast::<JoinSlot>().drop_in_place() };
+}
+
+fn start_worker(
+    task: WorkerTask,
+    spawn: impl FnOnce(WorkerTask) -> std::io::Result<std::thread::JoinHandle<()>>,
+    file: u32,
+    start: u32,
+    end: u32,
+) -> Result<*mut u8, i32> {
+    let handle = spawn(task).map_err(|error| error.raw_os_error().unwrap_or(0))?;
+    let slot = std::mem::ManuallyDrop::new(Some(handle));
+    Ok(unsafe {
+        nova_shared_new(
+            std::ptr::from_ref(&*slot).cast(),
+            std::mem::size_of::<JoinSlot>() as u64,
+            std::mem::align_of::<JoinSlot>() as u64,
+            Some(drop_join_slot),
+            file,
+            start,
+            end,
+        )
+    })
+}
+
+/// # Safety
+/// The caller transfers one exclusively owned environment, or null for an
+/// empty environment. The entry may mutate or consume its sendable captures.
+/// On failure only, error must accept an aligned i32 write.
+#[no_mangle]
+pub unsafe extern "C" fn nova_thread_spawn(
+    entry: ElementOperation,
+    environment: *mut u8,
+    error: *mut i32,
+    file: u32,
+    start: u32,
+    end: u32,
+) -> *mut u8 {
+    let task = WorkerTask { entry, environment };
+    match start_worker(
+        task,
+        |task| std::thread::Builder::new().spawn(move || task.run()),
+        file,
+        start,
+        end,
+    ) {
+        Ok(handle) => handle,
+        Err(code) => {
+            unsafe { error.write(code) };
+            std::ptr::null_mut()
+        }
+    }
+}
+
+/// # Safety
+/// The caller transfers the unique live handle returned by nova_thread_spawn.
+#[no_mangle]
+pub unsafe extern "C" fn nova_thread_join(handle: *mut u8) -> u32 {
+    let slot = unsafe { &mut *nova_shared_data(handle).cast_mut().cast::<JoinSlot>() };
+    let worker = slot.take().expect("live thread handle");
+    unsafe { nova_shared_release(handle) };
+    if worker.thread().id() == std::thread::current().id() {
+        return 1;
+    }
+    u32::from(worker.join().is_err())
+}
+
+#[cfg(test)]
+#[path = "thread_tests.rs"]
+mod thread_tests;
+
 struct OwnedElements {
     initialized: usize,
     stride: usize,
