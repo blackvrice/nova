@@ -4643,6 +4643,9 @@ fn array_new_uses_context_and_preserves_nominal_lookup() {
     for source in [
         include_str!("../../../examples/array_new.nova"),
         "enum Array { new } func f()->Array{return Array::new()}",
+        "enum List { new } func f()->List{return List::new()}",
+        "struct List<T>{let value:T} func unwrap<T>(x:List<T>)->T{return x.value} func f()->int{return unwrap(List(1))}",
+        "func id<List>(x:List)->List{return x} func f()->int{return id(1)}",
     ] {
         let result = check(source);
         assert!(result.status.success(), "{source}: {result:?}");
@@ -4651,6 +4654,10 @@ fn array_new_uses_context_and_preserves_nominal_lookup() {
         ("func f(){let a=Array::new()}", "N2103"),
         ("func f(){let a:Array<int>=Array::new(1)}", "N2201"),
         ("func f()->int{return Array::new()}", "N2103"),
+        ("func f(){let a=List::new()}", "N2103"),
+        ("func f()->List<int>{return List::new(1)}", "N2201"),
+        ("func f(x:List<int,bool>){}", "N2101"),
+        ("func f<T>(x:List<T,bool>){}", "N2101"),
     ] {
         let result = check(source);
         assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");

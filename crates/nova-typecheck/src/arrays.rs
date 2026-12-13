@@ -485,7 +485,13 @@ impl Checker<'_> {
             return None;
         }
         let [element] = node.children.as_slice() else {
-            self.report(2101, node.span, "Array requires one element type", None);
+            let name = self.module.symbol(name).expect("builtin collection name");
+            self.report(
+                2101,
+                node.span,
+                &format!("{name} requires one element type"),
+                None,
+            );
             return Some(Type::Error);
         };
         let element = self.result.type_table[element.0];
@@ -497,12 +503,16 @@ impl Checker<'_> {
     }
 
     pub(super) fn builtin_array(&self, id: HirId, name: SymbolId) -> bool {
-        self.module.symbol(name) == Some("Array")
-            && self.type_definition(id, name).is_none()
+        let Some(spelling @ ("Array" | "List")) = self.module.symbol(name) else {
+            return false;
+        };
+        self.type_definition(id, name).is_none()
             && self.module.owner(id).is_some_and(|owner| {
                 let root = self.module.units()[owner].root;
                 self.resolved.node_scopes[root.0].is_some_and(|scope| {
-                    !self.resolved.scopes[scope.0].failed_types.contains("Array")
+                    !self.resolved.scopes[scope.0]
+                        .failed_types
+                        .contains(spelling)
                 })
             })
     }

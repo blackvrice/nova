@@ -65,7 +65,8 @@ fromUtf8의 오류 payload에는 원 bytes owner를 반환하는 설계를 제�
 | Weak.clone | Read self → weak T | 약한 참조 횟수 증가 | O(1) |
 | Weak.upgrade | Read self → Option<Shared<T>> | strong 0→None | O(1) |
 
-List는 growable Array의 별칭/편의층 제안이다. Map constraint Hash/Equality와 iterable
+`List<T>`는 크기가 늘어나는 `Array<T>`의 별칭이며 `List::new()`를 제공한다. [배열과 List 검증](../../TESTING.md#배열-구문과-타입-검사)
+Map constraint Hash/Equality와 iterable
 interface는 Associated Type 없이 명시 generic type parameter로 설계한다(D15). 이 API를
 Stage B에서 소유권 검사 없이 전부 허용하지 않는다; C/D 의존성을 로드맵에 기록한다.
 공개 길이/index는 uint64를 제안하며 Target pointer-sized storage로의 변환과 size 곱셈은

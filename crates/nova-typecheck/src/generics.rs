@@ -611,9 +611,11 @@ impl Checker<'_> {
         let builtin = match node.kind {
             HirKind::BuiltinType(kind) => Some(kind),
             HirKind::NullableType => Some(BuiltinType::Option),
+            HirKind::GenericType { name, .. } if self.builtin_array(id, name) => {
+                Some(BuiltinType::Array)
+            }
             HirKind::GenericType { name, .. } if self.type_definition(id, name).is_none() => {
                 match self.module.symbol(name) {
-                    Some("Array") => Some(BuiltinType::Array),
                     Some("Atomic") => Some(BuiltinType::Atomic),
                     Some("Span") => Some(BuiltinType::Span),
                     Some("ReadOnlySpan") => Some(BuiltinType::ReadOnlySpan),

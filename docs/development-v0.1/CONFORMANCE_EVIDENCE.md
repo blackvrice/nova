@@ -36,7 +36,7 @@
 | T030 | 호출, 소유값 정리, 호출자 변경에 대한 `pure` 제한을 검사한다. [pure 검증](../../TESTING.md#pure-함수와-외부-상태) | `noPanic`의 지원 범위와 표기 |
 | T031 | 잠금·오프라인 해석, 체크섬, 종속성 충돌, 캐시 복구와 동시 쓰기를 검사한다. [잠금 테스트](../../crates/nova-driver/tests/lock.rs) · [Git 캐시 테스트](../../crates/nova-driver/tests/git.rs) | |
 | T032 | 종료 코드·check 실행 범위·인수·표준 스트림·clean의 보존 범위를 검사한다. [CLI 테스트](../../crates/nova-cli/tests/cli.rs) · [표준 입출력](../../TESTING.md#표준-입력출력) | |
-| T033 | 기본 타입·배열·문자열·Option·Result와 시스템 API를 검사한다. [기본 타입 메서드](../../TESTING.md#기본-타입-메서드) · [표준 라이브러리 계획](STDLIB_API.md) | 안전한 조건부 배열 뷰와 List·Map 계약 |
+| T033 | 기본 타입·배열·문자열·Option·Result와 시스템 API를 검사한다. `List<T>`와 `Array<T>`의 타입 동일성 및 원소 소유권을 검증한다. [배열과 List](../../TESTING.md#배열-구문과-타입-검사) · [기본 타입 메서드](../../TESTING.md#기본-타입-메서드) · [표준 라이브러리 계획](STDLIB_API.md) | 안전한 조건부 배열 뷰와 Map 계약 |
 | T034 | 포맷 반복, UTF-16 편집, 버전 순서, HTML 이스케이프와 LSP 요청 취소를 검사한다. 최상위 함수 이름 변경은 열린 파일과 닫힌 파일, 로컬 패키지, 별칭 보존과 충돌을 검증한다. [편집기 언어 서버](../../TESTING.md#편집기-언어-서버) · [공개 API 문서](../../TESTING.md#공개-api-문서) | 매개변수·캡처·타입·메서드 이름 변경 |
 | T035 | 코드, 바이트 범위, 부가 진단, JSON 이스케이프, 오류 단계와 종료 코드를 검사한다. [CLI JSON 진단](../../TESTING.md#cli-json-진단) · [CLI 테스트](../../crates/nova-cli/tests/cli.rs) | |
 | T036 | 두 최적화 프로필의 실행 결과와 정리 순서를 대조하고 fast-math 기본값을 검사한다. [네이티브 비교](../../crates/nova-cli/tests/native_profiles.rs) · [LLVM 테스트](../../crates/nova-codegen-llvm/tests/emission.rs) | |
