@@ -503,6 +503,13 @@ impl Validator<'_> {
         })
     }
 
+    fn valid_thread_result(&self, result: nova_types::EnumId, success: Type) -> bool {
+        self.module.sums.get(&result).is_some_and(|key| {
+            key.family == nova_types::SumFamily::Result
+                && key.arguments == [success, Type::Enum(nova_types::THREAD_ERROR)]
+        })
+    }
+
     fn byte_span(&mut self, body: &Body, value: &Operand, mutable: bool) -> bool {
         let element = match self.operand_type(body, value) {
             Some(Type::Span(element)) if mutable => element,
@@ -1088,6 +1095,50 @@ impl Validator<'_> {
                     return None;
                 }
                 Some(Type::Enum(*atomic))
+            }
+            Rvalue::ThreadSpawn(entry, environment, result) => {
+                let Some(Type::Shared(payload)) = self.operand_type(body, environment) else {
+                    self.report(Violation::InvalidType);
+                    return None;
+                };
+                let confirmed = self
+                    .source
+                    .and_then(|source| self.module.worker_entries.get(&source.hir));
+                if confirmed != Some(&(*entry, payload)) {
+                    self.report(Violation::InvalidCallee);
+                    return None;
+                }
+                let ty = self.module.shared_payload(payload);
+                let shape = self.module.callees.get(entry.0).is_some_and(|callee| {
+                    callee.builtin.is_none()
+                        && callee.return_type == Type::Unit
+                        && callee.change_parameters.is_empty()
+                        && match ty {
+                            Some(Type::Unit) => {
+                                callee.parameters.is_empty() && callee.take_parameters.is_empty()
+                            }
+                            Some(ty) => callee.parameters == [ty] && callee.take_parameters == [0],
+                            None => false,
+                        }
+                });
+                if !shape
+                    || self.module.thread_handle_storage().is_none()
+                    || !self.valid_thread_result(*result, Type::Enum(nova_types::THREAD_HANDLE))
+                {
+                    self.report(Violation::InvalidType);
+                    return None;
+                }
+                Some(Type::Enum(*result))
+            }
+            Rvalue::ThreadJoin(handle, result) => {
+                if self.operand_type(body, handle) != Some(Type::Enum(nova_types::THREAD_HANDLE))
+                    || self.module.thread_handle_storage().is_none()
+                    || !self.valid_thread_result(*result, Type::Unit)
+                {
+                    self.report(Violation::InvalidType);
+                    return None;
+                }
+                Some(Type::Enum(*result))
             }
             Rvalue::Atomic(operation, receiver, arguments, result) => {
                 use nova_types::AtomicOp;
@@ -2695,6 +2746,8 @@ impl Validator<'_> {
                     | Rvalue::RandomSeeded(op)
                     | Rvalue::RandomNext(op, _)
                     | Rvalue::AtomicNew(op, _)
+                    | Rvalue::ThreadSpawn(_, op, _)
+                    | Rvalue::ThreadJoin(op, _)
                     | Rvalue::FileClose(op, _)
                     | Rvalue::FileFlush(op, _)
                     | Rvalue::Stream(_, Some(op), _)
@@ -2964,6 +3017,8 @@ pub(super) fn stored_owners<'a>(
         | Rvalue::ArrayUpdatePath(_, _, value)
         | Rvalue::StringFromUtf8(value, _)
         | Rvalue::FileClose(value, _)
+        | Rvalue::ThreadSpawn(_, value, _)
+        | Rvalue::ThreadJoin(value, _)
         | Rvalue::UpdatePlace(_, _, value) => std::slice::from_ref(value),
         _ => &[],
     };

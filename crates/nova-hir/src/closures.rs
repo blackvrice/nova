@@ -31,6 +31,10 @@ pub enum LambdaSite {
         variant: SymbolId,
         consumes: bool,
     },
+    Worker {
+        statement: Option<HirId>,
+        spawns: Vec<HirId>,
+    },
 }
 
 /// Single-variant storage lets a consuming invocation transfer the complete
@@ -128,6 +132,10 @@ impl Module {
         }
     }
 
+    pub fn worker_entry(&self, spawn: HirId) -> Option<HirId> {
+        self.worker_entries.get(&spawn).copied()
+    }
+
     /// Captures become leading parameters of the lifted function. Owned fields
     /// live in locals created at the binding, even if the lambda is never called.
     /// Call arguments retain binding identity even when a nested scope shadows a name.
@@ -159,6 +167,7 @@ impl Module {
         // only read by its body. Ordinary calls borrow those fields repeatedly.
         let consumes = immediate
             || environment.iter().any(|capture| capture.consumed)
+            || matches!(site, LambdaSite::Worker { .. })
             || matches!(site, LambdaSite::Choice { consumes: true, .. });
         let mut layout = LambdaLayout {
             literal,
@@ -168,7 +177,9 @@ impl Module {
             immediate,
             consumes,
         };
-        if layout.returns_multiple_captures() && consumes {
+        if (layout.returns_multiple_captures() && consumes)
+            || (matches!(site, LambdaSite::Worker { .. }) && !environment.is_empty())
+        {
             layout.bundle = Some(self.bundle_type(literal, environment)?);
         }
         let declared_result = self.apply_lambda_signature(&layout, &children)?;
@@ -259,9 +270,16 @@ impl Module {
             });
             id
         };
-        children.push(
-            declared_result.unwrap_or_else(|| push(HirKind::LambdaReturn(literal), arrow, vec![])),
-        );
+        let result = if let Some(declared) = declared_result {
+            declared
+        } else {
+            let types = matches!(site, LambdaSite::Worker { .. })
+                .then(|| push(HirKind::UnitType, arrow, vec![]))
+                .into_iter()
+                .collect();
+            push(HirKind::LambdaReturn(literal), arrow, types)
+        };
+        children.push(result);
         if expression_body {
             let returned = push(HirKind::Return, span, vec![body]);
             body = push(HirKind::Block, span, vec![returned]);
@@ -283,6 +301,11 @@ impl Module {
             children,
         );
         self.nodes[self.units[unit].root.0].children.push(function);
+        if let LambdaSite::Worker { spawns, .. } = &site {
+            for &spawn in spawns {
+                self.worker_entries.insert(spawn, function);
+            }
+        }
         if matches!(site, LambdaSite::Returned { .. }) {
             // The factory may be imported. Bind its private implementation by
             // identity without exposing generated names to the importing module.
@@ -310,9 +333,16 @@ impl Module {
         // Keep explicit parameter annotations alongside their expected types so
         // aliases and generic instances are compared by resolved type identity.
         let signature = match site {
-            LambdaSite::Direct => None,
+            LambdaSite::Direct
+            | LambdaSite::Worker {
+                statement: None, ..
+            } => None,
             LambdaSite::Choice { signature, .. } => Some(*signature),
-            LambdaSite::Local { statement, .. } => {
+            LambdaSite::Local { statement, .. }
+            | LambdaSite::Worker {
+                statement: Some(statement),
+                ..
+            } => {
                 let binding = &mut self.nodes[statement.0];
                 let HirKind::Binding { has_type, .. } = &mut binding.kind else {
                     return Err(LoweringError::MalformedAst);
@@ -509,7 +539,7 @@ impl Module {
             let span = self.nodes[capture.source.0].span;
             let mut field = capture.binding;
             let mut loan = None;
-            if matches!(site, LambdaSite::Choice { .. }) {
+            if matches!(site, LambdaSite::Choice { .. } | LambdaSite::Worker { .. }) {
                 let source = self.capture_argument(capture, field, span, origin);
                 let value = self.take_capture(source, span, origin);
                 self.nodes[literal.0].children.push(value);
@@ -556,6 +586,19 @@ impl Module {
                 }
             }
             fields.push((field, loan));
+        }
+        if matches!(site, LambdaSite::Worker { .. }) {
+            let value = HirId(self.nodes.len());
+            let children = std::mem::take(&mut self.nodes[literal.0].children);
+            let kind =
+                std::mem::replace(&mut self.nodes[literal.0].kind, HirKind::WorkerEnvironment);
+            self.nodes.push(HirNode {
+                kind,
+                span,
+                origin,
+                children,
+            });
+            self.nodes[literal.0].children.push(value);
         }
         if !initializers.is_empty() {
             let LambdaSite::Local { block, statement } = site else {

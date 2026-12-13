@@ -2180,9 +2180,11 @@ impl Checker<'_> {
                 let local = matches!(self.resolved.references[self.module.ungroup(target).0], Some(Resolution::Definition(def))
                     if matches!(self.resolved.definitions[def.0].kind, DefinitionKind::Local(_) | DefinitionKind::Parameter(_))
                         && !self.resolved.definitions[def.0].constant);
+                let worker = self.module.nodes()[self.module.ungroup(target).0].kind
+                    == HirKind::WorkerEnvironment;
                 if ty == Type::Error || self.check_read_owned_move(target, false) {
                     self.set(id, Type::Error);
-                } else if local && self.needs_drop(ty) {
+                } else if (local || worker) && self.needs_drop(ty) {
                     self.set(id, ty);
                 } else {
                     let mut owner = target;
@@ -2302,6 +2304,11 @@ impl Checker<'_> {
             HirKind::String(_) => self.set(id, Type::String),
             HirKind::Boolean(_) => self.set(id, Type::Bool),
             HirKind::Unit | HirKind::ClosureEnvironment => self.set(id, Type::Unit),
+            HirKind::WorkerEnvironment => {
+                let payload = self.result.type_table[node.children[0].0];
+                let ty = self.handle_type(id, payload, false);
+                self.set(id, ty);
+            }
             HirKind::Name(_) => {
                 if let Some(Resolution::Definition(def)) = self.resolved.references[id.0] {
                     let ty = self.result.definition_types[def.0];

@@ -251,7 +251,7 @@ pub fn lower(
     for (_, shape) in checked
         .enums
         .iter()
-        .filter(|(&id, _)| nova_types::atomic_kind(id).is_some())
+        .filter(|(&id, _)| nova_types::atomic_kind(id).is_some() || id == nova_types::THREAD_HANDLE)
     {
         let [variant] = shape.variants.as_slice() else {
             return Err(LoweringError::InvalidAnalysis);
@@ -279,6 +279,7 @@ pub fn lower(
         foreign_calls: checked.foreign_calls.clone(),
         foreign_bodies: BTreeMap::new(),
         foreign_exports: BTreeMap::new(),
+        worker_entries: BTreeMap::new(),
         ownership_bodies: BTreeMap::new(),
         capture_accesses: BTreeMap::new(),
         structs: checked.structs.clone(),
@@ -422,6 +423,23 @@ pub fn lower(
     for (index, node) in hir.nodes().iter().enumerate() {
         if hir.is_abstract_node(HirId(index)) {
             continue;
+        }
+        if let Some(worker) = hir.worker_entry(HirId(index)) {
+            let def = resolved.declaration_ids[worker.0].ok_or(LoweringError::InvalidAnalysis)?;
+            let Some(Type::Shared(payload)) =
+                checked.types.get(checked.type_table[node.children[1].0])
+            else {
+                return Err(LoweringError::InvalidAnalysis);
+            };
+            if !checked
+                .thread_safety(payload)
+                .is_some_and(|safety| safety.sendable)
+            {
+                return Err(LoweringError::InvalidAnalysis);
+            }
+            result
+                .worker_entries
+                .insert(HirId(index), (callees[&def.0], payload));
         }
         if matches!(node.kind, HirKind::Match { .. }) && !checked.nested_matches.contains(&index) {
             let mut patterns = vec![];
@@ -1942,6 +1960,10 @@ impl Builder<'_> {
                             work.extend(node.children.iter().rev().copied().map(Work::Expression));
                             self.values[id.0] = Some(Operand::Constant(Constant::Unit))
                         }
+                        HirKind::WorkerEnvironment => {
+                            work.push(Work::FinishExpression(id));
+                            work.push(Work::Expression(node.children[0]));
+                        }
                         HirKind::Name(_) => {
                             let Some(Resolution::Definition(def)) = self.resolved.references[id.0]
                             else {
@@ -1980,6 +2002,11 @@ impl Builder<'_> {
                         }
                         HirKind::Take { .. } => {
                             let target = self.hir.ungroup(node.children[0]);
+                            if self.hir.nodes()[target.0].kind == HirKind::WorkerEnvironment {
+                                work.push(Work::FinishExpression(id));
+                                work.push(Work::Expression(node.children[0]));
+                                continue;
+                            }
                             let Some(Resolution::Definition(def)) =
                                 self.resolved.references[target.0]
                             else {
@@ -2409,6 +2436,21 @@ impl Builder<'_> {
                                 .get(self.checked.type_table[id.0])
                                 .ok_or(LoweringError::InvalidAnalysis)?,
                         ),
+                        HirKind::WorkerEnvironment => {
+                            let Some(Type::Shared(payload)) =
+                                self.checked.types.get(self.checked.type_table[id.0])
+                            else {
+                                return Err(LoweringError::InvalidAnalysis);
+                            };
+                            Rvalue::SharedNew(payload, self.value(node.children[0])?)
+                        }
+                        HirKind::Take { .. }
+                            if self.hir.nodes()[self.hir.ungroup(node.children[0]).0].kind
+                                == HirKind::WorkerEnvironment =>
+                        {
+                            self.values[id.0] = Some(self.value(node.children[0])?);
+                            continue;
+                        }
                         HirKind::Projection { .. } | HirKind::TupleProjection { .. } => {
                             Rvalue::Project(
                                 self.value(node.children[0])?,
@@ -2505,6 +2547,24 @@ impl Builder<'_> {
                                     Some(Type::Enum(result)),
                                 ) => Rvalue::AtomicNew(value, result),
                                 (
+                                    PrimitiveMethod::ThreadSpawn,
+                                    Some(environment),
+                                    Some(Type::Enum(result)),
+                                ) => {
+                                    let entry = self
+                                        .hir
+                                        .worker_entry(id)
+                                        .ok_or(LoweringError::InvalidAnalysis)?;
+                                    let def = self.resolved.declaration_ids[entry.0]
+                                        .ok_or(LoweringError::InvalidAnalysis)?;
+                                    Rvalue::ThreadSpawn(self.callees[&def.0], environment, result)
+                                }
+                                (
+                                    PrimitiveMethod::ThreadJoin,
+                                    Some(handle),
+                                    Some(Type::Enum(result)),
+                                ) => Rvalue::ThreadJoin(handle, result),
+                                (
                                     PrimitiveMethod::FromUtf8,
                                     Some(argument),
                                     Some(Type::Enum(result)),
@@ -2570,6 +2630,8 @@ impl Builder<'_> {
                             match self.checked.primitive_methods[&head] {
                                 PrimitiveMethod::ArrayNew
                                 | PrimitiveMethod::AtomicNew
+                                | PrimitiveMethod::ThreadSpawn
+                                | PrimitiveMethod::ThreadJoin
                                 | PrimitiveMethod::Bytes
                                 | PrimitiveMethod::FromUtf8
                                 | PrimitiveMethod::EnvironmentGet

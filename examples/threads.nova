@@ -1,0 +1,33 @@
+func run() -> Result<(), ThreadError> {
+    let number = Shared::new(42)
+    let observer = number.clone()
+    let counter: Atomic<int> = Atomic::new(7)
+    let work = lambda [take number, take counter]() => {
+        match counter.load(MemoryOrder::Relaxed) {
+            Result::Success(value) => { print("worker {number.get()} {value}") }
+            Result::Error(_) => { print("unexpected atomic error") }
+        }
+    }
+    let handle = try Thread::spawn(take work)
+    try Thread::join(take handle)
+    print("joined {observer.get()}")
+
+    let empty: func() -> () = lambda () => { print("without captures") }
+    let second = try Thread::spawn(take empty)
+    try Thread::join(take second)
+    let third = try Thread::spawn(take (lambda () => { print("inline") }))
+    try Thread::join(take third)
+    return Result::Success(())
+}
+
+func main() {
+    match run() {
+        Result::Success(_) => { print("done") }
+        Result::Error(error) => {
+            match error {
+                ThreadError::SpawnFailed(code) => { print("spawn error {code}") }
+                ThreadError::JoinFailed => { print("join error") }
+            }
+        }
+    }
+}

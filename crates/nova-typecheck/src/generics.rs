@@ -31,11 +31,7 @@ pub fn specialize(mut module: Module) -> Result<Specialized, CheckError> {
         let mut checked = check(&module, &resolved)?;
         if !resolved.captures.is_empty()
             && resolved.diagnostics.is_empty()
-            && crate::closures::lift_static_lambdas(
-                &mut module,
-                &resolved,
-                &checked.lambda_captures,
-            )?
+            && crate::closures::lift_static_lambdas(&mut module, &resolved, &checked)?
         {
             continue;
         }
@@ -765,6 +761,8 @@ impl Checker<'_> {
             (BuiltinType::AtomicOrderError, &[]) => {
                 self.prelude_enum(nova_types::ATOMIC_ORDER_ERROR)
             }
+            (BuiltinType::ThreadHandle, &[]) => self.prelude_enum(nova_types::THREAD_HANDLE),
+            (BuiltinType::ThreadError, &[]) => self.prelude_enum(nova_types::THREAD_ERROR),
             (BuiltinType::BoundaryError, &[]) => self.prelude_enum(nova_types::BOUNDARY_ERROR),
             (BuiltinType::Utf8Error, &[]) => self.prelude_enum(nova_types::UTF8_ERROR),
             (BuiltinType::ParseError, &[]) => self.prelude_enum(nova_types::PARSE_ERROR),
@@ -929,6 +927,18 @@ impl Checker<'_> {
             Type::Enum(nova_types::ATOMIC_ORDER_ERROR) => {
                 return Some(SpecializationType::Builtin(
                     BuiltinType::AtomicOrderError,
+                    vec![],
+                ));
+            }
+            Type::Enum(nova_types::THREAD_HANDLE) => {
+                return Some(SpecializationType::Builtin(
+                    BuiltinType::ThreadHandle,
+                    vec![],
+                ));
+            }
+            Type::Enum(nova_types::THREAD_ERROR) => {
+                return Some(SpecializationType::Builtin(
+                    BuiltinType::ThreadError,
                     vec![],
                 ));
             }

@@ -229,6 +229,7 @@ pub enum HirKind {
     LambdaReturn(HirId),
     /// Validate borrowed bindings at closure construction, even for unused closures.
     ClosureEnvironment,
+    WorkerEnvironment,
     Block,
     Binding {
         name: SymbolId,
@@ -379,6 +380,7 @@ pub struct Module {
     captured_locals: HashMap<HirId, HirId>,
     capture_loans: HashMap<HirId, Vec<(HirId, bool)>>,
     closure_reads: std::collections::BTreeSet<HirId>,
+    worker_entries: HashMap<HirId, HirId>,
     generics: generics::Generics,
     interface_nodes: std::collections::BTreeSet<HirId>,
     nodes: Vec<HirNode>,
@@ -581,6 +583,7 @@ impl Module {
             captured_locals: HashMap::new(),
             capture_loans: HashMap::new(),
             closure_reads: Default::default(),
+            worker_entries: Default::default(),
             generics: Default::default(),
             interface_nodes: Default::default(),
             nodes: vec![],
@@ -1896,6 +1899,7 @@ pub fn lower(
         captured_locals: HashMap::new(),
         capture_loans: HashMap::new(),
         closure_reads: Default::default(),
+        worker_entries: Default::default(),
         generics: Default::default(),
         interface_nodes: Default::default(),
         nodes: vec![],

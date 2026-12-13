@@ -65,6 +65,40 @@ fn body_named<'a>(module: &'a Module, name: &str) -> &'a Body {
 }
 
 #[test]
+fn worker_mir_cannot_retarget_another_unit_function() {
+    let text = "func wrong(){} func main(){let job=lambda()=>{};let h=Thread::spawn(take job)}";
+    let mut sources = SourceDatabase::default();
+    let file = sources.add("worker.nova", text.into()).unwrap();
+    let lexed = lex(&sources, file).unwrap();
+    let parsed = parse(&sources, file, &normalize_ends(&lexed.tokens)).unwrap();
+    let hir = nova_hir::lower(&sources, &parsed.arena, parsed.root).unwrap();
+    let analysis = nova_typecheck::specialize(hir).unwrap();
+    let mut mir = lower(
+        &analysis.module,
+        &analysis.resolved,
+        &analysis.checked,
+        false,
+    )
+    .unwrap();
+    assert!(validate(&mir).is_empty());
+    let wrong = body_named(&mir, "wrong").callee;
+    let entry = mir
+        .bodies
+        .iter_mut()
+        .flat_map(|body| &mut body.blocks)
+        .flat_map(|block| &mut block.statements)
+        .find_map(|statement| match &mut statement.kind {
+            StatementKind::Assign(_, Rvalue::ThreadSpawn(entry, _, _)) => Some(entry),
+            _ => None,
+        })
+        .unwrap();
+    *entry = wrong;
+    assert!(validate(&mir)
+        .iter()
+        .any(|error| error.violation == Violation::InvalidCallee));
+}
+
+#[test]
 fn integer_intrinsics_require_matching_operands_and_an_arithmetic_operation() {
     for checked in [true, false] {
         for invalid_op in [true, false] {

@@ -12,6 +12,8 @@ pub enum PrimitiveMethod {
     ArrayNew,
     AtomicNew,
     Atomic(AtomicOp, IntKind),
+    ThreadSpawn,
+    ThreadJoin,
     ByteLength,
     Bytes,
     IsEmpty,
@@ -47,6 +49,8 @@ impl PrimitiveMethod {
             self,
             Self::ArrayNew
                 | Self::AtomicNew
+                | Self::ThreadSpawn
+                | Self::ThreadJoin
                 | Self::FromUtf8
                 | Self::ParseInteger(_)
                 | Self::EnvironmentGet
@@ -77,6 +81,8 @@ impl PrimitiveMethod {
                 [Some(Type::String), None, None, None]
             }
             Self::AtomicNew
+            | Self::ThreadSpawn
+            | Self::ThreadJoin
             | Self::Checked(_)
             | Self::Wrapping(_)
             | Self::FromUtf8
@@ -166,9 +172,20 @@ impl Checker<'_> {
         if self.type_definition(id, owner).is_some() {
             return None;
         }
-        let owner = self.module.symbol(owner)?;
+        let owner_symbol = owner;
+        let owner = self.module.symbol(owner_symbol)?;
+        if owner == "Thread"
+            && self
+                .module
+                .owner(id)
+                .is_some_and(|unit| self.foreign_modules.contains(&(unit, owner_symbol)))
+        {
+            return None;
+        }
         match self.module.symbol(name)? {
             "new" if owner == "Atomic" => Some(PrimitiveMethod::AtomicNew),
+            "spawn" if owner == "Thread" => Some(PrimitiveMethod::ThreadSpawn),
+            "join" if owner == "Thread" => Some(PrimitiveMethod::ThreadJoin),
             "fromUtf8" if owner == "string" => Some(PrimitiveMethod::FromUtf8),
             "get" if owner == "Env" => Some(PrimitiveMethod::EnvironmentGet),
             "monotonicNow" if owner == "Clock" => {
@@ -210,7 +227,8 @@ impl Checker<'_> {
     pub(super) fn static_argument_type(&mut self, method: PrimitiveMethod) -> Type {
         match method {
             PrimitiveMethod::ArrayNew => Type::Unit,
-            PrimitiveMethod::AtomicNew => Type::Error,
+            PrimitiveMethod::AtomicNew | PrimitiveMethod::ThreadSpawn => Type::Error,
+            PrimitiveMethod::ThreadJoin => self.prelude_enum(nova_types::THREAD_HANDLE),
             PrimitiveMethod::FromUtf8 => self.byte_array_type(),
             PrimitiveMethod::ParseInteger(_) | PrimitiveMethod::EnvironmentGet => Type::String,
             PrimitiveMethod::Clock(ClockOp::Elapsed) => self.prelude_enum(nova_types::INSTANT),
@@ -325,6 +343,21 @@ impl Checker<'_> {
             self.set(id, Type::Error);
             return;
         }
+        if method == PrimitiveMethod::ThreadSpawn && self.module.worker_entry(id).is_none() {
+            let argument = self.module.ungroup(node.children[1]);
+            if matches!(self.module.nodes()[argument.0].kind, HirKind::Take { .. }) {
+                self.report(4202, node.span, "Thread::spawn requires a zero-argument closure with only owned Sendable captures", None);
+            } else {
+                self.report(
+                    2201,
+                    self.module.nodes()[argument.0].span,
+                    "Thread::spawn requires explicit take",
+                    None,
+                );
+            }
+            self.set(id, Type::Error);
+            return;
+        }
         for &arg in &node.children[1..] {
             let argument = &self.module.nodes()[arg.0];
             if matches!(argument.kind, HirKind::NamedArgument { .. }) {
@@ -345,6 +378,8 @@ impl Checker<'_> {
         let take_message = match method {
             PrimitiveMethod::FromUtf8 => Some("string::fromUtf8 requires explicit take"),
             PrimitiveMethod::FileClose => Some("File::close requires explicit take"),
+            PrimitiveMethod::ThreadSpawn => Some("Thread::spawn requires explicit take"),
+            PrimitiveMethod::ThreadJoin => Some("Thread::join requires explicit take"),
             _ => None,
         };
         if let Some(message) = take_message.filter(|_| {
@@ -379,6 +414,43 @@ impl Checker<'_> {
                         self.atomic_of(id, expected)
                     }
                 }
+            }
+            PrimitiveMethod::ThreadSpawn | PrimitiveMethod::ThreadJoin => {
+                let result = if method == PrimitiveMethod::ThreadSpawn {
+                    let entry = self.module.worker_entry(id).expect("checked worker entry");
+                    let definition =
+                        self.resolved.declaration_ids[entry.0].expect("worker declaration");
+                    let signature = self.result.signatures[definition.0]
+                        .as_ref()
+                        .expect("worker signature");
+                    if self.ty(signature.return_type) != Type::Unit {
+                        self.report(
+                            2101,
+                            node.span,
+                            "a thread closure must return Unit",
+                            signature.return_span,
+                        );
+                        self.set(id, Type::Error);
+                        return;
+                    }
+                    self.prelude_enum(nova_types::THREAD_HANDLE)
+                } else {
+                    let handle = self.result.types.intern(ty);
+                    if self.mismatch(node.children[1], handle, None) {
+                        self.set(id, Type::Error);
+                        return;
+                    }
+                    Type::Unit
+                };
+                let error = self.prelude_enum(nova_types::THREAD_ERROR);
+                self.intern_sum(
+                    id,
+                    SumKey {
+                        family: SumFamily::Result,
+                        arguments: vec![result, error],
+                    },
+                    true,
+                )
             }
             PrimitiveMethod::Atomic(operation, kind) => {
                 let expected = method.arguments(ty).into_iter().flatten();

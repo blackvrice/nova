@@ -108,10 +108,11 @@ pub(super) fn lambda_annotations(module: &Module) -> BTreeMap<HirId, Result<(), 
 pub(super) fn lift_static_lambdas(
     module: &mut Module,
     resolved: &nova_resolve::Resolved,
-    environments: &BTreeMap<HirId, Vec<nova_hir::LambdaCapture>>,
+    checked: &crate::Checked,
 ) -> Result<bool, crate::CheckError> {
     let annotations = lambda_annotations(module);
     let mut heads = BTreeMap::new();
+    let mut spawns = BTreeMap::new();
     let mut bindings = BTreeMap::new();
     let mut blocks = BTreeMap::new();
     let mut factories = BTreeMap::new();
@@ -128,7 +129,18 @@ pub(super) fn lift_static_lambdas(
                 }
             }
             HirKind::Call => {
-                heads.insert(module.ungroup(node.children[0]), HirId(i));
+                let head = module.ungroup(node.children[0]);
+                heads.insert(head, HirId(i));
+                if checked.primitive_methods.get(&head)
+                    == Some(&crate::PrimitiveMethod::ThreadSpawn)
+                {
+                    if let [_, argument] = node.children.as_slice() {
+                        let operand = &module.nodes()[module.ungroup(*argument).0];
+                        if matches!(operand.kind, HirKind::Take { .. }) {
+                            spawns.insert(module.ungroup(operand.children[0]), HirId(i));
+                        }
+                    }
+                }
             }
             HirKind::Block => {
                 for &statement in &node.children {
@@ -183,7 +195,7 @@ pub(super) fn lift_static_lambdas(
         }) && count == 0
         {
             &[][..]
-        } else if let Some(captures) = environments.get(&literal) {
+        } else if let Some(captures) = checked.lambda_captures.get(&literal) {
             captures.as_slice()
         } else {
             continue;
@@ -197,7 +209,32 @@ pub(super) fn lift_static_lambdas(
             continue;
         }
         let mut site = nova_hir::LambdaSite::Direct;
-        let calls = if let Some(&call) = heads.get(&literal) {
+        let worker = if let Some(&spawn) = spawns.get(&literal) {
+            Some((None, vec![spawn]))
+        } else {
+            bindings.get(&literal).and_then(|&(statement, binding)| {
+                let refs = uses.get(&binding.0)?;
+                let sites = refs
+                    .iter()
+                    .map(|r| spawns.get(r).copied())
+                    .collect::<Option<Vec<_>>>()?;
+                (!sites.is_empty()).then_some((Some(statement), sites))
+            })
+        };
+        let calls = if let Some((statement, spawns)) = worker {
+            if node.children.len() != count + 1
+                || !captures.iter().all(|capture| {
+                    capture.mode == PassingMode::Take
+                        && checked
+                            .thread_safety(checked.definition_types[capture.definition.0])
+                            .is_some_and(|safety| safety.sendable)
+                })
+            {
+                continue;
+            }
+            site = nova_hir::LambdaSite::Worker { statement, spawns };
+            Vec::new()
+        } else if let Some(&call) = heads.get(&literal) {
             vec![(literal, call)]
         } else if let Some(&(statement, binding)) = bindings.get(&literal) {
             if annotations.contains_key(&literal)
@@ -248,7 +285,7 @@ pub(super) fn lift_static_lambdas(
                 let environment = if captures.is_empty() {
                     &[][..]
                 } else {
-                    environments.get(&literal)?.as_slice()
+                    checked.lambda_captures.get(&literal)?.as_slice()
                 };
                 environment
                     .iter()

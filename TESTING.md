@@ -728,7 +728,19 @@ Linux에서는 `bash tools/tests/stage-c-asan.sh tools/tests/fixtures/stage-d/sh
 
 ### 스레드 런타임
 
-T029의 [플랫폼 런타임](crates/nova-runtime/src/lib.rs)은 작업을 한 번 실행하고 종료 대기에 사용한 핸들을 소비한다. 잠금 안에서 작업이 조기 반환해도 잠금을 해제한다. 빌린 데이터나 원시 주소를 작업으로 넘기거나 잠금에 종속된 참조를 밖으로 반환하는 Rust 예제는 컴파일에 실패해야 한다. Nova의 공개 스레드 생성·잠금 API는 후속 범위다.
+T029의 [플랫폼 런타임](crates/nova-runtime/src/lib.rs)은 작업을 한 번 실행하고 종료 대기에 사용한 핸들을 소비한다. 잠금 안에서 작업이 조기 반환해도 잠금을 해제한다. 빌린 데이터나 원시 주소를 작업으로 넘기거나 잠금에 종속된 참조를 밖으로 반환하는 Rust 예제는 컴파일에 실패해야 한다. Nova의 공개 잠금 API는 후속 범위다.
+
+`Thread::spawn(take work)`는 인자가 없고 `()`을 반환하는 작업의 소유권을 넘겨받아 `Result<ThreadHandle, ThreadError>`를 반환한다. 인라인 람다 또는 스레드 생성에 사용하는 불변 `let` 람다를 넘길 수 있다. 캡처가 있다면 각 값을 `take`로 옮겨야 하고, 컴파일러의 `Sendable` 판정을 통과해야 한다.
+
+`Thread::join(take handle)`은 작업 종료와 정리를 기다리고 `Result<(), ThreadError>`를 반환한다. 작업과 핸들은 각 실행 경로에서 한 번만 소비할 수 있다. OS가 스레드 생성을 거부하면 `ThreadError::SpawnFailed(int32)`에 OS 오류를 담는다. 스레드 종료 대기가 실패하면 `ThreadError::JoinFailed`를 반환한다. 대기 전 핸들을 정리하면 작업이 분리되며, 프로세스 종료 시 분리된 작업도 끝난다. 두 호출은 `pure` 함수에서 거부된다. [Rust 스레드 생성](https://doc.rust-lang.org/std/thread/struct.Builder.html#method.spawn) · [Rust 종료 대기](https://doc.rust-lang.org/std/thread/struct.JoinHandle.html#method.join)
+
+[스레드 예제](examples/threads.nova)는 공유 정수와 원자 값을 스레드로 옮기고, 캡처가 없는 작업도 실행한다. 컴파일 실패 검사는 빌린 캡처, 스레드로 옮길 수 없는 값, 작업과 핸들의 재사용을 확인한다.
+
+```powershell
+cargo test --locked --offline -p nova-cli --test cli thread_calls
+cargo test --locked --offline -p nova-cli --test native thread_native -- --ignored
+nova test examples/threads.nova --profile release
+```
 
 [네이티브 런타임 검사](crates/nova-cli/runtime/thread_tests.rs)는 작업이 끝나고 캡처 정리까지 마친 뒤 종료 대기가 반환되는지 확인한다. OS 스레드 생성 실패를 주입하면 실행 없이 캡처를 정리한다. 대기하지 않은 핸들을 놓으면 작업은 계속 실행되며, 현재 스레드에 대한 대기는 오류를 반환한다.
 

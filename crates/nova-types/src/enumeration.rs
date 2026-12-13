@@ -21,6 +21,8 @@ pub const IO_ERROR: EnumId = EnumId(usize::MAX - 11);
 pub const MEMORY_ORDER: EnumId = EnumId(usize::MAX - 12);
 pub const ATOMIC_ORDER_ERROR: EnumId = EnumId(usize::MAX - 13);
 const FIRST_ATOMIC: usize = usize::MAX - 14;
+pub const THREAD_HANDLE: EnumId = EnumId(FIRST_ATOMIC - crate::IntKind::ALL.len());
+pub const THREAD_ERROR: EnumId = EnumId(THREAD_HANDLE.0 - 1);
 
 pub const fn atomic_type(kind: crate::IntKind) -> EnumId {
     EnumId(FIRST_ATOMIC - kind as usize)

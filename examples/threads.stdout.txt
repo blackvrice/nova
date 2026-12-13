@@ -1,0 +1,5 @@
+worker 42 7
+joined 42
+without captures
+inline
+done

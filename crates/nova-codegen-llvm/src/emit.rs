@@ -199,6 +199,12 @@ pub fn emit_ir(
             "declare i64 @nova_file_flush(ptr)\n",
         ));
     }
+    if mir.thread_handle_storage().is_some() {
+        emitter.output.push_str(concat!(
+            "declare ptr @nova_thread_spawn(ptr, ptr, ptr, i32, i32, i32)\n",
+            "declare i32 @nova_thread_join(ptr)\n",
+        ));
+    }
     if mir
         .bodies
         .iter()
@@ -388,6 +394,17 @@ pub fn emit_ir(
     for body in &mir.bodies {
         emitter.body(body);
     }
+    let workers: BTreeMap<_, _> = mir
+        .worker_entries()
+        .map(|(id, payload)| (id.0, payload))
+        .collect();
+    for (worker, payload) in workers {
+        emitter.worker_trampoline(
+            CalleeId(worker),
+            mir.shared_payload(payload)
+                .expect("verified worker payload"),
+        );
+    }
     for (symbol, callee) in mir.foreign_exports() {
         emitter.export_function(symbol, callee);
     }
@@ -488,6 +505,29 @@ struct Emitter<'a> {
     sequence: usize,
 }
 impl Emitter<'_> {
+    fn worker_trampoline(&mut self, worker: CalleeId, payload: Type) {
+        let _ = writeln!(
+            self.output,
+            "define internal void @nova_worker_{}(ptr %environment) {{\nentry:",
+            worker.0
+        );
+        if payload == Type::Unit {
+            self.line(format!("call fastcc void @nova_fn_{}()", worker.0));
+        } else {
+            let llvm = ty(payload);
+            self.line(format!("%transfer = alloca {llvm}"));
+            self.line(format!("%captures = load {llvm}, ptr %environment"));
+            self.line(format!("store {llvm} zeroinitializer, ptr %environment"));
+            self.line(format!("store {llvm} %captures, ptr %transfer"));
+            self.line(format!(
+                "call fastcc void @nova_fn_{}(ptr %transfer)",
+                worker.0
+            ));
+        }
+        self.line("ret void");
+        self.output.push_str("}\n");
+    }
+
     fn export_function(&mut self, symbol: &str, callee: CalleeId) {
         let function = &self.mir.callees[callee.0];
         let signature = self
@@ -1897,6 +1937,12 @@ impl Emitter<'_> {
                 ) {
                     self.line(format!("%atomic.{bb}.{s} = alloca i64"));
                 }
+                if matches!(
+                    statement.kind,
+                    StatementKind::Assign(_, Rvalue::ThreadSpawn(..))
+                ) {
+                    self.line(format!("%spawn.error.{bb}.{s} = alloca i32"));
+                }
                 if let StatementKind::Assign(_, Rvalue::Interpolate(parts)) = &statement.kind {
                     self.line(format!(
                         "%parts.{bb}.{s} = alloca [{} x %String]",
@@ -2299,6 +2345,66 @@ impl Emitter<'_> {
                             arguments,
                             *result,
                             &format!("%atomic.{bb}.{s}"),
+                        ))
+                    }
+                    Rvalue::ThreadSpawn(entry, environment, result) => {
+                        let (storage, pointer) = self.operand(body, environment);
+                        self.clear_owner(storage, environment);
+                        let error_slot = format!("%spawn.error.{bb}.{s}");
+                        self.line(format!("store i32 0, ptr {error_slot}"));
+                        let handle = self.instruction(format!(
+                            "call ptr @nova_thread_spawn(ptr @nova_worker_{}, ptr {pointer}, ptr {error_slot}, {})",
+                            entry.0, Self::location(statement.source)
+                        ));
+                        let ok = self.instruction(format!("icmp ne ptr {handle}, null"));
+                        let raw = self.instruction(format!("load i32, ptr {error_slot}"));
+                        let variant = VariantId {
+                            enumeration: nova_types::THREAD_HANDLE,
+                            index: 0,
+                        };
+                        let storage = self
+                            .mir
+                            .thread_handle_storage()
+                            .expect("verified thread handle");
+                        let handle = self.enum_value(variant, vec![(storage, handle)]);
+                        let error = VariantId {
+                            enumeration: nova_types::THREAD_ERROR,
+                            index: 0,
+                        };
+                        let error = self.enum_value(error, vec![(Type::Int32, raw)]);
+                        Some(self.sum_value(
+                            *result,
+                            &ok,
+                            (Type::Enum(variant.enumeration), handle),
+                            Some((Type::Enum(nova_types::THREAD_ERROR), error)),
+                        ))
+                    }
+                    Rvalue::ThreadJoin(handle, result) => {
+                        let (handle_type, value) = self.operand(body, handle);
+                        self.clear_owner(handle_type, handle);
+                        let (_, pointer) = self.enum_payload(
+                            &value,
+                            VariantId {
+                                enumeration: nova_types::THREAD_HANDLE,
+                                index: 0,
+                            },
+                            0,
+                        );
+                        let status =
+                            self.instruction(format!("call i32 @nova_thread_join(ptr {pointer})"));
+                        let ok = self.instruction(format!("icmp eq i32 {status}, 0"));
+                        let error = self.enum_value(
+                            VariantId {
+                                enumeration: nova_types::THREAD_ERROR,
+                                index: 1,
+                            },
+                            vec![],
+                        );
+                        Some(self.sum_value(
+                            *result,
+                            &ok,
+                            (Type::Unit, "zeroinitializer".into()),
+                            Some((Type::Enum(nova_types::THREAD_ERROR), error)),
                         ))
                     }
                     Rvalue::IntegerChecked(op, left, right, _)
@@ -3036,6 +3142,7 @@ impl Emitter<'_> {
                             | Rvalue::Aggregate(..)
                             | Rvalue::SharedNew(..)
                             | Rvalue::AtomicNew(..)
+                            | Rvalue::ThreadSpawn(..)
                             | Rvalue::HandleClone(_)
                             | Rvalue::Downgrade(_)
                             | Rvalue::Upgrade(..)

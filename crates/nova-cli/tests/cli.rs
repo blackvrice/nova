@@ -4628,6 +4628,49 @@ fn span_returns_extend_the_source_loan_and_reject_local_escapes() {
 }
 
 #[test]
+fn thread_calls_require_sendable_captures_and_consume_both_owners() {
+    let root = directory();
+    let path = root.join("threads.nova");
+    let check = |source| {
+        std::fs::write(&path, source).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("mir")
+            .arg(&path)
+            .args(["--diagnostic-format", "json"])
+            .output()
+            .unwrap()
+    };
+    for source in [
+        include_str!("../../../examples/threads.nova"),
+        "enum Thread { spawn } func f()->Thread{return Thread::spawn()}",
+        "func f(flag:bool)->Result<ThreadHandle,ThreadError>{let job=lambda()=>{};if flag{return Thread::spawn(take job)}return Thread::spawn(take job)}",
+        "func moveIt<T>(take v:T)->T{return take v} func wait(take h:ThreadHandle)->Result<(),ThreadError>{let moved=moveIt(take h);return Thread::join(take moved)}",
+    ] {
+        let output = check(source);
+        assert!(output.status.success(), "{source}: {output:?}");
+    }
+    for (source, code) in [
+        ("func f(){let job=lambda()=>{};let first=Thread::spawn(take job);let second=Thread::spawn(take job)}", "N4101"),
+        ("func f(take h:ThreadHandle){let first=Thread::join(take h);let second=Thread::join(take h)}", "N4101"),
+        ("func f(){let n=7;let job=lambda()=>{print(\"{n}\")};let h=Thread::spawn(take job)}", "N4202"),
+        ("func f(){let a=[7];let job=lambda[take a]()=>{print(\"{a[0]}\")};let h=Thread::spawn(take job)}", "N4202"),
+        ("func f(s:ReadOnlySpan<int>){let job=lambda()=>{print(\"{s.length()}\")};let h=Thread::spawn(take job)}", "N4202"),
+        ("func f(){let job=lambda()=>42;let h=Thread::spawn(take job)}", "N2101"),
+        ("func f(){let job=lambda()=>{};let h=Thread::spawn(job)}", "N2201"),
+        ("func f(h:ThreadHandle){let result=Thread::join(h)}", "N2201"),
+        ("func f(){let a=[7];let result=Thread::join(take a)}", "N2101"),
+        ("pure func f(){let job=lambda()=>{};let h=Thread::spawn(take job)}", "N3301"),
+        ("pure func f(take h:ThreadHandle){let result=Thread::join(take h)}", "N3301"),
+        ("func f()->ThreadHandle{return ThreadHandle::Storage()}", "N2101"),
+    ] {
+        let output = check(source);
+        assert_eq!(output.status.code(), Some(1), "{source}: {output:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(code), "{source}: {stderr}");
+    }
+}
+
+#[test]
 fn array_new_uses_context_and_preserves_nominal_lookup() {
     let root = directory();
     let path = root.join("new-array.nova");

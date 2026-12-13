@@ -86,8 +86,8 @@ checked다. uintptr/usize라는 새 Primitive를 암묵 도입하지 않는다. 
 | Random.fillSecure(change span) | Result<Unit,RandomError> | OS entropy 실패 보고 |
 | Env.get(Read name) | Result<Option<string>,EnvError> | missing과 empty 구분 |
 | Env.args | Array<string> 또는 명시 encoding Result | main signature와 독립 |
-| Thread.spawn(take closure) | Result<ThreadHandle,ThreadError> | Sendable 검사 |
-| Thread.join(take handle) | Result<Unit,ThreadError> | handle 한 번 소비 |
+| `Thread::spawn(take closure)` | `Result<ThreadHandle, ThreadError>` | 인자 없음, Unit 반환, 소유한 Sendable 캡처 |
+| `Thread::join(take handle)` | `Result<(), ThreadError>` | 종료와 정리를 기다린 뒤 핸들 소비 |
 | Mutex.lock | Guard<T> 또는 lock Result | guard region=mutex, Drop unlock |
 | Atomic.load/store/CAS | T/Unit/Result-type result | 명시 memory order와 허용 조합 |
 

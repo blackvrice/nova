@@ -192,6 +192,8 @@ impl Effects {
                     | Rvalue::EnvironmentGet(..)
                     | Rvalue::Clock(..)
                     | Rvalue::Atomic(..)
+                    | Rvalue::ThreadSpawn(..)
+                    | Rvalue::ThreadJoin(..)
                     | Rvalue::FileOpen(..)
                     | Rvalue::FileClose(..)
                     | Rvalue::FileWrite(..)

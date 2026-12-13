@@ -223,6 +223,8 @@ pub enum Rvalue {
     RandomSeeded(Operand),
     RandomNext(Operand, nova_types::StructId),
     AtomicNew(Operand, nova_types::EnumId),
+    ThreadSpawn(CalleeId, Operand, nova_types::EnumId),
+    ThreadJoin(Operand, nova_types::EnumId),
     Atomic(
         nova_types::AtomicOp,
         Operand,
@@ -385,6 +387,7 @@ pub struct Module {
     foreign_calls: std::collections::BTreeMap<HirId, nova_typecheck::ForeignFunction>,
     foreign_bodies: std::collections::BTreeMap<usize, Body>,
     foreign_exports: std::collections::BTreeMap<String, CalleeId>,
+    worker_entries: std::collections::BTreeMap<HirId, (CalleeId, nova_types::TypeId)>,
     ownership_bodies: std::collections::BTreeMap<usize, Body>,
     capture_accesses: std::collections::BTreeMap<usize, captures::Accesses>,
     pub structs: StructRegistry,
@@ -468,6 +471,18 @@ impl Module {
 
     pub fn atomic_storage(&self, id: nova_types::EnumId) -> Option<Type> {
         nova_types::atomic_kind(id)?;
+        self.opaque_shared_storage(id)
+    }
+
+    pub fn thread_handle_storage(&self) -> Option<Type> {
+        self.opaque_shared_storage(nova_types::THREAD_HANDLE)
+    }
+
+    pub fn worker_entries(&self) -> impl Iterator<Item = (CalleeId, nova_types::TypeId)> + '_ {
+        self.worker_entries.values().copied()
+    }
+
+    fn opaque_shared_storage(&self, id: nova_types::EnumId) -> Option<Type> {
         let [variant] = self.enums.get(&id)?.variants.as_slice() else {
             return None;
         };

@@ -6,6 +6,8 @@ pub enum BuiltinType {
     Atomic,
     MemoryOrder,
     AtomicOrderError,
+    ThreadHandle,
+    ThreadError,
     Array,
     Shared,
     Weak,

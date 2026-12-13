@@ -6,7 +6,10 @@ use nova_types::{
     BOUNDARY_ERROR, DURATION, ENV_ERROR, INSTANT, PARSE_ERROR, RANDOM_ERROR, RANDOM_STATE,
     TIMESTAMP, UTF8_ERROR,
 };
-use nova_types::{ATOMIC_ORDER_ERROR, FILE_MODE, IO_ERROR, IO_ERROR_KIND, MEMORY_ORDER};
+use nova_types::{
+    ATOMIC_ORDER_ERROR, FILE_MODE, IO_ERROR, IO_ERROR_KIND, MEMORY_ORDER, THREAD_ERROR,
+    THREAD_HANDLE,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -33,6 +36,8 @@ impl Checker<'_> {
             "IoError" => IO_ERROR,
             "MemoryOrder" => MEMORY_ORDER,
             "AtomicOrderError" => ATOMIC_ORDER_ERROR,
+            "ThreadHandle" => THREAD_HANDLE,
+            "ThreadError" => THREAD_ERROR,
             _ => return None,
         };
         Some(self.prelude_enum(id))
@@ -106,6 +111,16 @@ impl Checker<'_> {
                         ("InvalidStore", &[]),
                         ("InvalidCompareExchange", &[]),
                     ],
+                ),
+                THREAD_HANDLE => {
+                    let bits = self.result.types.intern(Type::UInt64);
+                    let storage = Type::Shared(bits);
+                    self.result.types.intern(storage);
+                    ("ThreadHandle", &[("$storage", &[storage])])
+                }
+                THREAD_ERROR => (
+                    "ThreadError",
+                    &[("SpawnFailed", &[Type::Int32]), ("JoinFailed", &[])],
                 ),
                 id if nova_types::atomic_kind(id).is_some() => {
                     let bits = self.result.types.intern(Type::UInt64);
@@ -388,7 +403,7 @@ impl Checker<'_> {
         name: SymbolId,
         name_span: nova_source::Span,
     ) -> Option<VariantId> {
-        if matches!(enumeration, INSTANT | RANDOM_STATE) {
+        if matches!(enumeration, INSTANT | RANDOM_STATE | THREAD_HANDLE) {
             let name = &self.result.enums[&enumeration].name;
             self.report(
                 2101,
