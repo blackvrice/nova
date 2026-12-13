@@ -117,12 +117,12 @@ cargo test --offline --locked -p nova-cli --test lsp
 응답을 보내기 전에 결과를 폐기한다. 해당 요청에는 LSP 오류 `-32800`을 한 번 반환한다.
 [Microsoft의 LSP 요청 취소 명세](https://github.com/microsoft/language-server-protocol/blob/gh-pages/_specifications/lsp/3.17/specification.md#cancellation-support)
 
-일반 지역 변수는 이름을 바꿀 수 있다. 편집 요청에 현재 문서 버전을 넣으며, 새 이름이 다른 지역 변수를
+지역 변수의 이름을 바꾸면 람다의 캡처 목록과 본문에서 같은 변수를 가리키는 참조도 갱신한다. 캡처의 `take`와 `change` 표기는 유지한다. 편집 요청에 현재 문서 버전을 넣으며, 새 이름이 다른 지역 변수를
 가리키게 하거나 기존 참조를 가리면 거부한다.
 
 최상위 함수는 선언, 가져오기 이름 또는 참조에서 이름을 바꿀 수 있다. 작업공간의 함수 선언, 파일 간 가져오기와 호출을 함께 갱신하고, `as`로 지정한 별칭과 별칭 사용은 보존한다. 선언이나 호출 위치에서 새 이름이 충돌하면 변경 전체를 거부한다. 열린 문서는 버전이 있는 미저장 내용으로, 닫힌 문서는 버전 없이 디스크 내용으로 편집 범위를 반환한다. [Microsoft의 LSP 문서 편집 명세](https://github.com/microsoft/language-server-protocol/blob/gh-pages/_specifications/lsp/3.17/types/textDocumentEdit.md)
 
-편집기의 `workspaceFolders` 또는 `rootUri`를 사용한다. 편집기가 작업공간을 지정하지 않으면 설정한 소스 루트, 가까운 패키지 디렉터리, 현재 파일의 디렉터리 순서로 사용한다. 빌드 및 캐시 디렉터리는 검색에서 제외하며, 파일 수나 크기 한도에 도달하거나 후보를 해석할 수 없으면 편집 요청이 실패한다. 매개변수, 캡처, 타입과 메서드의 이름 변경은 후속 범위다.
+편집기의 `workspaceFolders` 또는 `rootUri`를 사용한다. 편집기가 작업공간을 지정하지 않으면 설정한 소스 루트, 가까운 패키지 디렉터리, 현재 파일의 디렉터리 순서로 사용한다. 빌드 및 캐시 디렉터리는 검색에서 제외하며, 파일 수나 크기 한도에 도달하거나 후보를 해석할 수 없으면 편집 요청이 실패한다. 매개변수, 타입과 메서드의 이름 변경은 후속 범위다.
 
 ```powershell
 cargo build --locked --offline -p nova-cli

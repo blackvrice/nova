@@ -143,7 +143,7 @@ impl Symbols {
                     let Some(Resolution::Definition(def)) = resolution else {
                         return None;
                     };
-                    let span = self.module.node(HirId(index))?.span;
+                    let span = self.value_reference_span(HirId(index))?;
                     contains(span).then_some((*def, span))
                 });
         direct
@@ -190,7 +190,7 @@ impl Symbols {
                     if *resolution != Some(Resolution::Definition(id)) {
                         return None;
                     }
-                    Some(self.module.node(HirId(index))?.span)
+                    self.value_reference_span(HirId(index))
                 },
             ));
         Some(Value::Array(
@@ -212,17 +212,15 @@ impl Symbols {
         ) {
             return None;
         }
-        // Explicit capture lists can introduce a second binding in a lambda.
-        if self
-            .resolved
-            .captures
-            .values()
-            .flatten()
-            .any(|capture| capture.definition == id)
-        {
-            return None;
-        }
         Some((id, span))
+    }
+
+    fn value_reference_span(&self, id: HirId) -> Option<Span> {
+        let node = self.module.node(id)?;
+        Some(match node.kind {
+            nova_hir::HirKind::Capture { name_span, .. } => name_span,
+            _ => node.span,
+        })
     }
 
     pub(super) fn prepare_rename(&self, byte: usize) -> Option<Value> {
@@ -248,7 +246,7 @@ impl Symbols {
     pub(super) fn rename(&self, byte: usize, new_name: &str) -> Result<Vec<Value>, &'static str> {
         let (id, _) = self
             .local_binding(byte)
-            .ok_or("rename requires an uncaptured local binding")?;
+            .ok_or("rename requires a local binding")?;
         let definition = &self.resolved.definitions[id.0];
         let declaration = definition.span.ok_or("binding has no source range")?;
         if new_name == definition.name {
@@ -271,21 +269,36 @@ impl Symbols {
         }
         let mut spans = vec![declaration];
         for (index, reference) in self.resolved.references.iter().enumerate() {
+            let node = &self.module.nodes()[index];
+            let inside_binding =
+                self.resolved.node_scopes[index].is_some_and(|scope| self.inside(scope, binding));
+            if *reference == Some(Resolution::Error)
+                && inside_binding
+                && !definition
+                    .visible_after
+                    .is_some_and(|after| node.span.start() < after.end())
+                && matches!(node.kind, nova_hir::HirKind::Name(name) | nova_hir::HirKind::Capture { name, .. }
+                    if self.module.symbol(name) == Some(new_name))
+            {
+                return Err("new name would bind an unresolved reference");
+            }
             let Some(Resolution::Definition(target)) = *reference else {
                 continue;
             };
-            let node = &self.module.nodes()[index];
             if target == id {
-                if !matches!(node.kind, nova_hir::HirKind::Name(_))
-                    || node.span.file() != declaration.file()
-                    || self.sources.slice(node.span).ok() != Some(definition.name.as_str())
+                let span = self
+                    .value_reference_span(HirId(index))
+                    .ok_or("missing reference source")?;
+                if !matches!(
+                    node.kind,
+                    nova_hir::HirKind::Name(_) | nova_hir::HirKind::Capture { .. }
+                ) || span.file() != declaration.file()
+                    || self.sources.slice(span).ok() != Some(definition.name.as_str())
                 {
                     return Err("reference has no replaceable source name");
                 }
-                spans.push(node.span);
-            } else if self.resolved.definitions[target.0].name == new_name
-                && self.resolved.node_scopes[index].is_some_and(|scope| self.inside(scope, binding))
-            {
+                spans.push(span);
+            } else if self.resolved.definitions[target.0].name == new_name && inside_binding {
                 return Err("new name would shadow a reference in the binding scope");
             }
         }

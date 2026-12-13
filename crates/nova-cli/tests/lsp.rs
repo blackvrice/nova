@@ -269,6 +269,44 @@ fn lsp_rename_returns_versioned_edits_and_rejects_scope_collisions() {
 }
 
 #[test]
+fn rename_captured_local_edits_only_bound_identifiers() {
+    let root = workspace();
+    let uri = uri(&root.join("capture.nova"));
+    for (mode, expression) in [
+        ("change ", "x=x+1"),
+        ("take ", "print(\"{x}\")"),
+        ("", "print(\"{x}\")"),
+    ] {
+        let code = format!("func f(){{var x=1;let g=lambda [{mode}x]()=>{{{expression}}};g()}}");
+        let start = code.find("x]").unwrap();
+        let selection = json!({"textDocument":{"uri":uri},"position":{"line":0,"character":start}});
+        let mut rename = selection.clone();
+        rename["newName"] = json!("번호");
+        let frames = messages(vec![
+            request(1, "initialize", json!({})),
+            open(&uri, 3, &code),
+            request(2, "textDocument/prepareRename", selection),
+            request(3, "textDocument/rename", rename),
+            request(4, "shutdown", Value::Null),
+            notify("exit", Value::Null),
+        ]);
+        assert_eq!(result(&frames, 2)["range"]["start"]["character"], start);
+        let edits = result(&frames, 3)["documentChanges"][0]["edits"]
+            .as_array()
+            .unwrap();
+        let mut updated = code.clone();
+        for edit in edits.iter().rev() {
+            let range = &edit["range"];
+            let from = range["start"]["character"].as_u64().unwrap() as usize;
+            let to = range["end"]["character"].as_u64().unwrap() as usize;
+            updated.replace_range(from..to, edit["newText"].as_str().unwrap());
+        }
+        assert_eq!(updated, code.replace('x', "번호"));
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn lsp_renames_functions_across_open_and_closed_modules() {
     let root = workspace();
     let main = root.join("main.nova");
