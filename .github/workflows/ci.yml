@@ -30,6 +30,20 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.80.0
       - run: cargo check --locked --offline --workspace --all-features
 
+  runtime-safety:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [miri, tsan]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rust-src, miri
+      - run: bash tools/tests/runtime-safety.sh ${{ matrix.mode }}
+
   ownership-sanitizer:
     runs-on: ubuntu-24.04
     steps:
