@@ -11,8 +11,14 @@ func mode(x:int)->int{return x}
 func mode(change x:int)->int{x=x+1;return x}
 func invoke(cb: func(int)->int, n: int)->int {return cb(n)}
 func invoke(cb: func(int)->int, n: bool)->int {return cb(0)}
+func dispatch(cb:func(int)->int, small:int)->int {return cb(small)}
+func dispatch(cb:func(int64)->int, large:int64)->int {return cb(large)}
 func apply<T>(n:T, cb:func(T)->int)->int {return cb(n)}
 func identity<T>(x:T)->T {return x}
+struct Runner {
+    func run(self, cb:func(int)->int, left:int)->int {return cb(left)}
+    func run(self, cb:func(bool)->bool, right:bool)->bool {return cb(right)}
+}
 func callback()->func(int64)->int {return select}
 interface Read { func read(self,x:int64)->int }
 func via<T>(v:T)->int where T implements Read { return v.read(2) }
@@ -61,4 +67,7 @@ func main(){
     print("{f(a)} {g(b)} {h(true)}")
     print("{invoke(select, 1)} {update(change a)} {echo(8)}")
     print("{invoke(select, true)} {apply(b, select)}")
+    print("{dispatch(select, small:a)} {dispatch(large:b, cb:select)}")
+    let r=Runner()
+    print("{r.run(identity,left:1)} {r.run(right:true,cb:identity)}")
 }

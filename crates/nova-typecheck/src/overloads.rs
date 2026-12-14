@@ -9,6 +9,7 @@ impl Checker<'_> {
         pending: &mut Vec<Work>,
     ) {
         let node = &self.module.nodes()[id.0];
+        let callbacks = self.common_callback_types(id);
         for (ordinal, &child) in node.children[1..].iter().enumerate().rev() {
             let value = self.module.ungroup(self.argument_value(child));
             if matches!(self.module.nodes()[value.0].kind, HirKind::Change { .. }) {
@@ -17,7 +18,7 @@ impl Checker<'_> {
             pending.push(Work::Enter(
                 child,
                 Context {
-                    expected: self.common_callback_type(id, child, ordinal),
+                    expected: callbacks[ordinal],
                     expected_span: None,
                     direct_callee: false,
                     ..context
@@ -44,47 +45,35 @@ impl Checker<'_> {
         self.resolved.overloads.get(&def.0).map(Vec::as_slice)
     }
 
-    // Supply an exact callback context before argument checking only when
-    // every possible parameter agrees. Never prefer the first declaration.
-    pub(super) fn common_callback_type(
-        &self,
-        call: HirId,
-        arg: HirId,
-        ordinal: usize,
-    ) -> Option<TypeId> {
-        let node = &self.module.nodes()[call.0];
-        let label = match self.module.nodes()[arg.0].kind {
-            HirKind::NamedArgument { name, .. } => Some(name),
-            _ => None,
+    // Reject impossible call shapes before contextualizing callback values.
+    // A surviving generic or disagreeing signature still prevents a guess.
+    fn common_callback_types(&mut self, call: HirId) -> Vec<Option<TypeId>> {
+        let count = self.module.nodes()[call.0].children.len() - 1;
+        let mut common = vec![None; count];
+        let mut first = true;
+        let Some(group) = self.overload_group(call).map(<[_]>::to_vec) else {
+            return common;
         };
-        let mut common = None;
-        for &def in self.overload_group(call)? {
-            let DefinitionKind::Function(item) = self.resolved.definitions[def.0].kind else {
+        for def in group {
+            let Some(args) = self.bind_overload(call, def) else {
                 continue;
             };
-            if !self.module.visible_from(item, node.span.file()) {
-                continue;
-            }
-            let params = self.module.function_parameters(item);
-            let offset = usize::from(self.resolved.method_owners.contains_key(&def.0));
-            if params.len() < node.children.len() - 1 + offset {
-                continue;
-            }
-            let at = if let Some(name) = label {
-                let Some(&index) = self.parameter_indices.get(&def.0)?.get(&name) else {
-                    continue;
-                };
-                index
-            } else {
-                ordinal + offset
+            let Some(signature) = &self.result.signatures[def.0] else {
+                return vec![None; count];
             };
-            let ty = *self.result.signatures[def.0].as_ref()?.parameters.get(at)?;
-            if !matches!(self.ty(ty), Type::FunctionPointer(_))
-                || common.is_some_and(|prior| prior != ty)
-            {
-                return None;
+            for (slot, (at, _, _)) in common.iter_mut().zip(args) {
+                let expected = signature
+                    .parameters
+                    .get(at)
+                    .copied()
+                    .filter(|&ty| matches!(self.ty(ty), Type::FunctionPointer(_)));
+                if first {
+                    *slot = expected;
+                } else if *slot != expected {
+                    *slot = None;
+                }
             }
-            common = Some(ty);
+            first = false;
         }
         common
     }
@@ -127,11 +116,7 @@ impl Checker<'_> {
         }
     }
 
-    fn overload_cost(
-        &mut self,
-        id: HirId,
-        def: DefId,
-    ) -> Option<(Vec<u8>, Option<generics::Request>)> {
+    fn bind_overload(&mut self, id: HirId, def: DefId) -> Option<Vec<(usize, HirId, PassingMode)>> {
         let node = &self.module.nodes()[id.0];
         let DefinitionKind::Function(item) = self.resolved.definitions[def.0].kind else {
             return None;
@@ -178,7 +163,7 @@ impl Checker<'_> {
             if self.module.nodes()[params[at].0].kind.passing_mode() != mode {
                 return None;
             }
-            arguments.push((at, self.result.type_table[value.0], mode));
+            arguments.push((at, value, mode));
         }
         if params
             .iter()
@@ -187,6 +172,23 @@ impl Checker<'_> {
         {
             return None;
         }
+        Some(arguments)
+    }
+
+    fn overload_cost(
+        &mut self,
+        id: HirId,
+        def: DefId,
+    ) -> Option<(Vec<u8>, Option<generics::Request>)> {
+        let node = &self.module.nodes()[id.0];
+        let DefinitionKind::Function(item) = self.resolved.definitions[def.0].kind else {
+            return None;
+        };
+        let arguments = self
+            .bind_overload(id, def)?
+            .into_iter()
+            .map(|(at, value, mode)| (at, self.result.type_table[value.0], mode))
+            .collect::<Vec<_>>();
         if self.module.is_template_node(item) {
             return self
                 .infer_overload(item, &arguments, node.children[0], None)

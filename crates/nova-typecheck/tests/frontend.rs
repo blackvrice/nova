@@ -1232,6 +1232,39 @@ fn overload_pointer_requires_one_exact_visible_signature() {
 }
 
 #[test]
+fn overload_callback_context_uses_the_whole_call_shape() {
+    let callbacks = "func pick(x:int)->int{return 1} func pick(x:bool)->int{return 2}";
+    for (a, b, call) in [
+        (
+            "cb:func(int)->int,left:int",
+            "cb:func(bool)->int,right:int",
+            "run(pick,left:1)",
+        ),
+        (
+            "cb:func(int)->int,n:int=1",
+            "cb:func(bool)->int,n:int",
+            "run(pick)",
+        ),
+        (
+            "cb:func(int)->int,change n:int",
+            "cb:func(bool)->int,n:int",
+            "run(pick,change n)",
+        ),
+        (
+            "left:int,cb:func(int)->int",
+            "right:int,cb:func(bool)->int",
+            "run(cb:pick,left:1)",
+        ),
+    ] {
+        for (first, second) in [(a, b), (b, a)] {
+            pass(&format!("{callbacks} func run({first}){{}} func run({second}){{}} func main(){{var n=1;{call}}}"));
+        }
+    }
+    let result = frontend(&format!("{callbacks} func run(cb:func(int)->int){{}} func run(cb:func(bool)->int,n:int=1){{}} func main(){{run(pick)}}"));
+    assert!(codes(&result).contains(&"N2201".to_string()));
+}
+
+#[test]
 fn overload_labels_filter_otherwise_identical_parameters() {
     pass("func f(left:int)->int{return left} func f(right:int)->bool{return true} func main(){let a:int=f(left:1);let b:bool=f(right:1)}");
     assert_eq!(
