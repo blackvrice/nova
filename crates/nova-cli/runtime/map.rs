@@ -9,6 +9,50 @@ use std::ptr::{copy_nonoverlapping, NonNull};
 type HashKey = unsafe extern "C" fn(*const u8) -> u64;
 type EqualKeys = unsafe extern "C" fn(*const u8, *const u8) -> u32;
 
+// Signed and unsigned keys of the same width have identical bitwise equality.
+// LLVM i1 occupies a byte in memory but only its low bit is significant.
+macro_rules! scalar_key {
+    ($hash:ident, $equal:ident, $ty:ty, $mask:expr) => {
+        /// Safety: key points to an initialized scalar of the indicated width.
+        #[no_mangle]
+        pub unsafe extern "C" fn $hash(key: *const u8) -> u64 {
+            u64::from(unsafe { key.cast::<$ty>().read_unaligned() } & $mask)
+        }
+
+        /// Safety: both keys meet the corresponding hash callback's requirements.
+        #[no_mangle]
+        pub unsafe extern "C" fn $equal(left: *const u8, right: *const u8) -> u32 {
+            unsafe { u32::from($hash(left) == $hash(right)) }
+        }
+    };
+}
+
+scalar_key!(nova_map_hash_bool, nova_map_equal_bool, u8, 1);
+scalar_key!(nova_map_hash_i8, nova_map_equal_i8, u8, u8::MAX);
+scalar_key!(nova_map_hash_i16, nova_map_equal_i16, u16, u16::MAX);
+scalar_key!(nova_map_hash_i32, nova_map_equal_i32, u32, u32::MAX);
+scalar_key!(nova_map_hash_i64, nova_map_equal_i64, u64, u64::MAX);
+
+/// Safety: key points to a live NovaString.
+#[no_mangle]
+pub unsafe extern "C" fn nova_map_hash_string(key: *const u8) -> u64 {
+    use std::hash::{DefaultHasher, Hasher};
+    let mut state = DefaultHasher::new();
+    state.write(unsafe { super::bytes(*key.cast::<super::NovaString>(), 0, 0, 0) });
+    state.finish()
+}
+
+/// Safety: both keys point to live NovaStrings.
+#[no_mangle]
+pub unsafe extern "C" fn nova_map_equal_string(left: *const u8, right: *const u8) -> u32 {
+    unsafe {
+        u32::from(
+            super::bytes(*left.cast::<super::NovaString>(), 0, 0, 0)
+                == super::bytes(*right.cast::<super::NovaString>(), 0, 0, 0),
+        )
+    }
+}
+
 struct Entry {
     storage: NonNull<u8>,
     next: Option<usize>,

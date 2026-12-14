@@ -3,6 +3,64 @@ use std::cell::RefCell;
 use std::mem::{size_of, MaybeUninit};
 use std::ptr;
 
+#[test]
+fn string_keys_compare_contents_across_owners() {
+    unsafe {
+        let map = nova_map_new(
+            size_of::<super::NovaString>() as u64,
+            8,
+            nova_map_hash_string,
+            nova_map_equal_string,
+            Some(super::nova_string_element_release),
+            None,
+            0,
+            0,
+            0,
+        );
+        let mut old = 0u64;
+        let out = ptr::addr_of_mut!(old).cast();
+        for (key, value, replaced) in [("별", 1u64, 0), ("별\0", 2, 0), ("별", 3, 1), ("", 4, 0)]
+        {
+            let owned = super::own_string(key.as_bytes().to_vec(), 0, 0, 0);
+            assert_eq!(
+                nova_map_insert(
+                    map,
+                    ptr::addr_of!(owned).cast(),
+                    ptr::addr_of!(value).cast(),
+                    out
+                ),
+                replaced
+            );
+        }
+        assert_eq!(old, 1);
+        assert_eq!(nova_map_length(map), 3);
+        for (key, expected) in [("별", 3u64), ("별\0", 2), ("", 4)] {
+            let query = super::own_string(key.as_bytes().to_vec(), 0, 0, 0);
+            assert_eq!(nova_map_remove(map, ptr::addr_of!(query).cast(), out), 1);
+            assert_eq!(old, expected);
+            super::nova_string_release(query.owner.cast());
+        }
+        nova_map_release(map);
+    }
+}
+
+#[test]
+fn scalar_keys_use_exact_storage_width() {
+    unsafe {
+        let bytes = [0xff, 1, 0xfe, 0, 0xff, 0xff, 0xff, 0xff];
+        let p = bytes.as_ptr();
+        assert_eq!(nova_map_equal_bool(p, p.add(1)), 1);
+        assert_eq!(nova_map_equal_bool(p, p.add(2)), 0);
+        assert_eq!(nova_map_equal_i8(p, p.add(1)), 0);
+        assert_eq!(
+            nova_map_hash_i16(p.add(1)),
+            u16::from_ne_bytes([1, 0xfe]) as u64
+        );
+        assert_eq!(nova_map_hash_i32(p.add(4)), u32::MAX as u64);
+        assert_eq!(nova_map_hash_i64(p), u64::from_ne_bytes(bytes));
+    }
+}
+
 thread_local! {
     static RELEASES: RefCell<Vec<u64>> = const { RefCell::new(Vec::new()) };
 }
