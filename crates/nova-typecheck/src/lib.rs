@@ -1357,7 +1357,12 @@ impl Checker<'_> {
                             } else if let Type::Map(k, v) =
                                 self.ty(self.result.type_table[receiver.0])
                             {
-                                [k, v].get(index).copied()
+                                if array == Some(ArrayMethod::MapForEach) && index == 0 {
+                                    let callback = self.map_visitor_type(id, k, v);
+                                    Some(self.result.types.intern(callback))
+                                } else {
+                                    [k, v].get(index).copied()
+                                }
                             } else if index == 0 {
                                 array_argument
                             } else {

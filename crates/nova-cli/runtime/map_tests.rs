@@ -219,6 +219,28 @@ fn mixed_collision_operations_match_an_ordered_reference() {
             assert_eq!(out, old.unwrap_or(u64::MAX));
             assert_eq!(nova_map_length(map), expected.len() as u64);
         }
+        // Walk the collision chain's live entries in unspecified slot order.
+        // Two interleaved cursors must not interfere or revisit an entry.
+        let mut cursors = [0u64; 2];
+        let mut seen = [
+            std::collections::BTreeMap::new(),
+            std::collections::BTreeMap::new(),
+        ];
+        let (mut key, mut value) = (ptr::null(), ptr::null());
+        for _ in 0..expected.len() {
+            for (cursor, entries) in cursors.iter_mut().zip(&mut seen) {
+                assert_eq!(nova_map_next(map, cursor, &mut key, &mut value), 1);
+                assert!(entries
+                    .insert(*key.cast::<u64>(), *value.cast::<u64>())
+                    .is_none());
+            }
+        }
+        for (cursor, entries) in cursors.iter_mut().zip(&seen) {
+            assert_eq!(entries, &expected);
+            for _ in 0..2 {
+                assert_eq!(nova_map_next(map, cursor, &mut key, &mut value), 0);
+            }
+        }
         for id in 0..127u64 {
             let slot = nova_map_get(map, ptr::addr_of!(id).cast());
             assert_eq!(slot.cast::<u64>().as_ref(), expected.get(&id));

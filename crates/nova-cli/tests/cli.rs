@@ -4791,6 +4791,19 @@ fn collection_new_uses_context_and_preserves_nominal_lookup() {
     for (source, code) in [
         ("func f(){let a=Map::new()}", "N2103"),
         ("func f(x:Map<int>){}", "N2101"),
+        (
+            "func visit(k:int,change v:int){} func f(m:Map<int,int>){m.forEach(visit)}",
+            "N2101",
+        ),
+        (
+            "func visit(k:int,take v:string){} func f(m:Map<int,string>){m.forEach(visit)}",
+            "N2101",
+        ),
+        (
+            "func visit(k:int,v:int)->int{return k} func f(m:Map<int,int>){m.forEach(visit)}",
+            "N2101",
+        ),
+        ("func f(m:Map<int,int>){m.forEach()}", "N2201"),
         ("func f(x:Map<float64,int>){}", "N2101"),
         (
             "func f(){let m:Map<int,int>=Map::new();let x=m.remove(1)}",

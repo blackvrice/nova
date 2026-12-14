@@ -216,6 +216,7 @@ pub fn emit_ir(
     if mir.has_maps() {
         emitter.output.push_str(concat!(
             "declare ptr @nova_map_new(i64, i64, ptr, ptr, ptr, ptr, i32, i32, i32)\n",
+            "declare i32 @nova_map_next(ptr, ptr, ptr, ptr)\n",
             "declare i64 @nova_map_length(ptr)\n",
             "declare i32 @nova_map_insert(ptr, ptr, ptr, ptr)\n",
             "declare i32 @nova_map_remove(ptr, ptr, ptr)\n",
@@ -2014,6 +2015,15 @@ impl Emitter<'_> {
                 ) {
                     self.line(format!("%spawn.error.{bb}.{s} = alloca i32"));
                 }
+                if matches!(
+                    statement.kind,
+                    StatementKind::Assign(_, Rvalue::MapForEach(..))
+                ) {
+                    self.line(format!("%visit.cursor.{bb}.{s} = alloca i64"));
+                    for part in ["key", "value"] {
+                        self.line(format!("%visit.{part}.{bb}.{s} = alloca ptr"));
+                    }
+                }
                 if let StatementKind::Assign(_, Rvalue::MapUpdate(Place(local), _, item, _)) =
                     &statement.kind
                 {
@@ -2240,6 +2250,39 @@ impl Emitter<'_> {
                             ))
                         };
                         Some((*dest, result))
+                    }
+                    Rvalue::MapForEach(map, callback) => {
+                        let (Type::Map(k, v), handle) = self.operand(body, map) else {
+                            unreachable!()
+                        };
+                        let (_, function) = self.operand(body, callback);
+                        let (key, value) = self.mir.map_types(k, v).expect("verified map");
+                        let id = format!("{bb}.{s}");
+                        self.line(format!("store i64 0, ptr %visit.cursor.{id}"));
+                        self.line(format!("br label %visit.next.{id}"));
+                        let _ = writeln!(self.output, "visit.next.{id}:");
+                        let status=self.instruction(format!("call i32 @nova_map_next(ptr {handle}, ptr %visit.cursor.{id}, ptr %visit.key.{id}, ptr %visit.value.{id})"));
+                        let found = self.instruction(format!("icmp ne i32 {status}, 0"));
+                        self.line(format!(
+                            "br i1 {found}, label %visit.entry.{id}, label %visit.done.{id}"
+                        ));
+                        let _ = writeln!(self.output, "visit.entry.{id}:");
+                        let mut argument = |part: &str, t| {
+                            let ptr = self.instruction(format!("load ptr, ptr %visit.{part}.{id}"));
+                            if indirect_argument(t) {
+                                format!("ptr {ptr}")
+                            } else {
+                                let llvm = ty(t);
+                                let arg = self.instruction(format!("load {llvm}, ptr {ptr}"));
+                                format!("{llvm} {arg}")
+                            }
+                        };
+                        let key = argument("key", key);
+                        let value = argument("value", value);
+                        self.line(format!("call fastcc void {function}({key}, {value})"));
+                        self.line(format!("br label %visit.next.{id}"));
+                        let _ = writeln!(self.output, "visit.done.{id}:");
+                        Some((Type::Unit, "zeroinitializer".into()))
                     }
                     Rvalue::MapLength(op) => {
                         let (_, map) = self.operand(body, op);

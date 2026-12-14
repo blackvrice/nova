@@ -58,6 +58,7 @@ fromUtf8의 오류 payload에는 원 bytes owner를 반환하는 설계를 제�
 | Span.splitAt | take/reborrow span,index → (span,span) | parent suspended while child live | O(1) |
 | Map::new | () → Map<K,V> | 문맥에서 K, V 결정 | O(1) |
 | Map.length | Read self → uint64 | 현재 항목 수 | O(1) |
+| Map.forEach | Read self,(Read K,Read V) → void 콜백 | 항목당 1회, 순서 미지정 | O(할당된 슬롯 수 + 콜백 실행 시간) |
 | Map.insert | change self,take K,take V → Option<V> | old value returned, equal old key Drop | average O(1) |
 | Map.remove | change self,Read K → Option<V> | iterator invalidation | average O(1) |
 | Shared::new | Copy T 또는 take T → shared T | 저장소 할당 후 값 이전 | O(sizeof(T)) |
@@ -73,6 +74,11 @@ fromUtf8의 오류 payload에는 원 bytes owner를 반환하는 설계를 제�
 현재 키는 정수, bool, char, string을 지원한다. 문자열은 UTF-8 바이트로 비교한다.
 소유권이 있는 키와 값을 삽입할 때는 각각 `take`를 명시한다. `remove`는 키를 빌리며,
 키가 없으면 `none`을 반환한다. 문자열의 해시와 비교 비용은 바이트 길이에 비례한다.
+
+현재 구현의 `map.forEach(visit)`는 각 항목을 함수에 빌려 준다. 빈 Map에서는
+콜백을 호출하지 않는다. 콜백은 키와 값을 읽기 전용으로 받고 값을 반환하지 않는다.
+순회 중에는 항목을 옮기거나 Map 구조를 변경할 수 없다. 호출이 끝나면 다시 변경할 수 있다.
+순서는 보장하지 않으므로 출력 순서에 의존하는 코드는 별도 정렬이 필요하다.
 
 Map constraint Hash/Equality와 iterable
 interface는 Associated Type 없이 명시 generic type parameter로 설계한다(D15). 이 API를

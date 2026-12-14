@@ -3638,6 +3638,25 @@ fn p26_discard_has_no_local_and_unit_call_is_preserved() {
 }
 
 #[test]
+fn map_iteration_checks_callback_signature_after_lowering() {
+    let mut module=pass("func a(k:int,v:bool){} func b(k:int,v:int){} func main(){let x:Map<int,bool>=Map::new();let y:Map<int,int>=Map::new();x.forEach(a);y.forEach(b)}");
+    let mut visitors = module
+        .bodies
+        .iter_mut()
+        .flat_map(|body| &mut body.blocks)
+        .flat_map(|block| &mut block.statements)
+        .filter_map(|statement| match &mut statement.kind {
+            StatementKind::Assign(_, Rvalue::MapForEach(_, visitor)) => Some(visitor),
+            _ => None,
+        });
+    let first = visitors.next().unwrap().clone();
+    *visitors.next().unwrap() = first;
+    assert!(validate(&module)
+        .iter()
+        .any(|error| error.violation == Violation::InvalidType));
+}
+
+#[test]
 fn map_updates_reject_swapped_key_and_value_types() {
     let mut module=pass("func main(){var m:Map<int,bool>=Map::new();let previous=m.insert(4,true);let removed=m.remove(4)}");
     assert_eq!(module.dump().matches("MapUpdate(").count(), 2);

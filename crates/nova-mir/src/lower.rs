@@ -3037,6 +3037,10 @@ impl Builder<'_> {
                                     self.value(node.children[2])?,
                                 ),
                                 ArrayMethod::Clone => Rvalue::Use(self.value(receiver)?),
+                                ArrayMethod::MapForEach => Rvalue::MapForEach(
+                                    self.value(receiver)?,
+                                    self.value(node.children[1])?,
+                                ),
                                 ArrayMethod::MapLength => Rvalue::MapLength(self.value(receiver)?),
                                 ArrayMethod::Length => Rvalue::ArrayLength(self.value(receiver)?),
                                 ArrayMethod::Capacity => {

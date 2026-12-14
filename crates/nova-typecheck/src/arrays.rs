@@ -20,6 +20,7 @@ pub enum ArrayMethod {
     Reserve,
     Pop,
     MapLength,
+    MapForEach,
     MapInsert,
     MapRemove,
 }
@@ -40,7 +41,7 @@ impl ArrayMethod {
             | Self::Get
             | Self::GetChange => 1,
             Self::Slice | Self::MapInsert => 2,
-            Self::MapRemove => 1,
+            Self::MapForEach | Self::MapRemove => 1,
             _ => 0,
         }
     }
@@ -59,6 +60,7 @@ impl Checker<'_> {
         let is_span = receiver_type.span_element().is_some();
         let is_map = matches!(receiver_type, Type::Map(..));
         let method = match self.module.symbol(name) {
+            Some("forEach") if is_map => ArrayMethod::MapForEach,
             Some("insert") if is_map => ArrayMethod::MapInsert,
             Some("remove") if is_map => ArrayMethod::MapRemove,
             Some("length") if is_map => ArrayMethod::MapLength,
@@ -101,6 +103,17 @@ impl Checker<'_> {
         self.set(id, Type::Function);
     }
 
+    pub(super) fn map_visitor_type(&mut self, id: HirId, key: TypeId, value: TypeId) -> Type {
+        let result = self.result.types.intern(Type::Unit);
+        self.intern_function_pointer(
+            id,
+            crate::FunctionPointerSignature {
+                parameters: vec![(PassingMode::Read, key), (PassingMode::Read, value)],
+                result,
+            },
+        )
+    }
+
     pub(super) fn finish_array_method(&mut self, id: HirId) {
         let node = &self.module.nodes()[id.0];
         let method = self.result.array_methods[node.children[0].0].expect("checked Array method");
@@ -111,7 +124,10 @@ impl Checker<'_> {
                 node.span,
                 if matches!(
                     method,
-                    ArrayMethod::MapLength | ArrayMethod::MapInsert | ArrayMethod::MapRemove
+                    ArrayMethod::MapForEach
+                        | ArrayMethod::MapLength
+                        | ArrayMethod::MapInsert
+                        | ArrayMethod::MapRemove
                 ) {
                     "Map method argument arity does not match"
                 } else {
@@ -124,6 +140,34 @@ impl Checker<'_> {
         }
         let receiver = self.module.nodes()[node.children[0].0].children[0];
         if let Type::Map(k, v) = self.ty(self.result.type_table[receiver.0]) {
+            if method == ArrayMethod::MapForEach {
+                let callback = self.map_visitor_type(id, k, v);
+                let arg = args[0];
+                let valid = if matches!(
+                    self.module.nodes()[arg.0].kind,
+                    HirKind::NamedArgument { .. }
+                ) {
+                    self.report(
+                        1102,
+                        node.span,
+                        "Map.forEach requires a positional callback",
+                        None,
+                    );
+                    false
+                } else if self.ty(self.result.type_table[arg.0]) != callback {
+                    self.report(
+                        2101,
+                        node.span,
+                        "Map.forEach requires a (Read K, Read V) -> void callback",
+                        None,
+                    );
+                    false
+                } else {
+                    !self.array_receiver_conflict(receiver, args)
+                };
+                self.set(id, if valid { Type::Unit } else { Type::Error });
+                return;
+            }
             if method == ArrayMethod::MapLength {
                 self.set(id, Type::UInt64);
                 return;

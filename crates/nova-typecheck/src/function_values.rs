@@ -105,7 +105,7 @@ impl Checker<'_> {
         }
     }
 
-    fn intern_function_pointer(
+    pub(super) fn intern_function_pointer(
         &mut self,
         site: HirId,
         signature: FunctionPointerSignature,

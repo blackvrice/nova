@@ -240,6 +240,39 @@ pub unsafe extern "C" fn nova_map_length(handle: *const NovaMap) -> u64 {
     unsafe { (*handle).length as u64 }
 }
 
+/// Advance a zero-based slot cursor, skipping removed entries. The cursor
+/// lives in the caller, so nested visits have independent positions.
+///
+/// # Safety
+/// The map must stay live and structurally unchanged throughout iteration.
+/// The cursor starts at zero. All three output slots are disjoint, writable
+/// and aligned. Returned pointers are read-only borrows of the entry.
+#[no_mangle]
+pub unsafe extern "C" fn nova_map_next(
+    handle: *const NovaMap,
+    cursor: *mut u64,
+    key: *mut *const u8,
+    value: *mut *const u8,
+) -> u32 {
+    let map = unsafe { &*handle };
+    let Ok(start) = usize::try_from(unsafe { cursor.read() }) else {
+        return 0;
+    };
+    for (index, slot) in map.slots.iter().enumerate().skip(start) {
+        if let Slot::Occupied(entry) = slot {
+            let storage = entry.storage.as_ptr();
+            unsafe {
+                cursor.write((index + 1) as u64);
+                key.write(storage);
+                value.write(storage.add(map.value_offset));
+            }
+            return 1;
+        }
+    }
+    unsafe { cursor.write(map.slots.len() as u64) };
+    0
+}
+
 /// # Safety
 /// The key is borrowed. A non-null result is borrowed until the next
 /// structural mutation or release of the owner.

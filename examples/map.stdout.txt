@@ -1,10 +1,13 @@
 old 1
 drop 1
+visit nova 2
 removed 2
 drop 2
 nova 0
+visit nova 3
 42
 1
+pair 1 99
 99
 0
 missing

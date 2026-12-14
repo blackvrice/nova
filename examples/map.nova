@@ -5,6 +5,9 @@ struct Item {
     drop { print("drop {self.id}") }
 }
 
+func visit(key: string, item: Item) { print("visit {key} {item.id}") }
+func number(key: int, value: int) { print("pair {key} {value}") }
+
 func main() {
     var items: Map<string, Item> = Map::new()
     let key = "nova"
@@ -16,14 +19,17 @@ func main() {
         Option::Some(old) => { print("old {old.id}") }
         none => { print("unexpected") }
     }
+    items.forEach(visit)
     let query = "nova"
     match items.remove(query) {
         Option::Some(old) => { print("removed {old.id}") }
         none => { print("unexpected") }
     }
+    items.forEach(visit)
     print("{query} {count(items)}")
     let last = Item(3)
     let added = items.insert(take query, take last)
+    items.forEach(visit)
     var m: Map<int, int> = Map::new()
     let initial = m.insert(1, 42)
     match m.insert(1, 99) {
@@ -31,11 +37,13 @@ func main() {
         none => { print("missing") }
     }
     print("{m.length()}")
+    m.forEach(number)
     match m.remove(1) {
         Option::Some(v) => { print("{v}") }
         none => { print("missing") }
     }
     print("{m.length()}")
+    m.forEach(number)
     match m.remove(1) {
         Option::Some(v) => { print("unexpected") }
         none => { print("missing") }
