@@ -105,11 +105,64 @@ impl Symbols {
     }
 
     fn from_module(sources: SourceDatabase, module: Module) -> Self {
-        let resolved = nova_resolve::resolve(&module);
+        let mut resolved = nova_resolve::resolve(&module);
+        if !resolved.overloads.is_empty() {
+            Self::resolve_overload_sites(&module, &mut resolved);
+        }
         Self {
             sources,
             module,
             resolved,
+        }
+    }
+
+    fn resolve_overload_sites(module: &Module, resolved: &mut Resolved) {
+        use nova_resolve::DefinitionKind;
+        // Lexical lookup identifies a group. Never navigate an unresolved
+        // call to its first member just because it was declared first.
+        let mut sites = std::collections::BTreeMap::new();
+        for (index, reference) in resolved.references.iter_mut().enumerate() {
+            if let Some(Resolution::Definition(first)) = *reference {
+                if resolved.overloads.contains_key(&first.0) {
+                    sites.insert(HirId(index), first);
+                    *reference = None;
+                }
+            }
+        }
+        if sites.is_empty() {
+            return;
+        }
+        let Ok(unit) = nova_typecheck::specialize(module.clone()) else {
+            return;
+        };
+        let calls = unit
+            .checked
+            .calls
+            .iter()
+            .enumerate()
+            .filter_map(|(i, target)| {
+                let target = (*target)?;
+                let head = *module.nodes().get(i)?.children.first()?;
+                Some((module.ungroup(head), target))
+            });
+        for (site, target) in
+            calls.chain(unit.checked.function_values.iter().map(|(&s, &d)| (s, d)))
+        {
+            let Some(first) = sites.get(&site) else {
+                continue;
+            };
+            let DefinitionKind::Function(item) = unit.resolved.definitions[target.0].kind else {
+                continue;
+            };
+            // Specialization can renumber definitions. Map the original HIR
+            // declaration back into the editor's unspecialized symbol table.
+            let source = unit.module.specialization_template(item).unwrap_or(item);
+            let Some(&Some(id)) = resolved.declaration_ids.get(source.0) else {
+                continue;
+            };
+            if resolved.overloads[&first.0].contains(&id) {
+                resolved.references[site.0] = Some(Resolution::Definition(id));
+            }
         }
     }
 

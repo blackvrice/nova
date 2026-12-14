@@ -920,6 +920,62 @@ fn lsp_resolves_package_aliases_offline_with_unsaved_dependency_changes() {
 }
 
 #[test]
+fn ambiguous_overload_does_not_navigate_to_the_first_declaration() {
+    let root = workspace();
+    let file = uri(&root.join("ambiguous.nova"));
+    let text = "func f(x:int,y:int64){}\nfunc f(x:int64,y:int){}\nfunc main(){f(1,2)}";
+    let selection = json!({"textDocument":{"uri":file},"position":{"line":2,"character":12}});
+    let frames = messages(vec![
+        request(1, "initialize", json!({})),
+        open(&file, 1, text),
+        request(2, "textDocument/definition", selection.clone()),
+        request(3, "textDocument/hover", selection),
+        request(4, "shutdown", Value::Null),
+        notify("exit", Value::Null),
+    ]);
+    assert!(result(&frames, 2).is_null());
+    assert!(result(&frames, 3).is_null());
+}
+
+#[test]
+fn overload_navigation_uses_the_selected_signature_and_original_template() {
+    let root = workspace();
+    let file = uri(&root.join("pick.nova"));
+    let text = "func pick(x:int)->int{return x}\nfunc pick(x:bool)->int{return 2}\nfunc other(x:int64)->int{return 3}\nfunc other<T>(x:T)->int{return 4}\nfunc main(){\nlet a=pick(true)\nlet b:func(bool)->int=pick\nlet c=pick(1)\nlet d=other(true)\nlet e:func(bool)->int=other\n}";
+    let select = |line: usize, name: &str| {
+        let character = text.lines().nth(line).unwrap().find(name).unwrap();
+        json!({"textDocument":{"uri":file},"position":{"line":line,"character":character},"context":{"includeDeclaration":true}})
+    };
+    let frames = messages(vec![
+        request(1, "initialize", json!({})),
+        open(&file, 1, text),
+        request(2, "textDocument/definition", select(5, "pick")),
+        request(3, "textDocument/definition", select(6, "pick")),
+        request(4, "textDocument/definition", select(7, "pick")),
+        request(5, "textDocument/definition", select(8, "other")),
+        request(6, "textDocument/definition", select(9, "other")),
+        request(7, "textDocument/references", select(1, "pick")),
+        request(8, "shutdown", Value::Null),
+        notify("exit", Value::Null),
+    ]);
+    for (id, line) in [(2, 1), (3, 1), (4, 0), (5, 3), (6, 3)] {
+        assert_eq!(
+            result(&frames, id)["range"]["start"]["line"],
+            line,
+            "request {id}"
+        );
+    }
+    let refs = result(&frames, 7);
+    let lines = refs
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["range"]["start"]["line"].as_u64().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(lines, [1, 5, 6]);
+}
+
+#[test]
 fn lsp_uses_unsaved_imports_for_diagnostics_and_navigation() {
     let root = workspace();
     let entry = root.join("entry.nova");
