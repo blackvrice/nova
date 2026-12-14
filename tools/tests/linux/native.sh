@@ -120,4 +120,7 @@ archive=nova-linux-x64-gnu.tar.gz
     cp ../../../examples/hello.nova hello.nova
     test "$(./nova run hello.nova --profile release)" = 'Hello, Nova'
 )
+if [ -n "${NOVA_RELEASE_EVIDENCE:-}" ]; then
+    cp "$install_root/$archive" "$install_root/$archive.sha256" "$install_root/unpacked/version.json" "$NOVA_RELEASE_EVIDENCE/"
+fi
 printf '%s\n' 'Linux x86_64 GNU native checks and offline installation passed'

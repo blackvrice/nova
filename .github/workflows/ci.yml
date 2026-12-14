@@ -19,7 +19,7 @@ jobs:
         with:
           node-version: '24'
       - run: node tools/docs/validate-pack.mjs
-      - run: node --test tools/tests/compare-benchmarks.test.mjs
+      - run: node --test tools/tests/compare-benchmarks.test.mjs tools/tests/release-evidence.test.mjs
       - run: cargo build --locked --offline -p nova-cli
       - run: node tools/tests/fuzz.mjs target/debug/nova 421031 64
 
@@ -90,6 +90,8 @@ jobs:
           NOVA_ASAN_CLANG: clang-18
 
   native-linux:
+    outputs:
+      record: ${{ steps.evidence.outputs.record }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -97,8 +99,13 @@ jobs:
         run: docker build --tag nova-verify:llvm-21.1.8 tools/tests/linux
       - name: Check offline builds, runtime, cache and cleanup
         run: |
+          mkdir "$RUNNER_TEMP/nova-evidence"
           git archive HEAD .cargo Cargo.toml Cargo.lock crates vendor examples tools/tests/fixtures tools/tests/linux |
-            docker run --rm -i --network none nova-verify:llvm-21.1.8 sh -ec 'tar -xf - && sh tools/tests/linux/native.sh'
+            docker run --rm -i --network none --mount "type=bind,source=$RUNNER_TEMP/nova-evidence,target=/evidence" \
+              -e NOVA_RELEASE_EVIDENCE=/evidence nova-verify:llvm-21.1.8 sh -ec 'tar -xf - && sh tools/tests/linux/native.sh'
+      - name: Verify Linux archive digest
+        id: evidence
+        run: node tools/tests/release-evidence.mjs linux "$RUNNER_TEMP/nova-evidence"
       - name: Check compatibility with the previous release candidate
         run: |
           baseline=7cfc520dff623b75d17685c08c17a7b6472d4ad5
@@ -113,6 +120,8 @@ jobs:
               cargo test --locked --offline -p nova-cli --test runtime_abi -- --ignored'
 
   native-windows:
+    outputs:
+      record: ${{ steps.evidence.outputs.record }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -153,4 +162,19 @@ jobs:
       - run: cargo test --locked --offline -p nova-cli --test native_profiles -- --ignored
       - name: Verify offline Windows installation and checksums
         shell: pwsh
-        run: ./tools/tests/windows-release.ps1
+        run: ./tools/tests/windows-release.ps1 -EvidenceDirectory "$env:RUNNER_TEMP/nova-evidence"
+      - name: Verify Windows archive digest
+        id: evidence
+        shell: pwsh
+        run: node tools/tests/release-evidence.mjs windows "$env:RUNNER_TEMP/nova-evidence"
+
+  candidate-evidence:
+    needs: [check, minimum-rust, runtime-safety, ownership-sanitizer, native-linux, native-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compare host metadata and record tested archive checksums
+        env:
+          LINUX_RECORD: ${{ needs.native-linux.outputs.record }}
+          WINDOWS_RECORD: ${{ needs.native-windows.outputs.record }}
+        run: node tools/tests/release-evidence.mjs summary

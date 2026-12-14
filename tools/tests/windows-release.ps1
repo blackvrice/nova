@@ -1,3 +1,4 @@
+param([string]$EvidenceDirectory)
 $ErrorActionPreference = 'Stop'
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $smokeRoot = Join-Path $repoRoot ('target/windows-release-' + [Guid]::NewGuid().ToString('N'))
@@ -89,6 +90,10 @@ try {
         }
     } finally {
         Pop-Location
+    }
+    if ($EvidenceDirectory) {
+        New-Item -ItemType Directory -Path $EvidenceDirectory -ErrorAction Stop | Out-Null
+        Copy-Item -LiteralPath $archivePath, $archiveChecksum, (Join-Path $unpacked 'version.json') -Destination $EvidenceDirectory
     }
     Write-Output "Verified Windows release archive at $archivePath"
 } finally {
