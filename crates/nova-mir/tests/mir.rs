@@ -37,6 +37,49 @@ fn pass(source: &str) -> Module {
 }
 
 #[test]
+fn panic_risks_propagate_through_cycles_and_preserve_call_site() {
+    let module = pass(
+        "
+        func safe(x:int)->int { return other(x) }
+        func other(x:int)->int { return safe(x) }
+        func wrap(x:int)->int { return x.wrappingAdd(1) }
+        pure func risky(x:int)->int { return back(x) + x }
+        func back(x:int)->int { return risky(x) }
+        func outer(x:int)->int { return back(x) }
+        func index(a:Array<int>, i:int)->int { return a[i] }
+        func callback(f:func()->int)->int { return f() }
+    ",
+    );
+    let risks = module.panic_risks();
+    let mut names = risks
+        .iter()
+        .map(|(id, _)| module.callees[id.0].name.as_str())
+        .collect::<Vec<_>>();
+    names.sort_unstable();
+    assert_eq!(names, ["back", "callback", "index", "outer", "risky"]);
+    for (id, source) in risks {
+        if module.callees[id.0].name == "index" {
+            let body = module.bodies.iter().find(|body| body.callee == id).unwrap();
+            assert!(body
+                .blocks
+                .iter()
+                .flat_map(|b| &b.statements)
+                .any(|s| s.source == source
+                    && matches!(s.kind, StatementKind::Assign(_, Rvalue::CheckedIndex(..)))));
+        }
+        if matches!(
+            module.callees[id.0].name.as_str(),
+            "back" | "outer" | "callback"
+        ) {
+            let body = module.bodies.iter().find(|body| body.callee == id).unwrap();
+            let term = body.blocks[body.entry.0].terminator.as_ref().unwrap();
+            assert!(matches!(term.kind, TerminatorKind::Call { .. }));
+            assert_eq!(source, term.source);
+        }
+    }
+}
+
+#[test]
 fn mir_text_and_graph_match_serial_and_parallel_compilation() {
     let source = include_str!("../../../tools/tests/fixtures/stage-c/drop-order.nova");
     let serial = pass(source);

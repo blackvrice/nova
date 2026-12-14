@@ -14,6 +14,92 @@ pub struct PurityError {
 enum Effect {
     Io(usize),
     Write(usize, LocalId),
+    Panic(usize),
+}
+
+fn reachable(body: &Body) -> impl Iterator<Item = &BasicBlockData> {
+    let mut pending = vec![body.entry];
+    let mut visited = vec![false; body.blocks.len()];
+    std::iter::from_fn(move || {
+        while let Some(id) = pending.pop() {
+            if !std::mem::replace(&mut visited[id.0], true) {
+                let block = &body.blocks[id.0];
+                pending.extend(
+                    block
+                        .terminator
+                        .as_ref()
+                        .expect("validated terminator")
+                        .kind
+                        .successors(),
+                );
+                return Some(block);
+            }
+        }
+        None
+    })
+}
+
+impl Module {
+    /// D14 analysis for validated MIR. Each body with a potentially trapping
+    /// operation gets one local witness (the call site for transitive risks).
+    /// Unclassified operations and unknown calls are conservative barriers.
+    /// This models explicit MIR operations, not stack exhaustion or implicit
+    /// backend cleanup, and does not confer an optimizer attribute.
+    pub fn panic_risks(&self) -> Vec<(CalleeId, SourceInfo)> {
+        let mut effects = Effects::default();
+        let mut defined = vec![false; self.callees.len()];
+        for body in &self.bodies {
+            defined[body.callee.0] = true;
+        }
+        for body in &self.bodies {
+            let caller = Effect::Panic(body.callee.0);
+            for block in reachable(body) {
+                for statement in &block.statements {
+                    let StatementKind::Assign(_, value) = &statement.kind;
+                    match value {
+                        Rvalue::Use(_)
+                        | Rvalue::FunctionPointer(..)
+                        | Rvalue::Unary(Symbol::Bang, _)
+                        | Rvalue::Binary(
+                            Symbol::EqualEqual
+                            | Symbol::BangEqual
+                            | Symbol::Less
+                            | Symbol::LessEqual
+                            | Symbol::Greater
+                            | Symbol::GreaterEqual,
+                            ..,
+                        )
+                        | Rvalue::IntegerChecked(..)
+                        | Rvalue::IntegerWrapping(..)
+                        | Rvalue::Widen(..)
+                        | Rvalue::NumericConvert(..)
+                        | Rvalue::ArrayLength(_)
+                        | Rvalue::ArrayCapacity(_)
+                        | Rvalue::PointerIsNull(_)
+                        | Rvalue::SumIsVariant(..) => {}
+                        _ => effects.record(caller, statement.source),
+                    }
+                }
+                let term = block.terminator.as_ref().expect("validated terminator");
+                if let TerminatorKind::Call { callee, .. } = &term.kind {
+                    match callee {
+                        CallTarget::Direct(id) if defined[id.0] => {
+                            effects.link(Effect::Panic(id.0), caller, Some(term.source));
+                        }
+                        _ => effects.record(caller, term.source),
+                    }
+                }
+            }
+        }
+        effects.propagate();
+        self.bodies
+            .iter()
+            .filter_map(|body| {
+                let source = effects.known.get(&Effect::Panic(body.callee.0))?;
+                Some((body.callee, *source))
+            })
+            .collect()
+    }
 }
 
 #[derive(Default)]
@@ -178,13 +264,7 @@ impl Effects {
         let caller = body.callee.0;
         let signature = &module.callees[caller];
         let write = |place: Place| Effect::Write(caller, place.0);
-        let mut pending = vec![body.entry];
-        let mut visited = vec![false; body.blocks.len()];
-        while let Some(block) = pending.pop() {
-            if std::mem::replace(&mut visited[block.0], true) {
-                continue;
-            }
-            let block = &body.blocks[block.0];
+        for block in reachable(body) {
             for statement in &block.statements {
                 let StatementKind::Assign(dest, value) = &statement.kind;
                 let ty = body.locals[dest.0 .0].ty;
@@ -264,7 +344,6 @@ impl Effects {
                 }
             }
             let term = block.terminator.as_ref().expect("validated terminator");
-            pending.extend(term.kind.successors());
             let TerminatorKind::Call {
                 callee,
                 arguments,
