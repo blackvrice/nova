@@ -4764,7 +4764,7 @@ fn thread_calls_require_sendable_captures_and_consume_both_owners() {
 }
 
 #[test]
-fn array_new_uses_context_and_preserves_nominal_lookup() {
+fn collection_new_uses_context_and_preserves_nominal_lookup() {
     let root = directory();
     let path = root.join("new-array.nova");
     let check = |source| {
@@ -4778,6 +4778,8 @@ fn array_new_uses_context_and_preserves_nominal_lookup() {
     };
     for source in [
         include_str!("../../../examples/array_new.nova"),
+        include_str!("../../../examples/map.nova"),
+        "enum Map { new } func f()->Map{return Map::new()}",
         "enum Array { new } func f()->Array{return Array::new()}",
         "enum List { new } func f()->List{return List::new()}",
         "struct List<T>{let value:T} func unwrap<T>(x:List<T>)->T{return x.value} func f()->int{return unwrap(List(1))}",
@@ -4787,6 +4789,25 @@ fn array_new_uses_context_and_preserves_nominal_lookup() {
         assert!(result.status.success(), "{source}: {result:?}");
     }
     for (source, code) in [
+        ("func f(){let a=Map::new()}", "N2103"),
+        ("func f(x:Map<int>){}", "N2101"),
+        ("func f(x:Map<float64,int>){}", "N2101"),
+        (
+            "func f(){let m:Map<int,int>=Map::new();let x=m.remove(1)}",
+            "N3004",
+        ),
+        (
+            "func f(){var m:Map<int,int>=Map::new();let x=m.insert(1)}",
+            "N2201",
+        ),
+        (
+            "func f(){var m:Map<int,string>=Map::new();let s=\"s\";let x=m.insert(1,s)}",
+            "N2201",
+        ),
+        (
+            "func f(){var m:Map<int,uint64>=Map::new();let x=m.insert(1,m.length())}",
+            "N4201",
+        ),
         ("func f(){let a=Array::new()}", "N2103"),
         ("func f(){let a:Array<int>=Array::new(1)}", "N2201"),
         ("func f()->int{return Array::new()}", "N2103"),
@@ -4797,7 +4818,10 @@ fn array_new_uses_context_and_preserves_nominal_lookup() {
     ] {
         let result = check(source);
         assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
-        assert!(String::from_utf8_lossy(&result.stderr).contains(code));
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains(code),
+            "{source}: {result:?}"
+        );
     }
 }
 

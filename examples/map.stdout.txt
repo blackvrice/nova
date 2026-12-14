@@ -1,0 +1,12 @@
+old 1
+drop 1
+removed 2
+drop 2
+nova 0
+42
+1
+99
+0
+missing
+done
+drop 3

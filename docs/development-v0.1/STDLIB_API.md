@@ -56,6 +56,8 @@ fromUtf8의 오류 payload에는 원 bytes owner를 반환하는 설계를 제�
 | asReadOnlySpan/asSpan | Read/change self → respective span | region=Array storage | O(1) |
 | Span.slice | Read/change span,start,end → Result<span,BoundsError> | bounds/non-overlap rules | O(1) |
 | Span.splitAt | take/reborrow span,index → (span,span) | parent suspended while child live | O(1) |
+| Map::new | () → Map<K,V> | 문맥에서 K, V 결정 | O(1) |
+| Map.length | Read self → uint64 | 현재 항목 수 | O(1) |
 | Map.insert | change self,take K,take V → Option<V> | old value returned, equal old key Drop | average O(1) |
 | Map.remove | change self,Read K → Option<V> | iterator invalidation | average O(1) |
 | Shared::new | Copy T 또는 take T → shared T | 저장소 할당 후 값 이전 | O(sizeof(T)) |
@@ -66,6 +68,12 @@ fromUtf8의 오류 payload에는 원 bytes owner를 반환하는 설계를 제�
 | Weak.upgrade | Read self → Option<Shared<T>> | strong 0→None | O(1) |
 
 `List<T>`는 크기가 늘어나는 `Array<T>`의 별칭이며 `List::new()`를 제공한다. [배열과 List 검증](../../TESTING.md#배열-구문과-타입-검사)
+
+[Map 예제](../../examples/map.nova)는 정수와 문자열 키로 교체·삭제 및 값의 해제를 검증한다.
+현재 키는 정수, bool, char, string을 지원한다. 문자열은 UTF-8 바이트로 비교한다.
+소유권이 있는 키와 값을 삽입할 때는 각각 `take`를 명시한다. `remove`는 키를 빌리며,
+키가 없으면 `none`을 반환한다. 문자열의 해시와 비교 비용은 바이트 길이에 비례한다.
+
 Map constraint Hash/Equality와 iterable
 interface는 Associated Type 없이 명시 generic type parameter로 설계한다(D15). 이 API를
 Stage B에서 소유권 검사 없이 전부 허용하지 않는다; C/D 의존성을 로드맵에 기록한다.

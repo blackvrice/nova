@@ -377,6 +377,7 @@ impl Checker<'_> {
                         | Type::RawPointer { .. }
                         | Type::FunctionPointer(_)
                         | Type::String
+                        | Type::Map(..)
                         | Type::File
                 )
             {
@@ -602,7 +603,7 @@ impl Checker<'_> {
             self.shared_projection(id, name, span, direct, ty);
             return;
         }
-        if matches!(ty, Type::Array(_)) || ty.span_element().is_some() {
+        if matches!(ty, Type::Array(_) | Type::Map(..)) || ty.span_element().is_some() {
             self.array_method_projection(id, name, span, direct);
             return;
         }

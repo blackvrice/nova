@@ -1354,6 +1354,10 @@ impl Checker<'_> {
                                     .copied()
                                     .flatten()
                                     .map(|ty| self.result.types.intern(ty))
+                            } else if let Type::Map(k, v) =
+                                self.ty(self.result.type_table[receiver.0])
+                            {
+                                [k, v].get(index).copied()
                             } else if index == 0 {
                                 array_argument
                             } else {

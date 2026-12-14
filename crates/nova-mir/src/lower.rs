@@ -198,6 +198,7 @@ pub fn lower(
     }
     let mut array_source = None;
     let mut unsupported_array_source = None;
+    let mut map_types = BTreeMap::new();
     let mut array_elements = BTreeMap::new();
     let mut shared_payloads = BTreeMap::new();
     let mut pointer_pointees = std::collections::BTreeSet::new();
@@ -215,6 +216,15 @@ pub fn lower(
                 return Err(LoweringError::InvalidAnalysis);
             }
             pointer_pointees.insert(pointee);
+        }
+        if let Type::Map(k, v) = ty {
+            map_types.insert(
+                (k, v),
+                (
+                    checked.types.get(k).ok_or(LoweringError::InvalidAnalysis)?,
+                    checked.types.get(v).ok_or(LoweringError::InvalidAnalysis)?,
+                ),
+            );
         }
         if let Some(payload) = ty.shared_payload() {
             shared_payloads.insert(
@@ -282,6 +292,7 @@ pub fn lower(
         entry: sources[hir.root().0],
         array_source,
         unsupported_array_source,
+        map_types,
         array_elements,
         shared_payloads,
         lock_payloads: checked.lock_payloads.clone(),
@@ -1308,7 +1319,9 @@ impl Builder<'_> {
         let drop = match self.body.locals[place.0 .0].ty {
             Type::Array(_) => Rvalue::DropArray(place),
             Type::String => Rvalue::DropString(place),
-            Type::Shared(_) | Type::Weak(_) | Type::File => Rvalue::DropHandle(place),
+            Type::Shared(_) | Type::Weak(_) | Type::File | Type::Map(..) => {
+                Rvalue::DropHandle(place)
+            }
             Type::Enum(id) => match self.checked.sums.get(&id).map(|sum| sum.family) {
                 Some(nova_types::SumFamily::Option) => Rvalue::DropOption(place),
                 Some(nova_types::SumFamily::Result) => Rvalue::DropResult(place),
@@ -1365,6 +1378,7 @@ impl Builder<'_> {
             match &value {
                 Rvalue::Take(root)
                 | Rvalue::BorrowChange(root, _)
+                | Rvalue::MapUpdate(root, ..)
                 | Rvalue::ArrayPop(root, _)
                 | Rvalue::BorrowArrayMut(root) => self.access(block, *root, id, true),
                 Rvalue::BorrowArray(root) | Rvalue::BorrowString(root, _) => {
@@ -2176,6 +2190,18 @@ impl Builder<'_> {
                                 continue;
                             }
                             if let Some(method) = self.checked.array_methods[node.children[0].0] {
+                                if method == ArrayMethod::MapInsert {
+                                    // Evaluate and save the key before the value can change its source.
+                                    let key = node.children[1];
+                                    work.push(Work::Expression(node.children[2]));
+                                    work.push(Work::SnapshotArgument {
+                                        call: id,
+                                        argument: key,
+                                        mode: PassingMode::Take,
+                                    });
+                                    work.push(Work::Expression(key));
+                                    continue;
+                                }
                                 work.extend(
                                     node.children[1..]
                                         .iter()
@@ -2681,6 +2707,9 @@ impl Builder<'_> {
                                 argument,
                                 result,
                             ) {
+                                (PrimitiveMethod::MapNew, None, Some(Type::Map(k, v))) => {
+                                    Rvalue::MapNew(k, v)
+                                }
                                 (PrimitiveMethod::ArrayNew, None, Some(Type::Array(element))) => {
                                     Rvalue::Array(element, vec![])
                                 }
@@ -2776,7 +2805,8 @@ impl Builder<'_> {
                             let head = node.children[0];
                             let receiver = self.value(self.hir.nodes()[head.0].children[0])?;
                             match self.checked.primitive_methods[&head] {
-                                PrimitiveMethod::ArrayNew
+                                PrimitiveMethod::MapNew
+                                | PrimitiveMethod::ArrayNew
                                 | PrimitiveMethod::AtomicNew
                                 | PrimitiveMethod::ThreadSpawn
                                 | PrimitiveMethod::ThreadJoin
@@ -3007,11 +3037,14 @@ impl Builder<'_> {
                                     self.value(node.children[2])?,
                                 ),
                                 ArrayMethod::Clone => Rvalue::Use(self.value(receiver)?),
+                                ArrayMethod::MapLength => Rvalue::MapLength(self.value(receiver)?),
                                 ArrayMethod::Length => Rvalue::ArrayLength(self.value(receiver)?),
                                 ArrayMethod::Capacity => {
                                     Rvalue::ArrayCapacity(self.value(receiver)?)
                                 }
-                                method @ (ArrayMethod::Push
+                                method @ (ArrayMethod::MapInsert
+                                | ArrayMethod::MapRemove
+                                | ArrayMethod::Push
                                 | ArrayMethod::Reserve
                                 | ArrayMethod::Pop) => {
                                     let Some(Resolution::Definition(definition)) =
@@ -3025,7 +3058,12 @@ impl Builder<'_> {
                                             .get(&definition.0)
                                             .ok_or(LoweringError::InvalidAnalysis)?,
                                     );
-                                    if method == ArrayMethod::Pop {
+                                    if matches!(
+                                        method,
+                                        ArrayMethod::Pop
+                                            | ArrayMethod::MapInsert
+                                            | ArrayMethod::MapRemove
+                                    ) {
                                         let Some(Type::Enum(option)) =
                                             self.checked.types.get(self.checked.type_table[id.0])
                                         else {
@@ -3034,7 +3072,19 @@ impl Builder<'_> {
                                         let destination = Place(self.local(id, None)?);
                                         self.assign(
                                             destination,
-                                            Rvalue::ArrayPop(place, option),
+                                            if method == ArrayMethod::Pop {
+                                                Rvalue::ArrayPop(place, option)
+                                            } else {
+                                                Rvalue::MapUpdate(
+                                                    place,
+                                                    self.value(node.children[1])?,
+                                                    node.children
+                                                        .get(2)
+                                                        .map(|&arg| self.value(arg))
+                                                        .transpose()?,
+                                                    option,
+                                                )
+                                            },
                                             id,
                                         )?;
                                         self.values[id.0] = Some(Operand::Place(destination));

@@ -200,6 +200,7 @@ pub enum Rvalue {
     FunctionPointer(CalleeId, FunctionTypeId),
     Aggregate(StructId, Vec<Operand>),
     /// Construct an owning array, consuming Array operands in source order.
+    MapNew(nova_types::TypeId, nova_types::TypeId),
     Array(nova_types::TypeId, Vec<Operand>),
     /// Read a Copy element, trapping for a negative or out-of-bounds index.
     CheckedIndex(Operand, Operand),
@@ -219,6 +220,8 @@ pub enum Rvalue {
     SpanSplit(Operand, Operand, StructId),
     SpanAt(Operand, Operand, bool),
     SpanGet(Operand, Operand, nova_types::EnumId),
+    MapLength(Operand),
+    MapUpdate(Place, Operand, Option<Operand>, nova_types::EnumId),
     ArrayLength(Operand),
     ArrayCapacity(Operand),
     /// Append an evaluated element, consuming an Array operand.
@@ -445,6 +448,7 @@ pub struct Module {
     entry: SourceInfo,
     array_source: Option<SourceInfo>,
     unsupported_array_source: Option<SourceInfo>,
+    map_types: std::collections::BTreeMap<(nova_types::TypeId, nova_types::TypeId), (Type, Type)>,
     array_elements: std::collections::BTreeMap<nova_types::TypeId, Type>,
     shared_payloads: std::collections::BTreeMap<nova_types::TypeId, Type>,
     lock_payloads: std::collections::BTreeMap<nova_types::EnumId, nova_types::TypeId>,
@@ -614,10 +618,12 @@ impl Module {
     }
 
     pub fn has_file_handles(&self) -> bool {
-        self.array_elements
-            .values()
-            .chain(self.shared_payloads.values())
-            .any(|&ty| ty == Type::File)
+        self.map_types.values().any(|&(_, v)| v == Type::File)
+            || self
+                .array_elements
+                .values()
+                .chain(self.shared_payloads.values())
+                .any(|&ty| ty == Type::File)
             || self
                 .structs
                 .values()
@@ -629,6 +635,12 @@ impl Module {
                 .any(|local| local.ty == Type::File)
     }
 
+    pub fn map_types(&self, k: nova_types::TypeId, v: nova_types::TypeId) -> Option<(Type, Type)> {
+        self.map_types.get(&(k, v)).copied()
+    }
+    pub fn has_maps(&self) -> bool {
+        !self.map_types.is_empty()
+    }
     pub fn array_types(&self) -> impl Iterator<Item = Type> + '_ {
         self.array_elements.keys().copied().map(Type::Array)
     }

@@ -61,6 +61,8 @@ impl Effects {
                     self.link(Effect::Io(drop.0), Effect::Io(caller), Some(source));
                 }
                 pending.extend(module.structs[&id].fields.iter().map(|field| field.ty));
+            } else if let Type::Map(k, v) = ty {
+                pending.extend(module.map_types(k, v).map(|(_, value)| value));
             } else if let Type::Array(id) = ty {
                 pending.extend(module.array_element(id));
             } else if let Type::Shared(id) = ty {
@@ -220,7 +222,8 @@ impl Effects {
                             self.link(write(*dest), write(*root), None);
                         }
                     }
-                    Rvalue::ArrayPop(root, _)
+                    Rvalue::MapUpdate(root, ..)
+                    | Rvalue::ArrayPop(root, _)
                     | Rvalue::ArrayPush(root, _)
                     | Rvalue::ArrayReserve(root, _)
                     | Rvalue::WriteSpan(root, ..) => {

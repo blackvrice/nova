@@ -1,0 +1,44 @@
+func count<K,V>(table: Map<K,V>) -> uint64 { return table.length() }
+
+struct Item {
+    let id: int
+    drop { print("drop {self.id}") }
+}
+
+func main() {
+    var items: Map<string, Item> = Map::new()
+    let key = "nova"
+    let one = Item(1)
+    let first = items.insert(take key, take one)
+    let replacement = "nova"
+    let two = Item(2)
+    match items.insert(take replacement, take two) {
+        Option::Some(old) => { print("old {old.id}") }
+        none => { print("unexpected") }
+    }
+    let query = "nova"
+    match items.remove(query) {
+        Option::Some(old) => { print("removed {old.id}") }
+        none => { print("unexpected") }
+    }
+    print("{query} {count(items)}")
+    let last = Item(3)
+    let added = items.insert(take query, take last)
+    var m: Map<int, int> = Map::new()
+    let initial = m.insert(1, 42)
+    match m.insert(1, 99) {
+        Option::Some(v) => { print("{v}") }
+        none => { print("missing") }
+    }
+    print("{m.length()}")
+    match m.remove(1) {
+        Option::Some(v) => { print("{v}") }
+        none => { print("missing") }
+    }
+    print("{m.length()}")
+    match m.remove(1) {
+        Option::Some(v) => { print("unexpected") }
+        none => { print("missing") }
+    }
+    print("done")
+}

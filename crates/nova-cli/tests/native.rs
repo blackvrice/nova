@@ -1004,6 +1004,15 @@ fn thread_native_spawns_and_joins_owned_and_empty_closures() {
 
 #[test]
 #[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn map_transfers_keys_values_and_releases_remaining_entries() {
+    check_stage_d_profiles(
+        include_str!("../../../examples/map.nova"),
+        include_bytes!("../../../examples/map.stdout.txt"),
+    );
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
 fn array_get_preserves_views_and_drops_only_the_owner() {
     check_stage_d_profiles(
         include_str!("../../../examples/array_get.nova"),

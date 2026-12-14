@@ -3638,6 +3638,28 @@ fn p26_discard_has_no_local_and_unit_call_is_preserved() {
 }
 
 #[test]
+fn map_updates_reject_swapped_key_and_value_types() {
+    let mut module=pass("func main(){var m:Map<int,bool>=Map::new();let previous=m.insert(4,true);let removed=m.remove(4)}");
+    assert_eq!(module.dump().matches("MapUpdate(").count(), 2);
+    let (key, value) = module
+        .bodies
+        .iter_mut()
+        .flat_map(|body| &mut body.blocks)
+        .flat_map(|block| &mut block.statements)
+        .find_map(|statement| match &mut statement.kind {
+            StatementKind::Assign(_, Rvalue::MapUpdate(_, key, Some(value), _)) => {
+                Some((key, value))
+            }
+            _ => None,
+        })
+        .unwrap();
+    std::mem::swap(key, value);
+    assert!(validate(&module)
+        .iter()
+        .any(|error| error.violation == Violation::InvalidType));
+}
+
+#[test]
 fn array_growth_mir_keeps_queries_and_push_distinct() {
     let module = pass(include_str!("../../../examples/array_growth.nova"));
     let dump = module.dump();

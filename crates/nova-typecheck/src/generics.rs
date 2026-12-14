@@ -232,6 +232,7 @@ impl Checker<'_> {
                         | "char"
                         | "string"
                         | "Array"
+                        | "Map"
                         | "Span"
                         | "ReadOnlySpan"
                         | "Option"
@@ -618,6 +619,7 @@ impl Checker<'_> {
                     Some("Span") => Some(BuiltinType::Span),
                     Some("ReadOnlySpan") => Some(BuiltinType::ReadOnlySpan),
                     Some("Option") => Some(BuiltinType::Option),
+                    Some("Map") => Some(BuiltinType::Map),
                     Some("Result") => Some(BuiltinType::Result),
                     _ => None,
                 }
@@ -625,7 +627,13 @@ impl Checker<'_> {
             _ => None,
         };
         if let Some(builtin) = builtin {
-            if node.children.len() != if builtin == BuiltinType::Result { 2 } else { 1 } {
+            if node.children.len()
+                != if matches!(builtin, BuiltinType::Result | BuiltinType::Map) {
+                    2
+                } else {
+                    1
+                }
+            {
                 self.report(
                     2101,
                     node.span,
@@ -784,6 +792,7 @@ impl Checker<'_> {
             (BuiltinType::Timestamp, &[]) => self.prelude_enum(nova_types::TIMESTAMP),
             (BuiltinType::RandomError, &[]) => self.prelude_enum(nova_types::RANDOM_ERROR),
             (BuiltinType::RandomState, &[]) => self.prelude_enum(nova_types::RANDOM_STATE),
+            (BuiltinType::Map, &[key, value]) => self.map_type(origin, key, value),
             (BuiltinType::Array, &[element]) => Type::Array(element),
             (BuiltinType::Atomic, &[element]) => self.atomic_of(origin, self.ty(element)),
             (BuiltinType::Pointer { mutable }, &[pointee]) => {
@@ -851,6 +860,7 @@ impl Checker<'_> {
             {
                 Some(vec![self.ty(pointee)])
             }
+            (Type::Map(k, v), BuiltinType::Map) => Some(vec![self.ty(k), self.ty(v)]),
             (Type::Shared(element), BuiltinType::Shared)
             | (Type::Weak(element), BuiltinType::Weak)
             | (Type::Array(element), BuiltinType::Array)
@@ -1022,6 +1032,15 @@ impl Checker<'_> {
                     BuiltinType::Pointer { mutable },
                     vec![self.specialization_type(self.ty(pointee), depth + 1, budget)?],
                 ));
+            }
+            Type::Map(k, v) => {
+                return Some(SpecializationType::Builtin(
+                    BuiltinType::Map,
+                    vec![
+                        self.specialization_type(self.ty(k), depth + 1, budget)?,
+                        self.specialization_type(self.ty(v), depth + 1, budget)?,
+                    ],
+                ))
             }
             Type::Array(id)
             | Type::Shared(id)

@@ -67,6 +67,7 @@ pub enum Type {
     Tuple(StructId),
     Enum(EnumId),
     Array(TypeId),
+    Map(TypeId, TypeId),
     Shared(TypeId),
     Weak(TypeId),
     /// Nullable foreign address. Copying it never transfers ownership of its allocation.
@@ -152,6 +153,10 @@ impl Type {
         }
         None
     }
+    pub fn map_key(self) -> bool {
+        self.integer().is_some() || matches!(self, Self::Bool | Self::Char | Self::String)
+    }
+
     pub const fn integer(self) -> Option<IntKind> {
         match self {
             Self::Int8 => Some(IntKind::I8),

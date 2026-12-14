@@ -213,6 +213,20 @@ pub fn emit_ir(
             "declare i32 @nova_atomic_exchange(ptr, i64, i64, i32, i32, ptr)\n",
         ));
     }
+    if mir.has_maps() {
+        emitter.output.push_str(concat!(
+            "declare ptr @nova_map_new(i64, i64, ptr, ptr, ptr, ptr, i32, i32, i32)\n",
+            "declare i64 @nova_map_length(ptr)\n",
+            "declare i32 @nova_map_insert(ptr, ptr, ptr, ptr)\n",
+            "declare i32 @nova_map_remove(ptr, ptr, ptr)\n",
+            "declare void @nova_map_retain(ptr)\n",
+            "declare void @nova_map_element_retain(ptr)\n",
+            "declare void @nova_map_element_release(ptr)\n",
+        ));
+        for suffix in ["bool", "i8", "i16", "i32", "i64", "string"] {
+            let _=writeln!(emitter.output,"declare i64 @nova_map_hash_{suffix}(ptr)\ndeclare i32 @nova_map_equal_{suffix}(ptr, ptr)");
+        }
+    }
     if mir.has_file_handles() {
         emitter.output.push_str(concat!(
             "declare void @nova_file_retain(ptr)\n",
@@ -485,6 +499,7 @@ fn ty(ty: Type) -> String {
         Type::Shared(_)
         | Type::Weak(_)
         | Type::File
+        | Type::Map(..)
         | Type::RawPointer { .. }
         | Type::FunctionPointer(_) => "ptr".into(),
         Type::String => "%String".into(),
@@ -630,6 +645,7 @@ impl Emitter<'_> {
             Type::Shared(_) => format!("@nova_shared_element_{operation}"),
             Type::Weak(_) => format!("@nova_weak_element_{operation}"),
             Type::String => format!("@nova_string_element_{operation}"),
+            Type::Map(..) => format!("@nova_map_element_{operation}"),
             Type::File => format!("@nova_file_element_{operation}"),
             Type::Enum(id) => format!("@nova_{operation}_enum_{}", id.0),
             Type::Struct(id) | Type::Tuple(id) => format!("@nova_{operation}_product_{}", id.0),
@@ -957,6 +973,7 @@ impl Emitter<'_> {
             Type::Array(_) => self.retain_array(value),
             Type::Shared(_) => self.line(format!("call ptr @nova_shared_clone(ptr {value})")),
             Type::Weak(_) => self.line(format!("call ptr @nova_weak_clone(ptr {value})")),
+            Type::Map(..) => self.line(format!("call void @nova_map_retain(ptr {value})")),
             Type::File => self.line(format!("call void @nova_file_retain(ptr {value})")),
             Type::String => {
                 let owner = self.instruction(format!("extractvalue %String {value}, 2"));
@@ -1997,6 +2014,19 @@ impl Emitter<'_> {
                 ) {
                     self.line(format!("%spawn.error.{bb}.{s} = alloca i32"));
                 }
+                if let StatementKind::Assign(_, Rvalue::MapUpdate(Place(local), _, item, _)) =
+                    &statement.kind
+                {
+                    let Type::Map(k, v) = body.locals[local.0].ty else {
+                        unreachable!()
+                    };
+                    let (key, value) = self.mir.map_types(k, v).expect("verified map");
+                    self.line(format!("%map.key.{bb}.{s} = alloca {}", ty(key)));
+                    self.line(format!("%map.old.{bb}.{s} = alloca {}", ty(value)));
+                    if item.is_some() {
+                        self.line(format!("%map.value.{bb}.{s} = alloca {}", ty(value)));
+                    }
+                }
                 if let StatementKind::Assign(_, Rvalue::Interpolate(parts)) = &statement.kind {
                     self.line(format!(
                         "%parts.{bb}.{s} = alloca [{} x %String]",
@@ -2210,6 +2240,65 @@ impl Emitter<'_> {
                             ))
                         };
                         Some((*dest, result))
+                    }
+                    Rvalue::MapLength(op) => {
+                        let (_, map) = self.operand(body, op);
+                        Some((
+                            Type::UInt64,
+                            self.instruction(format!("call i64 @nova_map_length(ptr {map})")),
+                        ))
+                    }
+                    Rvalue::MapUpdate(root, key, item, option) => {
+                        let (Type::Map(k, v), map) = self.operand(body, &Operand::Place(*root))
+                        else {
+                            unreachable!()
+                        };
+                        let (kt, vt) = self.mir.map_types(k, v).expect("verified map");
+                        let (_, input) = self.operand(body, key);
+                        let llvm = ty(vt);
+                        self.line(format!("store {} {input}, ptr %map.key.{bb}.{s}", ty(kt)));
+                        self.line(format!(
+                            "store {llvm} zeroinitializer, ptr %map.old.{bb}.{s}"
+                        ));
+                        let status = if let Some(item) = item {
+                            let (_, value) = self.operand(body, item);
+                            self.line(format!("store {llvm} {value}, ptr %map.value.{bb}.{s}"));
+                            if self.mir.needs_drop(kt) {
+                                self.clear_owner(kt, key);
+                            }
+                            if self.mir.needs_drop(vt) {
+                                self.clear_owner(vt, item);
+                            }
+                            self.instruction(format!("call i32 @nova_map_insert(ptr {map}, ptr %map.key.{bb}.{s}, ptr %map.value.{bb}.{s}, ptr %map.old.{bb}.{s})"))
+                        } else {
+                            self.instruction(format!("call i32 @nova_map_remove(ptr {map}, ptr %map.key.{bb}.{s}, ptr %map.old.{bb}.{s})"))
+                        };
+                        let found = self.instruction(format!("icmp ne i32 {status}, 0"));
+                        let old = self.instruction(format!("load {llvm}, ptr %map.old.{bb}.{s}"));
+                        Some(self.sum_value(*option, &found, (vt, old), None))
+                    }
+                    Rvalue::MapNew(k, v) => {
+                        let (key, value) = self.mir.map_types(*k, *v).expect("verified map");
+                        let suffix = match key {
+                            Type::Bool => "bool".to_owned(),
+                            Type::String => "string".to_owned(),
+                            _ => ty(key),
+                        };
+                        let size = |t| {
+                            format!(
+                                "i64 ptrtoint (ptr getelementptr ({}, ptr null, i64 1) to i64)",
+                                ty(t)
+                            )
+                        };
+                        let release = |t| {
+                            if self.mir.needs_drop(t) {
+                                self.owner_function(t, "release")
+                            } else {
+                                "null".into()
+                            }
+                        };
+                        let handle=self.instruction(format!("call ptr @nova_map_new({}, {}, ptr @nova_map_hash_{suffix}, ptr @nova_map_equal_{suffix}, ptr {}, ptr {}, {})",size(key),size(value),release(key),release(value),Self::location(statement.source)));
+                        Some((Type::Map(*k, *v), handle))
                     }
                     Rvalue::Array(element, elements) => Some((
                         Type::Array(*element),
@@ -3329,7 +3418,9 @@ impl Emitter<'_> {
                 if let Some((type_, value)) = result {
                     let creates_owner = matches!(
                         rvalue,
-                        Rvalue::Array(..)
+                        Rvalue::MapUpdate(..)
+                            | Rvalue::MapNew(..)
+                            | Rvalue::Array(..)
                             | Rvalue::Enum(..)
                             | Rvalue::Aggregate(..)
                             | Rvalue::SharedNew(..)

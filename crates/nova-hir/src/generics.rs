@@ -12,6 +12,7 @@ pub enum BuiltinType {
     Guard,
     MutexError,
     Array,
+    Map,
     Shared,
     Weak,
     Pointer { mutable: bool },

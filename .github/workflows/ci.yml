@@ -69,6 +69,7 @@ jobs:
           examples/random_seeded.nova
           examples/array_new.nova
           examples/array_get.nova
+          examples/map.nova
           examples/atomics.nova
           examples/threads.nova
           examples/mutex.nova

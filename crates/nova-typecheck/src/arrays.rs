@@ -19,10 +19,16 @@ pub enum ArrayMethod {
     Push,
     Reserve,
     Pop,
+    MapLength,
+    MapInsert,
+    MapRemove,
 }
 impl ArrayMethod {
     pub fn mutates(self) -> bool {
-        matches!(self, Self::Push | Self::Reserve | Self::Pop)
+        matches!(
+            self,
+            Self::Push | Self::Reserve | Self::Pop | Self::MapInsert | Self::MapRemove
+        )
     }
     pub fn argument_count(self) -> usize {
         match self {
@@ -33,7 +39,8 @@ impl ArrayMethod {
             | Self::ChangeAt
             | Self::Get
             | Self::GetChange => 1,
-            Self::Slice => 2,
+            Self::Slice | Self::MapInsert => 2,
+            Self::MapRemove => 1,
             _ => 0,
         }
     }
@@ -50,7 +57,17 @@ impl Checker<'_> {
         let receiver = self.module.nodes()[id.0].children[0];
         let receiver_type = self.ty(self.result.type_table[receiver.0]);
         let is_span = receiver_type.span_element().is_some();
+        let is_map = matches!(receiver_type, Type::Map(..));
         let method = match self.module.symbol(name) {
+            Some("insert") if is_map => ArrayMethod::MapInsert,
+            Some("remove") if is_map => ArrayMethod::MapRemove,
+            Some("length") if is_map => ArrayMethod::MapLength,
+            _ if is_map => {
+                self.report(2001, span, "unknown Map method", None);
+                self.set(id, Type::Error);
+                return;
+            }
+
             Some("length") => ArrayMethod::Length,
             Some("capacity") if !is_span => ArrayMethod::Capacity,
             Some("clone") if !is_span => ArrayMethod::Clone,
@@ -92,13 +109,81 @@ impl Checker<'_> {
             self.report(
                 2201,
                 node.span,
-                "Array method argument arity does not match",
+                if matches!(
+                    method,
+                    ArrayMethod::MapLength | ArrayMethod::MapInsert | ArrayMethod::MapRemove
+                ) {
+                    "Map method argument arity does not match"
+                } else {
+                    "Array method argument arity does not match"
+                },
                 None,
             );
             self.set(id, Type::Error);
             return;
         }
         let receiver = self.module.nodes()[node.children[0].0].children[0];
+        if let Type::Map(k, v) = self.ty(self.result.type_table[receiver.0]) {
+            if method == ArrayMethod::MapLength {
+                self.set(id, Type::UInt64);
+                return;
+            }
+            let mut valid = if matches!(self.module.nodes()[receiver.0].kind, HirKind::Name(_)) {
+                self.assignment_target(receiver)
+            } else {
+                self.report(
+                    3004,
+                    node.span,
+                    "Map mutation requires a mutable local var",
+                    None,
+                );
+                false
+            };
+            for (&arg, expected) in args.iter().zip([k, v]) {
+                let argument = &self.module.nodes()[arg.0];
+                if matches!(argument.kind, HirKind::NamedArgument { .. }) {
+                    self.report(
+                        1102,
+                        argument.span,
+                        "Map methods require positional arguments",
+                        None,
+                    );
+                    valid = false;
+                }
+                valid &= !self.mismatch(arg, expected, None)
+                    && self.ty(self.result.type_table[arg.0]) != Type::Error;
+                let take = matches!(
+                    self.module.nodes()[self.module.ungroup(arg).0].kind,
+                    HirKind::Take { .. }
+                );
+                if method == ArrayMethod::MapInsert && self.needs_drop(self.ty(expected)) && !take {
+                    self.report(
+                        2201,
+                        argument.span,
+                        "inserting an owned key or value requires explicit take",
+                        None,
+                    );
+                    valid = false;
+                } else if method == ArrayMethod::MapRemove && take {
+                    self.report(2201, argument.span, "Map.remove borrows its key", None);
+                    valid = false;
+                }
+            }
+            let result = if valid && !self.array_receiver_conflict(receiver, args) {
+                self.intern_sum(
+                    id,
+                    SumKey {
+                        family: SumFamily::Option,
+                        arguments: vec![self.ty(v)],
+                    },
+                    true,
+                )
+            } else {
+                Type::Error
+            };
+            self.set(id, result);
+            return;
+        }
         if matches!(
             method,
             ArrayMethod::Slice
@@ -510,6 +595,17 @@ impl Checker<'_> {
         let HirKind::GenericType { name, .. } = node.kind else {
             return None;
         };
+        if self.module.symbol(name) == Some("Map") && self.type_definition(id, name).is_none() {
+            let [key, value] = node.children.as_slice() else {
+                self.report(2101, node.span, "Map requires a key and a value type", None);
+                return Some(Type::Error);
+            };
+            return Some(self.map_type(
+                id,
+                self.result.type_table[key.0],
+                self.result.type_table[value.0],
+            ));
+        }
         if !self.builtin_array(id, name) {
             return None;
         }
@@ -529,6 +625,33 @@ impl Checker<'_> {
         } else {
             Type::Array(element)
         })
+    }
+
+    pub(super) fn map_type(&mut self, id: HirId, key: TypeId, value: TypeId) -> Type {
+        if self.ty(key) == Type::Error || self.ty(value) == Type::Error {
+            return Type::Error;
+        }
+        if !self.ty(key).map_key() {
+            self.report(
+                2101,
+                self.module.nodes()[id.0].span,
+                "Map key must be an integer, bool, char or string",
+                None,
+            );
+            return Type::Error;
+        }
+        if self.ty(value).span_element().is_some()
+            || matches!(self.ty(value), Type::Unit | Type::Function)
+        {
+            self.report(
+                2101,
+                self.module.nodes()[id.0].span,
+                "Map requires a storable value type",
+                None,
+            );
+            return Type::Error;
+        }
+        Type::Map(key, value)
     }
 
     pub(super) fn builtin_array(&self, id: HirId, name: SymbolId) -> bool {

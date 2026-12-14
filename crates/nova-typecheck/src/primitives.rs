@@ -10,6 +10,7 @@ use nova_types::{
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PrimitiveMethod {
     ArrayNew,
+    MapNew,
     AtomicNew,
     CloneHandle,
     Atomic(AtomicOp, IntKind),
@@ -53,7 +54,8 @@ impl PrimitiveMethod {
     pub fn is_static(self) -> bool {
         matches!(
             self,
-            Self::ArrayNew
+            Self::MapNew
+                | Self::ArrayNew
                 | Self::AtomicNew
                 | Self::ThreadSpawn
                 | Self::ThreadJoin
@@ -182,6 +184,9 @@ impl Checker<'_> {
         if self.type_definition(id, owner).is_some() {
             return None;
         }
+        if self.module.symbol(name) == Some("new") && self.module.symbol(owner) == Some("Map") {
+            return Some(PrimitiveMethod::MapNew);
+        }
         let owner_symbol = owner;
         let owner = self.module.symbol(owner_symbol)?;
         if matches!(owner, "Thread" | "Mutex")
@@ -237,7 +242,7 @@ impl Checker<'_> {
 
     pub(super) fn static_argument_type(&mut self, method: PrimitiveMethod) -> Type {
         match method {
-            PrimitiveMethod::ArrayNew => Type::Unit,
+            PrimitiveMethod::MapNew | PrimitiveMethod::ArrayNew => Type::Unit,
             PrimitiveMethod::AtomicNew
             | PrimitiveMethod::ThreadSpawn
             | PrimitiveMethod::MutexNew => Type::Error,
@@ -425,6 +430,18 @@ impl Checker<'_> {
             return;
         }
         let result = match method {
+            PrimitiveMethod::MapNew => match context.expected.map(|t| self.ty(t)) {
+                Some(ty @ (Type::Map(..) | Type::Error)) => ty,
+                _ => {
+                    self.report(
+                        2103,
+                        node.span,
+                        "Map::new requires an expected Map<K, V> type",
+                        context.expected_span,
+                    );
+                    Type::Error
+                }
+            },
             PrimitiveMethod::ArrayNew => {
                 self.empty_array_type(node.span, context.expected, context.expected_span)
             }

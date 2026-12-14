@@ -461,9 +461,19 @@ fn value_type(mut ty: Type, module: &Module) -> bool {
         }
         ty = element;
     }
-    let mut remaining = module.array_elements.len() + module.shared_payloads.len();
-    while let Type::Array(element) | Type::Shared(element) | Type::Weak(element) = ty {
-        let inner = if matches!(ty, Type::Array(_)) {
+    let mut remaining =
+        module.map_types.len() + module.array_elements.len() + module.shared_payloads.len();
+    while let Type::Array(element)
+    | Type::Shared(element)
+    | Type::Weak(element)
+    | Type::Map(_, element) = ty
+    {
+        let inner = if let Type::Map(k, v) = ty {
+            module
+                .map_types(k, v)
+                .filter(|(key, value)| key.map_key() && *value != Type::Unit)
+                .map(|(_, value)| value)
+        } else if matches!(ty, Type::Array(_)) {
             module.array_element(element)
         } else {
             module.shared_payload(element)
@@ -683,7 +693,7 @@ impl Validator<'_> {
                 self.report(Violation::InvalidLocal);
             }
         }
-        if let Rvalue::ArrayPop(root, _) = value {
+        if let Rvalue::MapUpdate(root, ..) | Rvalue::ArrayPop(root, _) = value {
             if !body
                 .locals
                 .get(root.0 .0)
@@ -1368,6 +1378,7 @@ impl Validator<'_> {
                 }
                 result
             }
+            Rvalue::MapNew(k, v) => Some(Type::Map(*k, *v)),
             Rvalue::Array(element, elements) => {
                 let expected = self.module.array_element(*element);
                 if expected.is_none() {
@@ -1571,6 +1582,30 @@ impl Validator<'_> {
                 }
                 Some(Type::UInt64)
             }
+            Rvalue::MapLength(op) => {
+                if !matches!(self.operand_type(body, op), Some(Type::Map(..))) {
+                    self.report(Violation::InvalidType);
+                }
+                Some(Type::UInt64)
+            }
+            Rvalue::MapUpdate(root, key, item, option) => {
+                let types = match self.place_type(body, *root) {
+                    Some(Type::Map(k, v)) => self.module.map_types(k, v),
+                    _ => None,
+                };
+                if !types.is_some_and(|(k, v)| {
+                    self.operand_type(body, key) == Some(k)
+                        && item
+                            .as_ref()
+                            .map_or(true, |op| self.operand_type(body, op) == Some(v))
+                        && self.module.sums.get(option).is_some_and(|sum| {
+                            sum.family == nova_types::SumFamily::Option && sum.arguments == [v]
+                        })
+                }) {
+                    self.report(Violation::InvalidType);
+                }
+                Some(Type::Enum(*option))
+            }
             Rvalue::ArrayPop(array, option) => {
                 let element = match self.place_type(body, *array) {
                     Some(Type::Array(element)) => self.module.array_element(element),
@@ -1627,7 +1662,10 @@ impl Validator<'_> {
             }
             Rvalue::DropHandle(place) => {
                 let ty = self.place_type(body, *place);
-                if !matches!(ty, Some(Type::Shared(_) | Type::Weak(_) | Type::File)) {
+                if !matches!(
+                    ty,
+                    Some(Type::Shared(_) | Type::Weak(_) | Type::File | Type::Map(..))
+                ) {
                     self.report(Violation::InvalidType);
                 }
                 ty
@@ -2535,6 +2573,7 @@ impl Validator<'_> {
             | Rvalue::SpanGet(Operand::Place(place), _, _)
             | Rvalue::EnumPayload(Operand::Place(place), _, _)
             | Rvalue::Project(Operand::Place(place), _)
+            | Rvalue::MapLength(Operand::Place(place))
             | Rvalue::ArrayLength(Operand::Place(place))
             | Rvalue::RandomFillSecure(Operand::Place(place), _)
             | Rvalue::FileRead(_, Operand::Place(place), _)
@@ -2656,6 +2695,7 @@ impl Validator<'_> {
                 let StatementKind::Assign(destination, value) = &statement.kind;
                 let changed = match value {
                     Rvalue::Take(source)
+                    | Rvalue::MapUpdate(source, ..)
                     | Rvalue::ArrayPop(source, _)
                     | Rvalue::BorrowChange(source, _)
                     | Rvalue::BorrowArrayMut(source)
@@ -2665,6 +2705,7 @@ impl Validator<'_> {
                 let read = match value {
                     Rvalue::Use(Operand::Place(place))
                     | Rvalue::CheckedIndex(Operand::Place(place), _)
+                    | Rvalue::MapLength(Operand::Place(place))
                     | Rvalue::ArrayLength(Operand::Place(place))
                     | Rvalue::ArrayCapacity(Operand::Place(place))
                     | Rvalue::BorrowArray(place)
@@ -2872,6 +2913,7 @@ impl Validator<'_> {
                 self.source = Some(statement.source);
                 let StatementKind::Assign(place, value) = &statement.kind;
                 match value {
+                    Rvalue::MapNew(..) => {}
                     Rvalue::EnumPayload(op, _, _)
                     | Rvalue::Use(op)
                     | Rvalue::SharedNew(_, op)
@@ -2904,6 +2946,7 @@ impl Validator<'_> {
                     | Rvalue::FileClose(op, _)
                     | Rvalue::FileFlush(op, _)
                     | Rvalue::Stream(_, Some(op), _)
+                    | Rvalue::MapLength(op)
                     | Rvalue::ArrayLength(op)
                     | Rvalue::ArrayCapacity(op)
                     | Rvalue::Project(op, _)
@@ -2982,6 +3025,13 @@ impl Validator<'_> {
                         read(self, &state, &Operand::Place(*span), before);
                         read(self, &state, index, before);
                         read(self, &state, value, before);
+                    }
+                    Rvalue::MapUpdate(root, key, item, _) => {
+                        read(self, &state, &Operand::Place(*root), before);
+                        read(self, &state, key, before);
+                        if let Some(op) = item {
+                            read(self, &state, op, before);
+                        }
                     }
                     Rvalue::ArrayPop(array, _)
                     | Rvalue::BorrowArray(array)
