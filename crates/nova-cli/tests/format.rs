@@ -117,6 +117,39 @@ func main() {
 }
 
 #[test]
+fn fmt_checks_the_entire_batch_budget_and_readonly_files_before_writing() {
+    let dir = directory();
+    let first = dir.join("first.nova");
+    let second = dir.join("second.nova");
+    let text = "func first(){}";
+    fs::write(&first, text).unwrap();
+    let file = fs::File::create(&second).unwrap();
+    file.set_len((nova_driver::MAX_SOURCE_BYTES - text.len() + 1) as u64)
+        .unwrap();
+    for args in [
+        &["first.nova", "second.nova"][..],
+        &["--check", "first.nova", "second.nova"],
+    ] {
+        let result = invoke(&dir, args);
+        assert_eq!(result.status.code(), Some(1), "{result:?}");
+        assert!(String::from_utf8_lossy(&result.stderr).contains("N8901"));
+        assert_eq!(fs::read_to_string(&first).unwrap(), text);
+    }
+    drop(file);
+    fs::write(&second, "func second(){}").unwrap();
+    let original = fs::metadata(&second).unwrap().permissions();
+    let mut readonly = original.clone();
+    readonly.set_readonly(true);
+    fs::set_permissions(&second, readonly).unwrap();
+    let result = invoke(&dir, &["first.nova", "second.nova"]);
+    fs::set_permissions(&second, original).unwrap();
+    assert_eq!(result.status.code(), Some(3), "{result:?}");
+    assert_eq!(fs::read_to_string(&first).unwrap(), text);
+    assert_eq!(fs::read_to_string(&second).unwrap(), "func second(){}");
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
+}
+
+#[test]
 fn fmt_check_and_batch_validation_preserve_sources_and_replace_only_successful_inputs() {
     let dir = directory();
     let file = dir.join("파일 name.nova");

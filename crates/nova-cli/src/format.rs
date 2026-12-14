@@ -30,6 +30,7 @@ pub(super) fn execute(args: &[OsString], usage: &str) -> Result<u8, Failure> {
     }
     let mut changed = false;
     let mut updates = Vec::new();
+    let mut budget = nova_driver::SourceBudget::default();
     let mut seen = std::collections::BTreeSet::new();
     for path in paths {
         let stdin = path == Path::new("-");
@@ -62,7 +63,7 @@ pub(super) fn execute(args: &[OsString], usage: &str) -> Result<u8, Failure> {
             if !seen.insert(key) {
                 continue;
             }
-            nova_driver::read_source(path).map_err(|e| (1, e.to_string()))?
+            budget.read(path).map_err(|e| (1, e.to_string()))?
         };
         let output = format_source(path, &input)?;
         if check {
@@ -86,6 +87,10 @@ pub(super) fn execute(args: &[OsString], usage: &str) -> Result<u8, Failure> {
         } else if output != input {
             updates.push((path, input, output));
         }
+    }
+    // Reject known conflicts across the whole batch before the first write.
+    for (path, input, _) in &updates {
+        verify_original(path, input).map_err(|e| (3, format!("{}: {e}", path.display())))?;
     }
     for (path, input, output) in updates {
         replace(path, &input, &output).map_err(|e| (3, format!("{}: {e}", path.display())))?;
@@ -134,6 +139,32 @@ fn document<'a>(path: &Path, text: &'a str) -> Result<layout::Document<'a>, Fail
     ))
 }
 
+fn verify_original(path: &Path, original: &str) -> std::io::Result<()> {
+    let changed = || std::io::Error::other("source changed during formatting");
+    let meta = fs::symlink_metadata(path)?;
+    if !meta.is_file() || meta.len() != original.len() as u64 {
+        return Err(changed());
+    }
+    if meta.permissions().readonly() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "expected a writable regular file",
+        ));
+    }
+    let mut file = File::open(path)?;
+    let mut buffer = [0; 8192];
+    for chunk in original.as_bytes().chunks(buffer.len()) {
+        file.read_exact(&mut buffer[..chunk.len()])?;
+        if &buffer[..chunk.len()] != chunk {
+            return Err(changed());
+        }
+    }
+    if file.read(&mut buffer[..1])? != 0 {
+        return Err(changed());
+    }
+    Ok(())
+}
+
 pub(super) fn replace(path: &Path, original: &str, output: &str) -> std::io::Result<()> {
     let meta = fs::symlink_metadata(path)?;
     if !meta.is_file() || meta.permissions().readonly() {
@@ -162,9 +193,7 @@ pub(super) fn replace(path: &Path, original: &str, output: &str) -> std::io::Res
         .and_then(|_| file.sync_all());
     drop(file);
     let result = result.and_then(|_| {
-        if !fs::symlink_metadata(path)?.is_file() || fs::read(path)? != original.as_bytes() {
-            return Err(std::io::Error::other("source changed during formatting"));
-        }
+        verify_original(path, original)?;
         fs::rename(&stage, path)
     });
     if result.is_err() {

@@ -71,8 +71,26 @@ fn diagnostic(code: u16, span: Span, message: String, previous: Option<Span>) ->
 }
 /// Read one UTF-8 source file without discovering its imports.
 pub fn read_source(path: &Path) -> Result<String, InputError> {
-    let mut remaining = MAX_SOURCE_BYTES;
-    read_bounded(path, None, &mut remaining)
+    SourceBudget::default().read(path)
+}
+
+/// One cumulative byte allowance per source batch, independent of file count.
+pub struct SourceBudget {
+    remaining: usize,
+}
+
+impl Default for SourceBudget {
+    fn default() -> Self {
+        Self {
+            remaining: MAX_SOURCE_BYTES,
+        }
+    }
+}
+
+impl SourceBudget {
+    pub fn read(&mut self, path: &Path) -> Result<String, InputError> {
+        read_bounded(path, None, &mut self.remaining)
+    }
 }
 
 fn read_bounded(
@@ -393,8 +411,9 @@ fn discover(
         std::fs::canonicalize(entry)
     }
     .map_err(|e| input(format!("{}: {e}", entry.display())))?;
-    let mut remaining = MAX_SOURCE_BYTES;
-    let mut source = |path: &Path| read_bounded(path, overlays.get(path).copied(), &mut remaining);
+    let mut budget = SourceBudget::default();
+    let mut source =
+        |path: &Path| read_bounded(path, overlays.get(path).copied(), &mut budget.remaining);
     if !physical.starts_with(&root) {
         return Err(input(format!(
             "{}: entry resolves outside source root",
