@@ -148,12 +148,12 @@ impl Checker<'_> {
             let arg = args[0];
             let valid = if matches!(
                 self.module.nodes()[arg.0].kind,
-                HirKind::NamedArgument { .. }
+                HirKind::NamedArgument { name, .. } if self.module.symbol(name) != Some("visit")
             ) {
                 self.report(
                     1102,
                     node.span,
-                    "forEach requires a positional callback",
+                    "forEach callback argument must be named visit",
                     None,
                 );
                 false

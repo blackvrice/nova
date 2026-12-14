@@ -4776,6 +4776,10 @@ fn iterable_requires_the_full_read_only_contract() {
     let path = directory().join("iterable.nova");
     for (requirement, callback) in [
         (
+            "func forEach(self,callback:func(K,V)->void)",
+            "func(uint64,int)->void",
+        ),
+        (
             "func forEach(self,visit:func(K,V)->void); func extra(self)",
             "func(uint64,int)->void",
         ),
@@ -4853,6 +4857,7 @@ fn collection_new_uses_context_and_preserves_nominal_lookup() {
     for source in [
         include_str!("../../../examples/array_new.nova"),
         include_str!("../../../examples/map.nova"),
+        "func show(k:int,v:int){} func show(k:uint64,v:int){} func f(m:Map<int,int>,a:Array<int>){m.forEach(visit:show);a.forEach(visit:show)}",
         "enum Map { new } func f()->Map{return Map::new()}",
         "enum Array { new } func f()->Array{return Array::new()}",
         "enum List { new } func f()->List{return List::new()}",
@@ -4878,6 +4883,14 @@ fn collection_new_uses_context_and_preserves_nominal_lookup() {
             "N2101",
         ),
         ("func f(m:Map<int,int>){m.forEach()}", "N2201"),
+        (
+            "func show(k:int,v:int){} func f(m:Map<int,int>){m.forEach(callback:show)}",
+            "N1102",
+        ),
+        (
+            "func show(k:uint64,change v:int){} func f(a:Array<int>){a.forEach(visit:show)}",
+            "N2101",
+        ),
         ("func f(x:Map<float64,int>){}", "N2101"),
         (
             "func f(){let m:Map<int,int>=Map::new();let x=m.remove(1)}",

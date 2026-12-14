@@ -8,7 +8,7 @@ struct Rows implements Iterable<uint64,int> {
     }
 }
 func walk<C,K,V>(source:C, visit:func(K,V)->void) where C implements Iterable<K,V> {
-    source.forEach(visit)
+    source.forEach(visit: visit)
 }
 func show(index:uint64, item:int) { print("{index} {item}") }
 struct Token {
@@ -25,7 +25,7 @@ func main() {
     walk(items, show)
     let sliceData = items.asReadOnlySpan()
     walk(sliceData, show)
-    sliceData.slice(1, 2).forEach(show)
+    sliceData.slice(1, 2).forEach(visit: show)
     var table: Map<uint64,int> = Map::new()
     let initial = table.insert(7, 42)
     walk(table, show)

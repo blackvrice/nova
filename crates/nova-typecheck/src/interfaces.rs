@@ -831,12 +831,13 @@ impl Checker<'_> {
             return false;
         }
         let (&name, method) = interface.methods.first_key_value().expect("one method");
-        let [(_, PassingMode::Read, Pattern::Function(modes, types))] =
+        let [(label, PassingMode::Read, Pattern::Function(modes, types))] =
             method.parameters.as_slice()
         else {
             return false;
         };
         if self.module.symbol(name) != Some("forEach")
+            || self.module.symbol(*label) != Some("visit")
             || method.pure
             || method.receiver != PassingMode::Read
             || modes.as_slice() != [PassingMode::Read; 2]
