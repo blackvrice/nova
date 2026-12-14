@@ -17,6 +17,28 @@ fn directory() -> PathBuf {
     std::fs::create_dir_all(&path).unwrap();
     path
 }
+#[test]
+fn source_limit_is_shared_by_entry_and_imports_before_parsing() {
+    let root = directory();
+    let main = root.join("main.nova");
+    let library = root.join("library.nova");
+    let limit = nova_driver::MAX_SOURCE_BYTES as u64;
+    let file = std::fs::File::create(&library).unwrap();
+    file.set_len(limit + 1).unwrap();
+    assert_eq!(nova_driver::read_source(&library).unwrap_err().code, 8901);
+    assert_eq!(load(&library, None).unwrap_err().code, 8901);
+    let source = "use library::value\nfunc main(){}";
+    std::fs::write(&main, source).unwrap();
+    // The library alone fits, but exceeds the remaining budget by one byte.
+    file.set_len(limit - source.len() as u64 + 1).unwrap();
+    let loaded = load(&main, None).unwrap();
+    file.set_len(0).unwrap();
+    assert!(loaded.module.is_none());
+    assert_eq!(loaded.diagnostics.len(), 1);
+    assert_eq!(loaded.diagnostics[0].code.to_string(), "N8901");
+    assert!(loaded.diagnostics[0].message.contains("library.nova"));
+}
+
 fn fixture(files: &[(&str, &str)]) -> Loaded {
     let root = directory();
     for &(path, text) in files {

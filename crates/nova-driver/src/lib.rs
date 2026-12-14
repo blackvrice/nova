@@ -10,6 +10,8 @@ use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 
 pub const MAX_MODULES: usize = 1024;
+/// Shared input budget for one module discovery, including editor overlays.
+pub const MAX_SOURCE_BYTES: usize = 64 * 1024 * 1024;
 #[derive(Debug)]
 pub struct Loaded {
     pub sources: SourceDatabase,
@@ -69,7 +71,39 @@ fn diagnostic(code: u16, span: Span, message: String, previous: Option<Span>) ->
 }
 /// Read one UTF-8 source file without discovering its imports.
 pub fn read_source(path: &Path) -> Result<String, InputError> {
-    let bytes = std::fs::read(path).map_err(|e| input(format!("{}: {e}", path.display())))?;
+    let mut remaining = MAX_SOURCE_BYTES;
+    read_bounded(path, None, &mut remaining)
+}
+
+fn read_bounded(
+    path: &Path,
+    overlay: Option<&str>,
+    remaining: &mut usize,
+) -> Result<String, InputError> {
+    use std::io::Read;
+    let limit = || InputError {
+        code: 8901,
+        message: format!(
+            "{}: source bundle exceeds {MAX_SOURCE_BYTES} bytes",
+            path.display()
+        ),
+    };
+    if let Some(text) = overlay {
+        *remaining = remaining.checked_sub(text.len()).ok_or_else(limit)?;
+        return Ok(text.to_owned());
+    }
+    let io_error = |e| input(format!("{}: {e}", path.display()));
+    let file = std::fs::File::open(path).map_err(io_error)?;
+    if file.metadata().map_err(io_error)?.len() > *remaining as u64 {
+        return Err(limit());
+    }
+    // Metadata can be stale. Read one extra byte to distinguish an exact fit
+    // from growth during the read, without allocating from an untrusted size.
+    let mut bytes = Vec::new();
+    file.take(*remaining as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(io_error)?;
+    *remaining = remaining.checked_sub(bytes.len()).ok_or_else(limit)?;
     String::from_utf8(bytes).map_err(|e| {
         input(format!(
             "{}: invalid UTF-8 at byte {}",
@@ -78,6 +112,26 @@ pub fn read_source(path: &Path) -> Result<String, InputError> {
         ))
     })
 }
+#[test]
+fn overlays_charge_utf8_bytes_before_copying() {
+    let path = Path::new("unsaved.nova");
+    let mut remaining = 4;
+    assert_eq!(
+        read_bounded(path, Some("한"), &mut remaining).unwrap(),
+        "한"
+    );
+    assert_eq!(remaining, 1);
+    assert_eq!(
+        read_bounded(path, Some("글"), &mut remaining)
+            .unwrap_err()
+            .code,
+        8901
+    );
+    assert_eq!(read_bounded(path, Some("x"), &mut remaining).unwrap(), "x");
+    assert_eq!(remaining, 0);
+    assert_eq!(read_bounded(path, Some(""), &mut remaining).unwrap(), "");
+}
+
 // Canonical paths detect junction/symlink aliases. File identity additionally
 // detects hard links, which canonicalization deliberately leaves distinct.
 #[cfg(windows)]
@@ -339,10 +393,8 @@ fn discover(
         std::fs::canonicalize(entry)
     }
     .map_err(|e| input(format!("{}: {e}", entry.display())))?;
-    let source = |path: &Path| match overlays.get(path) {
-        Some(text) => Ok((*text).to_owned()),
-        None => read_source(path),
-    };
+    let mut remaining = MAX_SOURCE_BYTES;
+    let mut source = |path: &Path| read_bounded(path, overlays.get(path).copied(), &mut remaining);
     if !physical.starts_with(&root) {
         return Err(input(format!(
             "{}: entry resolves outside source root",

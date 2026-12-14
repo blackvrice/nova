@@ -4,6 +4,8 @@ Windows 테스트 명령은 저장소 루트의 PowerShell에서 실행한다. R
 
 ## 제한과 변형 입력 검사
 
+소스 로더는 진입 파일과 불러온 모듈의 UTF-8 입력을 합산해 64 MiB(67,108,864바이트)까지 읽는다. 편집 중인 문서는 디스크 파일 대신 편집기의 내용을 계산한다. 단일 파일을 읽는 명령에도 같은 한도를 적용한다. 초과하면 `N8901`을 보고하고 종료 코드 1을 반환한다. 이 값은 D30 검토용 구현 기준이며 컴파일러 전체 메모리 한도와는 별개다.
+
 ```powershell
 cargo build --locked --offline -p nova-cli
 node tools/tests/fuzz.mjs target/debug/nova.exe 421031 64

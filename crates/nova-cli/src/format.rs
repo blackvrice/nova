@@ -34,11 +34,21 @@ pub(super) fn execute(args: &[OsString], usage: &str) -> Result<u8, Failure> {
     for path in paths {
         let stdin = path == Path::new("-");
         let input = if stdin {
-            let mut text = String::new();
+            let mut bytes = Vec::new();
             std::io::stdin()
-                .read_to_string(&mut text)
+                .take(nova_driver::MAX_SOURCE_BYTES as u64 + 1)
+                .read_to_end(&mut bytes)
                 .map_err(|e| (1, format!("stdin: {e}")))?;
-            text
+            if bytes.len() > nova_driver::MAX_SOURCE_BYTES {
+                return Err((
+                    1,
+                    format!(
+                        "N8901: stdin exceeds {} bytes",
+                        nova_driver::MAX_SOURCE_BYTES
+                    ),
+                ));
+            }
+            String::from_utf8(bytes).map_err(|e| (1, format!("stdin: {e}")))?
         } else {
             let metadata =
                 fs::symlink_metadata(path).map_err(|e| (1, format!("{}: {e}", path.display())))?;

@@ -1374,6 +1374,41 @@ fn clean_does_not_resolve_dependencies_invoke_tools_or_create_outputs() {
 }
 
 #[test]
+fn oversized_source_reports_a_user_limit_without_writing_output() {
+    let root = directory();
+    let path = root.join("large.nova");
+    let file = std::fs::File::create(&path).unwrap();
+    file.set_len(nova_driver::MAX_SOURCE_BYTES as u64 + 1)
+        .unwrap();
+    let stdin = Command::new(env!("CARGO_BIN_EXE_nova"))
+        .args(["fmt", "-"])
+        .stdin(std::fs::File::open(&path).unwrap())
+        .output()
+        .unwrap();
+    assert_eq!(stdin.status.code(), Some(1));
+    assert!(stdin.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&stdin.stderr).contains("N8901"));
+    for command in ["check", "tokens", "fmt"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg(command)
+            .arg(&path)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1), "{command}: {output:?}");
+        assert!(output.stdout.is_empty());
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("N8901"),
+            "{command}: {output:?}"
+        );
+        assert_eq!(
+            file.metadata().unwrap().len(),
+            nova_driver::MAX_SOURCE_BYTES as u64 + 1
+        );
+    }
+    file.set_len(0).unwrap();
+}
+
+#[test]
 fn usage_options_and_version_are_deterministic() {
     assert_eq!(run(&[]).status.code(), Some(2));
     assert_eq!(run(&["unknown", "a.nova"]).status.code(), Some(2));
