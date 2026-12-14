@@ -3646,7 +3646,7 @@ fn map_iteration_checks_callback_signature_after_lowering() {
         .flat_map(|body| &mut body.blocks)
         .flat_map(|block| &mut block.statements)
         .filter_map(|statement| match &mut statement.kind {
-            StatementKind::Assign(_, Rvalue::MapForEach(_, visitor)) => Some(visitor),
+            StatementKind::Assign(_, Rvalue::ForEach(_, visitor)) => Some(visitor),
             _ => None,
         });
     let first = visitors.next().unwrap().clone();

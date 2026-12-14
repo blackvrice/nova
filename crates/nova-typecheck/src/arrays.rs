@@ -20,7 +20,7 @@ pub enum ArrayMethod {
     Reserve,
     Pop,
     MapLength,
-    MapForEach,
+    ForEach,
     MapInsert,
     MapRemove,
 }
@@ -41,7 +41,7 @@ impl ArrayMethod {
             | Self::Get
             | Self::GetChange => 1,
             Self::Slice | Self::MapInsert => 2,
-            Self::MapForEach | Self::MapRemove => 1,
+            Self::ForEach | Self::MapRemove => 1,
             _ => 0,
         }
     }
@@ -60,7 +60,7 @@ impl Checker<'_> {
         let is_span = receiver_type.span_element().is_some();
         let is_map = matches!(receiver_type, Type::Map(..));
         let method = match self.module.symbol(name) {
-            Some("forEach") if is_map => ArrayMethod::MapForEach,
+            Some("forEach") => ArrayMethod::ForEach,
             Some("insert") if is_map => ArrayMethod::MapInsert,
             Some("remove") if is_map => ArrayMethod::MapRemove,
             Some("length") if is_map => ArrayMethod::MapLength,
@@ -103,7 +103,14 @@ impl Checker<'_> {
         self.set(id, Type::Function);
     }
 
-    pub(super) fn map_visitor_type(&mut self, id: HirId, key: TypeId, value: TypeId) -> Type {
+    pub(super) fn visitor_type(&mut self, id: HirId, receiver: HirId) -> Type {
+        let (key, value) = match self.ty(self.result.type_table[receiver.0]) {
+            Type::Map(k, v) => (k, v),
+            Type::Array(v) | Type::Span(v) | Type::ReadOnlySpan(v) => {
+                (self.result.types.intern(Type::UInt64), v)
+            }
+            _ => return Type::Error,
+        };
         let result = self.result.types.intern(Type::Unit);
         self.intern_function_pointer(
             id,
@@ -124,14 +131,11 @@ impl Checker<'_> {
                 node.span,
                 if matches!(
                     method,
-                    ArrayMethod::MapForEach
-                        | ArrayMethod::MapLength
-                        | ArrayMethod::MapInsert
-                        | ArrayMethod::MapRemove
+                    ArrayMethod::MapLength | ArrayMethod::MapInsert | ArrayMethod::MapRemove
                 ) {
                     "Map method argument arity does not match"
                 } else {
-                    "Array method argument arity does not match"
+                    "collection method argument arity does not match"
                 },
                 None,
             );
@@ -139,35 +143,35 @@ impl Checker<'_> {
             return;
         }
         let receiver = self.module.nodes()[node.children[0].0].children[0];
+        if method == ArrayMethod::ForEach {
+            let callback = self.visitor_type(id, receiver);
+            let arg = args[0];
+            let valid = if matches!(
+                self.module.nodes()[arg.0].kind,
+                HirKind::NamedArgument { .. }
+            ) {
+                self.report(
+                    1102,
+                    node.span,
+                    "forEach requires a positional callback",
+                    None,
+                );
+                false
+            } else if self.ty(self.result.type_table[arg.0]) != callback {
+                self.report(
+                    2101,
+                    node.span,
+                    "forEach requires a (Read K, Read V) -> void callback",
+                    None,
+                );
+                false
+            } else {
+                !self.array_receiver_conflict(receiver, args)
+            };
+            self.set(id, if valid { Type::Unit } else { Type::Error });
+            return;
+        }
         if let Type::Map(k, v) = self.ty(self.result.type_table[receiver.0]) {
-            if method == ArrayMethod::MapForEach {
-                let callback = self.map_visitor_type(id, k, v);
-                let arg = args[0];
-                let valid = if matches!(
-                    self.module.nodes()[arg.0].kind,
-                    HirKind::NamedArgument { .. }
-                ) {
-                    self.report(
-                        1102,
-                        node.span,
-                        "Map.forEach requires a positional callback",
-                        None,
-                    );
-                    false
-                } else if self.ty(self.result.type_table[arg.0]) != callback {
-                    self.report(
-                        2101,
-                        node.span,
-                        "Map.forEach requires a (Read K, Read V) -> void callback",
-                        None,
-                    );
-                    false
-                } else {
-                    !self.array_receiver_conflict(receiver, args)
-                };
-                self.set(id, if valid { Type::Unit } else { Type::Error });
-                return;
-            }
             if method == ArrayMethod::MapLength {
                 self.set(id, Type::UInt64);
                 return;
@@ -938,6 +942,7 @@ impl Checker<'_> {
                             self.result.array_methods[parent],
                             Some(
                                 ArrayMethod::Length
+                                    | ArrayMethod::ForEach
                                     | ArrayMethod::Slice
                                     | ArrayMethod::SplitAt
                                     | ArrayMethod::ReadAt

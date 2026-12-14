@@ -114,6 +114,7 @@ pub(super) enum Pattern {
     Variable(usize),
     Concrete(TypeId),
     Tuple(Vec<Self>),
+    Function(Vec<PassingMode>, Vec<Self>),
     Builtin(BuiltinType, Vec<Self>),
     Nominal(HirId, Vec<Self>),
 }
@@ -141,6 +142,9 @@ impl Pattern {
         match self {
             Self::Variable(index) => Some(Self::Variable(*index)),
             Self::Concrete(ty) => Some(Self::Concrete(*ty)),
+            Self::Function(modes, types) => {
+                substitute(types, budget).map(|args| Self::Function(modes.clone(), args))
+            }
             Self::Tuple(fields) => substitute(fields, budget).map(Self::Tuple),
             Self::Builtin(kind, children) => {
                 substitute(children, budget).map(|args| Self::Builtin(*kind, args))
@@ -571,6 +575,18 @@ impl Checker<'_> {
                 return Pattern::Variable(index);
             }
         }
+        if node.kind == HirKind::FunctionType {
+            let (&result, params) = node.children.split_last().expect("function result");
+            let mut modes = Vec::new();
+            let mut types = Vec::new();
+            for p in params {
+                let param = &self.module.nodes()[p.0];
+                modes.push(param.kind.passing_mode());
+                types.push(self.generic_pattern(param.children[0], variables));
+            }
+            types.push(self.generic_pattern(result, variables));
+            return Pattern::Function(modes, types);
+        }
         if node.kind == HirKind::TupleType {
             return Pattern::Tuple(
                 node.children
@@ -668,6 +684,26 @@ impl Checker<'_> {
             Pattern::Concrete(expected) => {
                 return *expected == actual || allow_widening && ty.widens_to(self.ty(*expected))
             }
+            Pattern::Function(modes, children) => {
+                let Type::FunctionPointer(id) = ty else {
+                    return false;
+                };
+                let sig = &self.result.function_pointer_signatures[id.0];
+                if !sig.parameters.iter().map(|p| p.0).eq(modes.iter().copied()) {
+                    return false;
+                }
+                let actuals = sig
+                    .parameters
+                    .iter()
+                    .map(|p| p.1)
+                    .chain([sig.result])
+                    .collect::<Vec<_>>();
+                // Function pointer ABI requires exact parameter and return types.
+                return children
+                    .iter()
+                    .zip(actuals)
+                    .all(|(child, actual)| self.unify_generic(child, actual, variables, false));
+            }
             Pattern::Tuple(fields) => {
                 let Type::Tuple(id) = ty else { return false };
                 (
@@ -738,6 +774,19 @@ impl Checker<'_> {
                     })
                     .collect::<Option<Vec<_>>>()?;
                 let ty = self.intern_tuple(origin, elements, ready);
+                Some(self.result.types.intern(ty))
+            }
+            Pattern::Function(modes, children) => {
+                let mut types = children
+                    .iter()
+                    .map(|child| self.generic_hint(child, variables, origin, ready))
+                    .collect::<Option<Vec<_>>>()?;
+                let result = types.pop()?;
+                let parameters = modes.iter().copied().zip(types).collect();
+                let ty = self.intern_function_pointer(
+                    origin,
+                    FunctionPointerSignature { parameters, result },
+                );
                 Some(self.result.types.intern(ty))
             }
             Pattern::Builtin(kind, children) => {

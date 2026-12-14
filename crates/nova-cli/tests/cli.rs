@@ -4764,6 +4764,50 @@ fn thread_calls_require_sendable_captures_and_consume_both_owners() {
 }
 
 #[test]
+fn iterable_requires_the_full_read_only_contract() {
+    let path = directory().join("iterable.nova");
+    for (requirement, callback) in [
+        (
+            "func forEach(self,visit:func(K,V)->void); func extra(self)",
+            "func(uint64,int)->void",
+        ),
+        (
+            "pure func forEach(self,visit:func(K,V)->void)",
+            "func(uint64,int)->void",
+        ),
+        (
+            "func forEach(self,visit:func(V,K)->void)",
+            "func(uint64,int)->void",
+        ),
+        (
+            "func forEach(self,visit:func(K,change V)->void)",
+            "func(uint64,int)->void",
+        ),
+        (
+            "func forEach(self,visit:func(K,V)->void)",
+            "func(int,int)->void",
+        ),
+        (
+            "func forEach(self,visit:func(K,V)->void)",
+            "func(uint64,bool)->void",
+        ),
+    ] {
+        let source=format!("interface Iterable<K,V>{{{requirement}}} func require<C,K,V>(x:C,visit:func(K,V)->void) where C implements Iterable<K,V> {{}} func test(cb:{callback}){{require([1],cb)}}");
+        std::fs::write(&path, &source).unwrap();
+        let result = Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("check")
+            .arg(&path)
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains("does not implement Iterable"),
+            "{source}: {result:?}"
+        );
+    }
+}
+
+#[test]
 fn map_keys_require_explicit_pure_read_witnesses() {
     let root = directory();
     let path = root.join("map-keys.nova");

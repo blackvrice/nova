@@ -220,7 +220,7 @@ pub enum Rvalue {
     SpanSplit(Operand, Operand, StructId),
     SpanAt(Operand, Operand, bool),
     SpanGet(Operand, Operand, nova_types::EnumId),
-    MapForEach(Operand, Operand),
+    ForEach(Operand, Operand),
     MapLength(Operand),
     MapUpdate(Place, Operand, Option<Operand>, nova_types::EnumId),
     ArrayLength(Operand),

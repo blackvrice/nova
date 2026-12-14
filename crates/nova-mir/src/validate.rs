@@ -1582,14 +1582,16 @@ impl Validator<'_> {
                 }
                 Some(Type::UInt64)
             }
-            Rvalue::MapForEach(map, callback) => {
-                let valid = match (
-                    self.operand_type(body, map),
-                    self.operand_type(body, callback),
-                ) {
-                    (Some(Type::Map(k, v)), Some(Type::FunctionPointer(sig))) => self
-                        .module
-                        .map_types(k, v)
+            Rvalue::ForEach(map, callback) => {
+                let pair = match self.operand_type(body, map) {
+                    Some(Type::Map(k, v)) => self.module.map_types(k, v),
+                    Some(Type::Array(v) | Type::Span(v) | Type::ReadOnlySpan(v)) => {
+                        self.module.array_element(v).map(|t| (Type::UInt64, t))
+                    }
+                    _ => None,
+                };
+                let valid = match self.operand_type(body, callback) {
+                    Some(Type::FunctionPointer(sig)) => pair
                         .zip(self.module.pointer_signature(sig))
                         .is_some_and(|((key, value), signature)| {
                             signature.parameters == [key, value]
@@ -2595,7 +2597,7 @@ impl Validator<'_> {
             | Rvalue::SpanGet(Operand::Place(place), _, _)
             | Rvalue::EnumPayload(Operand::Place(place), _, _)
             | Rvalue::Project(Operand::Place(place), _)
-            | Rvalue::MapForEach(Operand::Place(place), _)
+            | Rvalue::ForEach(Operand::Place(place), _)
             | Rvalue::MapLength(Operand::Place(place))
             | Rvalue::ArrayLength(Operand::Place(place))
             | Rvalue::RandomFillSecure(Operand::Place(place), _)
@@ -2728,7 +2730,7 @@ impl Validator<'_> {
                 let read = match value {
                     Rvalue::Use(Operand::Place(place))
                     | Rvalue::CheckedIndex(Operand::Place(place), _)
-                    | Rvalue::MapForEach(Operand::Place(place), _)
+                    | Rvalue::ForEach(Operand::Place(place), _)
                     | Rvalue::MapLength(Operand::Place(place))
                     | Rvalue::ArrayLength(Operand::Place(place))
                     | Rvalue::ArrayCapacity(Operand::Place(place))
@@ -2982,7 +2984,7 @@ impl Validator<'_> {
                         read(self, &state, &Operand::Place(*root), before)
                     }
                     Rvalue::IntegerChecked(_, left, right, _)
-                    | Rvalue::MapForEach(left, right)
+                    | Rvalue::ForEach(left, right)
                     | Rvalue::IntegerWrapping(_, left, right)
                     | Rvalue::StringScalarAt(left, right, _)
                     | Rvalue::Binary(_, left, right)

@@ -1,0 +1,42 @@
+interface Iterable<K,V> {
+    func forEach(self, visit: func(K,V)->void)
+}
+struct Rows implements Iterable<uint64,int> {
+    let data: Array<int>
+    func forEach(self, visit: func(uint64,int)->void) {
+        self.data.forEach(visit)
+    }
+}
+func walk<C,K,V>(source:C, visit:func(K,V)->void) where C implements Iterable<K,V> {
+    source.forEach(visit)
+}
+func show(index:uint64, item:int) { print("{index} {item}") }
+struct Token {
+    let id: int
+    drop { print("drop {self.id}") }
+}
+
+func inspect(index: uint64, token: Token) { print("token {index} {token.id}") }
+
+func main() {
+    let items = [10,20]
+    let rows = Rows(items.clone())
+    walk(rows, show)
+    walk(items, show)
+    let sliceData = items.asReadOnlySpan()
+    walk(sliceData, show)
+    sliceData.slice(1, 2).forEach(show)
+    var table: Map<uint64,int> = Map::new()
+    let initial = table.insert(7, 42)
+    walk(table, show)
+    var data = [50,60]
+    let writable = data.asSpan()
+    writable.forEach(show)
+    writable[1] = 70
+    print("{writable[1]}")
+    let empty: List<int> = List::new()
+    walk(empty, show)
+    let tokens = [Token(5), Token(6)]
+    walk(tokens, inspect)
+    print("done")
+}

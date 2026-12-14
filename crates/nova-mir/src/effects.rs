@@ -196,7 +196,7 @@ impl Effects {
                     self.record(write(*dest), statement.source);
                 }
                 match value {
-                    Rvalue::MapForEach(..)
+                    Rvalue::ForEach(..)
                     | Rvalue::ForeignCall(..)
                     | Rvalue::EnvironmentGet(..)
                     | Rvalue::Clock(..)

@@ -1004,6 +1004,15 @@ fn thread_native_spawns_and_joins_owned_and_empty_closures() {
 
 #[test]
 #[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn iterable_visits_borrowed_entries_through_generic_callbacks() {
+    check_stage_d_profiles(
+        include_str!("../../../examples/iterable.nova"),
+        include_bytes!("../../../examples/iterable.stdout.txt"),
+    );
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
 fn map_transfers_keys_values_and_releases_remaining_entries() {
     check_stage_d_profiles(
         include_str!("../../../examples/map.nova"),

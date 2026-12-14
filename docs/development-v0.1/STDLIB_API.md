@@ -88,6 +88,22 @@ fromUtf8의 오류 payload에는 원 bytes owner를 반환하는 설계를 제�
 순회 중에는 항목을 옮기거나 Map 구조를 변경할 수 없다. 호출이 끝나면 다시 변경할 수 있다.
 순서는 보장하지 않으므로 출력 순서에 의존하는 코드는 별도 정렬이 필요하다.
 
+[제네릭 순회 예제](../../examples/iterable.nova)는 다음 인터페이스를 사용자 코드에 선언한다.
+
+```nova
+interface Iterable<K,V> {
+    func forEach(self, visit: func(K,V)->void)
+}
+```
+
+현재 구현에서 이 계약을 제약으로 사용하면 `Map<K,V>`는 키와 값을 전달한다.
+`Array<V>`, `List<V>`, `Span<V>`, `ReadOnlySpan<V>`는 `K = uint64`로
+현재 구간의 0부터 시작하는 인덱스와 원소를 순서대로 전달한다.
+사용자 정의 타입은 같은 인터페이스를 명시적으로 구현할 수 있다.
+콜백은 동기적으로 실행되며 두 인수를 빌린다. 추가 메서드나 `pure` 보장을 요구하는
+동명 인터페이스에는 내장 컬렉션의 자동 구현을 제공하지 않는다.
+이 계약은 콜백 기반이며 정수 범위 `for` 문법은 그대로 유지한다.
+
 Map constraint Hash/Equality와 iterable
 interface는 Associated Type 없이 명시 generic type parameter로 설계한다(D15). 이 API를
 Stage B에서 소유권 검사 없이 전부 허용하지 않는다; C/D 의존성을 로드맵에 기록한다.

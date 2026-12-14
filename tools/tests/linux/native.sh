@@ -48,7 +48,7 @@ for profile in debug release; do
     test "$(./"안녕 $profile")" = 'Hello, Nova'
     "$nova" test math.nova ../../examples/utf8.nova ../../examples/graphemes.nova ../../examples/primitives.nova ../../examples/sums.nova \
         ../../examples/integer_parse.nova ../../examples/clock.nova ../../examples/random_secure.nova \
-        ../../examples/random_seeded.nova ../../examples/array_new.nova ../../examples/array_get.nova ../../examples/map.nova ../../examples/map_keys.nova ../../examples/atomics.nova ../../examples/threads.nova \
+        ../../examples/random_seeded.nova ../../examples/array_new.nova ../../examples/array_get.nova ../../examples/map.nova ../../examples/map_keys.nova ../../examples/iterable.nova ../../examples/atomics.nova ../../examples/threads.nova \
         ../../examples/mutex.nova \
         ../../examples/string_bytes.nova ../../examples/string_slice.nova ../../examples/string_from_utf8.nova \
         ../../tools/tests/fixtures/stage-d/*.nova --profile "$profile" --jobs 2

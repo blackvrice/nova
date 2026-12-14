@@ -36,6 +36,7 @@ enum Argument {
     Variable(usize),
     Concrete(SpecializationType),
     Tuple(Vec<Self>),
+    Function(Vec<PassingMode>, Vec<Self>),
     Builtin(BuiltinType, Vec<Self>),
     Nominal(HirId, Vec<Self>),
 }
@@ -46,6 +47,7 @@ impl Argument {
         let (left, right) = match (self, other) {
             (Self::Variable(_), _) | (_, Self::Variable(_)) => return true,
             (Self::Concrete(a), Self::Concrete(b)) => return a == b,
+            (Self::Function(x, a), Self::Function(y, b)) if x == y => (a, b),
             (Self::Tuple(a), Self::Tuple(b)) => (a, b),
             (Self::Builtin(x, a), Self::Builtin(y, b)) if x == y => (a, b),
             (Self::Nominal(x, a), Self::Nominal(y, b)) if x == y => (a, b),
@@ -56,6 +58,14 @@ impl Argument {
 
     fn concrete(ty: SpecializationType) -> Self {
         match ty {
+            SpecializationType::FunctionPointer(parameters, result) => {
+                let (modes, mut args): (Vec<_>, Vec<_>) = parameters
+                    .into_iter()
+                    .map(|(m, t)| (m, Self::concrete(t)))
+                    .unzip();
+                args.push(Self::concrete(*result));
+                Self::Function(modes, args)
+            }
             SpecializationType::Tuple(types) => {
                 Self::Tuple(types.into_iter().map(Self::concrete).collect())
             }
@@ -75,6 +85,18 @@ impl Argument {
         match (self, actual) {
             (Self::Variable(index), _) => &variables[*index] == actual,
             (Self::Concrete(expected), _) => expected == actual,
+            (
+                Self::Function(modes, patterns),
+                SpecializationType::FunctionPointer(parameters, result),
+            ) => {
+                modes.len() == parameters.len()
+                    && modes
+                        .iter()
+                        .zip(patterns)
+                        .zip(parameters)
+                        .all(|((m, p), (mode, t))| m == mode && p.matches(module, t, variables))
+                    && patterns[modes.len()].matches(module, result, variables)
+            }
             (Self::Tuple(patterns), SpecializationType::Tuple(types)) => {
                 Self::match_list(module, patterns, types, variables)
             }
@@ -746,6 +768,11 @@ impl Checker<'_> {
                 .map(|field| self.bound_argument(field, budget, depth + 1))
                 .collect::<Option<_>>()
                 .map(Argument::Tuple),
+            Pattern::Function(modes, args) => args
+                .into_iter()
+                .map(|arg| self.bound_argument(arg, budget, depth + 1))
+                .collect::<Option<_>>()
+                .map(|args| Argument::Function(modes, args)),
             Pattern::Builtin(kind, args) => args
                 .into_iter()
                 .map(|arg| self.bound_argument(arg, budget, depth + 1))
@@ -758,6 +785,51 @@ impl Checker<'_> {
                 .map(|args| Argument::Nominal(template, args)),
             Pattern::Concrete(_) => unreachable!(),
         }
+    }
+
+    fn satisfies_bound(&self, bound: &Bound, variables: &[SpecializationType]) -> bool {
+        if self.interface_witness(bound, variables).is_some() {
+            return true;
+        }
+        // Builtin collections provide just the indexed, synchronous Read visitor.
+        // Never accept a same-named interface with a stronger contract.
+        if self.resolved.definitions[bound.interface.0].name != "Iterable" {
+            return false;
+        }
+        let interface = &self.interfaces[&bound.interface.0];
+        if !interface.valid || interface.parameters != 2 || interface.methods.len() != 1 {
+            return false;
+        }
+        let (&name, method) = interface.methods.first_key_value().expect("one method");
+        let [(_, PassingMode::Read, Pattern::Function(modes, types))] =
+            method.parameters.as_slice()
+        else {
+            return false;
+        };
+        if self.module.symbol(name) != Some("forEach")
+            || method.pure
+            || method.receiver != PassingMode::Read
+            || modes.as_slice() != [PassingMode::Read; 2]
+            || !matches!(types.as_slice(),[Pattern::Variable(0),Pattern::Variable(1),Pattern::Concrete(t)] if self.ty(*t)==Type::Unit)
+            || !matches!(method.returned,Pattern::Concrete(t) if self.ty(t)==Type::Unit)
+        {
+            return false;
+        }
+        let [key, value] = bound.arguments.as_slice() else {
+            return false;
+        };
+        let SpecializationType::Builtin(kind, args) = &variables[bound.index] else {
+            return false;
+        };
+        let index = SpecializationType::Primitive("uint64");
+        let (k, v) = match (kind, args.as_slice()) {
+            (BuiltinType::Map, [k, v]) => (k, v),
+            (BuiltinType::Array | BuiltinType::Span | BuiltinType::ReadOnlySpan, [v]) => {
+                (&index, v)
+            }
+            _ => return false,
+        };
+        key.matches(self.module, k, variables) && value.matches(self.module, v, variables)
     }
 
     fn interface_witness(
@@ -795,7 +867,7 @@ impl Checker<'_> {
     ) -> bool {
         let mut valid = true;
         for bound in bounds {
-            if self.interface_witness(bound, types).is_some() {
+            if self.satisfies_bound(bound, types) {
                 continue;
             }
             let ty = self.ty(variables[bound.index].expect("inferred type argument"));
@@ -840,14 +912,14 @@ impl Checker<'_> {
                     && signature
                         .bounds
                         .iter()
-                        .all(|bound| self.interface_witness(bound, arguments).is_some())
+                        .all(|bound| self.satisfies_bound(bound, arguments))
                 {
                     self.result.implementation_activations.push(instance);
                 }
                 continue;
             }
             for bound in &signature.bounds {
-                if self.interface_witness(bound, arguments).is_none() {
+                if !self.satisfies_bound(bound, arguments) {
                     self.report(
                         2101,
                         self.module.nodes()[instance.0].span,

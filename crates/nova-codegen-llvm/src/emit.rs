@@ -1290,6 +1290,16 @@ impl Emitter<'_> {
         (current_type, pointer)
     }
 
+    fn visitor_argument(&mut self, t: Type, ptr: String) -> String {
+        if indirect_argument(t) {
+            format!("ptr {ptr}")
+        } else {
+            let llvm = ty(t);
+            let arg = self.instruction(format!("load {llvm}, ptr {ptr}"));
+            format!("{llvm} {arg}")
+        }
+    }
+
     fn array_slot(&mut self, handle: &str, index: &str, llvm: &str) -> String {
         let data = self.instruction(format!("call ptr @nova_array_data(ptr {handle})"));
         self.instruction(format!("getelementptr {llvm}, ptr {data}, i64 {index}"))
@@ -2035,7 +2045,7 @@ impl Emitter<'_> {
                 }
                 if matches!(
                     statement.kind,
-                    StatementKind::Assign(_, Rvalue::MapForEach(..))
+                    StatementKind::Assign(_, Rvalue::ForEach(..))
                 ) {
                     self.line(format!("%visit.cursor.{bb}.{s} = alloca i64"));
                     for part in ["key", "value"] {
@@ -2269,34 +2279,61 @@ impl Emitter<'_> {
                         };
                         Some((*dest, result))
                     }
-                    Rvalue::MapForEach(map, callback) => {
-                        let (Type::Map(k, v), handle) = self.operand(body, map) else {
-                            unreachable!()
-                        };
+                    Rvalue::ForEach(collection, callback) => {
+                        let (receiver, handle) = self.operand(body, collection);
                         let (_, function) = self.operand(body, callback);
-                        let (key, value) = self.mir.map_types(k, v).expect("verified map");
                         let id = format!("{bb}.{s}");
                         self.line(format!("store i64 0, ptr %visit.cursor.{id}"));
                         self.line(format!("br label %visit.next.{id}"));
                         let _ = writeln!(self.output, "visit.next.{id}:");
-                        let status=self.instruction(format!("call i32 @nova_map_next(ptr {handle}, ptr %visit.cursor.{id}, ptr %visit.key.{id}, ptr %visit.value.{id})"));
-                        let found = self.instruction(format!("icmp ne i32 {status}, 0"));
+                        let (found, index) = if matches!(receiver, Type::Map(..)) {
+                            let status=self.instruction(format!("call i32 @nova_map_next(ptr {handle}, ptr %visit.cursor.{id}, ptr %visit.key.{id}, ptr %visit.value.{id})"));
+                            (self.instruction(format!("icmp ne i32 {status}, 0")), None)
+                        } else {
+                            let len = self
+                                .instruction(format!("extractvalue {} {handle}, 1", ty(receiver)));
+                            let index =
+                                self.instruction(format!("load i64, ptr %visit.cursor.{id}"));
+                            (
+                                self.instruction(format!("icmp ult i64 {index}, {len}")),
+                                Some(index),
+                            )
+                        };
                         self.line(format!(
                             "br i1 {found}, label %visit.entry.{id}, label %visit.done.{id}"
                         ));
                         let _ = writeln!(self.output, "visit.entry.{id}:");
-                        let mut argument = |part: &str, t| {
-                            let ptr = self.instruction(format!("load ptr, ptr %visit.{part}.{id}"));
-                            if indirect_argument(t) {
-                                format!("ptr {ptr}")
-                            } else {
-                                let llvm = ty(t);
-                                let arg = self.instruction(format!("load {llvm}, ptr {ptr}"));
-                                format!("{llvm} {arg}")
+                        let (key, value, slot) = match receiver {
+                            Type::Map(k, v) => {
+                                let (key, value) = self.mir.map_types(k, v).expect("verified map");
+                                let ptr =
+                                    self.instruction(format!("load ptr, ptr %visit.key.{id}"));
+                                let slot =
+                                    self.instruction(format!("load ptr, ptr %visit.value.{id}"));
+                                (self.visitor_argument(key, ptr), value, slot)
                             }
+                            Type::Array(v) | Type::Span(v) | Type::ReadOnlySpan(v) => {
+                                let index = index.expect("indexed receiver");
+                                let value = self.mir.array_element(v).expect("verified element");
+                                let base = self.instruction(format!(
+                                    "extractvalue {} {handle}, 0",
+                                    ty(receiver)
+                                ));
+                                let slot = if matches!(receiver, Type::Array(_)) {
+                                    self.array_slot(&base, &index, &ty(value))
+                                } else {
+                                    self.instruction(format!(
+                                        "getelementptr {}, ptr {base}, i64 {index}",
+                                        ty(value)
+                                    ))
+                                };
+                                let next = self.instruction(format!("add i64 {index}, 1"));
+                                self.line(format!("store i64 {next}, ptr %visit.cursor.{id}"));
+                                (format!("i64 {index}"), value, slot)
+                            }
+                            _ => unreachable!(),
                         };
-                        let key = argument("key", key);
-                        let value = argument("value", value);
+                        let value = self.visitor_argument(value, slot);
                         self.line(format!("call fastcc void {function}({key}, {value})"));
                         self.line(format!("br label %visit.next.{id}"));
                         let _ = writeln!(self.output, "visit.done.{id}:");
