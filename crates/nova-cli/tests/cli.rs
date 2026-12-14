@@ -1385,6 +1385,8 @@ fn usage_options_and_version_are_deterministic() {
     let version: serde_json::Value = serde_json::from_slice(&version.stdout).unwrap();
     assert_eq!(version["compiler_version"], env!("CARGO_PKG_VERSION"));
     let build = version["compiler_build"].as_str().unwrap();
+    assert_eq!(version["source_digest"], env!("NOVA_SOURCE_DIGEST"));
+    assert_ne!(version["source_digest"], build);
     assert_eq!(build.len(), 64);
     assert!(build
         .bytes()

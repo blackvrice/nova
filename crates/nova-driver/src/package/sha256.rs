@@ -2,6 +2,7 @@
 //! This is a content fingerprint, not a signature or authenticity check.
 use std::fmt::Write;
 
+#[derive(Clone)]
 pub(super) struct Sha256 {
     state: [u32; 8],
     block: [u8; 64],

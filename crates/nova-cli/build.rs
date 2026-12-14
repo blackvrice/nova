@@ -83,6 +83,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let bytes = fs::read(path)?;
         field(&mut identity, &bytes);
     }
+    // Snapshot the portable prefix before adding target-specific build inputs.
+    println!(
+        "cargo:rustc-env=NOVA_SOURCE_DIGEST={}",
+        identity.clone().finish()
+    );
     for key in ["TARGET", "PROFILE", "CARGO_ENCODED_RUSTFLAGS"] {
         field(&mut identity, key.as_bytes());
         field(&mut identity, env::var(key).unwrap_or_default().as_bytes());

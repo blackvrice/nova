@@ -41,6 +41,7 @@ pub(super) fn execute(args: &[OsString]) -> Result<u8, Failure> {
             let mut json = serde_json::json!({
                 "compiler_version": compiler,
                 "compiler_build": COMPILER_BUILD,
+                "source_digest": env!("NOVA_SOURCE_DIGEST"),
                 "language_version": "0.1",
                 "runtime_abi": RUNTIME_ABI,
                 "llvm_version": llvm,

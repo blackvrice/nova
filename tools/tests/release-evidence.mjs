@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import { appendFileSync, createReadStream, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,24 +8,46 @@ const platforms = {
     linux: ["x86_64-unknown-linux-gnu", "nova-linux-x64-gnu.tar.gz"],
     windows: ["x86_64-pc-windows-msvc", "nova-windows-x64-msvc.zip"],
 };
-const shared = ["compiler_version", "language_version", "minimum_rust_version", "llvm_version", "runtime_abi"];
+const pins = {
+    compiler_version: "0.1.0", language_version: "0.1", minimum_rust_version: "1.80",
+    llvm_version: "21.1.8", runtime_abi: 2,
+};
+const shared = [...Object.keys(pins), "source_digest"];
 const hex = (s, n) => typeof s === "string" && s.length === n && /^[0-9a-f]+$/.test(s);
+
+// Independently reconstruct the portable prefix of nova-cli/build.rs in
+// the summary job's fresh checkout. Never take input paths from a job record.
+export function sourceDigest() {
+    const root = fileURLToPath(new URL("../../", import.meta.url));
+    const files = execFileSync("git", ["ls-files", "-z", "--", "crates", "vendor"],
+        { cwd: root, encoding: "utf8" }).split("\0")
+        .filter(name => /\.(rs|toml)$|\/\.cargo-checksum\.json$/.test(name));
+    files.push("Cargo.toml", "Cargo.lock", ".cargo/config.toml");
+    const hash = createHash("sha256");
+    function field(bytes) {
+        const size = Buffer.alloc(8);
+        size.writeBigUInt64BE(BigInt(bytes.length));
+        hash.update(size).update(bytes);
+    }
+    field(Buffer.from("nova-compiler-build-v1"));
+    for (const path of files.map(name => Buffer.from(name)).sort(Buffer.compare)) {
+        field(path);
+        field(readFileSync(join(root, path.toString())));
+    }
+    return hash.digest("hex");
+}
 
 function validate(platform, commit, record) {
     const [host, archive] = platforms[platform];
     if (!hex(commit, 40) || record.commit !== commit || record.native_host !== host ||
         record.archive !== archive || !hex(record.sha256, 64) || !hex(record.compiler_build, 64) ||
-        !Number.isSafeInteger(record.runtime_abi) || record.runtime_abi < 1 ||
+        !hex(record.source_digest, 64) ||
         !Array.isArray(record.native_targets) || record.native_targets.length !== 2 ||
         !Object.values(platforms).every(([target]) => record.native_targets.includes(target))) {
         throw new Error("Invalid release evidence for " + platform);
     }
-    for (const field of shared.slice(0, -1)) {
-        const pattern = field === "compiler_version" || field === "llvm_version"
-            ? /^\d+\.\d+\.\d+$/ : /^\d+\.\d+$/;
-        if (typeof record[field] !== "string" || !pattern.test(record[field])) {
-            throw new Error("Invalid " + field);
-        }
+    for (const [field, expected] of Object.entries(pins)) {
+        if (record[field] !== expected) throw new Error("Unexpected release " + field);
     }
 }
 
@@ -45,6 +68,7 @@ export async function collect(platform, commit, directory) {
 export function summary(commit, linux, windows) {
     validate("linux", commit, linux);
     validate("windows", commit, windows);
+    if (linux.source_digest !== sourceDigest()) throw new Error("Candidate source differs from checkout");
     for (const field of shared) {
         if (linux[field] !== windows[field]) throw new Error("Host mismatch for " + field);
     }
