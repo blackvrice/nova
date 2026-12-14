@@ -273,6 +273,14 @@ node tools/tests/compare-benchmarks.mjs target/benchmark-baseline.json target/be
 
 종료 코드는 모든 지표 통과 시 0, 지정한 증가율보다 큰 지표가 있으면 1, 입력 보고서를 비교할 수 없으면 2다.
 
+허용 증가율을 결정하기 전에 같은 컴파일러 빌드와 환경에서 독립적으로 세 번 이상 측정한다. 각 실행의 반복 횟수도 같아야 한다.
+
+```sh
+node tools/tests/compare-benchmarks.mjs --calibrate target/run1.json target/run2.json target/run3.json
+```
+
+각 실행의 중앙값(최대 RSS는 실행별 측정값)을 모아 최솟값, 중앙값, 최댓값, 중앙 절대 편차를 계산한다. `max_increase_percent`는 중앙값 대비 최댓값의 증가율이며 중앙값이 0이면 `null`이다. 짧은 단계에서는 작은 시간 차이도 큰 비율로 나타나므로 절대 편차를 함께 확인한다. 이 결과는 비교 허용치를 자동으로 변경하지 않는다.
+
 ## 환경 변수 조회
 
 `Env::get(name)`은 현재 프로세스의 환경을 읽어 `Result<Option<string>, EnvError>`를 반환한다.

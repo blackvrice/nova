@@ -6,6 +6,41 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+test("calibration measures between-run noise only for compatible builds", () => {
+    const dir = mkdtempSync(join(tmpdir(), "nova-calibrate-"));
+    const paths = [0, 1, 2].map(i => join(dir, i + ".json"));
+    const script = fileURLToPath(new URL("compare-benchmarks.mjs", import.meta.url));
+    const run = (...files) => spawnSync(process.execPath, [script, "--calibrate", ...files],
+        { encoding: "utf8", windowsHide: true });
+    const reports = [8, 10, 15].map((value, i) => ({
+        schema: 2, compiler_build: "a".repeat(64), target: "test", cpu: "test",
+        logical_cpus: 1, cpu_governor: null, rustc: "rust", clang: "clang",
+        object_optimization: "O2", runtime_optimization: "O0", repetitions: 3,
+        benchmark_process_peak_rss_kib: null,
+        cases: [{ name: "sample", source_bytes: 1, sources_sha256: "b".repeat(64),
+            phases: { parse: { samples_ms: [0, value, 100] },
+                load: { samples_ms: [0, 0, i] } } }],
+    }));
+    try {
+        reports.forEach((report, i) => writeFileSync(paths[i], JSON.stringify(report)));
+        const result = run(...paths);
+        assert.equal(result.status, 0, result.stderr);
+        const { metrics } = JSON.parse(result.stdout);
+        assert.deepEqual(metrics[0], { name: "sample/parse", unit: "ms", median: 10,
+            min: 8, max: 15, median_absolute_deviation: 2, max_increase_percent: 50 });
+        assert.equal(metrics[1].max_increase_percent, null);
+        assert.equal(run(...paths.slice(1)).status, 2);
+        assert.equal(run(...paths, paths[0]).status, 2);
+        writeFileSync(paths[2], JSON.stringify({ ...reports[2], cpu: "other" }));
+        assert.match(run(...paths).stderr, /cpu differs/);
+        writeFileSync(paths[2], JSON.stringify({ ...reports[2], compiler_build: "c".repeat(64) }));
+        assert.match(run(...paths).stderr, /compiler_build differs/);
+    } finally {
+        paths.forEach(path => unlinkSync(path));
+        rmdirSync(dir);
+    }
+});
+
 test("benchmark comparison checks the inputs and applies the inclusive limit to measured medians", () => {
     const dir = mkdtempSync(join(tmpdir(), "nova-compare-"));
     const baselinePath = join(dir, "baseline.json");

@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 
 const identity = [
     "target", "cpu", "logical_cpus", "cpu_governor", "rustc",
@@ -84,8 +84,12 @@ function compare(baseline, candidate, limit) {
     const metrics = [];
     const record = (name, unit, before, after) => {
         if (![before, after].every((value) => Number.isFinite(value) && value >= 0) ||
-            (before === 0 && after !== 0)) {
+            (limit !== null && before === 0 && after !== 0)) {
             throw new Error(`cannot compare ${name}: invalid or unmeasurable baseline`);
+        }
+        if (limit === null) {
+            metrics.push({ name, unit, candidate: after });
+            return;
         }
         const change = before === 0 ? 0 : (after - before) * 100 / before;
         metrics.push({ name, unit, baseline: before, candidate: after, change_percent: change, exceeded: change > limit });
@@ -122,9 +126,42 @@ function compare(baseline, candidate, limit) {
     };
 }
 
+function calibrate(paths) {
+    if (paths.length < 3 || new Set(paths.map(path => realpathSync(path))).size !== paths.length) {
+        throw new Error("calibration requires at least three distinct reports");
+    }
+    const reports = paths.map(loadReport);
+    const first = reports[0];
+    const runs = reports.map(report => {
+        if (report.compiler_build !== first.compiler_build) {
+            throw new Error("incompatible calibration reports: compiler_build differs");
+        }
+        // compare walks the first report's cases and phases in a stable order.
+        return compare(first, report, null).metrics;
+    });
+    const metrics = runs[0].map(({ name, unit }, index) => {
+        const values = runs.map(run => run[index].candidate);
+        const center = median(values, runs.length);
+        const high = Math.max(...values);
+        return {
+            name, unit, median: center, min: Math.min(...values), max: high,
+            median_absolute_deviation: median(values.map(value => Math.abs(value - center)), runs.length),
+            max_increase_percent: center === 0 ? null : (high - center) * 100 / center,
+        };
+    });
+    return { compiler_build: first.compiler_build, runs: runs.length, repetitions: first.repetitions, metrics };
+}
+
 const [baselinePath, candidatePath, limitText, ...rest] = process.argv.slice(2);
 const limit = Number(limitText);
-if (!baselinePath || !candidatePath || !limitText?.trim() || rest.length ||
+if (baselinePath === "--calibrate") {
+    try {
+        console.log(JSON.stringify(calibrate(process.argv.slice(3)), null, 2));
+    } catch (error) {
+        console.error(error.message);
+        process.exitCode = 2;
+    }
+} else if (!baselinePath || !candidatePath || !limitText?.trim() || rest.length ||
     !Number.isFinite(limit) || limit < 0) {
     console.error("usage: node tools/tests/compare-benchmarks.mjs <baseline.json> <candidate.json> <maximum-regression-percent>");
     process.exitCode = 2;
