@@ -106,8 +106,8 @@ impl Symbols {
 
     fn from_module(sources: SourceDatabase, module: Module) -> Self {
         let mut resolved = nova_resolve::resolve(&module);
-        if !resolved.overloads.is_empty() {
-            Self::resolve_overload_sites(&module, &mut resolved);
+        if !resolved.overloads.is_empty() || !resolved.methods.is_empty() {
+            Self::resolve_call_sites(&module, &mut resolved);
         }
         Self {
             sources,
@@ -116,7 +116,7 @@ impl Symbols {
         }
     }
 
-    fn resolve_overload_sites(module: &Module, resolved: &mut Resolved) {
+    fn resolve_call_sites(module: &Module, resolved: &mut Resolved) {
         use nova_resolve::DefinitionKind;
         // Lexical lookup identifies a group. Never navigate an unresolved
         // call to its first member just because it was declared first.
@@ -129,7 +129,17 @@ impl Symbols {
                 }
             }
         }
-        if sites.is_empty() {
+        let has_method_calls = !resolved.methods.is_empty()
+            && module.nodes().iter().any(|node| {
+                node.kind == nova_hir::HirKind::Call
+                    && node.children.first().is_some_and(|&head| {
+                        matches!(
+                            module.nodes()[module.ungroup(head).0].kind,
+                            nova_hir::HirKind::Projection { .. }
+                        )
+                    })
+            });
+        if sites.is_empty() && !has_method_calls {
             return;
         }
         let Ok(unit) = nova_typecheck::specialize(module.clone()) else {
@@ -148,9 +158,6 @@ impl Symbols {
         for (site, target) in
             calls.chain(unit.checked.function_values.iter().map(|(&s, &d)| (s, d)))
         {
-            let Some(first) = sites.get(&site) else {
-                continue;
-            };
             let DefinitionKind::Function(item) = unit.resolved.definitions[target.0].kind else {
                 continue;
             };
@@ -160,7 +167,17 @@ impl Symbols {
             let Some(&Some(id)) = resolved.declaration_ids.get(source.0) else {
                 continue;
             };
-            if resolved.overloads[&first.0].contains(&id) {
+            // A projection may have a provisional method group even when
+            // overload selection failed. Require a completed call as well.
+            let method = module
+                .node(site)
+                .is_some_and(|node| matches!(node.kind, nova_hir::HirKind::Projection { .. }))
+                && unit.checked.method_callees[site.0] == Some(target);
+            if method
+                || sites
+                    .get(&site)
+                    .is_some_and(|first| resolved.overloads[&first.0].contains(&id))
+            {
                 resolved.references[site.0] = Some(Resolution::Definition(id));
             }
         }
@@ -271,7 +288,8 @@ impl Symbols {
     fn value_reference_span(&self, id: HirId) -> Option<Span> {
         let node = self.module.node(id)?;
         Some(match node.kind {
-            nova_hir::HirKind::Capture { name_span, .. } => name_span,
+            nova_hir::HirKind::Capture { name_span, .. }
+            | nova_hir::HirKind::Projection { name_span, .. } => name_span,
             _ => node.span,
         })
     }

@@ -920,21 +920,60 @@ fn lsp_resolves_package_aliases_offline_with_unsaved_dependency_changes() {
 }
 
 #[test]
+fn method_navigation_uses_receiver_and_selected_overload() {
+    let root = workspace();
+    let file = uri(&root.join("methods.nova"));
+    let text = "struct A{\nfunc pick(self,x:int){}\nfunc pick(self,x:bool){}\n}\nstruct B{func pick(self,x:bool){}}\nfunc main(){\nlet a=A()\na.pick(true)\na.pick(1)\nB().pick(true)\n}";
+    let select = |line: usize, character: usize| json!({"textDocument":{"uri":file},"position":{"line":line,"character":character},"context":{"includeDeclaration":true}});
+    let frames = messages(vec![
+        request(1, "initialize", json!({})),
+        open(&file, 1, text),
+        request(2, "textDocument/definition", select(7, 2)),
+        request(3, "textDocument/definition", select(8, 2)),
+        request(4, "textDocument/definition", select(9, 4)),
+        request(5, "textDocument/definition", select(7, 0)),
+        request(6, "textDocument/references", select(2, 5)),
+        request(7, "textDocument/hover", select(7, 3)),
+        request(8, "shutdown", Value::Null),
+        notify("exit", Value::Null),
+    ]);
+    for (id, line) in [(2, 2), (3, 1), (4, 4), (5, 6)] {
+        assert_eq!(
+            result(&frames, id)["range"]["start"]["line"],
+            line,
+            "request {id}: {frames:?}"
+        );
+    }
+    let refs = result(&frames, 6);
+    assert_eq!(refs.as_array().unwrap().len(), 2);
+    assert_eq!(refs[1]["range"]["start"], json!({"line":7,"character":2}));
+    assert_eq!(
+        result(&frames, 7)["range"]["end"],
+        json!({"line":7,"character":6})
+    );
+}
+
+#[test]
 fn ambiguous_overload_does_not_navigate_to_the_first_declaration() {
     let root = workspace();
     let file = uri(&root.join("ambiguous.nova"));
-    let text = "func f(x:int,y:int64){}\nfunc f(x:int64,y:int){}\nfunc main(){f(1,2)}";
+    let text = "func f(x:int,y:int64){}\nfunc f(x:int64,y:int){}\nfunc main(){f(1,2)}\nstruct S{func g(self,x:int,y:int64){};func g(self,x:int64,y:int){}}\nfunc test(){S().g(1,2)}";
+    let method = json!({"textDocument":{"uri":file},"position":{"line":4,"character":16}});
     let selection = json!({"textDocument":{"uri":file},"position":{"line":2,"character":12}});
     let frames = messages(vec![
         request(1, "initialize", json!({})),
         open(&file, 1, text),
         request(2, "textDocument/definition", selection.clone()),
         request(3, "textDocument/hover", selection),
+        request(5, "textDocument/definition", method.clone()),
+        request(6, "textDocument/hover", method),
         request(4, "shutdown", Value::Null),
         notify("exit", Value::Null),
     ]);
     assert!(result(&frames, 2).is_null());
     assert!(result(&frames, 3).is_null());
+    assert!(result(&frames, 5).is_null());
+    assert!(result(&frames, 6).is_null());
 }
 
 #[test]
