@@ -107,9 +107,20 @@ test ! -e "$nova"
 archive=nova-linux-x64-gnu.tar.gz
 (
     cd "$install_root"
-    tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
-        -C release -cf nova-linux-x64-gnu.tar SHA256SUMS nova version.json
-    gzip -n nova-linux-x64-gnu.tar
+    pack_release() {
+        chmod 755 "$1/nova"
+        chmod 644 "$1/SHA256SUMS" "$1/version.json"
+        tar --format=gnu --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
+            -C "$1" -cf "$2.tar" SHA256SUMS nova version.json
+        gzip -n "$2.tar"
+    }
+    pack_release release nova-linux-x64-gnu
+    mkdir repeat
+    cp release/version.json release/nova release/SHA256SUMS repeat/
+    touch -d @946684800 repeat/*
+    chmod 600 repeat/*
+    pack_release repeat repeat
+    cmp "$archive" repeat.tar.gz
     sha256sum "$archive" >"$archive.sha256"
     sha256sum -c "$archive.sha256"
     mkdir unpacked

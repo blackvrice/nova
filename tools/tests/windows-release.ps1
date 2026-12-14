@@ -31,27 +31,42 @@ try {
     $checksumFile = Join-Path $releaseRoot 'SHA256SUMS'
     Set-Content -LiteralPath $checksumFile -Value (($checkEntries -join "`n") + "`n") -Encoding ascii -NoNewline
 
-    $zip = [System.IO.Compression.ZipFile]::Open($archivePath, [System.IO.Compression.ZipArchiveMode]::Update)
-    try {
-        foreach ($name in @('SHA256SUMS', 'nova.exe', 'version.json')) {
-            $entry = $zip.CreateEntry($name)
-            $entry.LastWriteTime = [DateTimeOffset]::new(1980, 1, 1, 0, 0, 0, [TimeSpan]::Zero)
-            $inputStream = [System.IO.File]::OpenRead((Join-Path $releaseRoot $name))
-            try {
-                $outputStream = $entry.Open()
+    function New-NovaReleaseZip([string]$sourceDirectory, [string]$destination) {
+        $zip = [System.IO.Compression.ZipFile]::Open($destination, [System.IO.Compression.ZipArchiveMode]::Update)
+        try {
+            foreach ($name in @('SHA256SUMS', 'nova.exe', 'version.json')) {
+                $entry = $zip.CreateEntry($name)
+                $entry.LastWriteTime = [DateTimeOffset]::new(1980, 1, 1, 0, 0, 0, [TimeSpan]::Zero)
+                $inputStream = [System.IO.File]::OpenRead((Join-Path $sourceDirectory $name))
                 try {
-                    $inputStream.CopyTo($outputStream)
+                    $outputStream = $entry.Open()
+                    try {
+                        $inputStream.CopyTo($outputStream)
+                    } finally {
+                        $outputStream.Dispose()
+                    }
                 } finally {
-                    $outputStream.Dispose()
+                    $inputStream.Dispose()
                 }
-            } finally {
-                $inputStream.Dispose()
             }
+        } finally {
+            $zip.Dispose()
         }
-    } finally {
-        $zip.Dispose()
     }
+    New-NovaReleaseZip $releaseRoot $archivePath
+    $repeatRoot = Join-Path $smokeRoot 'repeat'
+    $repeatPath = Join-Path $smokeRoot 'repeat.zip'
+    New-Item -ItemType Directory -Path $repeatRoot | Out-Null
+    foreach ($name in @('version.json', 'nova.exe', 'SHA256SUMS')) {
+        $copy = Join-Path $repeatRoot $name
+        Copy-Item -LiteralPath (Join-Path $releaseRoot $name) -Destination $copy
+        [IO.File]::SetLastWriteTimeUtc($copy, [DateTime]::UnixEpoch.AddYears(30))
+    }
+    New-NovaReleaseZip $repeatRoot $repeatPath
     $archiveDigest = (Get-FileHash -Algorithm SHA256 -LiteralPath $archivePath).Hash.ToLowerInvariant()
+    if ((Get-FileHash -Algorithm SHA256 -LiteralPath $repeatPath).Hash -ne $archiveDigest) {
+        throw 'Windows archive is not reproducible from identical release files'
+    }
     Set-Content -LiteralPath $archiveChecksum -Value "$archiveDigest  $archiveName`n" -Encoding ascii -NoNewline
 
     $hello = Join-Path $repoRoot 'examples/hello.nova'
