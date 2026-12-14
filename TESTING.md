@@ -1005,6 +1005,10 @@ cargo test -p nova-cli --offline --test native array_take -- --ignored
 cargo run -p nova-cli --offline -- run examples/array_take.nova
 ```
 
+## Map 런타임 저장소
+
+`cargo test --locked --offline -p nova-cli --test runtime_float map_tests`는 런타임의 키·값 소유권과 충돌 처리를 검사한다. 해시가 같은 키를 동등성 콜백으로 구분한다. 교체하면 원래 키를 정리하고 이전 값은 호출자에게 넘긴다. 삭제에 사용하는 검색 키는 빌린다. 남은 항목은 슬롯의 역순으로 값과 키를 정리한다. 이 순서는 내부 구현이며 공개 순회 순서를 보장하지 않는다.
+
 ## 배열 구문과 타입 검사
 
 `[]`, `[a, b,]`, `items[index]`는 AST와 HIR에 나타난다. 인덱스는 호출과 필드 접근과 같은 후위 우선순위를 갖는다. `nova check`는 `Array<T>` 문맥으로 리터럴의 원소를 검사하고, 문맥이 없는 비어 있지 않은 리터럴은 동일하거나 손실 없이 승격할 수 있는 원소 타입을 추론한다. 빈 배열은 기대 타입이 필요하다. 인덱스는 정수여야 하며 현재 읽기 타입 검사는 Copy 원소에 적용된다.

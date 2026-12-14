@@ -45,7 +45,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let data = fs::read_to_string(runtime.join("grapheme_data.rs"))?;
     let module = fs::read_to_string(runtime.join("grapheme.rs"))?
         .replace("include!(\"grapheme_data.rs\");", &data);
+    let map = fs::read_to_string(runtime.join("map.rs"))?;
     let source = fs::read_to_string(runtime.join("stage_a.rs"))?
+        .replace("mod map;", &format!("mod map {{\n{map}\n}}"))
         .replace("mod grapheme;", &format!("mod grapheme {{\n{module}\n}}"));
     fs::write(
         PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("runtime.rs"),

@@ -1230,6 +1230,9 @@ pub unsafe extern "C" fn nova_string_element_release(slot: *mut u8) {
     unsafe { nova_string_release((*slot.cast::<NovaString>()).owner.cast()) };
 }
 mod grapheme;
+mod map;
+#[cfg(test)]
+mod map_tests;
 
 /// # Safety
 /// The caller keeps the immutable string buffer live for this call.

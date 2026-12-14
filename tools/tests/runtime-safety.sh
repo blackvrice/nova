@@ -25,10 +25,12 @@ case ${1:-} in
     miri)
         MIRIFLAGS=-Zmiri-strict-provenance cargo +nightly miri test --test memory -- \
             --exact tests::array_storage_preserves_aligned_pointer_values_after_detach_and_growth \
+            map_tests::collision_replacement_and_removal_transfer_each_owner_once \
+            map_tests::growth_preserves_value_storage_and_reuses_vacant_slots \
             shared_tests::weak_upgrade_races_the_last_strong_without_resurrection \
             shared_tests::concurrent_strong_and_weak_releases_drop_and_free_once \
             | tee memory.log
-        grep -Fq 'test result: ok. 3 passed;' memory.log
+        grep -Fq 'test result: ok. 5 passed;' memory.log
         ;;
     tsan)
         TSAN_OPTIONS=halt_on_error=1 RUSTFLAGS=-Zsanitizer=thread \
