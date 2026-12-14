@@ -1520,6 +1520,7 @@ fn manifest_object_cache_rebuilds_corruption_and_invalidates_transitive_inputs()
     }
     let cache = dir.join("cache");
     std::fs::create_dir(&cache).unwrap();
+    let cache = cache.canonicalize().unwrap();
     let run = |flags: &[&str], state: &str, expected: &[u8]| {
         let result = Command::new(env!("CARGO_BIN_EXE_nova"))
             .current_dir(&dir)

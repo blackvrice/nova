@@ -23,6 +23,56 @@ fn directory() -> PathBuf {
     path.canonicalize().unwrap()
 }
 
+#[cfg(any(unix, windows))]
+#[test]
+fn cache_rechecks_ancestors_after_slot_selection() {
+    let root = directory();
+    let parent = root.join("parent");
+    let trusted = parent.join("cache");
+    fs::create_dir_all(&trusted).unwrap();
+    #[cfg(unix)]
+    fs::set_permissions(
+        &trusted,
+        std::os::unix::fs::PermissionsExt::from_mode(0o700),
+    )
+    .unwrap();
+    let packages = packages();
+    let artifact = Artifact::new(inputs(&packages)).unwrap();
+    // PathBuf::push normalizes .. on verbatim Windows paths.
+    let mut raw = trusted.as_os_str().to_owned();
+    raw.push(std::path::MAIN_SEPARATOR_STR);
+    raw.push("..");
+    raw.push(std::path::MAIN_SEPARATOR_STR);
+    raw.push("cache");
+    assert!(artifact.slot(std::path::Path::new(&raw)).is_none());
+    let slot = artifact.slot(&trusted).unwrap();
+    slot.publish(b"original").unwrap();
+    assert_eq!(slot.read().unwrap(), b"original");
+    let moved = root.join("moved");
+    fs::rename(&parent, &moved).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&moved, &parent).unwrap();
+    #[cfg(windows)]
+    {
+        let result = std::process::Command::new("cmd")
+            .current_dir(&root)
+            .args(["/c", "mklink", "/J", "parent", "moved"])
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+    }
+    assert!(artifact.slot(&trusted).is_none());
+    assert!(slot.read().is_none());
+    assert_eq!(
+        slot.publish(b"replacement").unwrap_err().kind(),
+        std::io::ErrorKind::PermissionDenied
+    );
+    assert_eq!(
+        artifact.slot(&moved.join("cache")).unwrap().read().unwrap(),
+        b"original"
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn cache_rejects_group_and_world_writable_directories_and_records() {

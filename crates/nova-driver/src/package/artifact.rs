@@ -113,28 +113,24 @@ impl Artifact {
     }
 
     pub fn slot(&self, trusted: &Path) -> Option<Slot<'_>> {
-        if !trusted.is_absolute() {
+        if !cache_directory_allowed(trusted) {
             return None;
         }
         let directory = trusted.join("nova-objects-v1");
-        for dir in [trusted, &directory] {
-            if dir == directory {
-                #[cfg(unix)]
-                let created =
-                    std::os::unix::fs::DirBuilderExt::mode(&mut fs::DirBuilder::new(), 0o700)
-                        .create(dir);
-                #[cfg(not(unix))]
-                let created = fs::create_dir(dir);
-                match created {
-                    Ok(()) => (),
-                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => (),
-                    Err(_) => return None,
-                }
-            }
-            let meta = fs::symlink_metadata(dir).ok()?;
-            if !meta.is_dir() || !cache_permissions_allowed(&meta) {
-                return None;
-            }
+        let dir = &directory;
+        #[cfg(unix)]
+        let created =
+            std::os::unix::fs::DirBuilderExt::mode(&mut fs::DirBuilder::new(), 0o700).create(dir);
+        #[cfg(not(unix))]
+        let created = fs::create_dir(dir);
+        match created {
+            Ok(()) => (),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => (),
+            Err(_) => return None,
+        }
+        let meta = fs::symlink_metadata(dir).ok()?;
+        if !meta.is_dir() || !cache_permissions_allowed(&meta) {
+            return None;
         }
         // Direct-mapped cache. The first byte selects one of 256 bounded
         // slots, but acceptance always checks the complete key and metadata.
@@ -144,6 +140,31 @@ impl Artifact {
             path,
         })
     }
+}
+
+// Walk from the root so a redirected ancestor is rejected before we inspect
+// its children. The caller must still control the tree during each operation.
+fn cache_directory_allowed(path: &Path) -> bool {
+    if !path.is_absolute() {
+        return false;
+    }
+    let mut current = PathBuf::new();
+    for component in path.components() {
+        use std::path::Component;
+        if component == Component::ParentDir {
+            return false;
+        }
+        current.push(component);
+        if matches!(component, Component::Normal(_)) {
+            let Ok(meta) = fs::symlink_metadata(&current) else {
+                return false;
+            };
+            if !meta.is_dir() || super::is_link(&meta) {
+                return false;
+            }
+        }
+    }
+    fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir() && cache_permissions_allowed(&meta))
 }
 
 // This is an additional guard, not authentication of the cache owner.
@@ -161,7 +182,19 @@ pub struct Slot<'a> {
 }
 
 impl Slot<'_> {
+    fn directory_still_allowed(&self) -> bool {
+        let Some(directory) = self.path.parent() else {
+            return false;
+        };
+        directory.parent().is_some_and(cache_directory_allowed)
+            && fs::symlink_metadata(directory)
+                .is_ok_and(|meta| meta.is_dir() && cache_permissions_allowed(&meta))
+    }
+
     pub fn read(&self) -> Option<Vec<u8>> {
+        if !self.directory_still_allowed() {
+            return None;
+        }
         let meta = fs::symlink_metadata(&self.path).ok()?;
         let limit = (MAX_OBJECT + MAX_METADATA) as u64;
         if !meta.is_file() || !cache_permissions_allowed(&meta) || meta.len() > limit {
@@ -187,6 +220,12 @@ impl Slot<'_> {
     }
 
     pub fn publish(&self, object: &[u8]) -> std::io::Result<()> {
+        if !self.directory_still_allowed() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "cache directory changed",
+            ));
+        }
         if object.is_empty() || object.len() > MAX_OBJECT {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
