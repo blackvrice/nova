@@ -5304,6 +5304,52 @@ fn mir_function_filters_bodies_and_rejects_missing_or_ambiguous_names() {
 }
 
 #[test]
+fn mir_panic_risks_trace_across_modules_before_filtering() {
+    let root = directory();
+    let source = root.join("main.nova");
+    std::fs::write(
+        root.join("lib.nova"),
+        "public func add(x:int)->int {\n    return x+1\n}",
+    )
+    .unwrap();
+    std::fs::write(
+        &source,
+        "use lib::add\nfunc 호출(값:int)->int { return add(값) }\nfunc safe()->int { return 1 }",
+    )
+    .unwrap();
+    let report = |options: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("mir")
+            .arg(&source)
+            .args(["--format", "panic-risks"])
+            .args(options)
+            .current_dir(&root)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success() && output.stderr.is_empty(),
+            "{output:?}"
+        );
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let all = report(&[]);
+    assert_eq!(all.lines().count(), 2, "{all}");
+    assert!(
+        all.contains("lib.nova:2:") && all.contains("possible panic in add "),
+        "{all}"
+    );
+    let caller = report(&["--function", "호출"]);
+    assert_eq!(caller.lines().count(), 1);
+    assert!(
+        caller.contains("main.nova:2:30: possible panic in 호출 "),
+        "{caller}"
+    );
+    assert!(all.contains(&caller));
+    assert!(report(&["--function", "safe"]).starts_with("No panic risks identified"));
+    assert!(!root.join("target").exists());
+}
+
+#[test]
 fn mir_dot_outputs_labeled_edges_and_preserves_the_default_text_dump() {
     let root = directory();
     let source = root.join("flow.nova");

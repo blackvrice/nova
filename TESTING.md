@@ -1229,12 +1229,15 @@ cargo run -p nova-cli --offline -- resolve examples/grouped_patterns.nova
 
 `nova mir`는 입력 파일과 사용 모듈의 검증된 MIR을 stdout에 출력한다. 소스 오류가 있으면 진단을 stderr에 쓰고 1로 종료한다. LLVM과 링커 없이 실행할 수 있다.
 `--format dot`은 함수별 기본 블록과 제어 흐름 연결을 DOT로 출력한다. 기본값과 `--format text`는 기존 텍스트 덤프를 출력한다.
+`--format panic-risks`는 모듈 전체에서 [패닉 위험](#pure-함수와-외부-상태)을 분석한 뒤 선택한 함수별로 위험 위치를 한 곳씩 표시한다. 파일 경로 뒤에 1부터 세는 줄과 유니코드 문자 열, 함수명과 현재 MIR의 함수 번호가 나온다. 다른 함수에서 전파된 위험은 호출 위치에 표시한다. 위험이 있어도 분석에 성공하면 종료 코드는 0이다. 위험을 찾지 못했다는 메시지는 패닉이 없다는 보장이 아니다.
 `--function <name>`은 타입 검사를 완료한 모듈에서 정확한 이름으로 함수 하나를 선택한다. `module::name`이나 `lib::helper::name`으로 모듈을 지정할 수 있다. 모듈 또는 함수를 찾을 수 없거나 여러 본문이 일치하면 종료 코드 2를 반환한다.
 
 ```powershell
 cargo test -p nova-cli --offline --test cli mir_shows
 cargo test -p nova-cli --offline --test cli mir_dot
 cargo test -p nova-cli --offline --test cli mir_function
+cargo test -p nova-cli --offline --test cli mir_panic_risks
+cargo run -p nova-cli --offline -- mir examples/primitives.nova --format panic-risks
 cargo run -p nova-cli --offline -- mir examples/grouped_patterns.nova
 ```
 

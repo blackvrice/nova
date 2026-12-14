@@ -18,6 +18,12 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+enum MirFormat {
+    Text,
+    Dot,
+    PanicRisks,
+}
+
 static DIRECTORY_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 const RUNTIME: &str = include_str!(concat!(env!("OUT_DIR"), "/runtime.rs"));
 const DIAGNOSTIC_USAGE: &str = "[--diagnostic-format plain|json]";
@@ -34,7 +40,7 @@ const COMMAND_USAGE: [(&str, &str); 16] = [
     ("ast", "nova ast <file.nova>"),
     ("hir", "nova hir <file.nova>"),
     ("resolve", "nova resolve <file.nova>"),
-    ("mir", "nova mir <file.nova> [--format text|dot] [--function <name|module::name>]"),
+    ("mir", "nova mir <file.nova> [--format text|dot|panic-risks] [--function <name|module::name>]"),
     (
         "emit-ir",
         "nova emit-ir <file.nova> [-o <new-path>] [--executable] [--target x86_64-pc-windows-msvc|x86_64-unknown-linux-gnu]",
@@ -158,7 +164,7 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
     let mut ir_target = None;
     let mut ir_executable = false;
     let mut normalized_tokens = false;
-    let mut mir_dot = None;
+    let mut mir_format = None;
     let mut doc_json = None;
     let mut lint_policy = lint::Policy::default();
     let mut lint_fix = false;
@@ -228,7 +234,7 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
             "--timeout-ms" if command == "test" => timeout_ms.is_some(),
             "--jobs" if command == "test" => jobs.is_some(),
             "--target" if command == "emit-ir" => ir_target.is_some(),
-            "--format" if command == "mir" => mir_dot.is_some(),
+            "--format" if command == "mir" => mir_format.is_some(),
             "--format" if command == "doc" => doc_json.is_some(),
             "--function" if command == "mir" => mir_function.is_some(),
             "--diagnostic-format" => diagnostic_format.is_some(),
@@ -303,12 +309,13 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
                 }
             });
         } else if flag == "--format" {
-            mir_dot = Some(match value.to_str() {
-                Some("text") => false,
-                Some("dot") => true,
+            mir_format = Some(match value.to_str() {
+                Some("text") => MirFormat::Text,
+                Some("dot") => MirFormat::Dot,
+                Some("panic-risks") => MirFormat::PanicRisks,
                 _ => {
                     return Err(usage_error(format!(
-                        "invalid MIR format: {} (expected text or dot)",
+                        "invalid MIR format: {} (expected text, dot or panic-risks)",
                         value.to_string_lossy()
                     )));
                 }
@@ -484,11 +491,41 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
         } else {
             None
         };
-        let dump = match (mir_dot.unwrap_or(false), selected) {
-            (false, None) => mir.dump(),
-            (true, None) => mir.dump_dot(),
-            (false, Some(callee)) => mir.dump_body(callee),
-            (true, Some(callee)) => mir.dump_body_dot(callee),
+        let dump = match (mir_format.unwrap_or(MirFormat::Text), selected) {
+            (MirFormat::Text, None) => mir.dump(),
+            (MirFormat::Dot, None) => mir.dump_dot(),
+            (MirFormat::Text, Some(callee)) => mir.dump_body(callee),
+            (MirFormat::Dot, Some(callee)) => mir.dump_body_dot(callee),
+            (MirFormat::PanicRisks, filter) => {
+                use std::fmt::Write as _;
+                let mut report = String::new();
+                for (id, witness) in mir.panic_risks() {
+                    if filter.is_some_and(|selected| selected != id) {
+                        continue;
+                    }
+                    let span = witness.span;
+                    let file = sources
+                        .file(span.file())
+                        .map_err(|e| (101, e.to_string()))?;
+                    let location = file
+                        .location(span.start())
+                        .map_err(|e| (101, e.to_string()))?;
+                    writeln!(
+                        report,
+                        "{}:{}:{}: possible panic in {} [fn{}]",
+                        file.path().display(),
+                        location.line,
+                        location.column,
+                        mir.callees[id.0].name,
+                        id.0
+                    )
+                    .unwrap();
+                }
+                if report.is_empty() {
+                    report.push_str("No panic risks identified in the selected MIR bodies.\n");
+                }
+                report
+            }
         };
         write_stdout(&dump, "MIR")?;
         return Ok(0);
