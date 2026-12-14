@@ -737,10 +737,25 @@ impl Symbols {
             }
             return Ok(edits);
         }
+        // A free-function overload group has a single lexical binding and a
+        // single import path. Renaming only the selected signature would
+        // strand callers of its siblings, including callers using aliases.
+        let group = self
+            .resolved
+            .overloads
+            .values()
+            .find(|ids| ids.contains(&target));
+        let members = group.map_or(std::slice::from_ref(&target), Vec::as_slice);
         let mut spans = Vec::new();
         let owns_declaration = declaration.file() == unit.file;
         if owns_declaration {
-            spans.push(declaration);
+            for member in members {
+                spans.push(
+                    self.resolved.definitions[member.0]
+                        .span
+                        .ok_or("missing declaration")?,
+                );
+            }
         }
         let mut renames_binding = owns_declaration;
         let root = self.module.node(unit.root).ok_or("missing module root")?;
@@ -751,7 +766,7 @@ impl Symbols {
             if file == declaration.file() && name == symbol.name {
                 let (_, span, explicit_alias) = self
                     .imported_symbol(item)
-                    .filter(|(id, _, _)| *id == target)
+                    .filter(|(id, _, _)| members.contains(id))
                     .ok_or("a workspace import of this symbol does not resolve")?;
                 spans.push(span);
                 renames_binding |= !explicit_alias;
@@ -783,7 +798,11 @@ impl Symbols {
                     }
                 }
             }
-            for (index, reference) in self.resolved.references.iter().enumerate() {
+            // Navigation narrows references to one signature or suppresses
+            // ambiguous calls. Rename needs the original lexical binding.
+            let lexical = group.map(|_| nova_resolve::resolve(&self.module));
+            let bindings = lexical.as_ref().unwrap_or(&self.resolved);
+            for (index, reference) in bindings.references.iter().enumerate() {
                 let node = &self.module.nodes()[index];
                 if node.span.file() != unit.file {
                     continue;
@@ -795,7 +814,7 @@ impl Symbols {
                 if *reference == Some(Resolution::Error) && spelling == Some(new_name) {
                     return Err("new name would bind an unresolved reference");
                 }
-                if *reference != Some(Resolution::Definition(target))
+                if !matches!(reference, Some(Resolution::Definition(id)) if members.contains(id))
                     || spelling != Some(&symbol.name)
                 {
                     continue;

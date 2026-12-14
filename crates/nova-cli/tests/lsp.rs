@@ -745,6 +745,59 @@ fn workspace_type_rename_preserves_aliases_and_generic_shadowing() {
 }
 
 #[test]
+fn rename_overloads_preserves_import_groups_and_method_identity() {
+    let root = workspace();
+    let file = uri(&root.join("main.nova"));
+    let helper = root.join("helper.nova");
+    let alias = root.join("alias.nova");
+    std::fs::write(
+        &helper,
+        "public func pick(x:int){}\npublic func pick(x:bool){}\nfunc useBoth(){pick(1);pick(true)}",
+    )
+    .unwrap();
+    std::fs::write(
+        &alias,
+        "use helper::pick as choose\nfunc call(){choose(true)}",
+    )
+    .unwrap();
+    let text = "use helper::pick\nstruct A{\nfunc pick(self,x:int){}\nfunc pick(self,x:bool){}\n}\nfunc main(){\npick(true)\npick(1)\nA().pick(true)\nA().pick(1)\nlet f:func(int)->void=pick\n}";
+    let rename = |line, character| json!({"textDocument":{"uri":file},"position":{"line":line,"character":character},"newName":"select"});
+    let frames = messages(vec![
+        request(1, "initialize", json!({"rootUri":uri(&root)})),
+        open(&file, 1, text),
+        request(2, "textDocument/rename", rename(6, 0)),
+        request(3, "textDocument/rename", rename(7, 0)),
+        request(4, "textDocument/rename", rename(8, 4)),
+        request(5, "shutdown", Value::Null),
+        notify("exit", Value::Null),
+    ]);
+    let changes = |id| result(&frames, id)["documentChanges"].as_array().unwrap();
+    let lines = |id, path: &str| {
+        let change = changes(id)
+            .iter()
+            .find(|c| c["textDocument"]["uri"] == path)
+            .unwrap();
+        change["edits"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|edit| {
+                assert_eq!(edit["newText"], "select");
+                edit["range"]["start"]["line"].as_u64().unwrap()
+            })
+            .collect::<Vec<_>>()
+    };
+    for id in [2, 3] {
+        assert_eq!(changes(id).len(), 3);
+        assert_eq!(lines(id, &file), [0, 6, 7, 10]);
+        assert_eq!(lines(id, &uri(&helper)), [0, 1, 2, 2]);
+        assert_eq!(lines(id, &uri(&alias)), [0]);
+    }
+    assert_eq!(changes(4).len(), 1);
+    assert_eq!(lines(4, &file), [3, 8]);
+}
+
+#[test]
 fn lsp_renames_functions_across_open_and_closed_modules() {
     let root = workspace();
     let main = root.join("main.nova");
