@@ -4,6 +4,7 @@ mod aliases;
 mod arguments;
 mod const_patterns;
 mod defaults;
+mod overloads;
 mod ranges;
 mod struct_patterns;
 pub use defaults::{DefaultArgument, ParameterDefault};
@@ -279,6 +280,7 @@ struct Checker<'a> {
     method_heads: std::collections::BTreeSet<usize>,
     parameter_indices:
         std::collections::HashMap<usize, std::collections::HashMap<nova_hir::SymbolId, usize>>,
+    overload_targets: std::collections::BTreeMap<usize, DefId>,
     argument_mappings: Vec<Option<arguments::ArgumentMapping>>,
     change_arguments: std::collections::BTreeSet<usize>,
     default_functions: std::collections::HashSet<usize>,
@@ -573,6 +575,7 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
             .filter_map(|n| n.children.first().map(|c| c.0))
             .collect(),
         parameter_indices: Default::default(),
+        overload_targets: Default::default(),
         argument_mappings: (0..size).map(|_| None).collect(),
         change_arguments: Default::default(),
         default_functions: Default::default(),
@@ -677,6 +680,7 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
     checker.check_generic_member_uses();
     checker.verify_specialized_bounds();
     checker.collect_parameter_indices();
+    checker.check_overload_declarations();
     checker.check_globals();
     checker.check_defaults();
     let mut items = module.semantic_items();
@@ -1420,6 +1424,13 @@ impl Checker<'_> {
                 Work::Exit(id, cx) => (id, cx, true),
             };
             if exit {
+                if self.overload_group(id).is_some() {
+                    if !self.select_overload(id) {
+                        self.set(id, Type::Error);
+                        continue;
+                    }
+                    self.prepare_named_call(id);
+                }
                 self.finish(id, context);
                 self.result.always_returns[id.0] = self.flow[id.0] == Flow::Return;
                 self.apply_expected(id, context);
@@ -1448,6 +1459,27 @@ impl Checker<'_> {
                 && !self.foreign_modules.is_empty()
                 && self.prepare_foreign_call(id, context, &mut pending)
             {
+                continue;
+            }
+            if self.overload_group(id).is_some() {
+                pending.push(Work::Exit(id, context));
+                for (i, &child) in node.children.iter().enumerate().rev() {
+                    if i > 0 {
+                        let value = self.module.ungroup(self.argument_value(child));
+                        if matches!(self.module.nodes()[value.0].kind, HirKind::Change { .. }) {
+                            self.change_arguments.insert(value.0);
+                        }
+                    }
+                    pending.push(Work::Enter(
+                        child,
+                        Context {
+                            expected: None,
+                            expected_span: None,
+                            direct_callee: i == 0,
+                            ..context
+                        },
+                    ));
+                }
                 continue;
             }
             if node.kind == HirKind::Call && self.module.has_generic_templates() {
@@ -2018,6 +2050,9 @@ impl Checker<'_> {
         }
     }
     fn callee_definition(&self, mut id: HirId) -> Option<DefId> {
+        if let Some(def) = self.overload_targets.get(&id.0) {
+            return Some(*def);
+        }
         if let Some(instance) = self.module.specialization_target(id) {
             let head = self.module.ungroup(id);
             let Some(Resolution::Definition(source)) = self.resolved.references[head.0] else {
@@ -2391,7 +2426,17 @@ impl Checker<'_> {
                             );
                             Type::Error
                         } else {
-                            self.named_function_pointer(id, def)
+                            if self.resolved.overloads.contains_key(&def.0) {
+                                self.report(
+                                    2201,
+                                    node.span,
+                                    "overloaded function requires a direct call",
+                                    None,
+                                );
+                                Type::Error
+                            } else {
+                                self.named_function_pointer(id, def)
+                            }
                         };
                         self.set(id, ty);
                     } else {

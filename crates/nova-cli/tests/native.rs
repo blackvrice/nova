@@ -1004,6 +1004,15 @@ fn thread_native_spawns_and_joins_owned_and_empty_closures() {
 
 #[test]
 #[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn overloads_preserve_modes_defaults_and_named_widening() {
+    check_stage_d_profiles(
+        include_str!("../../../examples/overloads.nova"),
+        include_bytes!("../../../examples/overloads.stdout.txt"),
+    );
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
 fn iterable_visits_borrowed_entries_through_generic_callbacks() {
     check_stage_d_profiles(
         include_str!("../../../examples/iterable.nova"),

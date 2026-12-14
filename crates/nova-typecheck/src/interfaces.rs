@@ -787,7 +787,7 @@ impl Checker<'_> {
         }
     }
 
-    fn satisfies_bound(&self, bound: &Bound, variables: &[SpecializationType]) -> bool {
+    pub(super) fn satisfies_bound(&self, bound: &Bound, variables: &[SpecializationType]) -> bool {
         if self.interface_witness(bound, variables).is_some() {
             return true;
         }

@@ -540,6 +540,59 @@ impl Checker<'_> {
         pending.push(Work::Enter(argument, cx));
     }
 
+    pub(super) fn infer_overload(
+        &mut self,
+        template: HirId,
+        arguments: &[(usize, TypeId, PassingMode)],
+        head: HirId,
+    ) -> Option<(Vec<u8>, Request)> {
+        let signature = self.generic_signatures.get(&template)?.clone();
+        if !signature.valid {
+            return None;
+        }
+        let mut variables = vec![None; signature.variables];
+        let mut costs = Vec::new();
+        for &(at, actual, mode) in arguments {
+            let pattern = signature.parameters.get(at)?;
+            if let Pattern::Concrete(expected) = pattern {
+                if actual == *expected {
+                    costs.push(0);
+                } else if mode != PassingMode::Change
+                    && self.ty(actual).widens_to(self.ty(*expected))
+                {
+                    costs.push(1);
+                } else {
+                    return None;
+                }
+            } else if self.unify_generic(pattern, actual, &mut variables, false) {
+                costs.push(0);
+            } else {
+                return None;
+            }
+        }
+        let mut budget = MAX_TYPE_ARGUMENT_NODES;
+        let types = variables
+            .into_iter()
+            .map(|id| self.specialization_type(self.ty(id?), 0, &mut budget))
+            .collect::<Option<Vec<_>>>()?;
+        if !signature
+            .bounds
+            .iter()
+            .all(|bound| self.satisfies_bound(bound, &types))
+        {
+            return None;
+        }
+        Some((
+            costs,
+            Request {
+                template,
+                types,
+                head,
+                type_only: false,
+            },
+        ))
+    }
+
     pub(super) fn infer_generic_argument(&mut self, call: &mut Call, argument: HirId, at: usize) {
         let actual = self.result.type_table[self.argument_value(argument).0];
         if self.ty(actual) == Type::Error {

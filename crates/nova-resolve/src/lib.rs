@@ -53,6 +53,7 @@ pub enum Resolution {
 }
 #[derive(Debug, Eq, PartialEq)]
 pub struct Resolved {
+    pub overloads: BTreeMap<usize, Vec<DefId>>,
     pub captures: BTreeMap<HirId, Vec<Capture>>,
     /// P29 component definition to its whole global initializer declaration.
     pub global_const_owners: BTreeMap<usize, HirId>,
@@ -68,6 +69,22 @@ pub struct Resolved {
     pub diagnostics: Vec<Diagnostic>,
 }
 impl Resolved {
+    // Imports bind the group, not just its first declaration. Individual
+    // candidates are visibility-checked again at each call.
+    fn import_visible(&self, module: &Module, id: HirId, site: Span) -> bool {
+        if module.visible_from(id, site.file()) {
+            return true;
+        }
+        self.declaration_ids[id.0]
+            .and_then(|def| self.overloads.get(&def.0))
+            .is_some_and(|group| {
+                group.iter().any(|def| {
+                    matches!(self.definitions[def.0].kind,DefinitionKind::Function(item)
+                    if module.visible_from(item,site.file()))
+                })
+            })
+    }
+
     /// Dump scope relationships, imported names, definitions, and references.
     pub fn dump_with_scopes(&self) -> String {
         let mut output = String::from("nova-resolve v1\n");
@@ -138,6 +155,7 @@ enum Work {
 pub fn resolve(module: &Module) -> Resolved {
     let size = module.nodes().len();
     let mut result = Resolved {
+        overloads: BTreeMap::new(),
         captures: BTreeMap::new(),
         global_const_owners: BTreeMap::new(),
         method_owners: BTreeMap::new(),
@@ -448,7 +466,7 @@ pub fn resolve(module: &Module) -> Resolved {
                         d.span,
                     ));
                 }
-                if !module.visible_from(id, node.span.file()) {
+                if !result.import_visible(module, id, node.span) {
                     failures.push(diagnostic(
                         2004,
                         node.span,
@@ -534,7 +552,7 @@ pub fn resolve(module: &Module) -> Resolved {
                 DefinitionKind::GlobalConst(_) => result.global_const_owners[&def.0],
                 _ => unreachable!("direct declaration"),
             };
-            if !module.visible_from(id, node.span.file()) {
+            if !result.import_visible(module, id, node.span) {
                 Some(diagnostic(
                     2004,
                     node.span,
@@ -917,7 +935,17 @@ fn declare(
     } else {
         &mut result.scopes[scope.0].definitions
     };
-    if let Some(previous) = bindings.get(name) {
+    if let Some(&previous) = bindings.get(name).filter(|p| {
+        name != "main"
+            && matches!(kind, DefinitionKind::Function(_))
+            && matches!(result.definitions[p.0].kind, DefinitionKind::Function(_))
+    }) {
+        result
+            .overloads
+            .entry(previous.0)
+            .or_insert_with(|| vec![previous])
+            .push(id);
+    } else if let Some(previous) = bindings.get(name) {
         let previous = &result.definitions[previous.0];
         result.diagnostics.push(diagnostic(
             2002,

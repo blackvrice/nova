@@ -17,7 +17,7 @@
 | T011 | 동일·다중 파일의 이름 해석과 잘못된 import·중복 정의를 검사한다. import 순서가 달라도 모듈의 ID와 호출 대상이 일치하는지 대조한다. [모듈 테스트](../../crates/nova-driver/tests/modules.rs) · [타입 검사](../../crates/nova-typecheck/tests/frontend.rs) | |
 | T012 | Bool 조건과 단락 평가, 범위 순회와 루프 정리를 검사한다. [Windows 네이티브 테스트](../../crates/nova-cli/tests/native.rs) · [네이티브 비교](../../crates/nova-cli/tests/native_profiles.rs) | |
 | T013 | Unit main으로 Hello를 실행하고 잘못된 진입점을 빌드 전에 차단한다. [CLI 테스트](../../crates/nova-cli/tests/cli.rs) · [설치 검증](../../TESTING.md#릴리스-설치-검증) | |
-| T014 | 이름 인자 평가 순서와 생략된 기본 인자 평가 시점을 검사한다. [MIR 테스트](../../crates/nova-mir/tests/mir.rs) | 여러 후보 사이의 Pareto 동률 |
+| T014 | 이름 인자 평가 순서와 생략된 기본 인자 평가 시점을 검사한다. [MIR 테스트](../../crates/nova-mir/tests/mir.rs) [함수 오버로드](../../TESTING.md#함수-오버로드)의 Pareto 동률, 가시성과 제네릭 후보를 검사한다. | D11 오버로드 범위 확정 |
 | T015 | 숨겨진 타입의 공개 노출과 비공개 항목 접근을 거부한다. [CLI 테스트](../../crates/nova-cli/tests/cli.rs) · [타입 검사](../../crates/nova-typecheck/tests/frontend.rs) | |
 | T016 | 배열·튜플·열거형의 페이로드와 배치, 재귀 타입의 정적 한계를 검사한다. [타입 검사](../../crates/nova-typecheck/tests/frontend.rs) · [배열 이동](../../TESTING.md#배열-이동) | |
 | T017 | Option·Result의 타입 추론, `try`의 오류 일치와 정리를 검사한다. [CLI 테스트](../../crates/nova-cli/tests/cli.rs) · [배열을 담은 Result](../../TESTING.md#배열을-담은-result) | |

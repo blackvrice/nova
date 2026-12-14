@@ -650,6 +650,11 @@ impl Checker<'_> {
                 );
                 wrong |= mismatch;
                 if !mismatch {
+                    if value != argument {
+                        if let Some(widened) = self.result.coercions[value.0] {
+                            self.result.type_table[argument.0] = widened;
+                        }
+                    }
                     wrong |= self.check_argument_mode(def, *at, value);
                     if constructor {
                         wrong |= self.check_read_owned_move(value, false);

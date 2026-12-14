@@ -840,6 +840,25 @@ cargo test -p nova-cli --offline --test cli explicit_initializers
 cargo test -p nova-cli --offline --test native explicit_initializers -- --ignored
 ```
 
+## 함수 오버로드
+
+[실행 예제](examples/overloads.nova)는 최상위 함수의 직접 호출에서 같은 이름의 후보를 비교한다.
+현재 D11 초안 구현은 호출 위치에서 볼 수 있는 후보 중 인자 수, 이름, 전달 방식과 제네릭 제약이
+맞는 선언을 검사한다. 매개변수 이름이 다르면 이름 인자로 후보를 구분할 수 있다.
+제공된 인자를 소스 순서대로 비교해 타입 일치는 0, 손실 없는 숫자 확장은 1로 계산한다.
+모든 위치에서 최저 비용을 달성한 후보가 정확히 하나여야 한다. 예를 들어 (0,1)과 (1,0)은
+모호하지만 (0,0)이 추가되면 그 선언을 선택한다. 반환 타입, 선언 순서, 생략된 기본 인자의 수,
+제네릭 여부로 동률을 해소하지 않는다. 잘못된 인자에서 이미 오류가 발생했다면 중복 진단을 피한다.
+
+```text
+cargo test --locked --offline -p nova-typecheck --test frontend overload_
+nova run examples/overloads.nova
+```
+
+현재 오버로드 인자는 후보별 기대 타입 없이 먼저 검사하므로 타입을 추론할 수 없는 표현식은
+별도 타입을 지정한 지역 변수로 전달한다. 메서드 오버로드와 오버로드된 함수의 함수 포인터
+변환은 지원하지 않는다.
+
 ## 제네릭 함수
 
 `func identity<T>(value: T) -> T { return value }`에서 `T`는 주어진 인수와 결과의 기대 타입으로 추론한다. 배열·뷰·튜플·`Option`·`Result` 안쪽 타입도 추론에 사용하며 이름 인수와 기본값은 기존 호출 규칙을 따른다. 같은 타입을 가리키는 별칭은 한 구체 본문을 공유하며 모듈 경계를 넘어도 명목 타입의 선언이 보존된다. 같은 타입으로 재귀 호출하면 기존 본문을 사용한다.

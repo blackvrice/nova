@@ -1145,6 +1145,87 @@ fn lexical_scope_shadowing_and_initializer_visibility() {
 }
 
 #[test]
+fn overload_ties_are_independent_of_declaration_order_defaults_and_return_type() {
+    for (left, right, args) in [
+        (
+            "func pick(x:int,y:int64)->int{return 1}",
+            "func pick(x:int64,y:int)->bool{return true}",
+            "1,2",
+        ),
+        (
+            "func pick(x:int)->int{return 1}",
+            "func pick(x:int,y:int=0)->int{return 2}",
+            "1",
+        ),
+        (
+            "func pick(x:int)->int{return 1}",
+            "func pick<T>(x:T)->int{return 2}",
+            "1",
+        ),
+        (
+            "func pick(x:int,y:int64)->int{return 1}",
+            "func pick(y:int,x:int64)->int{return 2}",
+            "y:2,x:1",
+        ),
+    ] {
+        for (a, b) in [(left, right), (right, left)] {
+            let result = frontend(&format!(
+                "{a} {b} func main(){{let answer:int=pick({args})}}"
+            ));
+            assert_eq!(codes(&result), ["N2201"], "{a} {b}");
+            assert!(result.diagnostics()[0]
+                .message
+                .contains("ambiguous overload"));
+        }
+    }
+    assert_eq!(
+        codes(&frontend(
+            "func f(x:int){} func f(x:bool){} func main(){f(unknown)}"
+        )),
+        ["N2001"]
+    );
+    assert_eq!(
+        codes(&frontend(
+            "func f(x:int){} func f(x:bool){} func main(){f('a')}"
+        )),
+        ["N2201"]
+    );
+}
+
+#[test]
+fn overload_labels_filter_otherwise_identical_parameters() {
+    pass("func f(left:int)->int{return left} func f(right:int)->bool{return true} func main(){let a:int=f(left:1);let b:bool=f(right:1)}");
+    assert_eq!(
+        codes(&frontend(
+            "func f(left:int){} func f(right:int){} func main(){f(1)}"
+        )),
+        ["N2201"]
+    );
+}
+
+#[test]
+fn overload_import_ignores_inaccessible_exact_match() {
+    for lib in [
+        "private func pick(x:int)->bool{return true} public func pick(x:int64)->int{return 2}",
+        "public func pick(x:int64)->int{return 2} private func pick(x:int)->bool{return true}",
+    ] {
+        let (_, resolved, checked) = p12_bundle(&[
+            (
+                "main",
+                "use lib::pick as run\nfunc main(){let a:int=run(1)}",
+            ),
+            ("lib", lib),
+        ]);
+        assert!(
+            resolved.diagnostics.is_empty(),
+            "{:?}",
+            resolved.diagnostics
+        );
+        assert!(!checked.has_errors(), "{:?}", checked.diagnostics);
+    }
+}
+
+#[test]
 fn duplicate_functions_parameters_and_locals_have_secondary_labels() {
     for source in [
         "func f() {} func f() {}",
