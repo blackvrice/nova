@@ -6,7 +6,7 @@ use nova_source::SourceDatabase;
 use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io::{Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub(super) fn execute(args: &[OsString], usage: &str) -> Result<u8, Failure> {
@@ -92,9 +92,17 @@ pub(super) fn execute(args: &[OsString], usage: &str) -> Result<u8, Failure> {
     for (path, input, _) in &updates {
         verify_original(path, input).map_err(|e| (3, format!("{}: {e}", path.display())))?;
     }
-    for (path, input, output) in updates {
-        replace(path, &input, &output).map_err(|e| (3, format!("{}: {e}", path.display())))?;
+    let mut prepared = Vec::new();
+    for (index, (path, input, output)) in updates.iter().enumerate() {
+        // Reserve rollback space before any rename. The last file can never
+        // need undoing because there is no later operation in the batch.
+        let backup = index + 1 < updates.len();
+        prepared.push(
+            Prepared::new(path, input, output, backup)
+                .map_err(|e| (3, format!("{}: {e}", path.display())))?,
+        );
     }
+    commit_batch(&mut prepared)?;
     Ok(u8::from(changed))
 }
 
@@ -165,7 +173,79 @@ fn verify_original(path: &Path, original: &str) -> std::io::Result<()> {
     Ok(())
 }
 
+struct Staged(Option<PathBuf>);
+
+impl Drop for Staged {
+    fn drop(&mut self) {
+        if let Some(path) = self.0.take() {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
+impl Staged {
+    fn publish(&mut self, path: &Path, expected: &str, replacement: &str) -> std::io::Result<()> {
+        let stage = self.0.as_ref().expect("unpublished stage");
+        verify_original(stage, replacement)?;
+        verify_original(path, expected)?;
+        fs::rename(stage, path)?;
+        self.0 = None;
+        Ok(())
+    }
+}
+
+struct Prepared<'a> {
+    path: &'a Path,
+    input: &'a str,
+    output: &'a str,
+    staged: Staged,
+    backup: Option<Staged>,
+}
+
+impl<'a> Prepared<'a> {
+    fn new(path: &'a Path, input: &'a str, output: &'a str, backup: bool) -> std::io::Result<Self> {
+        Ok(Self {
+            path,
+            input,
+            output,
+            staged: stage_file(path, output)?,
+            backup: backup.then(|| stage_file(path, input)).transpose()?,
+        })
+    }
+
+    fn restore(&mut self, message: &mut String) {
+        let backup = self.backup.as_mut().expect("earlier file has a backup");
+        if let Err(error) = backup.publish(self.path, self.output, self.input) {
+            // Leave the original available for manual recovery on conflict.
+            let saved = backup.0.take().expect("unpublished backup");
+            message.push_str(&format!(
+                "\nrollback failed for {}: {error}; check backup {}",
+                self.path.display(),
+                saved.display()
+            ));
+        }
+    }
+}
+
+fn commit_batch(files: &mut [Prepared<'_>]) -> Result<(), Failure> {
+    for index in 0..files.len() {
+        let file = &mut files[index];
+        if let Err(error) = file.staged.publish(file.path, file.input, file.output) {
+            let mut message = format!("{}: {error}", file.path.display());
+            for earlier in files[..index].iter_mut().rev() {
+                earlier.restore(&mut message);
+            }
+            return Err((3, message));
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn replace(path: &Path, original: &str, output: &str) -> std::io::Result<()> {
+    stage_file(path, output)?.publish(path, original, output)
+}
+
+fn stage_file(path: &Path, output: &str) -> std::io::Result<Staged> {
     let meta = fs::symlink_metadata(path)?;
     if !meta.is_file() || meta.permissions().readonly() {
         return Err(std::io::Error::new(
@@ -192,14 +272,55 @@ pub(super) fn replace(path: &Path, original: &str, output: &str) -> std::io::Res
         .and_then(|_| file.set_permissions(meta.permissions()))
         .and_then(|_| file.sync_all());
     drop(file);
-    let result = result.and_then(|_| {
-        verify_original(path, original)?;
-        fs::rename(&stage, path)
-    });
-    if result.is_err() {
-        let _ = fs::remove_file(&stage);
+    let staged = Staged(Some(stage));
+    result.map(|_| staged)
+}
+
+#[cfg(test)]
+#[test]
+fn batch_recovers_earlier_files_and_preserves_external_edits() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/format-tests")
+        .join(format!(
+            "rollback-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+    fs::create_dir_all(&root).unwrap();
+    let paths = ["a.nova", "b.nova", "c.nova"].map(|name| root.join(name));
+    let original = "func f(){}";
+    let formatted = "func f() {}\n";
+    let concurrent = "func g(){}";
+    let mut files = Vec::new();
+    for (index, path) in paths.iter().enumerate() {
+        fs::write(path, original).unwrap();
+        files.push(Prepared::new(path, original, formatted, index < 2).unwrap());
     }
-    result
+    fs::write(&paths[2], concurrent).unwrap();
+    let (code, message) = commit_batch(&mut files).unwrap_err();
+    assert_eq!(code, 3);
+    assert!(message.contains("c.nova") && !message.contains("rollback failed"));
+    drop(files);
+    for path in &paths[..2] {
+        assert_eq!(fs::read_to_string(path).unwrap(), original);
+    }
+    assert_eq!(fs::read_to_string(&paths[2]).unwrap(), concurrent);
+    assert_eq!(fs::read_dir(&root).unwrap().count(), 3);
+
+    let mut edit = Prepared::new(&paths[0], original, formatted, true).unwrap();
+    edit.staged.publish(edit.path, original, formatted).unwrap();
+    let saved = edit.backup.as_ref().unwrap().0.clone().unwrap();
+    fs::write(edit.path, "func g() {}\n").unwrap();
+    let mut message = String::new();
+    edit.restore(&mut message);
+    drop(edit);
+    assert!(message.contains(&saved.display().to_string()));
+    assert_eq!(fs::read_to_string(&saved).unwrap(), original);
+    assert_eq!(fs::read_to_string(&paths[0]).unwrap(), "func g() {}\n");
+    fs::remove_file(saved).unwrap();
 }
 
 #[cfg(test)]
