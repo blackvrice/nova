@@ -60,7 +60,43 @@ for (const file of files.filter(f => f.endsWith('.md'))) {
 checks.push(`${linkCount}개 로컬 Markdown 링크/코드 fence/D·T 참조`);
 assert(knownD.size === 30 && knownT.size === 60, 'Decision/case registry counts mismatch');
 assert(knownCodes.size === codes.length && codes.every(c => /^N[1-589]\d{3}$/.test(c[0])), 'Invalid/duplicate diagnostic codes');
-checks.push(`30개 결정 (Accepted 5 / Draft 25), 60개 수용 묶음, ${codes.length}개 진단 코드 유일성/영역`);
+const accepted = new Set(manifest.accepted_decisions);
+assert(accepted.size === manifest.accepted_decisions.length && [...accepted].every(id => knownD.has(id)),
+  'Unknown or duplicate accepted decision');
+const readPack = name => fs.readFileSync(path.join(pack, name), 'utf8');
+const records = readPack('DECISIONS.md').split(/^## (?=D\d{2}\b)/m).slice(1);
+assert(records.length === knownD.size, 'Decision section count mismatch');
+for (const id of knownD) {
+  const sections = records.filter(text => text.startsWith(id));
+  const states = [...(sections[0] ?? '').matchAll(/^- 상태\/승인: (\w+) \/ (.+)$/gm)];
+  const expected = accepted.has(id) ? 'Accepted' : 'Draft';
+  assert(sections.length === 1 && states.length === 1 && states[0][1] === expected,
+    `${id} decision status disagrees with manifest or is missing/duplicated`);
+}
+function indexedRows(name, ids) {
+  const rows = new Map();
+  for (const line of readPack(name).split(/\r?\n/)) {
+    if (!/^\|\s*[TD]\d+\s*\|/.test(line)) continue;
+    const [id, ...cells] = line.split('|').slice(1, -1).map(cell => cell.trim());
+    assert(ids.has(id) && !rows.has(id), `${name}: unknown or duplicate ${id}`);
+    rows.set(id, cells);
+  }
+  for (const id of ids) assert(rows.has(id), `${name}: missing ${id}`);
+  return rows;
+}
+const plan = indexedRows('CONFORMANCE.md', knownT);
+const evidence = indexedRows('CONFORMANCE_EVIDENCE.md', knownT);
+for (const [test, , , decision] of cases) {
+  assert(plan.get(test)?.[2] === decision, `${test} must refer to ${decision}`);
+  assert(/\[[^\]]+\]\([^)]+\)/.test(evidence.get(test)?.[0] ?? ''), `${test} missing evidence link`);
+}
+const review = indexedRows('RELEASE_REVIEW.md', new Set([...knownD].filter(id => Number(id.slice(1)) >= 6)));
+for (const [id, [tests, scope]] of review) {
+  const expected = cases.filter(row => row[3] === id).map(row => row[0]);
+  assert(tests === expected.join(' ') && scope, `${id} review requires scope and ${expected.join(' ')}`);
+}
+checks.push(`${knownD.size}개 결정 (Accepted ${accepted.size} / Draft ${knownD.size - accepted.size}), ${knownT.size}개 수용 묶음, ${codes.length}개 진단 코드 유일성/영역`);
+checks.push('결정별 승인 상태와 매니페스트 대조, 수용 계획·근거 링크·릴리스 검토안의 항목 대응');
 
 function validateGrammar(filename) {
   const grammar = fs.readFileSync(path.join(pack, filename), 'utf8');
