@@ -37,6 +37,51 @@ fn pass(source: &str) -> Module {
 }
 
 #[test]
+fn panic_risks_follow_owned_cleanup_but_skip_borrows_and_returns() {
+    let module = pass(
+        "
+        struct Leaf { var n:int; drop { let x = self.n + 1 } }
+        struct Parent { var leaf:Leaf }
+        enum Wrapped { Nothing; Held(Leaf) }
+        func branch(flag:bool)->Wrapped {
+            let value = Wrapped::Held(Leaf(1))
+            if flag { return value }
+            return Wrapped::Nothing
+        }
+        func transfer()->Wrapped { return Wrapped::Held(Leaf(1)) }
+        struct Safe { var n:int; drop { let x = self.n.wrappingAdd(1) } }
+        func safe() { let value = Safe(2) }
+        func read(value:Parent)->int { return value.leaf.n }
+        func forward(take value:Parent)->Parent { return value }
+        func release(take value:Parent) {}
+        func local() { let value = Parent(Leaf(1)) }
+        func caller() { local() }
+    ",
+    );
+    let risks = module.panic_risks();
+    for name in [
+        "safe", "read", "forward", "release", "local", "caller", "branch", "transfer",
+    ] {
+        let id = module.callees.iter().position(|c| c.name == name).unwrap();
+        let witness = risks.iter().find(|(callee, _)| callee.0 == id);
+        assert_eq!(
+            witness.is_some(),
+            matches!(name, "release" | "local" | "caller" | "branch"),
+            "{name}: {witness:?}"
+        );
+        if name == "local" {
+            let body = module.bodies.iter().find(|b| b.callee.0 == id).unwrap();
+            assert!(body
+                .blocks
+                .iter()
+                .flat_map(|b| &b.statements)
+                .any(|s| s.source == witness.unwrap().1
+                    && matches!(s.kind, StatementKind::Assign(_, Rvalue::DropProduct(_)))));
+        }
+    }
+}
+
+#[test]
 fn panic_risks_propagate_through_cycles_and_preserve_call_site() {
     let module = pass(
         "

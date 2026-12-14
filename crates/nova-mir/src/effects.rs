@@ -43,8 +43,8 @@ impl Module {
     /// D14 analysis for validated MIR. Each body with a potentially trapping
     /// operation gets one local witness (the call site for transitive risks).
     /// Unclassified operations and unknown calls are conservative barriers.
-    /// This models explicit MIR operations, not stack exhaustion or implicit
-    /// backend cleanup, and does not confer an optimizer attribute.
+    /// Includes user destructors on MIR ownership paths. Stack exhaustion and
+    /// backend-only faults are outside this analysis.
     pub fn panic_risks(&self) -> Vec<(CalleeId, SourceInfo)> {
         let mut effects = Effects::default();
         let mut defined = vec![false; self.callees.len()];
@@ -53,11 +53,22 @@ impl Module {
         }
         for body in &self.bodies {
             let caller = Effect::Panic(body.callee.0);
+            effects.collect_cleanup(self, body, Effect::Panic);
             for block in reachable(body) {
                 for statement in &block.statements {
                     let StatementKind::Assign(_, value) = &statement.kind;
                     match value {
                         Rvalue::Use(_)
+                        | Rvalue::Take(_)
+                        | Rvalue::Project(..)
+                        | Rvalue::Aggregate(..)
+                        | Rvalue::Enum(..)
+                        | Rvalue::DropProduct(_)
+                        | Rvalue::DropEnum(_)
+                        | Rvalue::DropOption(_)
+                        | Rvalue::DropResult(_)
+                        | Rvalue::DropArray(_)
+                        | Rvalue::DropString(_)
                         | Rvalue::FunctionPointer(..)
                         | Rvalue::Unary(Symbol::Bang, _)
                         | Rvalue::Binary(
@@ -130,7 +141,14 @@ impl Effects {
         }
     }
 
-    fn cleanup(&mut self, module: &Module, caller: usize, ty: Type, source: SourceInfo) {
+    fn cleanup(
+        &mut self,
+        module: &Module,
+        caller: usize,
+        ty: Type,
+        source: SourceInfo,
+        effect: fn(usize) -> Effect,
+    ) {
         let mut pending = vec![ty];
         let mut seen = HashSet::new();
         while let Some(ty) = pending.pop() {
@@ -141,10 +159,10 @@ impl Effects {
                 || matches!(ty, Type::Enum(id) if id == nova_types::THREAD_HANDLE
                     || nova_types::LockKind::of(id) == Some(nova_types::LockKind::Guard))
             {
-                self.record(Effect::Io(caller), source);
+                self.record(effect(caller), source);
             } else if let Some(id) = ty.aggregate() {
                 if let Some(drop) = module.destructor(id) {
-                    self.link(Effect::Io(drop.0), Effect::Io(caller), Some(source));
+                    self.link(effect(drop.0), effect(caller), Some(source));
                 }
                 pending.extend(module.structs[&id].fields.iter().map(|field| field.ty));
             } else if let Type::Map(k, v) = ty {
@@ -162,7 +180,7 @@ impl Effects {
     // Drop instructions are also emitted for cleared slots and read snapshots.
     // Union the possibly owned slots at joins so a move on just one branch cannot
     // hide cleanup on another. Use the same transfer rules as MIR validation.
-    fn collect_cleanup(&mut self, module: &Module, body: &Body) {
+    fn collect_cleanup(&mut self, module: &Module, body: &Body, effect: fn(usize) -> Effect) {
         let caller = body.callee.0;
         let signature = &module.callees[caller];
         let tracked = body
@@ -190,7 +208,7 @@ impl Effects {
         let mut linked = BTreeSet::new();
         let mut release = |place: Place, source: SourceInfo| {
             if linked.insert((place.0, source.hir)) {
-                self.cleanup(module, caller, body.locals[place.0 .0].ty, source);
+                self.cleanup(module, caller, body.locals[place.0 .0].ty, source, effect);
             }
         };
         while let Some(block) = queue.pop_front() {
@@ -311,7 +329,7 @@ impl Effects {
                         // when the map itself is transferred to the caller.
                         if let Type::Map(k, v) = body.locals[root.0 .0].ty {
                             if let Some((key, _)) = module.map_types(k, v) {
-                                self.cleanup(module, caller, key, statement.source);
+                                self.cleanup(module, caller, key, statement.source, Effect::Io);
                             }
                         }
                     }
@@ -413,7 +431,7 @@ pub(super) fn check(hir: &nova_hir::Module, module: &Module) -> Vec<PurityError>
         || module.has_locks();
     for body in &module.bodies {
         if has_cleanup_effects {
-            effects.collect_cleanup(module, body);
+            effects.collect_cleanup(module, body, Effect::Io);
         }
         effects.collect(module, body, &bodies);
     }
