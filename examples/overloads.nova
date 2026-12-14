@@ -14,7 +14,38 @@ func invoke(cb: func(int)->int, n: bool)->int {return cb(0)}
 func apply<T>(n:T, cb:func(T)->int)->int {return cb(n)}
 func identity<T>(x:T)->T {return x}
 func callback()->func(int64)->int {return select}
+interface Read { func read(self,x:int64)->int }
+func via<T>(v:T)->int where T implements Read { return v.read(2) }
+struct Counter implements Read {
+    var n:int
+    func read(self, x:int)->int { return self.n + x }
+    func read(self, x:int64)->int { return 64 }
+    func read(change self, b:bool, by:int=3)->int { if b { self.n=self.n+by } return self.n }
+}
+func methods(){
+    var c=Counter(5)
+    print("{via(c)}")
+    let big:int64=4
+    print("{c.read(1)} {c.read(big)}")
+    print("{c.read(b:true)} {c.read(by:2,b:true)}")
+}
+
+struct Ticket {
+    let id:int
+    func useTicket(take self, last:bool)->int { return self.id }
+    func useTicket(self, offset:int)->int { return self.id+offset }
+    drop { print("drop {self.id}") }
+}
+func tickets(){
+    let ticket=Ticket(9)
+    print("{ticket.useTicket(1)}")
+    let id=ticket.useTicket(true)
+    print("{id}")
+}
+
 func main(){
+    tickets()
+    methods()
     var a:int=2
     let b:int64=3
     print("{select(a)} {select(b)}")

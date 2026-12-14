@@ -1385,6 +1385,10 @@ impl Checker<'_> {
                         }
                         continue;
                     }
+                    if self.overload_group(id).is_some() {
+                        self.schedule_overload_arguments(id, cx, &mut pending);
+                        continue;
+                    }
                     self.prepare_named_call(id);
                     let def = self.callee_definition(node.children[0]);
                     if def.is_none() && self.function_pointer_head(node.children[0]).is_some() {
@@ -1463,25 +1467,16 @@ impl Checker<'_> {
             }
             if self.overload_group(id).is_some() {
                 pending.push(Work::Exit(id, context));
-                for (i, &child) in node.children.iter().enumerate().rev() {
-                    if i > 0 {
-                        let value = self.module.ungroup(self.argument_value(child));
-                        if matches!(self.module.nodes()[value.0].kind, HirKind::Change { .. }) {
-                            self.change_arguments.insert(value.0);
-                        }
-                    }
-                    pending.push(Work::Enter(
-                        child,
-                        Context {
-                            expected: i
-                                .checked_sub(1)
-                                .and_then(|ordinal| self.common_callback_type(id, child, ordinal)),
-                            expected_span: None,
-                            direct_callee: i == 0,
-                            ..context
-                        },
-                    ));
-                }
+                self.schedule_overload_arguments(id, context, &mut pending);
+                pending.push(Work::Enter(
+                    node.children[0],
+                    Context {
+                        expected: None,
+                        expected_span: None,
+                        direct_callee: true,
+                        ..context
+                    },
+                ));
                 continue;
             }
             if node.kind == HirKind::Call && self.module.has_generic_templates() {

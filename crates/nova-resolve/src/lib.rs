@@ -342,7 +342,11 @@ pub fn resolve(module: &Module) -> Resolved {
             };
             let name = module.symbol(name).expect("member symbol");
             if let Some(&(previous, was_method)) = members.get(name) {
-                if method || was_method {
+                let overload = method
+                    && was_method
+                    && !module.is_initializer(member)
+                    && !module.is_destructor(member);
+                if (method || was_method) && !overload {
                     result.diagnostics.push(diagnostic(
                         2002,
                         span,
@@ -379,10 +383,17 @@ pub fn resolve(module: &Module) -> Resolved {
             if module.is_initializer(member) {
                 result.initializers.entry(owner_def.0).or_insert(def);
             } else if !module.is_destructor(member) {
-                result
+                let first = *result
                     .methods
                     .entry((owner_def.0, name.into()))
                     .or_insert(def);
+                if first != def {
+                    result
+                        .overloads
+                        .entry(first.0)
+                        .or_insert_with(|| vec![first])
+                        .push(def);
+                }
             }
         }
     }

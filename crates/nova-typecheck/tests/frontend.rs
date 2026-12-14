@@ -4248,6 +4248,36 @@ fn p21_alias_1024_1025_small_stack_and_expansion_limits() {
 }
 
 #[test]
+fn method_overloads_check_visibility_mutability_and_ties() {
+    let methods = "struct P{func pick(self,x:int,y:int64){} func pick(self,x:int64,y:int){}}";
+    let result = frontend(&format!("{methods} func main(){{let p=P();p.pick(1,2)}}"));
+    assert_eq!(codes(&result), ["N2201"]);
+    assert!(result.diagnostics()[0]
+        .message
+        .contains("ambiguous overload"));
+    assert_eq!(
+        codes(&frontend(
+            "struct P{func f(self,x:int){}func f(self,x:int){}}"
+        )),
+        ["N2002"]
+    );
+    let modes = "struct P{func f(change self,x:int){}func f(self,x:bool){}}";
+    pass(&format!("{modes} func main(){{let p=P();p.f(true)}}"));
+    assert_eq!(
+        codes(&frontend(&format!(
+            "{modes} func main(){{let p=P();p.f(1)}}"
+        ))),
+        ["N3004"]
+    );
+    let (_,resolved,checked)=p12_bundle(&[
+        ("main","use lib::P\nfunc test(p:P)->int{return p.pick(1)}"),
+        ("lib","public struct P{private func pick(self,x:int)->bool{return true} public func pick(self,x:int64)->int{return 1}}")
+    ]);
+    assert!(resolved.diagnostics.is_empty());
+    assert!(!checked.has_errors(), "{:?}", checked.diagnostics);
+}
+
+#[test]
 fn p22_methods_forward_mutual_recursion_self_shadow_and_member_namespaces() {
     pass("struct P{var x:int;func one(self,n:int)->int{if n==0{return self.x}else{return self.two(n-1)}}func two(self,n:int)->int{return self.one(n)}func copied(self)->P{var p=self;p.x=2;return p}func shadow(self)->int{if true{var self=3;self=4;return self}else{return 0}}}struct Q{func one(self)->int{return 7}}func one()->int{return 1}func main(){let p=P(1);let v=p.one(4);let q=Q();let n=q.one()}");
     assert_eq!(

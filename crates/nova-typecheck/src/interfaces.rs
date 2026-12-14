@@ -606,6 +606,45 @@ impl Checker<'_> {
                 );
                 continue;
             };
+            let mut matches_signature = |checker: &mut Self, method: HirId| {
+                let parameters = checker.module.function_parameters(method);
+                let returned = checker.module.nodes()[method.0].children[parameters.len()];
+                parameters.len() == required.parameters.len() + 1
+                    && required.parameters.iter().zip(&parameters[1..]).all(
+                        |(&(label, mode, ref pattern), parameter)| {
+                            let actual = &checker.module.nodes()[parameter.0];
+                            matches!(actual.kind,HirKind::Parameter{name,..} if name==label)
+                                && actual.children.len() == 1
+                                && actual.kind.passing_mode() == mode
+                                && type_matches(checker, pattern, actual.children[0])
+                        },
+                    )
+                    && type_matches(checker, &required.returned, returned)
+            };
+            let mut selected = None;
+            if let Some(group) = self.resolved.overloads.get(&def.0) {
+                for &candidate in group {
+                    let DefinitionKind::Function(item) =
+                        self.resolved.definitions[candidate.0].kind
+                    else {
+                        continue;
+                    };
+                    let receiver = self.module.function_parameters(item)[0];
+                    if self.module.visibility(item) != Visibility::Private
+                        && (!required.pure
+                            || matches!(
+                                self.module.nodes()[item.0].kind,
+                                HirKind::Function { pure: Some(_), .. }
+                            ))
+                        && self.module.nodes()[receiver.0].kind.passing_mode() == required.receiver
+                        && matches_signature(self, item)
+                    {
+                        selected = Some(candidate);
+                        break;
+                    }
+                }
+            }
+            let def = selected.unwrap_or(def);
             let DefinitionKind::Function(method) = self.resolved.definitions[def.0].kind else {
                 continue;
             };
@@ -645,16 +684,7 @@ impl Checker<'_> {
                 );
                 continue;
             }
-            let returned = self.module.nodes()[method.0].children[parameters.len()];
-            let valid = parameters.len() == required.parameters.len() + 1
-                && required.parameters.iter().zip(&parameters[1..]).all(|(&(label, mode, ref pattern), parameter)| {
-                    let actual_parameter = &self.module.nodes()[parameter.0];
-                    matches!(actual_parameter.kind, HirKind::Parameter { name, .. } if name == label)
-                        && actual_parameter.children.len() == 1
-                        && actual_parameter.kind.passing_mode() == mode
-                        && type_matches(self, pattern, actual_parameter.children[0])
-                })
-                && type_matches(self, &required.returned, returned);
+            let valid = selected.is_some() || matches_signature(self, method);
             if !valid {
                 self.report(
                     2101,
@@ -1217,7 +1247,7 @@ impl Checker<'_> {
         projection: HirId,
         receiver: HirId,
         method: SymbolId,
-        span: Span,
+        span: Option<Span>,
         def: DefId,
     ) -> MethodAccess {
         let Some((instance, template)) = self.current_specialization else {
@@ -1252,12 +1282,14 @@ impl Checker<'_> {
         if proven {
             return MethodAccess::Interface;
         }
-        self.report(
-            2101,
-            span,
-            "the type parameter needs an interface constraint declaring this method",
-            Some(variables[index].1),
-        );
+        if let Some(span) = span {
+            self.report(
+                2101,
+                span,
+                "the type parameter needs an interface constraint declaring this method",
+                Some(variables[index].1),
+            );
+        }
         MethodAccess::Denied
     }
 }

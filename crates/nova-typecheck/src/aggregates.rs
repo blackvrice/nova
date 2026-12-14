@@ -625,9 +625,6 @@ impl Checker<'_> {
         };
         let spelling = self.module.symbol(name).expect("field symbol");
         if let Some(&def) = self.resolved.methods.get(&(sid.0, spelling.to_owned())) {
-            let DefinitionKind::Function(method) = self.resolved.definitions[def.0].kind else {
-                unreachable!()
-            };
             if !direct {
                 self.report(
                     1102,
@@ -638,7 +635,20 @@ impl Checker<'_> {
                 self.set(id, Type::Error);
                 return;
             }
-            let access = self.check_constrained_method(id, recv, name, span, def);
+            let def = if let Some(&selected) = self.overload_targets.get(&id.0) {
+                selected
+            } else if self.resolved.overloads.contains_key(&def.0) {
+                // Delay receiver moves and mutable loans until argument types are known.
+                self.result.method_callees[id.0] = Some(def);
+                self.set(id, Type::Function);
+                return;
+            } else {
+                def
+            };
+            let DefinitionKind::Function(method) = self.resolved.definitions[def.0].kind else {
+                unreachable!()
+            };
+            let access = self.check_constrained_method(id, recv, name, Some(span), def);
             if access == MethodAccess::Denied {
                 self.set(id, Type::Error);
                 return;

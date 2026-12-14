@@ -2,6 +2,30 @@ use crate::*;
 use std::collections::BTreeMap;
 
 impl Checker<'_> {
+    pub(super) fn schedule_overload_arguments(
+        &mut self,
+        id: HirId,
+        context: Context,
+        pending: &mut Vec<Work>,
+    ) {
+        let node = &self.module.nodes()[id.0];
+        for (ordinal, &child) in node.children[1..].iter().enumerate().rev() {
+            let value = self.module.ungroup(self.argument_value(child));
+            if matches!(self.module.nodes()[value.0].kind, HirKind::Change { .. }) {
+                self.change_arguments.insert(value.0);
+            }
+            pending.push(Work::Enter(
+                child,
+                Context {
+                    expected: self.common_callback_type(id, child, ordinal),
+                    expected_span: None,
+                    direct_callee: false,
+                    ..context
+                },
+            ));
+        }
+    }
+
     pub(super) fn overload_group(&self, id: HirId) -> Option<&[DefId]> {
         if self.resolved.overloads.is_empty() {
             return None;
@@ -11,6 +35,9 @@ impl Checker<'_> {
             return None;
         }
         let head = self.module.ungroup(node.children[0]);
+        if let Some(def) = self.result.method_callees[head.0] {
+            return self.resolved.overloads.get(&def.0).map(Vec::as_slice);
+        }
         let Resolution::Definition(def) = self.resolved.references[head.0]? else {
             return None;
         };
@@ -39,7 +66,8 @@ impl Checker<'_> {
                 continue;
             }
             let params = self.module.function_parameters(item);
-            if params.len() < node.children.len() - 1 {
+            let offset = usize::from(self.resolved.method_owners.contains_key(&def.0));
+            if params.len() < node.children.len() - 1 + offset {
                 continue;
             }
             let at = if let Some(name) = label {
@@ -48,7 +76,7 @@ impl Checker<'_> {
                 };
                 index
             } else {
-                ordinal
+                ordinal + offset
             };
             let ty = *self.result.signatures[def.0].as_ref()?.parameters.get(at)?;
             if !matches!(self.ty(ty), Type::FunctionPointer(_))
@@ -69,7 +97,7 @@ impl Checker<'_> {
                 let DefinitionKind::Function(item) = definition.kind else {
                     continue;
                 };
-                let span = self.module.nodes()[item.0].span;
+                let span = definition.span.unwrap_or(self.module.nodes()[item.0].span);
                 let Some(sig) = self.result.signatures[def.0].as_ref() else {
                     continue;
                 };
@@ -88,12 +116,12 @@ impl Checker<'_> {
                     })
                     .collect::<Vec<_>>();
                 if let Some(previous) = seen.insert(key, span) {
-                    self.report(
-                        2002,
-                        span,
-                        &format!("duplicate definition {}", definition.name),
-                        Some(previous),
-                    );
+                    let message = if self.resolved.method_owners.contains_key(&def.0) {
+                        "duplicate struct member".to_owned()
+                    } else {
+                        format!("duplicate definition {}", definition.name)
+                    };
+                    self.report(2002, span, &message, Some(previous));
                 }
             }
         }
@@ -108,12 +136,26 @@ impl Checker<'_> {
         let DefinitionKind::Function(item) = self.resolved.definitions[def.0].kind else {
             return None;
         };
-        if !self.module.visible_from(item, node.span.file()) {
+        let head = node.children[0];
+        let projection = &self.module.nodes()[head.0];
+        let access = if let HirKind::Projection { name, .. } = projection.kind {
+            self.check_constrained_method(head, projection.children[0], name, None, def)
+        } else {
+            interfaces::MethodAccess::Direct
+        };
+        if access == interfaces::MethodAccess::Denied
+            || (access == interfaces::MethodAccess::Direct
+                && !self.module.visible_from(item, node.span.file()))
+        {
             return None;
         }
         let params = self.module.function_parameters(item);
         let mut arguments = Vec::new();
         let mut filled = vec![false; params.len()];
+        let offset = usize::from(self.resolved.method_owners.contains_key(&def.0));
+        if offset != 0 {
+            *filled.first_mut()? = true;
+        }
         let mut named = false;
         for (ordinal, &arg) in node.children[1..].iter().enumerate() {
             let at = match self.module.nodes()[arg.0].kind {
@@ -122,7 +164,7 @@ impl Checker<'_> {
                     *self.parameter_indices.get(&def.0)?.get(&name)?
                 }
                 _ if named => return None,
-                _ => ordinal,
+                _ => ordinal + offset,
             };
             if std::mem::replace(filled.get_mut(at)?, true) {
                 return None;
@@ -223,7 +265,13 @@ impl Checker<'_> {
                 };
                 def = target;
             }
-            self.overload_targets.insert(node.children[0].0, def);
+            let head = node.children[0];
+            self.overload_targets.insert(head.0, def);
+            if let HirKind::Projection { name, name_span } = self.module.nodes()[head.0].kind {
+                self.result.method_callees[head.0] = None;
+                self.projection(head, name, name_span, true);
+                return self.result.method_callees[head.0] == Some(def);
+            }
             true
         } else {
             self.report(

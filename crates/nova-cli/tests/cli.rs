@@ -2128,6 +2128,12 @@ fn owned_moves_reject_reads_after_moves_and_allow_reinitialization() {
             .output()
             .unwrap()
     };
+    let moved=check("struct Ticket{let id:int;func useTicket(take self,last:bool)->int{return self.id}func useTicket(self,offset:int)->int{return self.id+offset}drop{}}func test(){let ticket=Ticket(9);let first=ticket.useTicket(1);let last=ticket.useTicket(true);let bad=ticket.id}");
+    assert_eq!(moved.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&moved.stderr).contains("N4101"),
+        "{moved:?}"
+    );
     let good = check(include_str!("../../../examples/array_take.nova"));
     assert!(good.status.success(), "{good:?}");
     let good = check("func f(){var a=[1];var b=[2];b=(a);a=[3];a=a;let c=a[0]+b[0]}");
