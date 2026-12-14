@@ -14,6 +14,8 @@ pub enum ArrayMethod {
     SplitAt,
     ReadAt,
     ChangeAt,
+    Get,
+    GetChange,
     Push,
     Reserve,
     Pop,
@@ -24,7 +26,13 @@ impl ArrayMethod {
     }
     pub fn argument_count(self) -> usize {
         match self {
-            Self::Push | Self::Reserve | Self::SplitAt | Self::ReadAt | Self::ChangeAt => 1,
+            Self::Push
+            | Self::Reserve
+            | Self::SplitAt
+            | Self::ReadAt
+            | Self::ChangeAt
+            | Self::Get
+            | Self::GetChange => 1,
             Self::Slice => 2,
             _ => 0,
         }
@@ -49,6 +57,10 @@ impl Checker<'_> {
             Some("asReadOnlySpan") if !is_span => ArrayMethod::AsReadOnlySpan,
             Some("slice") if is_span => ArrayMethod::Slice,
             Some("splitAt") if is_span => ArrayMethod::SplitAt,
+            Some("get") => ArrayMethod::Get,
+            Some("getChange") if !matches!(receiver_type, Type::ReadOnlySpan(_)) => {
+                ArrayMethod::GetChange
+            }
             Some("readAt") => ArrayMethod::ReadAt,
             Some("changeAt") if !matches!(receiver_type, Type::ReadOnlySpan(_)) => {
                 ArrayMethod::ChangeAt
@@ -89,7 +101,12 @@ impl Checker<'_> {
         let receiver = self.module.nodes()[node.children[0].0].children[0];
         if matches!(
             method,
-            ArrayMethod::Slice | ArrayMethod::SplitAt | ArrayMethod::ReadAt | ArrayMethod::ChangeAt
+            ArrayMethod::Slice
+                | ArrayMethod::SplitAt
+                | ArrayMethod::ReadAt
+                | ArrayMethod::ChangeAt
+                | ArrayMethod::Get
+                | ArrayMethod::GetChange
         ) {
             let mut valid = true;
             for &argument in args {
@@ -115,9 +132,13 @@ impl Checker<'_> {
             } else {
                 match method {
                     ArrayMethod::SplitAt => self.intern_span_pair(id, receiver_ty),
-                    ArrayMethod::ReadAt | ArrayMethod::ChangeAt => {
-                        let mutable = method == ArrayMethod::ChangeAt;
-                        if let Some(element) = receiver_ty.span_element() {
+                    ArrayMethod::ReadAt
+                    | ArrayMethod::ChangeAt
+                    | ArrayMethod::Get
+                    | ArrayMethod::GetChange => {
+                        let mutable =
+                            matches!(method, ArrayMethod::ChangeAt | ArrayMethod::GetChange);
+                        let view = if let Some(element) = receiver_ty.span_element() {
                             if mutable {
                                 Type::Span(element)
                             } else {
@@ -125,6 +146,11 @@ impl Checker<'_> {
                             }
                         } else {
                             self.array_span_type(receiver, mutable, node.span)
+                        };
+                        if matches!(method, ArrayMethod::Get | ArrayMethod::GetChange) {
+                            self.intern_span_option(id, view)
+                        } else {
+                            view
                         }
                     }
                     _ => receiver_ty,
@@ -459,7 +485,10 @@ impl Checker<'_> {
                 let projection = &self.module.nodes()[head.0];
                 if self.result.array_methods[head.0].is_some_and(|method| {
                     method.mutates()
-                        || matches!(method, ArrayMethod::AsSpan | ArrayMethod::ChangeAt)
+                        || matches!(
+                            method,
+                            ArrayMethod::AsSpan | ArrayMethod::ChangeAt | ArrayMethod::GetChange
+                        )
                 }) {
                     return Some(projection.children[0]);
                 }
@@ -680,11 +709,36 @@ impl Checker<'_> {
                     }
                     continue;
                 }
+                if nova_types::span_option_payload(ty, &self.result.sums).is_some() {
+                    let allowed = match node.kind {
+                        HirKind::Match { .. } => index == 0,
+                        HirKind::Group => true,
+                        HirKind::Binding {
+                            mutable: false,
+                            constant: false,
+                            ..
+                        } => matches!(
+                            self.module.nodes()[self.module.ungroup(child).0].kind,
+                            HirKind::Call
+                        ),
+                        _ => false,
+                    };
+                    if !allowed {
+                        self.report(
+                            4202,
+                            self.module.nodes()[child.0].span,
+                            "an optional view must be matched within its borrowing scope",
+                            None,
+                        );
+                    }
+                    continue;
+                }
                 if ty.span_element().is_none() {
                     continue;
                 }
                 let allowed = match node.kind {
                     HirKind::Group
+                    | HirKind::PatternVariant { .. }
                     | HirKind::PatternTuple
                     | HirKind::PatternGroup
                     | HirKind::FunctionType
@@ -721,6 +775,8 @@ impl Checker<'_> {
                                     | ArrayMethod::SplitAt
                                     | ArrayMethod::ReadAt
                                     | ArrayMethod::ChangeAt
+                                    | ArrayMethod::Get
+                                    | ArrayMethod::GetChange
                             )
                         )
                     }

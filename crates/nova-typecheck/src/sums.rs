@@ -144,6 +144,24 @@ impl Checker<'_> {
                 return Type::Error;
             }
         }
+        self.intern_sum_shape(id, key, ready)
+    }
+
+    pub(super) fn intern_span_option(&mut self, id: HirId, view: Type) -> Type {
+        if view.span_element().is_none() {
+            return Type::Error;
+        }
+        self.intern_sum_shape(
+            id,
+            SumKey {
+                family: SumFamily::Option,
+                arguments: vec![view],
+            },
+            true,
+        )
+    }
+
+    fn intern_sum_shape(&mut self, id: HirId, key: SumKey, ready: bool) -> Type {
         let first = self.sum_sources.get(&key).copied();
         if first.map_or(true, |first| self.source_key(id) < self.source_key(first)) {
             self.sum_sources.insert(key.clone(), id);
@@ -204,7 +222,13 @@ impl Checker<'_> {
             variants,
         };
         let layout = if ready {
-            match nova_types::enum_layout(&mut shape, &self.result.structs) {
+            let layout =
+                if key.family == SumFamily::Option && key.arguments[0].span_element().is_some() {
+                    nova_types::span_option_layout
+                } else {
+                    nova_types::enum_layout
+                };
+            match layout(&mut shape, &self.result.structs) {
                 Ok(layout) => Some(layout),
                 Err(_) => {
                     self.enum_limit(

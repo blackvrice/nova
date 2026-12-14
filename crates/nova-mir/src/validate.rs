@@ -1435,6 +1435,22 @@ impl Validator<'_> {
                 }
                 self.projected_place_type(body, root, path).0
             }
+            Rvalue::SpanGet(receiver, index, option) => {
+                let span = self.operand_type(body, receiver);
+                let result = Type::Enum(*option);
+                let view = nova_types::span_option_payload(result, &self.module.sums);
+                if self
+                    .operand_type(body, index)
+                    .and_then(Type::integer)
+                    .is_none()
+                    || view.is_none()
+                    || span.and_then(Type::span_element) != view.and_then(Type::span_element)
+                    || (matches!(view, Some(Type::Span(_))) && span != view)
+                {
+                    self.report(Violation::InvalidType);
+                }
+                Some(result)
+            }
             Rvalue::SpanAt(receiver, index, mutable) => {
                 let span = self.operand_type(body, receiver);
                 let index = self.operand_type(body, index);
@@ -2338,6 +2354,7 @@ impl Validator<'_> {
             body.locals.get(local.0).is_some_and(|local| {
                 local.ty.span_element().is_some()
                     || nova_types::span_pair_element(local.ty, &self.module.structs).is_some()
+                    || nova_types::span_option_payload(local.ty, &self.module.sums).is_some()
             })
         };
         // A span local has one static definition, even inside a loop.
@@ -2462,6 +2479,8 @@ impl Validator<'_> {
                     Rvalue::SpanSlice(Operand::Place(alias), _, _)
                     | Rvalue::SpanSplit(Operand::Place(alias), _, _)
                     | Rvalue::SpanAt(Operand::Place(alias), _, _)
+                    | Rvalue::SpanGet(Operand::Place(alias), _, _)
+                    | Rvalue::EnumPayload(Operand::Place(alias), _, _)
                     | Rvalue::Project(Operand::Place(alias), _) => {
                         first_slice.get_or_insert((cursor, origin));
                         parents.insert(cursor, alias.0);
@@ -2513,6 +2532,8 @@ impl Validator<'_> {
             | Rvalue::SpanSlice(Operand::Place(place), _, _)
             | Rvalue::SpanSplit(Operand::Place(place), _, _)
             | Rvalue::SpanAt(Operand::Place(place), _, _)
+            | Rvalue::SpanGet(Operand::Place(place), _, _)
+            | Rvalue::EnumPayload(Operand::Place(place), _, _)
             | Rvalue::Project(Operand::Place(place), _)
             | Rvalue::ArrayLength(Operand::Place(place))
             | Rvalue::RandomFillSecure(Operand::Place(place), _)
@@ -2724,6 +2745,7 @@ impl Validator<'_> {
         if body.locals.iter().any(|local| {
             local.ty.span_element().is_some()
                 || nova_types::span_pair_element(local.ty, &self.module.structs).is_some()
+                || nova_types::span_option_payload(local.ty, &self.module.sums).is_some()
         }) {
             self.check_array_loans(body, &reachable, &predecessors);
         }
@@ -2945,7 +2967,9 @@ impl Validator<'_> {
                         read(self, &state, &Operand::Place(*array), before);
                         read(self, &state, value, before);
                     }
-                    Rvalue::SpanSplit(span, index, _) | Rvalue::SpanAt(span, index, _) => {
+                    Rvalue::SpanSplit(span, index, _)
+                    | Rvalue::SpanAt(span, index, _)
+                    | Rvalue::SpanGet(span, index, _) => {
                         read(self, &state, span, before);
                         read(self, &state, index, before);
                     }

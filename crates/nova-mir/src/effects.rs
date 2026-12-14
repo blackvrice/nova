@@ -232,12 +232,15 @@ impl Effects {
                     | Rvalue::BorrowArrayMut(root)
                     | Rvalue::SpanSlice(Operand::Place(root), ..)
                     | Rvalue::SpanSplit(Operand::Place(root), ..)
-                    | Rvalue::SpanAt(Operand::Place(root), ..) => {
+                    | Rvalue::SpanAt(Operand::Place(root), ..)
+                    | Rvalue::SpanGet(Operand::Place(root), ..) => {
                         self.link(write(*dest), write(*root), None);
                     }
                     Rvalue::Use(Operand::Place(root))
                     | Rvalue::Project(Operand::Place(root), _)
+                    | Rvalue::EnumPayload(Operand::Place(root), ..)
                         if matches!(ty, Type::Span(_))
+                            || nova_types::span_option_payload(ty, &module.sums).is_some()
                             || nova_types::span_pair_element(ty, &module.structs).is_some() =>
                     {
                         self.link(write(*dest), write(*root), None);

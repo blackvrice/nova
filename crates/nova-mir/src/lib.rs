@@ -218,6 +218,7 @@ pub enum Rvalue {
     SpanSlice(Operand, Operand, Operand),
     SpanSplit(Operand, Operand, StructId),
     SpanAt(Operand, Operand, bool),
+    SpanGet(Operand, Operand, nova_types::EnumId),
     ArrayLength(Operand),
     ArrayCapacity(Operand),
     /// Append an evaluated element, consuming an Array operand.

@@ -1,5 +1,5 @@
 //! P14 finite nominal tagged values, independent of LLVM.
-use crate::{struct_layout, StructField, StructLayout, StructRegistry};
+use crate::{struct_layout, StructField, StructLayout, StructRegistry, Type};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
@@ -122,6 +122,29 @@ pub type EnumRegistry = BTreeMap<EnumId, EnumShape>;
 
 /// Returns the flattened payload edge causing invalid layout or a limit.
 pub fn enum_layout(shape: &mut EnumShape, types: &StructRegistry) -> Result<StructLayout, usize> {
+    layout(shape, types, false)
+}
+
+/// Compiler-generated Option of a single borrowed span. Ordinary source enums
+/// still cannot store borrowed fields, irrespective of their variant names.
+pub fn span_option_layout(
+    shape: &mut EnumShape,
+    types: &StructRegistry,
+) -> Result<StructLayout, usize> {
+    if !matches!(shape.variants.as_slice(), [some, none]
+        if some.name == "Some" && none.name == "None" && none.fields.is_empty()
+            && matches!(some.fields.as_slice(), [field] if field.ty.span_element().is_some()))
+    {
+        return Err(0);
+    }
+    layout(shape, types, true)
+}
+
+fn layout(
+    shape: &mut EnumShape,
+    types: &StructRegistry,
+    span_option: bool,
+) -> Result<StructLayout, usize> {
     if shape.variants.is_empty() || shape.variants.len() > 1024 {
         return Err(0);
     }
@@ -131,7 +154,16 @@ pub fn enum_layout(shape: &mut EnumShape, types: &StructRegistry) -> Result<Stru
     let mut occurrences = 0usize;
     let mut edge = 0;
     for variant in &mut shape.variants {
-        let layout = struct_layout(&variant.fields, types).map_err(|at| edge + at)?;
+        let layout = match variant.fields.as_slice() {
+            [_] if span_option => StructLayout {
+                size: 16,
+                align: 8,
+                offsets: vec![0],
+                depth: 1,
+                occurrences: 1,
+            },
+            fields => struct_layout(fields, types).map_err(|at| edge + at)?,
+        };
         occurrences = occurrences.checked_add(layout.occurrences).ok_or(edge)?;
         if occurrences > 65_536 {
             return Err(edge);
@@ -269,3 +301,13 @@ pub struct SumKey {
     pub arguments: Vec<crate::Type>,
 }
 pub type SumRegistry = BTreeMap<EnumId, SumKey>;
+
+/// Only compiler-produced conditional views carry a span inside an Option.
+pub fn span_option_payload(ty: Type, sums: &SumRegistry) -> Option<Type> {
+    let Type::Enum(id) = ty else { return None };
+    let key = sums.get(&id)?;
+    let [view] = key.arguments.as_slice() else {
+        return None;
+    };
+    (key.family == SumFamily::Option && view.span_element().is_some()).then_some(*view)
+}

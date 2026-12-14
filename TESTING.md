@@ -807,6 +807,19 @@ cargo test -p nova-typecheck --offline --test frontend thread_safety_predicates
 
 ### 소유형 배열의 읽기 뷰
 
+[조건부 원소 조회](examples/array_get.nova)에서 `a.get(i)`는 길이 1인 `ReadOnlySpan<T>`를, `a.getChange(i)`는 길이 1인 `Span<T>`를 `Option::Some`에 담는다. 음수와 배열 길이 이상의 인덱스에서는 둘 다 `none`을 반환한다. 위치 인자로 정수 하나를 받는다. 배열과 `List` 외에 기존 뷰에서도 사용할 수 있으며, 읽기 전용 뷰는 `get`만 제공한다.
+
+```nova
+var numbers = [21]
+let result = numbers.getChange(0)
+match result {
+    Option::Some(slot) => { slot[0] = 42 }
+    none => { numbers.push(42) }
+}
+```
+
+조건부 뷰는 바로 `match`하거나 불변 지역 변수에 바인딩한 뒤 검사한다. 값이 들어 있는 경우 마지막 사용까지 배열의 이동·변경을 제한하며, 가변 뷰는 원본 읽기도 제한한다. 조건부 뷰 자체를 튜플이나 필드에 저장할 수 없다. `nova test examples/array_get.nova`로 경계와 복제본 분리, 원소 정리 시점을 확인한다.
+
 `asReadOnlySpan()`과 `readAt()`은 `string`, 중첩 배열, 사용자 `drop`이 있는 원소도 읽기 전용으로 빌린다. 뷰를 매개변수로 넘기거나 원본 뷰에서 파생한 뷰를 반환할 수 있다. 필드·인덱스 접근과 문자열 보간에서 원소를 읽어도 원소의 정리 책임은 배열에 남는다. 배열의 변경과 이동은 뷰의 마지막 사용 이후에 가능하다. 가변 `Span<T>`는 Copy 원소에 적용된다.
 
 ```powershell

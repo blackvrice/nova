@@ -1949,7 +1949,15 @@ impl Builder<'_> {
                             .get(&def.0)
                             .ok_or(LoweringError::InvalidAnalysis)?,
                     );
-                    let place = Place(self.local(call, None)?);
+                    let ty = self
+                        .checked
+                        .types
+                        .get(self.checked.type_table[call.0])
+                        .ok_or(LoweringError::InvalidAnalysis)?;
+                    let place = self.temporary(
+                        nova_types::span_option_payload(ty, &self.checked.sums).unwrap_or(ty),
+                        call,
+                    );
                     let value = if mutable {
                         Rvalue::BorrowArrayMut(owner)
                     } else {
@@ -2176,16 +2184,23 @@ impl Builder<'_> {
                                         .map(Work::Expression),
                                 );
                                 let receiver = self.hir.nodes()[node.children[0].0].children[0];
-                                if matches!(method, ArrayMethod::ReadAt | ArrayMethod::ChangeAt)
-                                    && matches!(
-                                        self.checked.types.get(self.checked.type_table[receiver.0]),
-                                        Some(Type::Array(_))
-                                    )
-                                {
+                                if matches!(
+                                    method,
+                                    ArrayMethod::ReadAt
+                                        | ArrayMethod::ChangeAt
+                                        | ArrayMethod::Get
+                                        | ArrayMethod::GetChange
+                                ) && matches!(
+                                    self.checked.types.get(self.checked.type_table[receiver.0]),
+                                    Some(Type::Array(_))
+                                ) {
                                     work.push(Work::BorrowElementOwner {
                                         receiver,
                                         call: id,
-                                        mutable: method == ArrayMethod::ChangeAt,
+                                        mutable: matches!(
+                                            method,
+                                            ArrayMethod::ChangeAt | ArrayMethod::GetChange
+                                        ),
                                     });
                                 } else if !method.mutates()
                                     && !matches!(
@@ -2951,6 +2966,18 @@ impl Builder<'_> {
                                     } else {
                                         Rvalue::BorrowArray(Place(owner))
                                     }
+                                }
+                                ArrayMethod::Get | ArrayMethod::GetChange => {
+                                    let Some(Type::Enum(option)) =
+                                        self.checked.types.get(self.checked.type_table[id.0])
+                                    else {
+                                        return Err(LoweringError::InvalidAnalysis);
+                                    };
+                                    Rvalue::SpanGet(
+                                        self.value(receiver)?,
+                                        self.value(node.children[1])?,
+                                        option,
+                                    )
                                 }
                                 method @ (ArrayMethod::ReadAt | ArrayMethod::ChangeAt) => {
                                     Rvalue::SpanAt(

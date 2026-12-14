@@ -190,6 +190,32 @@ fn borrowed_string_mir_requires_a_string_owner_and_byte_element_type() {
 }
 
 #[test]
+fn optional_view_checks_receiver_index_and_payload() {
+    for invalid in 0..3 {
+        let mut module = pass(
+            "func f(){var a=[1];let r=a.get(0);match r{Option::Some(v)=>{let n=v[0]},none=>{}}}",
+        );
+        let (receiver, index, option) = module.bodies[0]
+            .blocks
+            .iter_mut()
+            .flat_map(|b| &mut b.statements)
+            .find_map(|s| match &mut s.kind {
+                StatementKind::Assign(_, Rvalue::SpanGet(s, i, o)) => Some((s, i, o)),
+                _ => None,
+            })
+            .unwrap();
+        match invalid {
+            0 => *receiver = Operand::Constant(Constant::Int32(0)),
+            1 => *index = Operand::Constant(Constant::Bool(false)),
+            _ => *option = nova_types::EnumId(usize::MAX),
+        }
+        assert!(validate(&module)
+            .iter()
+            .any(|error| error.violation == Violation::InvalidType));
+    }
+}
+
+#[test]
 fn scalar_lookup_requires_string_uint64_and_option_char() {
     for invalid in 0..3 {
         let mut module = pass("func f(s:string, n:uint64)->Option<char>{return s.scalarAt(n)}");

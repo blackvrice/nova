@@ -2325,6 +2325,26 @@ impl Emitter<'_> {
                         self.line(format!("store {llvm} {value}, ptr {slot}"));
                         None
                     }
+                    Rvalue::SpanGet(span, index, option) => {
+                        let (receiver, span) = self.operand(body, span);
+                        let index = self.index_as_i64(body, index);
+                        let len = self.instruction(format!("extractvalue %Span {span}, 1"));
+                        let valid = self.instruction(format!("icmp ult i64 {index}, {len}"));
+                        let offset =
+                            self.instruction(format!("select i1 {valid}, i64 {index}, i64 0"));
+                        let data = self.instruction(format!("extractvalue %Span {span}, 0"));
+                        let element = self
+                            .mir
+                            .array_element(receiver.span_element().expect("verified span"))
+                            .expect("verified element");
+                        let base = self.instruction(format!(
+                            "getelementptr {}, ptr {data}, i64 {offset}",
+                            ty(element)
+                        ));
+                        let value = self.span_value(&base, "1");
+                        let view = self.mir.sums[option].arguments[0];
+                        Some(self.sum_value(*option, &valid, (view, value), None))
+                    }
                     Rvalue::SpanAt(span, index, mutable) => {
                         let (receiver, span) = self.operand(body, span);
                         let (element, index) =

@@ -1,0 +1,38 @@
+struct Item {
+    let id: int
+    drop { print("drop {self.id}") }
+}
+
+func show(data: ReadOnlySpan<int>, index: uint64) {
+    match data.get(index) {
+        Option::Some(slot) => { print("{slot.length()}:{slot[0]}") }
+        none => { print("missing") }
+    }
+}
+
+func main() {
+    var a: List<int> = Array::new()
+    show(a.asReadOnlySpan(), 0)
+    a.push(21)
+    let snapshot = a.clone()
+    let result = a.getChange(0)
+    match result {
+        Option::Some(slot) => { slot[0] = 42 }
+        none => { print("unexpected") }
+    }
+    show(snapshot.asReadOnlySpan(), 0)
+    show(a.asReadOnlySpan(), 0)
+    show(a.asReadOnlySpan(), 1)
+    show(a.asReadOnlySpan(), 18446744073709551615)
+    match a.getChange(-1) {
+        Option::Some(slot) => { slot[0] = 0 }
+        none => { a.push(7) }
+    }
+    print("{a[0]} {a[1]}")
+    let items = [Item(3)]
+    match items.get(0) {
+        Option::Some(slot) => { print("read {slot[0].id}") }
+        none => { print("unexpected") }
+    }
+    print("done")
+}

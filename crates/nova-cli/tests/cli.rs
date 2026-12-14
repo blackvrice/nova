@@ -4169,6 +4169,7 @@ fn pure_functions_trace_calls_aliases_and_destructors() {
         "struct S{var n:int;pure func set(change self){self.n=4}}",
         "func edit(change x:int){x=4}struct S{var n:int}pure func f(change s:S){edit(change s.n)}",
         "pure func f(s:Span<int>){let a=s.changeAt(0);a[0]=1}",
+        "pure func f(s:Span<int>){match s.getChange(0){Option::Some(v)=>{v[0]=1},none=>{}}}",
         "func first(s:Span<int>)->Span<int>{return s.changeAt(0)}pure func f(s:Span<int>){let a=first(s);a[0]=1}",
         "func edit(s:Span<int>){s[0]=1}pure func f(s:Span<int>){let (a,b)=s.splitAt(1);edit(b)}",
     ] {
@@ -4558,6 +4559,8 @@ fn element_views_preserve_read_and_change_loan_rules() {
             .unwrap()
     };
     for body in [
+        "match a.get(1){Option::Some(v)=>{let n=v[0];a[0]=n},none=>{a.push(1)}}",
+        "let s=a.asSpan();match s.getChange(0){Option::Some(v)=>{v[0]=42},none=>{}}",
         "let p=a.readAt(1);let n=p[0];a[0]=n",
         "let p=a.changeAt(1);p[0]=9;let r=a.readAt(1);let n=r[0]",
         "let s=a.asSpan();let c=s.readAt(1);let n=c[0];s[0]=n",
@@ -4574,6 +4577,22 @@ fn element_views_preserve_read_and_change_loan_rules() {
             "N4201",
         ),
         ("let p=a.readAt(true)", "N2101"),
+        ("let p=a.get(true)", "N2101"),
+        ("let p=a.getChange()", "N2201"),
+        ("let r=a.get(0);let pair=(r,1)", "N4202"),
+        (
+            "let r=a.get(0);a.push(2);match r{Option::Some(v)=>{let n=v[0]},none=>{}}",
+            "N4201",
+        ),
+        (
+            "match a.getChange(0){Option::Some(v)=>{let n=a[0];v[0]=n},none=>{}}",
+            "N4201",
+        ),
+        (
+            "match a.get(0){Option::Some(v)=>{v[0]=1},none=>{}}",
+            "N3004",
+        ),
+        ("let s=a.asReadOnlySpan();let n=s.getChange(1)", "N2001"),
     ] {
         let checked = check(body);
         assert_eq!(checked.status.code(), Some(1), "{body}: {checked:?}");

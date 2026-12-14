@@ -1004,6 +1004,15 @@ fn thread_native_spawns_and_joins_owned_and_empty_closures() {
 
 #[test]
 #[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
+fn array_get_preserves_views_and_drops_only_the_owner() {
+    check_stage_d_profiles(
+        include_str!("../../../examples/array_get.nova"),
+        include_bytes!("../../../examples/array_get.stdout.txt"),
+    );
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and Windows x64 MSVC"]
 fn array_new_native_supports_generic_context_nested_owners_and_units() {
     check_stage_d_profiles(
         include_str!("../../../examples/array_new.nova"),
