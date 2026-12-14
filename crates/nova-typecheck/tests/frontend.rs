@@ -1193,6 +1193,45 @@ fn overload_ties_are_independent_of_declaration_order_defaults_and_return_type()
 }
 
 #[test]
+fn overload_pointer_requires_one_exact_visible_signature() {
+    let declarations = "func pick(x:int64)->int{return 1} func pick(x:bool)->int{return 2}";
+    for (binding, code) in [
+        ("let f=pick", "N2201"),
+        ("let f:func(int)->int=pick", "N2101"),
+        ("let f:func(bool)->int64=pick", "N2101"),
+        ("let f:func(change bool)->int=pick", "N2101"),
+        ("let f:func(take bool)->int=pick", "N2101"),
+    ] {
+        let result = frontend(&format!("{declarations} func main(){{{binding}}}"));
+        assert_eq!(codes(&result), [code], "{binding}");
+    }
+    for other in [
+        "func pick<T>(x:T)->int{return 3}",
+        "func pick(y:bool)->int{return 3}",
+    ] {
+        let result = frontend(&format!(
+            "{declarations} {other} func main(){{let f:func(bool)->int=pick}}"
+        ));
+        assert_eq!(codes(&result), ["N2201"]);
+    }
+    let (_, resolved, checked) = p12_bundle(&[
+        (
+            "main",
+            "use lib::pick\nfunc main(){let f:func(int)->int=pick}",
+        ),
+        (
+            "lib",
+            "private func pick(x:int)->int{return x} public func pick(x:int64)->int{return 1}",
+        ),
+    ]);
+    assert!(resolved.diagnostics.is_empty());
+    assert!(checked
+        .diagnostics
+        .iter()
+        .any(|d| d.message.contains("no visible function")));
+}
+
+#[test]
 fn overload_labels_filter_otherwise_identical_parameters() {
     pass("func f(left:int)->int{return left} func f(right:int)->bool{return true} func main(){let a:int=f(left:1);let b:bool=f(right:1)}");
     assert_eq!(

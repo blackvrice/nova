@@ -170,7 +170,110 @@ impl Checker<'_> {
         self.intern_function_pointer(id, signature)
     }
 
-    pub(super) fn named_function_pointer(&mut self, source: HirId, definition: DefId) -> Type {
+    pub(super) fn function_value(
+        &mut self,
+        site: HirId,
+        def: DefId,
+        expected: Option<TypeId>,
+    ) -> Type {
+        let group = self.resolved.overloads.get(&def.0);
+        let generic = matches!(self.resolved.definitions[def.0].kind,DefinitionKind::Function(item) if self.module.is_template_node(item));
+        if group.is_none() && !generic {
+            return self.named_function_pointer(site, def);
+        }
+        let span = self.module.nodes()[site.0].span;
+        let expected = expected.map(|id| self.ty(id));
+        if expected == Some(Type::Error) {
+            return Type::Error;
+        }
+        let Some(Type::FunctionPointer(sig)) = expected else {
+            if group.is_none() {
+                return self.named_function_pointer(site, def);
+            }
+            self.report(
+                2201,
+                span,
+                "overloaded function value requires an expected function type",
+                None,
+            );
+            return Type::Error;
+        };
+        let signature = self.result.function_pointer_signatures[sig.0].clone();
+        let arguments = signature
+            .parameters
+            .iter()
+            .enumerate()
+            .map(|(at, &(mode, ty))| (at, ty, mode))
+            .collect::<Vec<_>>();
+        let candidates = group.cloned().unwrap_or_else(|| vec![def]);
+        let mut selected = None;
+        for candidate in candidates {
+            let DefinitionKind::Function(item) = self.resolved.definitions[candidate.0].kind else {
+                continue;
+            };
+            if !self.module.visible_from(item, span.file()) {
+                continue;
+            }
+            let modes = self
+                .module
+                .function_parameters(item)
+                .iter()
+                .map(|p| self.module.nodes()[p.0].kind.passing_mode());
+            if !modes.eq(signature.parameters.iter().map(|p| p.0)) {
+                continue;
+            }
+            let request = if self.module.is_template_node(item) {
+                let Some((_, request)) =
+                    self.infer_overload(item, &arguments, site, Some(signature.result))
+                else {
+                    continue;
+                };
+                Some(request)
+            } else {
+                let Some(actual) = &self.result.signatures[candidate.0] else {
+                    continue;
+                };
+                if actual.return_type != signature.result
+                    || !actual
+                        .parameters
+                        .iter()
+                        .copied()
+                        .eq(signature.parameters.iter().map(|p| p.1))
+                {
+                    continue;
+                }
+                None
+            };
+            if selected.replace((candidate, request)).is_some() {
+                self.report(
+                    2201,
+                    span,
+                    "ambiguous function value: multiple exact signatures",
+                    None,
+                );
+                return Type::Error;
+            }
+        }
+        let Some((candidate, request)) = selected else {
+            self.report(
+                2101,
+                span,
+                "no visible function matches the exact function pointer signature",
+                None,
+            );
+            return Type::Error;
+        };
+        let target = match request {
+            Some(request) => match self.specialized_overload(request) {
+                Some(def) => def,
+                None => return Type::Error,
+            },
+            None => candidate,
+        };
+        self.named_function_pointer(site, target)
+    }
+
+    fn named_function_pointer(&mut self, source: HirId, definition: DefId) -> Type {
         let declaration = &self.resolved.definitions[definition.0];
         let signature = match declaration.kind {
             DefinitionKind::Function(item)

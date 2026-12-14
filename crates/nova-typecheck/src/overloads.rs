@@ -17,6 +17,50 @@ impl Checker<'_> {
         self.resolved.overloads.get(&def.0).map(Vec::as_slice)
     }
 
+    // Supply an exact callback context before argument checking only when
+    // every possible parameter agrees. Never prefer the first declaration.
+    pub(super) fn common_callback_type(
+        &self,
+        call: HirId,
+        arg: HirId,
+        ordinal: usize,
+    ) -> Option<TypeId> {
+        let node = &self.module.nodes()[call.0];
+        let label = match self.module.nodes()[arg.0].kind {
+            HirKind::NamedArgument { name, .. } => Some(name),
+            _ => None,
+        };
+        let mut common = None;
+        for &def in self.overload_group(call)? {
+            let DefinitionKind::Function(item) = self.resolved.definitions[def.0].kind else {
+                continue;
+            };
+            if !self.module.visible_from(item, node.span.file()) {
+                continue;
+            }
+            let params = self.module.function_parameters(item);
+            if params.len() < node.children.len() - 1 {
+                continue;
+            }
+            let at = if let Some(name) = label {
+                let Some(&index) = self.parameter_indices.get(&def.0)?.get(&name) else {
+                    continue;
+                };
+                index
+            } else {
+                ordinal
+            };
+            let ty = *self.result.signatures[def.0].as_ref()?.parameters.get(at)?;
+            if !matches!(self.ty(ty), Type::FunctionPointer(_))
+                || common.is_some_and(|prior| prior != ty)
+            {
+                return None;
+            }
+            common = Some(ty);
+        }
+        common
+    }
+
     pub(super) fn check_overload_declarations(&mut self) {
         for group in self.resolved.overloads.values() {
             let mut seen = BTreeMap::new();
@@ -103,7 +147,7 @@ impl Checker<'_> {
         }
         if self.module.is_template_node(item) {
             return self
-                .infer_overload(item, &arguments, node.children[0])
+                .infer_overload(item, &arguments, node.children[0], None)
                 .map(|(cost, request)| (cost, Some(request)));
         }
         let sig = self.result.signatures[def.0].as_ref()?;
@@ -120,6 +164,25 @@ impl Checker<'_> {
             });
         }
         Some((costs, None))
+    }
+
+    pub(super) fn specialized_overload(&mut self, request: generics::Request) -> Option<DefId> {
+        let Some(instance) = self.module.specialization_target(request.head) else {
+            self.result.specialization_requests.push(request);
+            return None;
+        };
+        if self.module.specialization_template(instance) != Some(request.template)
+            || self.module.specialization_arguments(instance) != Some(&request.types)
+        {
+            self.report(
+                2101,
+                self.module.nodes()[request.head.0].span,
+                "inconsistent overload specialization",
+                None,
+            );
+            return None;
+        }
+        self.resolved.declaration_ids[instance.0]
     }
 
     pub(super) fn select_overload(&mut self, id: HirId) -> bool {
@@ -155,22 +218,7 @@ impl Checker<'_> {
         }
         if let Some((mut def, request)) = winner.filter(|_| !tied) {
             if let Some(request) = request {
-                let Some(instance) = self.module.specialization_target(request.head) else {
-                    self.result.specialization_requests.push(request);
-                    return false;
-                };
-                if self.module.specialization_template(instance) != Some(request.template)
-                    || self.module.specialization_arguments(instance) != Some(&request.types)
-                {
-                    self.report(
-                        2101,
-                        node.span,
-                        "inconsistent overload specialization",
-                        None,
-                    );
-                    return false;
-                }
-                let Some(target) = self.resolved.declaration_ids[instance.0] else {
+                let Some(target) = self.specialized_overload(request) else {
                     return false;
                 };
                 def = target;

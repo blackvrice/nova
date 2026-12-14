@@ -1473,7 +1473,9 @@ impl Checker<'_> {
                     pending.push(Work::Enter(
                         child,
                         Context {
-                            expected: None,
+                            expected: i
+                                .checked_sub(1)
+                                .and_then(|ordinal| self.common_callback_type(id, child, ordinal)),
                             expected_span: None,
                             direct_callee: i == 0,
                             ..context
@@ -2426,17 +2428,7 @@ impl Checker<'_> {
                             );
                             Type::Error
                         } else {
-                            if self.resolved.overloads.contains_key(&def.0) {
-                                self.report(
-                                    2201,
-                                    node.span,
-                                    "overloaded function requires a direct call",
-                                    None,
-                                );
-                                Type::Error
-                            } else {
-                                self.named_function_pointer(id, def)
-                            }
+                            self.function_value(id, def, context.expected)
                         };
                         self.set(id, ty);
                     } else {

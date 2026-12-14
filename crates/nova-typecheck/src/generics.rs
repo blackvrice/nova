@@ -519,7 +519,8 @@ impl Checker<'_> {
             &self.module.nodes()[self.module.ungroup(self.argument_value(argument)).0].kind;
         let expected = slot.and_then(|at| {
             let pattern = &call.signature.parameters[at];
-            if matches!(argument_kind, HirKind::Name(_)) && !matches!(pattern, Pattern::Concrete(_))
+            if matches!(argument_kind, HirKind::Name(_))
+                && !matches!(pattern, Pattern::Concrete(_) | Pattern::Function(..))
             {
                 return None;
             }
@@ -545,19 +546,26 @@ impl Checker<'_> {
         template: HirId,
         arguments: &[(usize, TypeId, PassingMode)],
         head: HirId,
+        pointer_result: Option<TypeId>,
     ) -> Option<(Vec<u8>, Request)> {
         let signature = self.generic_signatures.get(&template)?.clone();
         if !signature.valid {
             return None;
         }
         let mut variables = vec![None; signature.variables];
+        if let Some(result) = pointer_result {
+            if !self.unify_generic(&signature.returned, result, &mut variables, false) {
+                return None;
+            }
+        }
         let mut costs = Vec::new();
         for &(at, actual, mode) in arguments {
             let pattern = signature.parameters.get(at)?;
             if let Pattern::Concrete(expected) = pattern {
                 if actual == *expected {
                     costs.push(0);
-                } else if mode != PassingMode::Change
+                } else if pointer_result.is_none()
+                    && mode != PassingMode::Change
                     && self.ty(actual).widens_to(self.ty(*expected))
                 {
                     costs.push(1);
