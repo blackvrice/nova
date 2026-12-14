@@ -1,0 +1,29 @@
+interface Hash { pure func hash(self) -> uint64 }
+interface Equality { pure func equals(self, other: Self) -> bool }
+
+struct Key implements Hash, Equality {
+    let id: int
+    let label: int
+    drop { print("drop key {self.label}") }
+    pure func hash(self) -> uint64 { return 0 }
+    pure func equals(self, other: Key) -> bool { return self.id == other.id }
+}
+
+func main() {
+    var table: Map<Key, int> = Map::new()
+    let first = Key(1, 10)
+    let second = Key(2, 20)
+    let replacement = Key(1, 30)
+    let query = Key(2, 40)
+    let a = table.insert(take first, 11)
+    let b = table.insert(take second, 22)
+    match table.insert(take replacement, 33) {
+        Option::Some(old) => { print("old {old}") }
+        none => { print("unexpected") }
+    }
+    match table.remove(query) {
+        Option::Some(old) => { print("removed {old}") }
+        none => { print("unexpected") }
+    }
+    print("{query.label} {table.length()}")
+}

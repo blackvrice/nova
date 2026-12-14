@@ -439,6 +439,24 @@ pub fn emit_ir(
     for array in drop_arrays {
         emitter.array_owner_functions(array);
     }
+    // Adapt Nova's fastcc Read parameters to the runtime's C callback ABI.
+    for (id, hash, equals) in mir.map_key_methods() {
+        let _ = writeln!(
+            emitter.output,
+            r#"define internal i64 @nova_map_hash_struct_{}(ptr %key) {{
+entry:
+  %hash = call fastcc i64 @nova_fn_{}(ptr %key)
+  ret i64 %hash
+}}
+define internal i32 @nova_map_equal_struct_{}(ptr %left, ptr %right) {{
+entry:
+  %same = call fastcc i1 @nova_fn_{}(ptr %left, ptr %right)
+  %result = zext i1 %same to i32
+  ret i32 %result
+}}"#,
+            id.0, hash.0, id.0, equals.0
+        );
+    }
     for body in &mir.bodies {
         emitter.body(body);
     }
@@ -2323,6 +2341,7 @@ impl Emitter<'_> {
                     Rvalue::MapNew(k, v) => {
                         let (key, value) = self.mir.map_types(*k, *v).expect("verified map");
                         let suffix = match key {
+                            Type::Struct(id) => format!("struct_{}", id.0),
                             Type::Bool => "bool".to_owned(),
                             Type::String => "string".to_owned(),
                             _ => ty(key),

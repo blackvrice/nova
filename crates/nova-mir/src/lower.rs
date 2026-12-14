@@ -392,6 +392,7 @@ pub fn lower(
             .map(|(&d, o)| (d, StructId(o.0)))
             .collect(),
         method_bodies: BTreeMap::new(),
+        map_key_methods:BTreeMap::new(),
         destructors: BTreeMap::new(),
         initializer_slots: BTreeMap::new(),
         entry_main: None,
@@ -464,6 +465,17 @@ pub fn lower(
                 _ => None,
             },
         });
+    }
+    for (&key, &(hash, equals)) in &checked.map_key_methods {
+        result.map_key_methods.insert(
+            key,
+            (
+                *callees.get(&hash.0).ok_or(LoweringError::InvalidAnalysis)?,
+                *callees
+                    .get(&equals.0)
+                    .ok_or(LoweringError::InvalidAnalysis)?,
+            ),
+        );
     }
     result.callee_provenance = result.callees.clone();
     for (&site, &definition) in &checked.function_values {

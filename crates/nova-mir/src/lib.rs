@@ -444,6 +444,7 @@ struct NamedConstructorCertificate {
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Module {
+    map_key_methods: std::collections::BTreeMap<StructId, (CalleeId, CalleeId)>,
     destructors: std::collections::BTreeMap<StructId, CalleeId>,
     initializer_slots: std::collections::BTreeMap<usize, (StructId, Vec<Place>)>,
     entry: SourceInfo,
@@ -638,6 +639,11 @@ impl Module {
 
     pub fn map_types(&self, k: nova_types::TypeId, v: nova_types::TypeId) -> Option<(Type, Type)> {
         self.map_types.get(&(k, v)).copied()
+    }
+    pub fn map_key_methods(&self) -> impl Iterator<Item = (StructId, CalleeId, CalleeId)> + '_ {
+        self.map_key_methods
+            .iter()
+            .map(|(&id, &(hash, equals))| (id, hash, equals))
     }
     pub fn has_maps(&self) -> bool {
         !self.map_types.is_empty()

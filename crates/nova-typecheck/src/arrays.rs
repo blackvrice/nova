@@ -675,11 +675,11 @@ impl Checker<'_> {
         if self.ty(key) == Type::Error || self.ty(value) == Type::Error {
             return Type::Error;
         }
-        if !self.ty(key).map_key() {
+        if !self.ty(key).map_key() && !matches!(self.ty(key), Type::Struct(_)) {
             self.report(
                 2101,
                 self.module.nodes()[id.0].span,
-                "Map key must be an integer, bool, char or string",
+                "Map key must be an integer, bool, char, string or a struct implementing Hash and Equality",
                 None,
             );
             return Type::Error;

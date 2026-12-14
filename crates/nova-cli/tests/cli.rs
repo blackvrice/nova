@@ -4764,6 +4764,28 @@ fn thread_calls_require_sendable_captures_and_consume_both_owners() {
 }
 
 #[test]
+fn map_keys_require_explicit_pure_read_witnesses() {
+    let root = directory();
+    let path = root.join("map-keys.nova");
+    let source = include_str!("../../../examples/map_keys.nova");
+    for (bad,code) in [
+        (source.replace("implements Hash, Equality","implements Hash"),"N2101"),
+        (source.replace("implements Hash, Equality","implements Equality"),"N2101"),
+        (source.replace("pure func hash","func hash"),"N2101"),
+        (source.replace("hash(self) -> uint64","hash(self) -> int"),"N2101"),
+        (source.replace("other:","change other:"),"N2101"),
+        (source.replace("return 0","print(\"effect\"); return 0"),"N3301"),
+        (format!("{source}\npure func clear(take original: Map<Key,int>, key:Key) -> Map<Key,int> {{ var m=take original; let old=m.remove(key); return take m }}"),"N3301"),
+    ] {
+        assert_ne!(source,bad);
+        std::fs::write(&path,&bad).unwrap();
+        let result=Command::new(env!("CARGO_BIN_EXE_nova")).arg("check").arg(&path).output().unwrap();
+        assert_eq!(result.status.code(),Some(1),"{bad}: {result:?}");
+        assert!(String::from_utf8_lossy(&result.stderr).contains(code),"{bad}: {result:?}");
+    }
+}
+
+#[test]
 fn collection_new_uses_context_and_preserves_nominal_lookup() {
     let root = directory();
     let path = root.join("new-array.nova");

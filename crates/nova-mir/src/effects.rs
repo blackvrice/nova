@@ -62,7 +62,9 @@ impl Effects {
                 }
                 pending.extend(module.structs[&id].fields.iter().map(|field| field.ty));
             } else if let Type::Map(k, v) = ty {
-                pending.extend(module.map_types(k, v).map(|(_, value)| value));
+                if let Some((key, value)) = module.map_types(k, v) {
+                    pending.extend([key, value]);
+                }
             } else if let Type::Array(id) = ty {
                 pending.extend(module.array_element(id));
             } else if let Type::Shared(id) = ty {
@@ -223,8 +225,17 @@ impl Effects {
                             self.link(write(*dest), write(*root), None);
                         }
                     }
-                    Rvalue::MapUpdate(root, ..)
-                    | Rvalue::ArrayPop(root, _)
+                    Rvalue::MapUpdate(root, ..) => {
+                        self.record(write(*root), statement.source);
+                        // Removal and replacement can run the stored key destructor even
+                        // when the map itself is transferred to the caller.
+                        if let Type::Map(k, v) = body.locals[root.0 .0].ty {
+                            if let Some((key, _)) = module.map_types(k, v) {
+                                self.cleanup(module, caller, key, statement.source);
+                            }
+                        }
+                    }
+                    Rvalue::ArrayPop(root, _)
                     | Rvalue::ArrayPush(root, _)
                     | Rvalue::ArrayReserve(root, _)
                     | Rvalue::WriteSpan(root, ..) => {

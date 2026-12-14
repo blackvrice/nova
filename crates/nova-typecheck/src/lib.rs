@@ -106,6 +106,7 @@ pub struct Checked {
     pub projections: Vec<Option<nova_types::FieldId>>,
     pub initializer_fields: std::collections::BTreeMap<usize, nova_types::FieldId>,
     interface_implementations: interfaces::Implementations,
+    pub map_key_methods: std::collections::BTreeMap<nova_types::StructId, (DefId, DefId)>,
     pub type_table: Vec<TypeId>,
     pub definition_types: Vec<TypeId>,
     pub signatures: Vec<Option<Signature>>,
@@ -500,6 +501,7 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
         projections: vec![None; size],
         initializer_fields: Default::default(),
         interface_implementations: Default::default(),
+        map_key_methods: Default::default(),
         type_table: vec![error; size],
         definition_types: vec![error; resolved.definitions.len()],
         signatures: vec![None; resolved.definitions.len()],
@@ -749,6 +751,7 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
             checker.set(HirId(index), Type::Unit);
         }
     }
+    checker.check_map_keys();
     checker.collect_lambda_captures();
     checker.check_lock_payloads();
     checker.check_span_uses();

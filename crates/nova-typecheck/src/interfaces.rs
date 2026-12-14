@@ -139,6 +139,88 @@ impl Position {
 }
 
 impl Checker<'_> {
+    // Map types can occur in declarations before interface collection. Resolve
+    // the two witnesses only after all concrete signatures have been checked.
+    pub(super) fn check_map_keys(&mut self) {
+        let mut seen = std::collections::BTreeSet::new();
+        for i in 0..self.result.type_table.len() {
+            let Type::Map(key, _) = self.ty(self.result.type_table[i]) else {
+                continue;
+            };
+            let Type::Struct(owner) = self.ty(key) else {
+                continue;
+            };
+            if !seen.insert(owner) {
+                continue;
+            }
+            let hash = self.map_method(owner, "Hash", "hash", &[key], Type::UInt64);
+            let equals = self.map_method(owner, "Equality", "equals", &[key, key], Type::Bool);
+            if let (Some(hash), Some(equals)) = (hash, equals) {
+                if self
+                    .result
+                    .structs
+                    .get(&owner)
+                    .is_some_and(|shape| !shape.class)
+                {
+                    self.result.map_key_methods.insert(owner, (hash, equals));
+                    continue;
+                }
+            }
+            self.report(2101,self.module.nodes()[i].span,
+                "Map struct keys require pure Hash.hash(self) -> uint64 and Equality.equals(self, other: Self) -> bool implementations",None);
+        }
+    }
+
+    fn map_method(
+        &self,
+        owner: StructId,
+        contract: &str,
+        name: &str,
+        parameters: &[TypeId],
+        result: Type,
+    ) -> Option<DefId> {
+        let mut found = None;
+        for (&(_, interface), contracts) in self
+            .result
+            .interface_implementations
+            .range((owner.0, 0)..=(owner.0, usize::MAX))
+        {
+            if self.resolved.definitions[interface].name != contract {
+                continue;
+            }
+            let Some(witness) = contracts.get(&Vec::new()) else {
+                continue;
+            };
+            for &method in witness.values() {
+                let definition = &self.resolved.definitions[method.0];
+                if definition.name != name {
+                    continue;
+                }
+                let DefinitionKind::Function(item) = definition.kind else {
+                    return None;
+                };
+                let signature = self.result.signatures[method.0].as_ref()?;
+                if found.is_some()
+                    || signature.parameters != parameters
+                    || self.ty(signature.return_type) != result
+                    || !matches!(
+                        self.module.nodes()[item.0].kind,
+                        HirKind::Function { pure: Some(_), .. }
+                    )
+                    || self
+                        .module
+                        .function_parameters(item)
+                        .iter()
+                        .any(|p| self.module.nodes()[p.0].kind.passing_mode() != PassingMode::Read)
+                {
+                    return None;
+                }
+                found = Some(method);
+            }
+        }
+        found
+    }
+
     pub(super) fn collect_interfaces(&mut self) {
         if !self.module.has_interface_declarations() {
             return;

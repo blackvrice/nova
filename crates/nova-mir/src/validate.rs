@@ -471,7 +471,7 @@ fn value_type(mut ty: Type, module: &Module) -> bool {
         let inner = if let Type::Map(k, v) = ty {
             module
                 .map_types(k, v)
-                .filter(|(key, value)| key.map_key() && *value != Type::Unit)
+                .filter(|(key, value)| (key.map_key() || matches!(key, Type::Struct(id) if module.map_key_methods.contains_key(id))) && *value != Type::Unit)
                 .map(|(_, value)| value)
         } else if matches!(ty, Type::Array(_)) {
             module.array_element(element)

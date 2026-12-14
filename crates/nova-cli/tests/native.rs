@@ -1009,6 +1009,10 @@ fn map_transfers_keys_values_and_releases_remaining_entries() {
         include_str!("../../../examples/map.nova"),
         include_bytes!("../../../examples/map.stdout.txt"),
     );
+    check_stage_d_profiles(
+        include_str!("../../../examples/map_keys.nova"),
+        include_bytes!("../../../examples/map_keys.stdout.txt"),
+    );
 }
 
 #[test]

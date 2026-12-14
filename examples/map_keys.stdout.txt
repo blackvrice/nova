@@ -1,0 +1,7 @@
+drop key 10
+old 11
+drop key 20
+removed 22
+40 1
+drop key 40
+drop key 30
