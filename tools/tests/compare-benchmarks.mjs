@@ -33,8 +33,12 @@ function checkLookups(item, repetitions) {
 
 function loadReport(path) {
     const report = JSON.parse(readFileSync(path, "utf8"));
+    const peak = report.benchmark_process_peak_rss_kib;
+    const policy = report.cpu_governor;
     if (report.schema !== 2 || !sha256.test(report.compiler_build) ||
-        typeof report.cpu !== "string" || report.cpu.length === 0 ||
+        typeof report.cpu !== "string" || !report.cpu.trim() ||
+        (policy !== null && (typeof policy !== "string" || !policy.trim())) ||
+        (peak !== null && (!Number.isSafeInteger(peak) || peak <= 0)) ||
         !Number.isInteger(report.logical_cpus) || report.logical_cpus < 1 ||
         !Number.isInteger(report.repetitions) || report.repetitions < 1 ||
         !Array.isArray(report.cases) || report.cases.length === 0 ||

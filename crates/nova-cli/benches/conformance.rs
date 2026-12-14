@@ -240,11 +240,69 @@ fn command_version(command: &OsStr) -> String {
     String::from_utf8(output.stdout).unwrap().trim().to_owned()
 }
 
+#[cfg(not(windows))]
 fn proc_value(path: &str, key: &str) -> Option<String> {
     fs::read_to_string(path).ok()?.lines().find_map(|line| {
         let (name, value) = line.split_once(':')?;
         (name.trim() == key).then(|| value.trim().to_owned())
     })
+}
+
+#[cfg(windows)]
+fn host_metrics() -> (Option<String>, Option<String>, Option<u64>) {
+    // Query the parent benchmark by PID, after all timed regions. The
+    // localized power plan display name is not part of the comparison.
+    let query = format!(
+        r#"
+        [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+        @{{
+            bytes = (Get-Process -Id {}).PeakWorkingSet64
+            cpu = (Get-ItemProperty 'HKLM:\HARDWARE\DESCRIPTION\System\CentralProcessor\0').ProcessorNameString
+            scheme = (& "$env:SystemRoot\System32\powercfg.exe" /getactivescheme |
+                ForEach-Object {{ [guid]$id = [guid]::Empty
+                    foreach ($word in ($_ -split '\s+')) {{
+                        if ([guid]::TryParse($word, [ref]$id)) {{ $id.ToString(); break }}
+                    }}
+                }})
+        }} | ConvertTo-Json -Compress
+    "#,
+        std::process::id()
+    );
+    let shell = PathBuf::from(std::env::var_os("SystemRoot").expect("Windows system root"))
+        .join("System32/WindowsPowerShell/v1.0/powershell.exe");
+    let output = Command::new(shell)
+        .args(["-NoProfile", "-NonInteractive", "-Command", &query])
+        .output()
+        .expect("query benchmark process working set");
+    let text = String::from_utf8(output.stdout).expect("UTF-8 host metrics");
+    let data: Value =
+        serde_json::from_str(text.trim_start_matches('\u{feff}')).expect("Windows host metrics");
+    let bytes = data["bytes"]
+        .as_u64()
+        .filter(|&n| n > 0)
+        .expect("missing benchmark process peak working set");
+    let cpu = data["cpu"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .or_else(|| std::env::var("PROCESSOR_IDENTIFIER").ok());
+    let scheme = data["scheme"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .map(str::to_ascii_lowercase);
+    (cpu, scheme, Some(bytes.div_ceil(1024)))
+}
+
+#[cfg(not(windows))]
+fn host_metrics() -> (Option<String>, Option<String>, Option<u64>) {
+    let cpu = proc_value("/proc/cpuinfo", "model name");
+    let governor = fs::read_to_string("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor")
+        .ok()
+        .map(|value| value.trim().to_owned());
+    let rss = proc_value("/proc/self/status", "VmHWM")
+        .and_then(|value| value.split_whitespace().next()?.parse::<u64>().ok());
+    (cpu, governor, rss)
 }
 
 fn main() {
@@ -339,15 +397,14 @@ fn main() {
         ),
         benchmark_modules(&directory, runs),
     ];
-    let high_water_kib = proc_value("/proc/self/status", "VmHWM")
-        .and_then(|value| value.split_whitespace().next()?.parse::<u64>().ok());
+    let (cpu, power_policy, high_water_kib) = host_metrics();
     let report = json!({
         "schema": 2,
         "compiler_build": env!("NOVA_COMPILER_BUILD"),
         "target": target.triple(),
-        "cpu": proc_value("/proc/cpuinfo", "model name").or_else(|| std::env::var("PROCESSOR_IDENTIFIER").ok()),
+        "cpu": cpu,
         "logical_cpus": std::thread::available_parallelism().ok().map(usize::from),
-        "cpu_governor": fs::read_to_string("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor").ok().map(|value| value.trim().to_owned()),
+        "cpu_governor": power_policy,
         "rustc": command_version(&native.rustc),
         "clang": clang.output.trim(),
         "object_optimization": "O2",

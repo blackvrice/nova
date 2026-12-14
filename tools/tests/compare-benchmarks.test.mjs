@@ -79,6 +79,21 @@ test("benchmark comparison checks the inputs and applies the inclusive limit to 
         candidate.logical_cpus = 2;
         assert.match(run("10").stderr, /logical_cpus differs/);
         candidate.logical_cpus = 1;
+        candidate.cpu_governor = "performance";
+        assert.match(run("10").stderr, /cpu_governor differs/);
+        candidate.cpu_governor = null;
+        candidate.benchmark_process_peak_rss_kib = 2048;
+        const memory = run("10");
+        assert.equal(memory.status, 1);
+        assert.deepEqual(JSON.parse(memory.stdout).metrics.at(-1), {
+            name: "benchmark_process_peak_rss", unit: "KiB", baseline: 1024, candidate: 2048,
+            change_percent: 100, exceeded: true,
+        });
+        for (const invalid of [null, 0, -1, 1.5, "1024"]) {
+            candidate.benchmark_process_peak_rss_kib = invalid;
+            assert.equal(run("10").status, 2);
+        }
+        candidate.benchmark_process_peak_rss_kib = 1024;
         candidate.cases[0].sources_sha256 = "e".repeat(64);
         const changed = run("10");
         assert.equal(changed.status, 2);
