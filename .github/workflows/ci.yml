@@ -167,6 +167,8 @@ jobs:
         id: evidence
         shell: pwsh
         run: node tools/tests/release-evidence.mjs windows "$env:RUNNER_TEMP/nova-evidence"
+      - name: Check benchmark workloads and incremental cache invariants
+        run: cargo bench --locked --offline -p nova-cli --bench conformance -- 1
 
   candidate-evidence:
     needs: [check, minimum-rust, runtime-safety, ownership-sanitizer, native-linux, native-windows]

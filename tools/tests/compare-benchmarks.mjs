@@ -6,6 +6,31 @@ const identity = [
 ];
 const sha256 = /^[0-9a-f]{64}$/;
 
+function checkLookups(item, repetitions) {
+    const phases = ["cold_session_load", "warm_session_load", "cache_disabled_load", "single_edit_load"];
+    const counts = item.cache_lookups;
+    if (!sha256.test(item.edit_sha256) || !counts ||
+        phases.some(phase => !Object.hasOwn(item.phases, phase) ||
+            !Array.isArray(counts[phase]) || counts[phase].length !== repetitions)) {
+        throw new Error("incomplete incremental benchmark");
+    }
+    for (let i = 0; i < repetitions; i++) {
+        const [cold, warm, off, edit] = phases.map(phase => counts[phase][i]);
+        for (const sample of [cold, warm, off, edit]) {
+            if (!sample || ![sample.hits, sample.misses, sample.bypasses].every(
+                n => Number.isSafeInteger(n) && n >= 0)) {
+                throw new Error("invalid cache lookup counters");
+            }
+        }
+        if (cold.bypasses || warm.bypasses || edit.bypasses || off.hits || off.misses ||
+            warm.misses || !warm.hits || !edit.hits || !edit.misses || edit.misses >= cold.misses ||
+            off.bypasses !== warm.hits || cold.hits + cold.misses !== warm.hits ||
+            edit.hits + edit.misses !== warm.hits) {
+            throw new Error("inconsistent cache lookup counters");
+        }
+    }
+}
+
 function loadReport(path) {
     const report = JSON.parse(readFileSync(path, "utf8"));
     if (report.schema !== 2 || !sha256.test(report.compiler_build) ||
@@ -21,6 +46,9 @@ function loadReport(path) {
         if (typeof item.name !== "string" || item.name.length === 0 || cases.has(item.name) ||
             !sha256.test(item.sources_sha256) || !item.phases || Object.keys(item.phases).length === 0) {
             throw new Error(`invalid or duplicate benchmark case in ${path}`);
+        }
+        if (item.cache_lookups || item.edit_sha256 || Object.hasOwn(item.phases, "single_edit_load")) {
+            checkLookups(item, report.repetitions);
         }
         cases.set(item.name, item);
     }
@@ -65,7 +93,7 @@ function compare(baseline, candidate, limit) {
     const count = baseline.repetitions;
     for (const [name, before] of baseline.cases) {
         const after = candidate.cases.get(name);
-        if (!after || ["source_bytes", "sources_sha256", "stdout_sha256", "modules"].some((key) => before[key] !== after[key])) {
+        if (!after || ["source_bytes", "sources_sha256", "stdout_sha256", "modules", "edit_sha256"].some((key) => before[key] !== after[key])) {
             throw new Error(`incompatible benchmark reports: inputs differ for ${name}`);
         }
         const phases = Object.entries(before.phases);

@@ -51,6 +51,34 @@ test("benchmark comparison checks the inputs and applies the inclusive limit to 
         candidate.cases[0].sources_sha256 = baseline.cases[0].sources_sha256;
         candidate.cases[0].phases.parse.samples_ms.pop();
         assert.equal(run("10").status, 2);
+
+        const counts = (hits, misses, bypasses) => Array.from({ length: 3 },
+            () => ({ hits, misses, bypasses }));
+        const cache_lookups = {
+            cold_session_load: counts(3, 63, 0),
+            warm_session_load: counts(66, 0, 0),
+            single_edit_load: counts(64, 2, 0),
+            cache_disabled_load: counts(0, 0, 66),
+        };
+        baseline.cases = [{
+            name: "module_discovery", modules: 33, source_bytes: 2048,
+            sources_sha256: "a".repeat(64), edit_sha256: "b".repeat(64), cache_lookups,
+            phases: Object.fromEntries(Object.keys(cache_lookups).map(
+                phase => [phase, { samples_ms: [1, 2, 3] }])),
+        }];
+        writeFileSync(baselinePath, JSON.stringify(baseline));
+        candidate.cases = structuredClone(baseline.cases);
+        assert.equal(run("0").status, 0);
+        const modules = candidate.cases[0];
+        modules.edit_sha256 = "c".repeat(64);
+        assert.match(run("0").stderr, /inputs differ/);
+        modules.edit_sha256 = baseline.cases[0].edit_sha256;
+        modules.cache_lookups.single_edit_load[0].misses = 0;
+        assert.match(run("0").stderr, /inconsistent cache/);
+        modules.cache_lookups.single_edit_load[0].misses = -1;
+        assert.match(run("0").stderr, /invalid cache/);
+        delete modules.cache_lookups;
+        assert.match(run("0").stderr, /incomplete incremental/);
     } finally {
         unlinkSync(candidatePath);
         unlinkSync(baselinePath);

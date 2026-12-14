@@ -9,6 +9,7 @@ cargo test --locked --offline -p nova-cli --test native_linux -- --ignored proce
 cargo test --locked --offline -p nova-cli --test native_profiles -- --ignored
 install_root=$(mktemp -d "$PWD/target/linux-install.XXXXXXXX")
 cargo install --locked --offline --path crates/nova-cli --root "$install_root" --target-dir target
+cargo bench --locked --offline -p nova-cli --bench conformance -- 1
 nova="$install_root/bin/nova"
 mkdir "$install_root/release"
 cp -- "$nova" "$install_root/release/nova"

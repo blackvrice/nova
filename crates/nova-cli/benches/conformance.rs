@@ -174,19 +174,34 @@ fn benchmark_modules(directory: &Path, runs: usize) -> Value {
     inputs.push(("entry.nova".to_owned(), source));
     let overlays = BTreeMap::new();
     let mut samples = Samples::new();
+    let mut lookups = BTreeMap::<&str, Vec<Value>>::new();
+    let edited_path = directory.join(&inputs[31].0);
+    let edited_text = inputs[31].1.replace("return 31", "return 99");
+    assert_ne!(edited_text, inputs[31].1);
+    let mut record = |phase, cache: &mut SourceCache| {
+        let stats = cache.take_stats();
+        lookups.entry(phase).or_default().push(json!({
+            "hits": stats.hits, "misses": stats.misses, "bypasses": stats.bypasses
+        }));
+        stats
+    };
     for _ in 0..runs {
         let mut cache = SourceCache::default();
         let cold = measure(&mut samples, "cold_session_load", || {
             cache.load(&entry, Some(directory), &overlays).unwrap()
         });
+        let initial = record("cold_session_load", &mut cache);
         let warm = measure(&mut samples, "warm_session_load", || {
             cache.load(&entry, Some(directory), &overlays).unwrap()
         });
+        let reused = record("warm_session_load", &mut cache);
+        assert!(initial.misses > 0 && reused.misses == 0 && reused.hits > 0);
+        let mut disabled = SourceCache::uncached();
         let uncached = measure(&mut samples, "cache_disabled_load", || {
-            SourceCache::uncached()
-                .load(&entry, Some(directory), &overlays)
-                .unwrap()
+            disabled.load(&entry, Some(directory), &overlays).unwrap()
         });
+        let bypassed = record("cache_disabled_load", &mut disabled);
+        assert_eq!(bypassed.bypasses, reused.hits);
         assert!(
             cold.diagnostics.is_empty()
                 && warm.diagnostics.is_empty()
@@ -196,10 +211,23 @@ fn benchmark_modules(directory: &Path, runs: usize) -> Value {
         assert_eq!(warm.module.as_ref(), Some(&module));
         assert_eq!(uncached.module.as_ref(), Some(&module));
         assert_eq!(module.units().len(), MODULES + 1);
+        // Keep file size and import topology fixed. Only the leaf's bytes change.
+        fs::write(&edited_path, &edited_text).unwrap();
+        let incremental = measure(&mut samples, "single_edit_load", || {
+            cache.load(&entry, Some(directory), &overlays).unwrap()
+        });
+        let changed = record("single_edit_load", &mut cache);
+        assert!(changed.hits > 0 && changed.misses > 0 && changed.misses < initial.misses);
+        let fresh = disabled.load(&entry, Some(directory), &overlays).unwrap();
+        assert!(incremental.diagnostics.is_empty() && fresh.diagnostics.is_empty());
+        assert_ne!(incremental.module.as_ref(), Some(&module));
+        assert_eq!(incremental.module.unwrap(), fresh.module.unwrap());
+        fs::write(&edited_path, &inputs[31].1).unwrap();
     }
     json!({
         "name": "module_discovery", "modules": MODULES + 1, "source_bytes": bytes,
-        "sources_sha256": hash(&serde_json::to_vec(&inputs).unwrap()), "phases": statistics(samples)
+        "sources_sha256": hash(&serde_json::to_vec(&inputs).unwrap()), "phases": statistics(samples),
+        "edit_sha256": hash(edited_text.as_bytes()), "cache_lookups": lookups
     })
 }
 
@@ -253,6 +281,25 @@ fn main() {
         runtime: Path::new(env!("CARGO_MANIFEST_DIR")).join("runtime/stage_a.rs"),
     };
     let clang = native.backend.checked_version().unwrap();
+    let containers = r#"func main() {
+    var values: Array<int> = []
+    var table: Map<int,int> = Map::new()
+    for i in 0 until 20000 {
+        values.push(i)
+        let inserted = table.insert(i, i + 1)
+    }
+    var sum: int64 = 0
+    for i in 0 until 20000 {
+        match table.remove(values[i]) {
+            Option::Some(value) => { sum = sum + value }
+            none => { print("missing") }
+        }
+    }
+    print("{sum} {table.length()}")
+}
+"#;
+    let output_loop = "func main() { for i in 0 until 1024 { print(\"row {i}\") } }\n";
+    let output_lines = (0..1024).map(|i| format!("row {i}\n")).collect::<String>();
     let mut large = (0..512)
         .map(|i| format!("func offset{i}(value: int) -> int {{ return value + {i} }}\n"))
         .collect::<String>();
@@ -272,6 +319,22 @@ fn main() {
             "generic_ownership",
             include_str!("../../../tools/tests/fixtures/stage-d/generics.nova"),
             include_bytes!("../../../tools/tests/fixtures/stage-d/generics.stdout.txt"),
+            runs,
+        ),
+        benchmark_file(
+            &native,
+            &directory,
+            "containers",
+            containers,
+            b"200010000 0\n",
+            runs,
+        ),
+        benchmark_file(
+            &native,
+            &directory,
+            "stdout_loop",
+            output_loop,
+            output_lines.as_bytes(),
             runs,
         ),
         benchmark_modules(&directory, runs),

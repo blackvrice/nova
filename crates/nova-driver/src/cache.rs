@@ -50,17 +50,31 @@ impl FileAnalysis {
 
 type FileKey = (PathBuf, FileId);
 
+/// File-analysis lookups, including both discovery and bundle construction.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct CacheStats {
+    pub hits: u64,
+    pub misses: u64,
+    pub bypasses: u64,
+}
+
 /// Reuse file-local analysis for exact source snapshots within one session.
 /// Each lookup checks actual bytes and the FileId used by spans. Imports,
 /// package identity, and symbol resolution belong to the current bundle.
 #[derive(Default)]
 pub struct SourceCache {
+    stats: CacheStats,
     entries: BTreeMap<FileKey, Rc<FileAnalysis>>,
     recent: VecDeque<FileKey>,
     disabled: bool,
 }
 
 impl SourceCache {
+    /// Start a new measurement interval without evicting cached analyses.
+    pub fn take_stats(&mut self) -> CacheStats {
+        std::mem::take(&mut self.stats)
+    }
+
     pub fn uncached() -> Self {
         Self {
             disabled: true,
@@ -81,10 +95,16 @@ impl SourceCache {
         }
         if let Some(old) = self.entries.remove(&key) {
             if keep && old.cached_text.as_deref() == Some(source.text()) {
+                self.stats.hits = self.stats.hits.saturating_add(1);
                 self.recent.push_back(key.clone());
                 self.entries.insert(key, Rc::clone(&old));
                 return Ok(old);
             }
+        }
+        if keep {
+            self.stats.misses = self.stats.misses.saturating_add(1);
+        } else {
+            self.stats.bypasses = self.stats.bypasses.saturating_add(1);
         }
         let lexed = nova_lexer::lex(sources, file).map_err(internal)?;
         let parsed = nova_parser::parse(sources, file, &nova_lexer::normalize_ends(&lexed.tokens))
@@ -123,7 +143,31 @@ mod tests {
             .add("test.nova", "public func value()->int{return 42}".into())
             .unwrap();
         let first = cache.analyze(&original, file).unwrap();
+        assert_eq!(
+            cache.take_stats(),
+            CacheStats {
+                misses: 1,
+                ..Default::default()
+            }
+        );
         assert!(Rc::ptr_eq(&first, &cache.analyze(&original, file).unwrap()));
+        assert_eq!(
+            cache.take_stats(),
+            CacheStats {
+                hits: 1,
+                ..Default::default()
+            }
+        );
+        assert_eq!(cache.take_stats(), CacheStats::default());
+        let mut disabled = SourceCache::uncached();
+        disabled.analyze(&original, file).unwrap();
+        assert_eq!(
+            disabled.take_stats(),
+            CacheStats {
+                bypasses: 1,
+                ..Default::default()
+            }
+        );
         assert!(first.lower(&original).unwrap().is_some());
         let mut edited = SourceDatabase::default();
         let current = edited
@@ -136,6 +180,7 @@ mod tests {
             &first,
             &cache.analyze(&edited, current).unwrap()
         ));
+        assert_eq!(cache.take_stats().misses, 1);
         let another_id = edited
             .add("test.nova", original.file(file).unwrap().text().into())
             .unwrap();
