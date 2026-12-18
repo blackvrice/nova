@@ -1762,6 +1762,84 @@ impl Emitter<'_> {
         self.line("unreachable");
         let _ = writeln!(self.output, "ok.{label}:");
     }
+    /// Exponentiation by squaring. Only square if another exponent bit remains.
+    fn power(&mut self, t: Type, left: &str, right: &str, source: SourceInfo) -> String {
+        let value_ty = ty(t);
+        let float = t.float().is_some();
+        let (count_ty, count, negative, one) = if float {
+            let low = self.instruction(format!("fcmp oge {value_ty} {right}, -2147483648.0"));
+            let high = self.instruction(format!("fcmp olt {value_ty} {right}, 2147483648.0"));
+            let valid = self.instruction(format!("and i1 {low}, {high}"));
+            let bad = self.instruction(format!("xor i1 {valid}, true"));
+            self.guard(&bad, 10, source);
+            let n = self.instruction(format!("fptosi {value_ty} {right} to i32"));
+            let round = self.instruction(format!("sitofp i32 {n} to {value_ty}"));
+            let fractional = self.instruction(format!("fcmp one {value_ty} {round}, {right}"));
+            self.guard(&fractional, 10, source);
+            let neg = self.instruction(format!("icmp slt i32 {n}, 0"));
+            let abs = self.instruction(format!("sub i32 0, {n}"));
+            let magnitude = self.instruction(format!("select i1 {neg}, i32 {abs}, i32 {n}"));
+            ("i32".to_owned(), magnitude, Some(neg), "1.0")
+        } else {
+            if t.integer().is_some_and(|k| k.signed()) {
+                let neg = self.instruction(format!("icmp slt {value_ty} {right}, 0"));
+                self.guard(&neg, 10, source);
+            }
+            (value_ty.clone(), right.to_string(), None, "1")
+        };
+        let p = self.next();
+        self.line(format!("br label %{p}.start"));
+        self.line(format!("{p}.start:"));
+        self.line(format!("br label %{p}.loop"));
+        self.line(format!("{p}.loop:"));
+        let body_start = self.output.len();
+        let bit = self.instruction(format!("trunc {count_ty} %{p}.n to i1"));
+        let multiplier = self.instruction(format!(
+            "select i1 {bit}, {value_ty} %{p}.base, {value_ty} {one}"
+        ));
+        let multiply = |this: &mut Self, a: &str, b: &str| {
+            if float {
+                this.float_binary(Symbol::Star, t, a, b)
+            } else {
+                this.checked("mul", t, a, b, source)
+            }
+        };
+        let result = multiply(self, &format!("%{p}.acc"), &multiplier);
+        self.line(format!("%{p}.n.next = lshr {count_ty} %{p}.n, 1"));
+        let done = self.instruction(format!("icmp eq {count_ty} %{p}.n.next, 0"));
+        self.line(format!("br i1 {done}, label %{p}.exit, label %{p}.square"));
+        self.line(format!("{p}.square:"));
+        let base = format!("%{p}.base");
+        let squared = multiply(self, &base, &base);
+
+        // Emit loop phis once both back-edge SSA names are known.
+        let body = self.output.split_off(body_start);
+        for (name, kind, initial, next) in [
+            ("n", &count_ty, count.as_str(), format!("%{p}.n.next")),
+            ("base", &value_ty, left, squared),
+            ("acc", &value_ty, one, result.clone()),
+        ] {
+            self.line(format!(
+                "%{p}.{name} = phi {kind} [ {initial}, %{p}.start ], [ {next}, %{p}.latch ]"
+            ));
+        }
+        self.output.push_str(&body);
+        self.line(format!("br label %{p}.latch"));
+        self.line(format!("{p}.latch:"));
+        self.line(format!("br label %{p}.loop"));
+        self.line(format!("{p}.exit:"));
+        if let Some(negative) = negative {
+            let divisor = self.instruction(format!(
+                "select i1 {negative}, {value_ty} {result}, {value_ty} 1.0"
+            ));
+            let reciprocal = self.float_binary(Symbol::Slash, t, "1.0", &divisor);
+            self.instruction(format!(
+                "select i1 {negative}, {value_ty} {reciprocal}, {value_ty} {result}"
+            ))
+        } else {
+            result
+        }
+    }
     fn checked(
         &mut self,
         op: &str,
@@ -3376,7 +3454,9 @@ impl Emitter<'_> {
                     Rvalue::Binary(op, left, right) => {
                         let (type_, left) = self.operand(body, left);
                         let (_, right) = self.operand(body, right);
-                        let result = if type_.float().is_some() {
+                        let result = if *op == Symbol::Power {
+                            self.power(type_, &left, &right, statement.source)
+                        } else if type_.float().is_some() {
                             self.float_binary(*op, type_, &left, &right)
                         } else {
                             match op {

@@ -1892,7 +1892,9 @@ impl Validator<'_> {
                         | Symbol::BangEqual
                 );
                 let valid = match op {
-                    Symbol::Plus | Symbol::Minus | Symbol::Star | Symbol::Slash => numeric,
+                    Symbol::Plus | Symbol::Minus | Symbol::Star | Symbol::Power | Symbol::Slash => {
+                        numeric
+                    }
                     Symbol::ShiftLeft
                     | Symbol::ShiftRight
                     | Symbol::BitAnd

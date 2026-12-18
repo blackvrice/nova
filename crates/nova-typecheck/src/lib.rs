@@ -558,7 +558,11 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
                         | HirKind::Group
                         | HirKind::Prefix(Symbol::Plus | Symbol::Minus)
                         | HirKind::Binary(
-                            Symbol::Plus | Symbol::Minus | Symbol::Star | Symbol::Slash
+                            Symbol::Plus
+                                | Symbol::Minus
+                                | Symbol::Power
+                                | Symbol::Star
+                                | Symbol::Slash
                         )
                 );
                 flags.push(allowed && node.children.iter().all(|child| flags[child.0]));
@@ -613,6 +617,7 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
                         | HirKind::Binary(
                             Symbol::Plus
                                 | Symbol::Minus
+                                | Symbol::Power
                                 | Symbol::Star
                                 | Symbol::Slash
                                 | Symbol::ShiftLeft
@@ -1893,6 +1898,7 @@ impl Checker<'_> {
                         op,
                         Symbol::Plus
                             | Symbol::Minus
+                            | Symbol::Power
                             | Symbol::Star
                             | Symbol::Slash
                             | Symbol::ShiftLeft
@@ -2578,7 +2584,11 @@ impl Checker<'_> {
                             || ty.float().is_some()
                                 && matches!(
                                     op,
-                                    Symbol::Plus | Symbol::Minus | Symbol::Star | Symbol::Slash
+                                    Symbol::Plus
+                                        | Symbol::Minus
+                                        | Symbol::Power
+                                        | Symbol::Star
+                                        | Symbol::Slash
                                 ))
                     {
                         self.report(

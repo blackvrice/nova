@@ -124,6 +124,12 @@ fn cases(seed: u32) -> (String, String) {
     let mut source = PRELUDE.to_owned();
     source.push_str(
         r#"
+    const pow = 2 ** 3 ** 2
+    const frac = 2.0 ** -3.0
+    var power = 3
+    power **= 4
+    let base = 2.0
+    print("{pow} {power} {-2 ** 2} {base ** -3.0 == frac} {0 ** 0}")
     var slots = [5, 8]
     slots[mark(0)] += mark(4)
     var flags = slots[0]
@@ -147,7 +153,9 @@ fn cases(seed: u32) -> (String, String) {
     print("{mask} {shifted} {high >> 1} {high << 1} {n >> 2} {~n & 3 ^ 1 | 16} {1 << 2 + 1}")
 "#,
     );
-    let mut expected = String::from("arg 0\narg 4\n9 1\nC:\\nova\\{file}\n255 -2 64 0 -2 18 8\n");
+    let mut expected = String::from(
+        "512 81 -4 true 1\narg 0\narg 4\n9 1\nC:\\nova\\{file}\n255 -2 64 0 -2 18 8\n",
+    );
     source.push_str(
         r##"    print(r#"{"id": 3}
 second"#)
@@ -237,6 +245,27 @@ fn generated_programs_preserve_observable_behavior_across_formatting_and_profile
             "--timeout-ms",
             "45000",
         ]);
+        for (expr, reason) in [
+            ("2 ** -1", "invalid exponent"),
+            ("2 ** 31", "overflow"),
+            ("2.0 ** 0.5", "invalid exponent"),
+        ] {
+            std::fs::write(
+                root.join("power.nova"),
+                format!("func main(){{print(\"{{{expr}}}\")}}"),
+            )
+            .unwrap();
+            let run = Command::new(env!("CARGO_BIN_EXE_nova"))
+                .current_dir(&root)
+                .args(["run", "power.nova", "--profile", profile])
+                .output()
+                .unwrap();
+            let message = String::from_utf8_lossy(&run.stderr);
+            assert!(
+                !run.status.success() && message.contains(reason),
+                "{expr}: {message}"
+            );
+        }
         for expr in ["1 << count", "1 >> count"] {
             for count in [-1, 32] {
                 std::fs::write(

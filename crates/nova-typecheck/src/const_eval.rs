@@ -95,6 +95,7 @@ pub(crate) fn evaluate(
             | HirKind::Binary(
                 Symbol::Plus
                 | Symbol::Minus
+                | Symbol::Power
                 | Symbol::Star
                 | Symbol::Slash
                 | Symbol::Percent
@@ -341,6 +342,30 @@ pub(crate) fn evaluate(
                 let left = values.pop().expect("binary left operand");
                 let value = if let (Some(left), Some(right)) = (left.integer(), right.integer()) {
                     match op {
+                        Symbol::Power => {
+                            let mut exponent = right.value();
+                            if exponent < 0 {
+                                return Err(fail(id, "negative integer exponent"));
+                            }
+                            let mut factor = left;
+                            let mut result = nova_types::IntegerValue::new(left.kind(), 1)
+                                .ok_or_else(|| fail(id, "invalid power base"))?;
+                            let overflow = || fail(id, "integer overflow in const power");
+                            while exponent != 0 {
+                                if exponent & 1 != 0 {
+                                    result = result
+                                        .arithmetic(IntegerOp::Multiply, factor)
+                                        .ok_or_else(overflow)?;
+                                }
+                                exponent >>= 1;
+                                if exponent != 0 {
+                                    factor = factor
+                                        .arithmetic(IntegerOp::Multiply, factor)
+                                        .ok_or_else(overflow)?;
+                                }
+                            }
+                            ConstValue::from_integer(result)
+                        }
                         Symbol::ShiftLeft | Symbol::ShiftRight => {
                             let k = left.kind();
                             let width = k.bits();
@@ -422,14 +447,14 @@ pub(crate) fn evaluate(
                                 let op = match op {
                                     Symbol::Plus => FloatOp::Add,
                                     Symbol::Minus => FloatOp::Subtract,
+                                    Symbol::Power => FloatOp::Power,
                                     Symbol::Star => FloatOp::Multiply,
                                     Symbol::Slash => FloatOp::Divide,
                                     _ => unreachable!("typed float arithmetic"),
                                 };
-                                ConstValue::Float(
-                                    left.arithmetic(op, right)
-                                        .expect("controlled typed float arithmetic"),
-                                )
+                                ConstValue::Float(left.arithmetic(op, right).ok_or_else(|| {
+                                    fail(id, "floating exponent must be an integral int32 value")
+                                })?)
                             }
                         }
                         (ConstValue::Char(left), ConstValue::Char(right)) => {

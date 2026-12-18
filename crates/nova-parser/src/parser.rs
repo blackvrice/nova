@@ -987,6 +987,13 @@ impl<'a> Parser<'a> {
                 ),
                 TokenKind::Symbol(Equal),
             ) => Some(op),
+            (TokenKind::Symbol(Star), TokenKind::Symbol(Star))
+                if self.tokens.get(at + 2).is_some_and(|t| {
+                    t.kind == TokenKind::Symbol(Equal) && t.span.start() == second.span.end()
+                }) =>
+            {
+                Some(Power)
+            }
             (TokenKind::Symbol(Less), TokenKind::Symbol(LessEqual)) => Some(ShiftLeft),
             (TokenKind::Symbol(Greater), TokenKind::Symbol(GreaterEqual)) => Some(ShiftRight),
             _ => None,
@@ -2061,6 +2068,9 @@ impl<'a> Parser<'a> {
                 }
                 let kind = if let Some(op) = self.compound_at(self.cursor) {
                     self.bump();
+                    if op == Symbol::Power {
+                        self.bump();
+                    }
                     NodeKind::CompoundAssignment(op)
                 } else {
                     NodeKind::Assignment
@@ -2272,19 +2282,20 @@ impl<'a> Parser<'a> {
             let adjacent = next.is_some_and(|t| {
                 t.span.start() == self.current().span.end() && t.kind == self.kind()
             });
-            let shift = match self.kind() {
+            let pair = match self.kind() {
+                TokenKind::Symbol(Symbol::Star) if adjacent => Some((Symbol::Power, 14)),
                 TokenKind::Symbol(Symbol::Less) if adjacent => Some((Symbol::ShiftLeft, 9)),
                 TokenKind::Symbol(Symbol::Greater) if adjacent => Some((Symbol::ShiftRight, 9)),
                 _ => None,
             };
-            let Some((operator, precedence)) = shift.or_else(|| binary(self.kind())) else {
+            let Some((operator, precedence)) = pair.or_else(|| binary(self.kind())) else {
                 break;
             };
             if precedence < minimum {
                 break;
             }
             let token = self.bump();
-            if shift.is_some() {
+            if pair.is_some() {
                 self.bump();
             }
             if precedence == 5 {
@@ -2300,7 +2311,11 @@ impl<'a> Parser<'a> {
                     comparison = Some(token.span);
                 }
             }
-            let right = self.expression(precedence + 1);
+            let right = self.expression(if operator == Symbol::Power {
+                13
+            } else {
+                precedence + 1
+            });
             left = self.node(NodeKind::Binary(operator), start, vec![left, right]);
         }
         self.depth -= 1;

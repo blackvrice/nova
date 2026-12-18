@@ -37,6 +37,7 @@ impl FloatKind {
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FloatOp {
+    Power,
     Add,
     Subtract,
     Multiply,
@@ -238,6 +239,28 @@ impl FloatValue {
                     FloatOp::Subtract => a - b,
                     FloatOp::Multiply => a * b,
                     FloatOp::Divide => a / b,
+                    FloatOp::Power => {
+                        if !(-2147483648.0..2147483648.0).contains(&b) || b.trunc() != b {
+                            return None;
+                        }
+                        let mut n = (b as i32).unsigned_abs();
+                        let mut factor = a;
+                        let mut result = 1.0;
+                        while n != 0 {
+                            if n & 1 != 0 {
+                                result *= factor;
+                            }
+                            n >>= 1;
+                            if n != 0 {
+                                factor *= factor;
+                            }
+                        }
+                        if b < 0.0 {
+                            1.0 / result
+                        } else {
+                            result
+                        }
+                    }
                 })
             }};
         }

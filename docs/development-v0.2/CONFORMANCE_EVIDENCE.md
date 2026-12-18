@@ -14,3 +14,7 @@ nova-lexer의 raw_multiline_strings_preserve_bytes_and_delimiter_depth는 경로
 ## 복합 대입
 
 Windows 네이티브 두 프로필에서 mark(0), mark(4)의 호출 순서와 횟수, 산술 및 비트 복합 대입 10종의 결과를 확인했다. CLI의 compound_assignments_enforce_type_and_exclusive_access에서 불변 대상, 불리언 및 타입 불일치, 분리된 기호, 변수와 배열 원소의 재변경을 거부했다.
+
+## 거듭제곱
+
+const_exponents_and_shift_bounds_are_checked 8개 입력과 Windows native_profiles 두 프로필에서 오른쪽 결합, 전위 부호, 0의 0제곱, **=, 음수 실수 지수, 불법 지수, 정수 오버플로를 검사했다. Clippy 통과.

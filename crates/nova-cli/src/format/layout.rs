@@ -63,7 +63,7 @@ impl<'a> Document<'a> {
                     let left = parsed.arena.get(node.children[0]).unwrap().span.end();
                     let at = normalized.partition_point(|token| token.span.start() < left);
                     if matches!(node.kind, N::CompoundAssignment(_))
-                        || matches!(op, S::ShiftLeft | S::ShiftRight)
+                        || matches!(op, S::Power | S::ShiftLeft | S::ShiftRight)
                     {
                         if let Some(token) = normalized.get(at) {
                             joined.insert(token.span.start());
@@ -138,6 +138,14 @@ impl<'a> Document<'a> {
             {
                 stop = raw[cursor].span.end();
                 cursor += 1;
+                if token.kind == T::Symbol(S::Star)
+                    && raw.get(cursor).is_some_and(|next| {
+                        next.kind == T::Symbol(S::Equal) && next.span.start() == stop
+                    })
+                {
+                    stop = raw[cursor].span.end();
+                    cursor += 1;
+                }
             }
             let role = if prefix.contains(&start) {
                 Role::Prefix

@@ -81,6 +81,7 @@ pub enum Symbol {
     Minus,
     Star,
     Slash,
+    Power,
     Percent,
     BitAnd,
     BitOr,

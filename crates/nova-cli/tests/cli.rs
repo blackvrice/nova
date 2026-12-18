@@ -6800,3 +6800,30 @@ fn compound_assignments_enforce_type_and_exclusive_access() {
         );
     }
 }
+
+#[test]
+fn const_exponents_and_shift_bounds_are_checked() {
+    let path = directory().join("limits.nova");
+    for (expr, ok) in [
+        ("2 ** -1", false),
+        ("2 ** 31", false),
+        ("2.0 ** 0.5", false),
+        ("(-2) ** 31", true),
+        ("1 ** 2147483647", true),
+        ("1 << -1", false),
+        ("1 >> 32", false),
+        ("1 << 31", true),
+    ] {
+        std::fs::write(&path, format!("const p={expr};func main(){{let x=p}}")).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("check")
+            .arg(&path)
+            .output()
+            .unwrap();
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.success(), ok, "{expr}: {error}");
+        if !ok {
+            assert!(error.contains("N3201"), "{expr}: {error}");
+        }
+    }
+}
