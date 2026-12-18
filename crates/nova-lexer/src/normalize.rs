@@ -260,6 +260,9 @@ fn binary(kind: TokenKind) -> bool {
                 | Symbol::Star
                 | Symbol::Slash
                 | Symbol::Percent
+                | Symbol::BitAnd
+                | Symbol::BitXor
+                | Symbol::BitOr
                 | Symbol::AndAnd
                 | Symbol::OrOr
                 | Symbol::Equal
@@ -293,7 +296,9 @@ fn continues_after(kind: TokenKind) -> bool {
             TokenKind::Dot
                 | TokenKind::Comma
                 | TokenKind::Colon
-                | TokenKind::Symbol(Symbol::Bang | Symbol::ColonColon | Symbol::At)
+                | TokenKind::Symbol(
+                    Symbol::BitNot | Symbol::Bang | Symbol::ColonColon | Symbol::At
+                )
                 | TokenKind::Keyword(
                     Keyword::Else | Keyword::Try | Keyword::Take | Keyword::Change
                 )

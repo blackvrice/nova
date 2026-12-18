@@ -209,3 +209,25 @@ fn fmt_keeps_unix_permissions_and_rejects_symlink_replacement() {
         0o640
     );
 }
+
+#[test]
+fn shifts_are_atomic_while_nested_type_arguments_stay_compact() {
+    let dir = directory();
+    let path = dir.join("shift.nova");
+    fs::write(
+        &path,
+        "func main(){let a:Option<Option<int>>=none;let x=4>>1;let y=1<<2}",
+    )
+    .unwrap();
+    let result = invoke(&dir, &["shift.nova"]);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let text = fs::read_to_string(path).unwrap();
+    for token in ["Option<Option<int>>", "4 >> 1", "1 << 2"] {
+        assert!(text.contains(token), "{text}");
+    }
+    assert!(invoke(&dir, &["--check", "shift.nova"]).status.success());
+}

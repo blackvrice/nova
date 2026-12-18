@@ -1,0 +1,7 @@
+(* Increment over the 0.1 comparison operand. Angle tokens must be contiguous. *)
+comparison = bit_or, [ comparison_op, bit_or ] ;
+bit_or = bit_xor, { "|", bit_xor } ;
+bit_xor = bit_and, { "^", bit_and } ;
+bit_and = shift, { "&", shift } ;
+shift = additive, { ("<<" | ">>"), additive } ;
+prefix = ("+" | "-" | "!" | "~"), prefix | postfix ;

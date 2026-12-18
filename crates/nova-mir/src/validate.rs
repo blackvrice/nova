@@ -1865,6 +1865,7 @@ impl Validator<'_> {
                         ty.and_then(Type::float).is_some()
                             || ty.and_then(Type::integer).is_some_and(|k| k.signed())
                     }
+                    Symbol::BitNot => ty.and_then(Type::integer).is_some(),
                     Symbol::Bang => ty == Some(Type::Bool),
                     _ => {
                         self.report(Violation::InvalidOperator);
@@ -1892,7 +1893,12 @@ impl Validator<'_> {
                 );
                 let valid = match op {
                     Symbol::Plus | Symbol::Minus | Symbol::Star | Symbol::Slash => numeric,
-                    Symbol::Percent => integer,
+                    Symbol::ShiftLeft
+                    | Symbol::ShiftRight
+                    | Symbol::BitAnd
+                    | Symbol::BitXor
+                    | Symbol::BitOr
+                    | Symbol::Percent => integer,
                     Symbol::Less | Symbol::LessEqual | Symbol::Greater | Symbol::GreaterEqual => {
                         numeric || left == Some(Type::Char)
                     }

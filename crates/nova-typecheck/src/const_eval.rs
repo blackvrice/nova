@@ -91,13 +91,18 @@ pub(crate) fn evaluate(
             | HirKind::Cast { .. }
             | HirKind::Exists { .. }
             | HirKind::Group
-            | HirKind::Prefix(Symbol::Plus | Symbol::Minus | Symbol::Bang)
+            | HirKind::Prefix(Symbol::Plus | Symbol::Minus | Symbol::BitNot | Symbol::Bang)
             | HirKind::Binary(
                 Symbol::Plus
                 | Symbol::Minus
                 | Symbol::Star
                 | Symbol::Slash
                 | Symbol::Percent
+                | Symbol::ShiftLeft
+                | Symbol::ShiftRight
+                | Symbol::BitAnd
+                | Symbol::BitXor
+                | Symbol::BitOr
                 | Symbol::EqualEqual
                 | Symbol::BangEqual
                 | Symbol::Less
@@ -303,6 +308,16 @@ pub(crate) fn evaluate(
                 let value = if let Some(integer) = value.integer() {
                     ConstValue::from_integer(match op {
                         Symbol::Plus => integer,
+                        Symbol::BitNot => {
+                            let kind = integer.kind();
+                            let value = if kind.signed() {
+                                !integer.value()
+                            } else {
+                                integer.value() ^ kind.max()
+                            };
+                            nova_types::IntegerValue::new(kind, value)
+                                .ok_or_else(|| fail(id, "invalid bit complement"))?
+                        }
                         Symbol::Minus => integer
                             .negated()
                             .ok_or_else(|| fail(id, "integer overflow in const unary minus"))?,
@@ -326,6 +341,41 @@ pub(crate) fn evaluate(
                 let left = values.pop().expect("binary left operand");
                 let value = if let (Some(left), Some(right)) = (left.integer(), right.integer()) {
                     match op {
+                        Symbol::ShiftLeft | Symbol::ShiftRight => {
+                            let k = left.kind();
+                            let width = k.bits();
+                            let count = right.value();
+                            if !(0..i128::from(width)).contains(&count) {
+                                return Err(fail(id, "shift count outside integer width"));
+                            }
+                            let raw = if op == Symbol::ShiftRight {
+                                left.value() >> count
+                            } else {
+                                left.value() << count
+                            };
+                            let mask = (1i128 << width) - 1;
+                            let low = raw & mask;
+                            let result = if low > k.max() {
+                                low - (1i128 << width)
+                            } else {
+                                low
+                            };
+                            ConstValue::from_integer(
+                                nova_types::IntegerValue::new(k, result)
+                                    .ok_or_else(|| fail(id, "invalid shift"))?,
+                            )
+                        }
+                        Symbol::BitAnd | Symbol::BitXor | Symbol::BitOr => {
+                            let value = match op {
+                                Symbol::BitAnd => left.value() & right.value(),
+                                Symbol::BitOr => left.value() | right.value(),
+                                _ => left.value() ^ right.value(),
+                            };
+                            ConstValue::from_integer(
+                                nova_types::IntegerValue::new(left.kind(), value)
+                                    .ok_or_else(|| fail(id, "invalid bit operation"))?,
+                            )
+                        }
                         Symbol::EqualEqual => ConstValue::Bool(left.value() == right.value()),
                         Symbol::BangEqual => ConstValue::Bool(left.value() != right.value()),
                         Symbol::Less => ConstValue::Bool(left.value() < right.value()),

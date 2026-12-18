@@ -122,7 +122,17 @@ func main() {
 
 fn cases(seed: u32) -> (String, String) {
     let mut source = PRELUDE.to_owned();
-    let mut expected = String::new();
+    source.push_str(
+        r#"
+    let nested: Option<Option<int8>> = Option::Some(none)
+    const mask: uint8 = ~0
+    const shifted = -8 >> 2
+    let high: uint8 = 128
+    let n = -8
+    print("{mask} {shifted} {high >> 1} {high << 1} {n >> 2} {~n & 3 ^ 1 | 16} {1 << 2 + 1}")
+"#,
+    );
+    let mut expected = String::from("255 -2 64 0 -2 18 8\n");
     let mut state = seed;
     let mut operand = || {
         state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
@@ -206,6 +216,26 @@ fn generated_programs_preserve_observable_behavior_across_formatting_and_profile
             "--timeout-ms",
             "45000",
         ]);
+        for expr in ["1 << count", "1 >> count"] {
+            for count in [-1, 32] {
+                std::fs::write(
+                    root.join("invalid.nova"),
+                    format!("func main(){{let count = {count}; print(\"{{{expr}}}\")}}"),
+                )
+                .unwrap();
+                let run = Command::new(env!("CARGO_BIN_EXE_nova"))
+                    .current_dir(&root)
+                    .args(["run", "invalid.nova", "--profile", profile])
+                    .output()
+                    .unwrap();
+                assert!(!run.status.success());
+                let message = String::from_utf8_lossy(&run.stderr);
+                assert!(
+                    message.contains("shift count outside integer width"),
+                    "{message}"
+                );
+            }
+        }
     }
     std::fs::remove_dir_all(root).unwrap();
 }

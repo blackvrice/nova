@@ -130,7 +130,7 @@ fn document<'a>(path: &Path, text: &'a str) -> Result<layout::Document<'a>, Fail
     let file = db
         .add(path, text.to_owned())
         .map_err(|e| (101, e.to_string()))?;
-    let lexed = nova_lexer::lex(&db, file).map_err(|e| (101, e.to_string()))?;
+    let lexed = nova_lexer::lex_v02(&db, file).map_err(|e| (101, e.to_string()))?;
     if lexed.has_errors() {
         return Err((1, render(&db, &lexed.diagnostics, RenderFormat::Plain)?));
     }

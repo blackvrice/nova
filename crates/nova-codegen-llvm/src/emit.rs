@@ -3365,6 +3365,9 @@ impl Emitter<'_> {
                             Symbol::Minus => {
                                 self.checked("sub", type_, "0", &value, statement.source)
                             }
+                            Symbol::BitNot => {
+                                self.instruction(format!("xor {} {value}, -1", ty(type_)))
+                            }
                             Symbol::Bang => self.instruction(format!("xor i1 {value}, true")),
                             _ => unreachable!(),
                         };
@@ -3385,6 +3388,34 @@ impl Emitter<'_> {
                                 }
                                 Symbol::Star => {
                                     self.checked("mul", type_, &left, &right, statement.source)
+                                }
+                                Symbol::ShiftLeft | Symbol::ShiftRight => {
+                                    let kind = type_.integer().expect("validated integer shift");
+                                    let llvm = ty(type_);
+                                    let invalid = self.instruction(format!(
+                                        "icmp uge {llvm} {right}, {}",
+                                        kind.bits()
+                                    ));
+                                    self.guard(&invalid, 9, statement.source);
+                                    let opcode = if *op == Symbol::ShiftLeft {
+                                        "shl"
+                                    } else if kind.signed() {
+                                        "ashr"
+                                    } else {
+                                        "lshr"
+                                    };
+                                    self.instruction(format!("{opcode} {llvm} {left}, {right}"))
+                                }
+                                Symbol::BitAnd | Symbol::BitXor | Symbol::BitOr => {
+                                    let opcode = match op {
+                                        Symbol::BitAnd => "and",
+                                        Symbol::BitOr => "or",
+                                        _ => "xor",
+                                    };
+                                    self.instruction(format!(
+                                        "{opcode} {} {left}, {right}",
+                                        ty(type_)
+                                    ))
                                 }
                                 Symbol::Slash | Symbol::Percent => {
                                     let kind = type_.integer().expect("verified division");

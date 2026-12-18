@@ -6731,3 +6731,43 @@ fn p28_const_destructuring_checks_and_invalid_guards_gate_before_native_tools() 
         assert!(error.contains("N3103") && !error.contains("missing-clang"));
     }
 }
+#[test]
+fn integer_masks_are_checked_in_constants_and_runtime_expressions() {
+    let path = directory().join("masks.nova");
+    for (expr, valid) in [
+        ("~a & 15 ^ 1 | 32", true),
+        ("a &\n 1 + 2", true),
+        ("true | false", false),
+        ("1.5 ^ 2.0", false),
+        ("~false", false),
+        ("a << 1 >> 2", true),
+        ("false >> 1", false),
+        ("1 < < 2", false),
+    ] {
+        std::fs::write(
+            &path,
+            format!("const bits = ~1 & 7; func main(){{let a = bits; let result = {expr}}}"),
+        )
+        .unwrap();
+        let run = Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("check")
+            .arg(&path)
+            .output()
+            .unwrap();
+        assert_eq!(
+            run.status.success(),
+            valid,
+            "{expr}: {}",
+            String::from_utf8_lossy(&run.stderr)
+        );
+        if !valid {
+            assert!(
+                String::from_utf8_lossy(&run.stderr).contains(if expr == "1 < < 2" {
+                    "N11"
+                } else {
+                    "N21"
+                })
+            );
+        }
+    }
+}

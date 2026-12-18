@@ -1,0 +1,9 @@
+# 0.2 검사 근거
+
+## 정수 비트 연산
+
+Windows x64에서 cargo test --workspace --locked --offline --no-fail-fast 실행 결과 901건 통과. 최초 권한 제한으로 하드 링크와 정션 검사 3건이 실패해 권한을 갖춘 환경에서 전체 재실행했다. 이후 포매터의 시프트 공백 수정을 포함한 nova-cli format 테스트 6건과 cargo clippy --workspace --all-targets --locked --offline -- -D warnings 통과.
+
+- cli의 integer_masks_are_checked_in_constants_and_runtime_expressions는 상수, 줄바꿈, 혼합 우선순위 및 부적합한 피연산자 진단을 검사한다.
+- native_profiles의 generated_programs_preserve_observable_behavior_across_formatting_and_profiles는 Windows LLVM 21.1.8에서 원본과 포맷 결과, 두 프로필, uint8 비트 절단, signed 오른쪽 이동, 중첩 제네릭, -1과 32의 양방향 int 시프트 차단을 확인했다. 재실행은 NOVA_CLANG 설정 후 cargo test -p nova-cli --test native_profiles generated_programs -- --ignored.
+- Linux, 전체 네이티브, 안전성 도구, 성능 비교, 설치 및 §17의 15개 통합 조건은 이 기록에서 통과로 처리하지 않는다.

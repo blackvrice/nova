@@ -40,7 +40,7 @@ pub(super) fn collect(sources: &SourceDatabase, hir: &Module) -> Result<Api, Fai
         .filter(|u| u.package == hir.units()[0].package)
     {
         let text = sources.file(unit.file).map_err(internal)?.text();
-        let lexed = nova_lexer::lex(sources, unit.file).map_err(internal)?;
+        let lexed = nova_lexer::lex_v02(sources, unit.file).map_err(internal)?;
         let scope = resolved.node_scopes[unit.root.0].expect("module scope");
         let mut hidden = BTreeSet::new();
         for (name, def) in &resolved.scopes[scope.0].types {
@@ -441,7 +441,7 @@ fn check_example(
     let line = source.location(span.start()).map_err(internal)?.line;
     let path = format!("{}#example-L{line}.nova", source.path().display());
     let file = sources.add(path, text.into()).map_err(internal)?;
-    let lexed = nova_lexer::lex(sources, file).map_err(internal)?;
+    let lexed = nova_lexer::lex_v02(sources, file).map_err(internal)?;
     if lexed.has_errors() {
         return Err((1, render(sources, &lexed.diagnostics, format)?));
     }

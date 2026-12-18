@@ -44,6 +44,7 @@ impl<'a> Document<'a> {
     ) -> Self {
         let mut prefix = BTreeSet::new();
         let mut binary = BTreeSet::new();
+        let mut shifts = BTreeSet::new();
         let mut items = BTreeSet::new();
         let mut shape = vec![];
         for (_, node) in parsed.arena.iter() {
@@ -61,7 +62,12 @@ impl<'a> Document<'a> {
                 N::Binary(op) => {
                     let left = parsed.arena.get(node.children[0]).unwrap().span.end();
                     let at = normalized.partition_point(|token| token.span.start() < left);
-                    if let Some(token) = normalized
+                    if matches!(op, S::ShiftLeft | S::ShiftRight) {
+                        if let Some(token) = normalized.get(at) {
+                            shifts.insert(token.span.start());
+                            binary.insert(token.span.start());
+                        }
+                    } else if let Some(token) = normalized
                         .get(at)
                         .filter(|token| token.kind == T::Symbol(op))
                     {
@@ -122,6 +128,14 @@ impl<'a> Document<'a> {
                     }
                 }
                 _ => (),
+            }
+            if shifts.contains(&start)
+                && raw
+                    .get(cursor)
+                    .is_some_and(|next| next.kind == token.kind && next.span.start() == stop)
+            {
+                stop = raw[cursor].span.end();
+                cursor += 1;
             }
             let role = if prefix.contains(&start) {
                 Role::Prefix

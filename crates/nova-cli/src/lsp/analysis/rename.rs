@@ -17,7 +17,7 @@ pub(super) fn validate_name(new_name: &str) -> Result<(), &'static str> {
     let file = probe
         .add("rename.nova", new_name.to_owned())
         .map_err(|_| "invalid identifier")?;
-    let lexed = nova_lexer::lex(&probe, file).map_err(|_| "invalid identifier")?;
+    let lexed = nova_lexer::lex_v02(&probe, file).map_err(|_| "invalid identifier")?;
     if lexed.has_errors()
         || lexed.tokens.len() != 2
         || lexed.tokens[0].kind != nova_syntax::TokenKind::Identifier

@@ -97,7 +97,7 @@ impl Symbols {
 
     pub(super) fn recover_completion(sources: SourceDatabase) -> Option<Self> {
         let file = nova_source::FileId::from_raw(0);
-        let lexed = nova_lexer::lex(&sources, file).ok()?;
+        let lexed = nova_lexer::lex_v02(&sources, file).ok()?;
         let parsed =
             nova_parser::parse(&sources, file, &nova_lexer::normalize_ends(&lexed.tokens)).ok()?;
         let module = nova_hir::lower(&sources, &parsed.arena, parsed.root).ok()?;

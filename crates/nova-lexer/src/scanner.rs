@@ -22,6 +22,7 @@ enum Mode {
 pub(crate) struct Scanner<'a> {
     file: FileId,
     text: &'a str,
+    extended: bool,
     cursor: usize,
     tokens: Vec<Token>,
     diagnostics: SourceErrors,
@@ -29,10 +30,11 @@ pub(crate) struct Scanner<'a> {
 }
 
 impl<'a> Scanner<'a> {
-    pub(crate) fn new(file: FileId, text: &'a str) -> Self {
+    pub(crate) fn new(file: FileId, text: &'a str, extended: bool) -> Self {
         Self {
             file,
             text,
+            extended,
             cursor: 0,
             tokens: Vec::new(),
             diagnostics: SourceErrors::default(),
@@ -210,6 +212,10 @@ impl<'a> Scanner<'a> {
             '-' => TokenKind::Symbol(Symbol::Minus),
             '*' => TokenKind::Symbol(Symbol::Star),
             '/' => TokenKind::Symbol(Symbol::Slash),
+            '&' if self.extended => TokenKind::Symbol(Symbol::BitAnd),
+            '|' if self.extended => TokenKind::Symbol(Symbol::BitOr),
+            '^' if self.extended => TokenKind::Symbol(Symbol::BitXor),
+            '~' if self.extended => TokenKind::Symbol(Symbol::BitNot),
             '%' => TokenKind::Symbol(Symbol::Percent),
             '!' => TokenKind::Symbol(Symbol::Bang),
             '=' => TokenKind::Symbol(Symbol::Equal),

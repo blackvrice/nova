@@ -2241,13 +2241,26 @@ impl<'a> Parser<'a> {
                 left = self.node(NodeKind::Exists { keyword }, exists_start, vec![left]);
                 continue;
             }
-            let Some((operator, precedence)) = binary(self.kind()) else {
+            // Leave generic closing brackets separate outside expression context.
+            let next = self.tokens.get(self.cursor + 1);
+            let adjacent = next.is_some_and(|t| {
+                t.span.start() == self.current().span.end() && t.kind == self.kind()
+            });
+            let shift = match self.kind() {
+                TokenKind::Symbol(Symbol::Less) if adjacent => Some((Symbol::ShiftLeft, 9)),
+                TokenKind::Symbol(Symbol::Greater) if adjacent => Some((Symbol::ShiftRight, 9)),
+                _ => None,
+            };
+            let Some((operator, precedence)) = shift.or_else(|| binary(self.kind())) else {
                 break;
             };
             if precedence < minimum {
                 break;
             }
             let token = self.bump();
+            if shift.is_some() {
+                self.bump();
+            }
             if precedence == 5 {
                 if let Some(first) = comparison {
                     self.report(1103, token.span, "comparison operators cannot be chained");
@@ -2341,7 +2354,9 @@ impl<'a> Parser<'a> {
                 };
                 return self.node(kind, start, vec![operand]);
             }
-            TokenKind::Symbol(operator @ (Symbol::Plus | Symbol::Minus | Symbol::Bang)) => {
+            TokenKind::Symbol(
+                operator @ (Symbol::Plus | Symbol::Minus | Symbol::BitNot | Symbol::Bang),
+            ) => {
                 self.bump();
                 let operand = self.expression(13);
                 return self.node(NodeKind::Prefix(operator), start, vec![operand]);
@@ -2567,8 +2582,11 @@ fn binary(kind: TokenKind) -> Option<(Symbol, u8)> {
         | Symbol::LessEqual
         | Symbol::Greater
         | Symbol::GreaterEqual => 5,
-        Symbol::Plus | Symbol::Minus => 7,
-        Symbol::Star | Symbol::Slash | Symbol::Percent => 9,
+        Symbol::Plus | Symbol::Minus => 11,
+        Symbol::Star | Symbol::Slash | Symbol::Percent => 12,
+        Symbol::BitOr => 6,
+        Symbol::BitXor => 7,
+        Symbol::BitAnd => 8,
         _ => return None,
     };
     Some((operator, precedence))

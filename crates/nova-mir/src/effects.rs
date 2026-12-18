@@ -70,7 +70,8 @@ impl Module {
                         | Rvalue::DropArray(_)
                         | Rvalue::DropString(_)
                         | Rvalue::FunctionPointer(..)
-                        | Rvalue::Unary(Symbol::Bang, _)
+                        | Rvalue::Binary(Symbol::BitAnd | Symbol::BitXor | Symbol::BitOr, ..)
+                        | Rvalue::Unary(Symbol::BitNot | Symbol::Bang, _)
                         | Rvalue::Binary(
                             Symbol::EqualEqual
                             | Symbol::BangEqual

@@ -106,7 +106,7 @@ impl SourceCache {
         } else {
             self.stats.bypasses = self.stats.bypasses.saturating_add(1);
         }
-        let lexed = nova_lexer::lex(sources, file).map_err(internal)?;
+        let lexed = nova_lexer::lex_v02(sources, file).map_err(internal)?;
         let parsed = nova_parser::parse(sources, file, &nova_lexer::normalize_ends(&lexed.tokens))
             .map_err(internal)?;
         let analysis = Rc::new(FileAnalysis {

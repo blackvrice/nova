@@ -609,12 +609,17 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
                     node.kind,
                     HirKind::Integer(_)
                         | HirKind::Group
-                        | HirKind::Prefix(Symbol::Plus | Symbol::Minus)
+                        | HirKind::Prefix(Symbol::BitNot | Symbol::Plus | Symbol::Minus)
                         | HirKind::Binary(
                             Symbol::Plus
                                 | Symbol::Minus
                                 | Symbol::Star
                                 | Symbol::Slash
+                                | Symbol::ShiftLeft
+                                | Symbol::ShiftRight
+                                | Symbol::BitAnd
+                                | Symbol::BitXor
+                                | Symbol::BitOr
                                 | Symbol::Percent
                         )
                 );
@@ -1890,14 +1895,26 @@ impl Checker<'_> {
                             | Symbol::Minus
                             | Symbol::Star
                             | Symbol::Slash
+                            | Symbol::ShiftLeft
+                            | Symbol::ShiftRight
+                            | Symbol::BitAnd
+                            | Symbol::BitXor
+                            | Symbol::BitOr
                             | Symbol::Percent
                     );
                     let expected = context.expected.filter(|ty| {
                         arithmetic
                             && (self.ty(*ty).integer().is_some()
                                 || self.ty(*ty) == Type::Error
-                                || (op != Symbol::Percent
-                                    && self.ty(*ty).float().is_some()
+                                || (!matches!(
+                                    op,
+                                    Symbol::ShiftLeft
+                                        | Symbol::ShiftRight
+                                        | Symbol::BitAnd
+                                        | Symbol::BitXor
+                                        | Symbol::BitOr
+                                        | Symbol::Percent
+                                ) && self.ty(*ty).float().is_some()
                                     && (self.float_literal_only[left.0]
                                         || self.float_literal_only[right.0])))
                     });
@@ -1943,7 +1960,7 @@ impl Checker<'_> {
                         pending.push(Work::Enter(left, clean));
                     }
                 }
-                HirKind::Prefix(Symbol::Plus | Symbol::Minus) => {
+                HirKind::Prefix(Symbol::BitNot | Symbol::Plus | Symbol::Minus) => {
                     let child = node.children[0];
                     let cx = if self.literal_only[child.0] || self.float_literal_only[child.0] {
                         context
@@ -2642,7 +2659,9 @@ impl Checker<'_> {
                 let ty = self
                     .ty(self.result.coercions[operand.0]
                         .unwrap_or(self.result.type_table[operand.0]));
-                let valid = if *op == Symbol::Bang {
+                let valid = if *op == Symbol::BitNot {
+                    ty.integer().is_some()
+                } else if *op == Symbol::Bang {
                     ty == Type::Bool
                 } else {
                     ty.float().is_some()
@@ -2679,8 +2698,18 @@ impl Checker<'_> {
                 let common = if logical {
                     None
                 } else {
-                    left.common_numeric(right)
-                        .filter(|ty| ty.float().is_none() || *op != Symbol::Percent)
+                    left.common_numeric(right).filter(|ty| {
+                        ty.float().is_none()
+                            || !matches!(
+                                op,
+                                Symbol::ShiftLeft
+                                    | Symbol::ShiftRight
+                                    | Symbol::BitAnd
+                                    | Symbol::BitXor
+                                    | Symbol::BitOr
+                                    | Symbol::Percent
+                            )
+                    })
                 };
                 if let Some(common) = common {
                     let expected = self.result.types.intern(common);

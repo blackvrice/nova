@@ -798,7 +798,7 @@ fn inspect_loaded(
     normalized_tokens: bool,
     format: RenderFormat,
 ) -> Result<u8, Failure> {
-    let mut lexed = nova_lexer::lex(sources, file).map_err(|e| (101, e.to_string()))?;
+    let mut lexed = nova_lexer::lex_v02(sources, file).map_err(|e| (101, e.to_string()))?;
     if normalized_tokens || command == "ast" {
         lexed.tokens = nova_lexer::normalize_ends(&lexed.tokens);
     }

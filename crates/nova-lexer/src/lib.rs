@@ -40,5 +40,11 @@ impl Lexed {
 
 pub fn lex(sources: &SourceDatabase, file: FileId) -> Result<Lexed, SourceError> {
     let text = sources.file(file)?.text();
-    Ok(scanner::Scanner::new(file, text).run())
+    Ok(scanner::Scanner::new(file, text, false).run())
+}
+
+/// Nova 0.2 source, including integer bit operators.
+pub fn lex_v02(sources: &SourceDatabase, file: FileId) -> Result<Lexed, SourceError> {
+    let text = sources.file(file)?.text();
+    Ok(scanner::Scanner::new(file, text, true).run())
 }
