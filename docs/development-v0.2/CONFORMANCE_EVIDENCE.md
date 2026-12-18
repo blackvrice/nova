@@ -54,3 +54,7 @@ dependency_cli_validates_before_writing_and_keeps_pins_and_comments와 removing_
 ## 변경 감지
 
 watch_recovers_after_a_source_edit_and_ignores_build_outputs는 생성 파일 무시와 첫 오류 이후 편집에 따른 재검사를 확인했다. Windows에서 새 콘솔 프로젝트로 watch --runs 1 build, run, test를 실행했다. Clippy 통과.
+
+## 오류 설명
+
+explain_covers_diagnostic_registry_and_all_examples_compile에서 0.1 진단 목록 45개와 제공 예제 32개를 검사했다. typo_suggestions_are_scoped_unambiguous_and_not_machine_applicable에서 한글, 삽입, 삭제, 인접 전치, 후보 중복과 가시 범위를 검증했다. Clippy 통과.

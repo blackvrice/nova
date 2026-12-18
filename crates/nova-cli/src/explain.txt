@@ -1,0 +1,45 @@
+1001|Invalid character|Use identifier characters in code and quote literal text.|func main(){let smile="🙂"}
+1002|Malformed literal or escape|Place separators between digits and escape backslashes in ordinary strings.|func main(){let size=1_024}
+1003|Unterminated string or comment|Match the opening delimiter, including the raw string hash count.|func main(){let text=r#"A "quote""#}
+1101|Expected token|Close the innermost delimiter first. Recheck after the first syntax error.|func main(){print("ready")}
+1102|Unsupported syntax|Use a supported expression or statement. Check the selected edition.|func main(){var n=0;n=n+1}
+1103|Chained comparison or range|Compare adjacent values separately and combine the booleans.|func main(){let n=2;let within=0<n && n<4}
+2001|Undefined name|Check spelling, declaration order and imports. A local must be declared before use.|func main(){let count=1;print("{count}")}
+2002|Duplicate definition|Use distinct names in the same scope, including import aliases.|func main(){let start=1;let endValue=2}
+2003|Ambiguous name|Choose one source for the name or use an explicit alias.|func size()->int{return 2};func main(){let n=size()}
+2004|Inaccessible definition|Expose a public operation in the defining module or use its existing public API.|public func size()->int{return 2};func main(){let n=size()}
+2101|Type mismatch|Match the expected type at the highlighted use. Both conditional results need a common type.|func main(){let n:int=true ? 1 : 0}
+2102|Literal out of range|Choose a wider integer type or reduce the literal to the declared range.|func main(){let n:uint16=256}
+2103|Cannot infer type|Give the binding or generic constructor a concrete type.|func main(){let x:Option<int>=none}
+2201|Argument mismatch|Check the argument count, labels and passing modes against the declaration.|func inc(change n:int){n=n+1};func main(){var n=1;inc(change n)}
+2202|Ambiguous overload|Provide an explicit argument type that selects a single overload.|func show(n:int){};func show(n:bool){};func main(){let n:int=1;show(n)}
+2301|Interface contract mismatch|Match required methods, parameter modes and return types. Check the concrete type satisfies every bound.|
+2302|Unbounded or overlapping specialization|Avoid recursion that adds another generic layer on every call. Make candidate constraints disjoint.|
+3001|Invalid condition|Compare a non-boolean value explicitly before branching.|func main(){let x=1;if x!=0{print("yes")}}
+3002|Invalid control transfer|Keep loop jumps inside a loop and return only from the current function.|func main(){while true{break}}
+3003|Missing return|Return a value on every reachable path of a non-void function.|func sign(x:int)->int{if x<0{return -1};return 1};func main(){}
+3004|Immutable target|Declare a mutable binding only if it needs to change. Check every field along the path.|func main(){var x=1;x+=1}
+3101|Incomplete match|Cover all remaining variants or provide a final fallback arm.|func main(){let b=true;match b{true=>{print("yes")},false=>{print("no")}}}
+3102|Unreachable arm|Put more specific patterns before a catch-all, removing duplicate cases.|func main(){let b=true;match b{true=>{print("yes")},_=>{print("no")}}}
+3103|Refutable binding|Use a match for patterns that can fail. Use an unconditional pattern for a binding.|func main(){let (x,y)=(1,2)}
+3201|Constant evaluation failed|Check division by zero, integer overflow, negative exponents and shift counts.|const mask=1 << 7;func main(){let x=mask}
+3202|Constant dependency cycle or budget exceeded|Break cycles between constants and reduce the amount of computation per initializer.|const base=2;const total=base+1;func main(){}
+3301|Observable effect in pure function|Keep output and external state changes in the caller.|pure func answer()->int{return 42};func main(){print("{answer()}")}
+4101|Use after move|Read the value before moving it. After a branch the owner must remain available on every incoming path.|func main(){let a=[1];let first=a[0];let b=a;print("{first} {b[0]}")}
+4102|Read before initialization|Assign the field or local on every path before reading it.|func main(){let value=42;print("{value}")}
+4103|Partial move|Borrow the field or move the whole owner. Do not leave an invalid aggregate behind.|func main(){let a=["x"];print(a[0])}
+4201|Conflicting access|Finish the first borrow before another write or move. Compute the new value separately.|func main(){var a=[1];let v=a[0];a[0]+=v}
+4202|Borrow escapes its owner|Return an owned result or a view tied to an input whose lifetime covers all uses.|func make()->Array<int>{return [1,2]};func main(){let a=make()}
+4301|Invalid constructor or cleanup state|Initialize each required field once. Preserve the owner until its cleanup finishes.|
+5101|Invalid ABI declaration|Use a supported C representation and a unique external symbol.|@symbol("example_sum") public func sum(a:int32,b:int32)->int32{return a+b};func main(){}
+5102|Unsafe capability required|Isolate the foreign operation and verify its pointer, lifetime and ABI requirements before using unsafe code.|
+5201|Runtime panic|Inspect the source location and guard the failing operation before it executes.|func main(){let n=0;let v=n==0 ? 0 : 42/n}
+8001|Source input failure|Verify the file exists, is readable and contains valid UTF-8.|
+8101|Invalid package manifest or lock|Check schema-version, edition and target paths. Refresh an intentionally changed graph with nova update.|
+8102|Dependency conflict or checksum mismatch|Review package origins and pinned revisions before regenerating the lock. Avoid conflicting sources for the same package.|
+8201|Native toolchain failure|Check NOVA_CLANG, the platform linker and the target reported by nova version. Test the frontend separately with nova check.|
+8301|Invalid lint configuration|Use a known rule name such as unused-import and a valid module scope.|
+8302|Lint finding|Review the named lint. Preview machine-applicable suggestions with nova fix --dry-run.|
+8901|Resource limit exceeded|Reduce the input size, nesting or specialization count indicated by the diagnostic.|
+9001|Compiler invariant failed|Keep the source, compiler build and exact command. Reduce the input and report a compiler bug.|
+9002|LLVM verification failed|Save the emitted IR and toolchain version with a minimal reproducer. Do not run the rejected artifact.|

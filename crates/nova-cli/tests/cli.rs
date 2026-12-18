@@ -7138,3 +7138,74 @@ fn watch_recovers_after_a_source_edit_and_ignores_build_outputs() {
     assert!(child.wait().unwrap().success());
     assert_eq!(reader.join().unwrap(), 2);
 }
+
+#[test]
+fn explain_covers_diagnostic_registry_and_all_examples_compile() {
+    let root = directory();
+    let source = root.join("example.nova");
+    let registry = include_str!("../../../docs/development-v0.1/DIAGNOSTICS.csv");
+    for line in registry.lines().skip(1).filter(|s| !s.is_empty()) {
+        let code = line.split(',').next().unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_nova"))
+            .args(["explain", code])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{code}: {output:?}");
+        let text = String::from_utf8(output.stdout).unwrap();
+        assert!(text.starts_with(code));
+        if let Some((_, example)) = text.split_once("\nExample\n") {
+            std::fs::write(&source, example).unwrap();
+            let run = Command::new(env!("CARGO_BIN_EXE_nova"))
+                .arg("check")
+                .arg(&source)
+                .output()
+                .unwrap();
+            assert!(
+                run.status.success(),
+                "{code}: {example}: {}",
+                String::from_utf8_lossy(&run.stderr)
+            );
+        }
+    }
+    assert_eq!(
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .args(["explain", "N0000"])
+            .output()
+            .unwrap()
+            .status
+            .code(),
+        Some(2)
+    );
+}
+
+#[test]
+fn typo_suggestions_are_scoped_unambiguous_and_not_machine_applicable() {
+    let source = directory().join("names.nova");
+    for (body, expected) in [
+        ("let total=42;let n=toatl", Some("total")),
+        ("let 점수합=42;let n=점수함", Some("점수합")),
+        ("let total=42;let n=totl", Some("total")),
+        ("let total=42;let n=totaal", Some("total")),
+        ("let cat=1;let cut=2;let n=cot", None),
+        ("let n=totl;let total=42", None),
+        ("if true{let total=42};let n=totl", None),
+    ] {
+        std::fs::write(&source, format!("func main(){{{body}}}")).unwrap();
+        let run = Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("check")
+            .arg(&source)
+            .args(["--diagnostic-format", "json"])
+            .output()
+            .unwrap();
+        assert_eq!(run.status.code(), Some(1), "{run:?}");
+        let data: serde_json::Value = serde_json::from_slice(&run.stderr).unwrap();
+        assert_eq!(data["code"], "N2001");
+        if let Some(word) = expected {
+            assert_eq!(data["suggestions"][0]["replacement"], word, "{data}");
+            assert_eq!(data["suggestions"][0]["applicability"], "MaybeIncorrect");
+            assert_eq!(data["secondary"].as_array().unwrap().len(), 1);
+        } else {
+            assert_eq!(data["suggestions"].as_array().unwrap().len(), 0, "{data}");
+        }
+    }
+}

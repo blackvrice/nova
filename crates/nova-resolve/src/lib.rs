@@ -904,7 +904,7 @@ pub fn resolve(module: &Module) -> Resolved {
                             result.scopes[scope.0].failed_imports.contains(spelling)
                                 || result.scopes[scope.0].failed_types.contains(spelling)
                         }) {
-                            result.diagnostics.push(diagnostic(
+                            let mut error = diagnostic(
                                 if matches!(spelling, "Option" | "Result")
                                     && !result.scopes[root_scope.0].types.contains_key(spelling)
                                 {
@@ -915,7 +915,27 @@ pub fn resolve(module: &Module) -> Resolved {
                                 node.span,
                                 &format!("undefined name {spelling}"),
                                 None,
-                            ));
+                            );
+                            if result.diagnostics.len() < 64
+                                && error.code == DiagnosticCode::new(2001).unwrap()
+                            {
+                                if let Some((word, def)) = nearby_name(&result, scope, spelling) {
+                                    if let Some(span) = result.definitions[def.0].span {
+                                        error.secondary.push(Label {
+                                            span,
+                                            message: format!("{word} declared here"),
+                                        });
+                                    }
+                                    error.suggestions.push(nova_diagnostics::Suggestion {
+                                        span: node.span,
+                                        message: format!("did you mean {word}?"),
+                                        replacement: word,
+                                        applicability:
+                                            nova_diagnostics::Applicability::MaybeIncorrect,
+                                    });
+                                }
+                            }
+                            result.diagnostics.push(error);
                         }
                         Resolution::Error
                     });
@@ -936,6 +956,57 @@ pub fn resolve(module: &Module) -> Resolved {
         }
     }
     result
+}
+
+// A single Unicode scalar insertion, deletion, substitution or adjacent swap.
+// Avoid allocating a distance matrix for malformed or adversarial source.
+fn one_edit(a: &[char], b: &[char]) -> bool {
+    if a.len().abs_diff(b.len()) > 1 {
+        return false;
+    }
+    let i = a.iter().zip(b).take_while(|(x, y)| x == y).count();
+    let (a, b) = (&a[i..], &b[i..]);
+    match a.len().cmp(&b.len()) {
+        std::cmp::Ordering::Greater => &a[1..] == b,
+        std::cmp::Ordering::Less => a == &b[1..],
+        std::cmp::Ordering::Equal => {
+            !a.is_empty()
+                && (a[1..] == b[1..]
+                    || (a.len() > 1 && a[0] == b[1] && a[1] == b[0] && a[2..] == b[2..]))
+        }
+    }
+}
+
+fn nearby_name(resolved: &Resolved, scope: ScopeId, spelling: &str) -> Option<(String, DefId)> {
+    if !(3..=256).contains(&spelling.len()) {
+        return None;
+    }
+    let target = spelling.chars().collect::<Vec<_>>();
+    if !(3..=64).contains(&target.len()) {
+        return None;
+    }
+    let mut remaining = 512usize;
+    let mut current = Some(scope);
+    let mut best = None;
+    let mut seen = BTreeSet::new();
+    while let Some(id) = current {
+        let level = &resolved.scopes[id.0];
+        for (name, def) in &level.definitions {
+            remaining = remaining.checked_sub(1)?;
+            if name.len() > 260 || !seen.insert(name.as_str()) {
+                continue;
+            }
+            let candidate = name.chars().collect::<Vec<_>>();
+            if one_edit(&target, &candidate) {
+                if best.is_some() {
+                    return None;
+                }
+                best = Some((name.to_owned(), *def));
+            }
+        }
+        current = level.parent;
+    }
+    best
 }
 
 fn new_scope(result: &mut Resolved, parent: ScopeId) -> ScopeId {

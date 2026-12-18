@@ -39,3 +39,7 @@ nova remove math
 nova watch check main.nova 또는 nova watch run --manifest-path nova.toml --offline처럼 명령 앞에 watch를 붙인다. build와 test도 같은 방식이다. Ctrl+C로 중단하며 nova watch --runs 2 check main.nova는 첫 검사와 변경 후 재검사를 실행한다.
 
 250ms마다 파일 크기와 수정 시각을 비교하고 150ms 뒤 같은 결과를 확인한 후 실행한다. 실행 중에는 다음 명령을 시작하지 않는다. .nova 파일, nova.toml, nova.lock과 테스트 예상 출력 및 종료 코드가 대상이다. target, .nova-cache, .git과 하위 링크는 제외한다. 같은 크기와 수정 시각을 유지한 변경은 감지하지 못한다. 패키지 그래프를 오프라인에서 해석할 수 없으면 해당 매니페스트의 폴더만 감시한다.
+
+## 오류 설명
+
+nova explain N2101은 코드, 원인과 수정 방법을 표시한다. n2101 및 2101도 가능하다. 원인별 예제는 현재 컴파일러에서 검사한다. [오타 진단](DIAGNOSTICS.md)도 참고한다.
