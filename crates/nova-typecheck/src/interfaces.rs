@@ -833,17 +833,13 @@ impl Checker<'_> {
         else {
             return false;
         };
-        if self.module.symbol(name) != Some("forEach")
-            || self.module.symbol(*label) != Some("visit")
-            || method.pure
-            || method.receiver != PassingMode::Read
-            || modes.as_slice() != [PassingMode::Read; 2]
-            || !matches!(types.as_slice(),[Pattern::Variable(0),Pattern::Variable(1),Pattern::Concrete(t)] if self.ty(*t)==Type::Unit)
-            || !matches!(method.returned,Pattern::Concrete(t) if self.ty(t)==Type::Unit)
-        {
-            return false;
-        }
-        true
+        self.module.symbol(name) == Some("forEach")
+            && self.module.symbol(*label) == Some("visit")
+            && !method.pure
+            && method.receiver == PassingMode::Read
+            && modes.as_slice() == [PassingMode::Read; 2]
+            && matches!(types.as_slice(),[Pattern::Variable(0),Pattern::Variable(1),Pattern::Concrete(t)] if self.ty(*t)==Type::Unit)
+            && matches!(method.returned,Pattern::Concrete(t) if self.ty(t)==Type::Unit)
     }
 
     // These are contextual hints only. The actual callback still participates
