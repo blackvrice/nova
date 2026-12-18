@@ -9,6 +9,88 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn pinned_cache_rejects_another_valid_native_object_with_updated_checksum() {
+    use nova_driver::package::artifact::hash;
+    use std::fs;
+    let sequence = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/native-profile-tests")
+        .join(format!("pin-{}-{sequence}", std::process::id()));
+    fs::create_dir_all(root.join("src")).unwrap();
+    let root = root.canonicalize().unwrap();
+    fs::write(
+        root.join("nova.toml"),
+        include_str!("../../../examples/packages/app/nova.toml")
+            .split("[dependencies]")
+            .next()
+            .unwrap(),
+    )
+    .unwrap();
+    let run = |cache: &str, message: &str, pin: Option<&str>, state: &str| {
+        let dir = root.join(cache);
+        fs::create_dir_all(&dir).unwrap();
+        #[cfg(unix)]
+        fs::set_permissions(&dir, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+        fs::write(
+            root.join("src/main.nova"),
+            format!("func main() {{ print(\"{message}\") }}"),
+        )
+        .unwrap();
+        let mut command = Command::new(env!("CARGO_BIN_EXE_nova"));
+        command
+            .current_dir(&root)
+            .env("NOVA_OBJECT_CACHE", &dir)
+            .env_remove("NOVA_OBJECT_CACHE_PIN")
+            .args(["run", "--manifest-path", "nova.toml", "--offline", "-v"]);
+        if let Some(pin) = pin {
+            command.env("NOVA_OBJECT_CACHE_PIN", pin);
+        }
+        let result = command.output().unwrap();
+        assert!(result.status.success(), "{result:?}");
+        assert_eq!(result.stdout, format!("{message}\n").as_bytes());
+        assert_eq!(
+            String::from_utf8_lossy(&result.stderr).trim(),
+            format!("object cache: {state}")
+        );
+        let mut records = fs::read_dir(dir.join("nova-objects-v1")).unwrap();
+        let path = records.next().unwrap().unwrap().path();
+        assert!(records.next().is_none());
+        path
+    };
+    let path = run("original", "first", None, "miss");
+    let metadata = fs::read(
+        fs::read_dir(root.join("target/nova-build-v1"))
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path()
+            .join("module.metadata.json"),
+    )
+    .unwrap();
+    let pin = hash(&metadata);
+    run("original", "first", Some(&pin), "hit");
+    let alternate = fs::read(run("alternate", "other", None, "miss")).unwrap();
+    let replacement = &alternate[alternate.iter().position(|&b| b == b'\n').unwrap() + 1..];
+    let original = fs::read(&path).unwrap();
+    let object = original.strip_prefix(metadata.as_slice()).unwrap();
+    assert_ne!(hash(object), hash(replacement));
+    let mut substituted = String::from_utf8(metadata)
+        .unwrap()
+        .replace(&hash(object), &hash(replacement))
+        .into_bytes();
+    assert_ne!(hash(&substituted), pin);
+    substituted.extend_from_slice(replacement);
+    fs::write(&path, &substituted).unwrap();
+    run("original", "first", Some(&pin), "miss");
+    assert_eq!(fs::read(path).unwrap(), substituted);
+}
+
 const PRELUDE: &str = r#"
 struct Marker {
     let value: int

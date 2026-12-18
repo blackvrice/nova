@@ -592,6 +592,7 @@ nova run --manifest-path examples/packages/app/nova.toml --locked --offline -v
 nova run --manifest-path examples/packages/app/nova.toml --locked --offline -v --no-cache
 cargo test --offline -p nova-driver --test artifact
 cargo test --offline -p nova-cli --test native -- --ignored manifest_object_cache
+cargo test --locked --offline -p nova-cli --test native_profiles pinned_cache -- --ignored
 ```
 
 `-v`는 표준 오류에 `miss`, `hit`, `disabled`를 표시한다. 적중해도 소스 분석과 IR 생성, Clang 버전 확인, 런타임 링크는 수행한다. 캐시에는 최대 256개 기록을 두고 같은 슬롯의 기록은 원자적으로 교체한다. 메타데이터는 최대 1 MiB, 오브젝트는 최대 16 MiB다. 키 전체와 메타데이터, 체크섬 또는 대상이 일치하지 않으면 다시 컴파일한다. 캐시 쓰기 실패는 빌드의 성공 여부에 영향을 주지 않는다.
