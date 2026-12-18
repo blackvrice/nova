@@ -5,3 +5,4 @@ bit_xor = bit_and, { "^", bit_and } ;
 bit_and = shift, { "&", shift } ;
 shift = additive, { ("<<" | ">>"), additive } ;
 prefix = ("+" | "-" | "!" | "~"), prefix | postfix ;
+conditional = logical_or, [ "?", conditional, ":", conditional ] ;

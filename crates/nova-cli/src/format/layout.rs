@@ -60,6 +60,15 @@ impl<'a> Document<'a> {
                 | N::PatternFloat { minus: Some(_), .. } => {
                     prefix.insert(node.span.start());
                 }
+                N::Conditional => {
+                    for child in &node.children[..2] {
+                        let left = parsed.arena.get(*child).unwrap().span.end();
+                        let at = normalized.partition_point(|token| token.span.start() < left);
+                        if let Some(token) = normalized.get(at) {
+                            binary.insert(token.span.start());
+                        }
+                    }
+                }
                 N::Binary(op) | N::CompoundAssignment(op) => {
                     let left = parsed.arena.get(node.children[0]).unwrap().span.end();
                     let at = normalized.partition_point(|token| token.span.start() < left);
@@ -228,6 +237,9 @@ fn space(left: Atom<'_>, right: Atom<'_>) -> bool {
     }
     if matches!(right.kind, T::Symbol(S::Increment | S::Decrement)) && right.role != Role::Prefix {
         return false;
+    }
+    if right.role == Role::Binary && matches!(right.kind, T::Colon | T::Symbol(S::Question)) {
+        return true;
     }
     if matches!(left.role, Role::Prefix | Role::Open)
         || matches!(right.role, Role::Open | Role::Close)

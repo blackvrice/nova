@@ -182,6 +182,7 @@ pub fn lower(
         }
         let id = HirId(index);
         let operands = match node.kind {
+            HirKind::Conditional => &node.children[1..],
             HirKind::Array | HirKind::Tuple => node.children.as_slice(),
             HirKind::Assignment
                 if matches!(
@@ -995,6 +996,14 @@ enum Work {
         id: HirId,
         join: BlockId,
         then_falls: bool,
+    },
+    Conditional(HirId),
+    EndChoice {
+        id: HirId,
+        destination: Place,
+        join: BlockId,
+        other: Option<BlockId>,
+        base: usize,
     },
     Logical(HirId),
     AfterRhs {
@@ -2152,6 +2161,10 @@ impl Builder<'_> {
                         }
                         HirKind::Step { .. } => {
                             work.push(Work::Assignment(id));
+                            work.push(Work::Expression(node.children[0]));
+                        }
+                        HirKind::Conditional => {
+                            work.push(Work::Conditional(id));
                             work.push(Work::Expression(node.children[0]));
                         }
                         HirKind::Binary(Symbol::AndAnd | Symbol::OrOr) => {
@@ -3690,6 +3703,58 @@ impl Builder<'_> {
                     self.current = Some(join);
                     if !then_falls && !else_falls {
                         self.end(TerminatorKind::Unreachable, id)?;
+                    }
+                }
+                Work::Conditional(id) => {
+                    let children = &self.hir.nodes()[id.0].children;
+                    let destination = Place(self.local(id, None)?);
+                    let then_block = self.block();
+                    let else_block = self.block();
+                    let join = self.block();
+                    self.end(
+                        TerminatorKind::Branch {
+                            condition: self.value(children[0])?,
+                            then_block,
+                            else_block,
+                        },
+                        id,
+                    )?;
+                    self.current = Some(then_block);
+                    work.push(Work::EndChoice {
+                        id,
+                        destination,
+                        join,
+                        other: Some(else_block),
+                        base: self.scoped_owners.len(),
+                    });
+                    work.push(self.owner_expression(children[1]));
+                }
+                Work::EndChoice {
+                    id,
+                    destination,
+                    join,
+                    other,
+                    base,
+                } => {
+                    let children = &self.hir.nodes()[id.0].children;
+                    let branch = children[if other.is_some() { 1 } else { 2 }];
+                    self.assign(destination, self.storage_value(self.value(branch)?), branch)?;
+                    self.drop_owners_since(base, branch)?;
+                    self.scoped_owners.truncate(base);
+                    self.end(TerminatorKind::Goto(join), branch)?;
+                    if let Some(block) = other {
+                        self.current = Some(block);
+                        work.push(Work::EndChoice {
+                            id,
+                            destination,
+                            join,
+                            other: None,
+                            base,
+                        });
+                        work.push(self.owner_expression(children[2]));
+                    } else {
+                        self.current = Some(join);
+                        self.values[id.0] = Some(Operand::Place(destination));
                     }
                 }
                 Work::Logical(id) => {

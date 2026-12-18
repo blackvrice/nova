@@ -2294,6 +2294,13 @@ impl<'a> Parser<'a> {
                 );
                 continue;
             }
+            if minimum == 0 && self.eat(TokenKind::Symbol(Symbol::Question)) {
+                let yes = self.expression(0);
+                self.expect(TokenKind::Colon);
+                let no = self.expression(0);
+                left = self.node(NodeKind::Conditional, start, vec![left, yes, no]);
+                continue;
+            }
             let pair = match self.kind() {
                 TokenKind::Symbol(Symbol::Star) if adjacent => Some((Symbol::Power, 14)),
                 TokenKind::Symbol(Symbol::Less) if adjacent => Some((Symbol::ShiftLeft, 9)),

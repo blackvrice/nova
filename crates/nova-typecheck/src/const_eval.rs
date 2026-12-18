@@ -38,6 +38,7 @@ enum Work {
     Project(HirId),
     Unary(HirId, Symbol),
     Binary(HirId, Symbol),
+    Conditional(HirId),
     Logical(HirId, Symbol),
 }
 
@@ -90,6 +91,7 @@ pub(crate) fn evaluate(
             | HirKind::Unit
             | HirKind::Cast { .. }
             | HirKind::Exists { .. }
+            | HirKind::Conditional
             | HirKind::Group
             | HirKind::Prefix(Symbol::Plus | Symbol::Minus | Symbol::BitNot | Symbol::Bang)
             | HirKind::Binary(
@@ -281,6 +283,10 @@ pub(crate) fn evaluate(
                         work.push(Work::Unary(id, *op));
                         work.push(Work::Evaluate(node.children[0]));
                     }
+                    HirKind::Conditional => {
+                        work.push(Work::Conditional(id));
+                        work.push(Work::Evaluate(node.children[0]));
+                    }
                     HirKind::Binary(op @ (Symbol::AndAnd | Symbol::OrOr)) => {
                         work.push(Work::Logical(id, *op));
                         work.push(Work::Evaluate(node.children[0]));
@@ -292,6 +298,14 @@ pub(crate) fn evaluate(
                     }
                     _ => unreachable!("permission checked typed const node"),
                 }
+            }
+            Work::Conditional(id) => {
+                let Some(ConstValue::Bool(test)) = values.pop() else {
+                    return Err(fail(id, "invalid constant condition"));
+                };
+                work.push(Work::Evaluate(
+                    module.nodes()[id.0].children[if test { 1 } else { 2 }],
+                ));
             }
             Work::Logical(id, op) => {
                 let ConstValue::Bool(left) = values.pop().expect("logical left value") else {

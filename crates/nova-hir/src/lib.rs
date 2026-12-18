@@ -309,6 +309,7 @@ pub enum HirKind {
     Exists {
         keyword: Span,
     },
+    Conditional,
     Binary(Symbol),
     Call,
     NamedArgument {
@@ -2434,6 +2435,7 @@ pub fn lower(
             NodeKind::Take { keyword } => HirKind::Take { keyword },
             NodeKind::Change { keyword } => HirKind::Change { keyword },
             NodeKind::Exists { keyword } => HirKind::Exists { keyword },
+            NodeKind::Conditional => HirKind::Conditional,
             NodeKind::Binary(op) => HirKind::Binary(op),
             NodeKind::Call => HirKind::Call,
             NodeKind::NamedArgument { name, colon } => HirKind::NamedArgument {
@@ -3029,6 +3031,7 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
                 | NodeKind::Exists { .. }
                 | NodeKind::Step { .. }
                 | NodeKind::Prefix(_)
+                | NodeKind::Conditional
                 | NodeKind::Binary(_)
                 | NodeKind::Cast { .. }
                 | NodeKind::Call
@@ -3465,6 +3468,7 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
         | NodeKind::Exists { .. }
         | NodeKind::NamedArgument { .. }
         | NodeKind::Interpolation => kinds.len() == 1 && expr(kinds[0]),
+        NodeKind::Conditional => kinds.len() == 3 && kinds.iter().all(|k| expr(*k)),
         NodeKind::Binary(_) => kinds.len() == 2 && kinds.iter().all(|k| expr(*k)),
         NodeKind::Cast { .. } => kinds.len() == 2 && expr(kinds[0]) && ty(kinds[1]),
         NodeKind::Call => {

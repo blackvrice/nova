@@ -22,3 +22,7 @@ const_exponents_and_shift_bounds_are_checked 8개 입력과 Windows native_profi
 ## 증감
 
 Windows에서 update_edition_preserves_legacy_unary_and_rejects_invalid_places와 native_profiles 통과. 인덱스 호출 한 번, 배열 전후위 및 지역 변수 증감, 이전 소스의 중첩 단항 호환성을 검사했다. 추가로 필드, 2차원 배열과 i++ + ++i를 조합한 로컬 프로그램에서 두 프로필 모두 5 6 5 5 8 5를 출력했다.
+
+## 조건식
+
+conditional_values_check_both_arms_and_track_possible_moves에서 조건 타입, 분기 타입, 누락된 식과 배열 이동을 검사했다. Windows native_profiles의 원본 및 포맷 후 두 프로필에서 상수식의 미선택 0 나누기, 중첩 분기의 호출 횟수와 문자열 값을 검사했다.

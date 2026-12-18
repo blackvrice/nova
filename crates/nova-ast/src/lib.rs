@@ -336,6 +336,7 @@ pub enum NodeKind {
         keyword: Span,
     },
     /// Left, then right operand.
+    Conditional,
     Binary(Symbol),
     /// Callee, followed by source-ordered expressions or named argument wrappers.
     Call,

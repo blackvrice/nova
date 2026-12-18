@@ -124,6 +124,10 @@ fn cases(seed: u32) -> (String, String) {
     let mut source = PRELUDE.to_owned();
     source.push_str(
         r#"
+    const lazy = true ? 3 : 5 / 0
+    let selected = false ? mark(12) : true ? mark(13) : mark(14)
+    let text = selected == 13 ? "chosen" : "wrong"
+    print("{lazy} {selected} {text}")
     var numbers = [6,7]
     let old = numbers[mark(1)]++
     let current = --numbers[1]
@@ -161,7 +165,7 @@ fn cases(seed: u32) -> (String, String) {
 "#,
     );
     let mut expected = String::from(
-        "arg 1\n7 7 1 1\n512 81 -4 true 1\narg 0\narg 4\n9 1\nC:\\nova\\{file}\n255 -2 64 0 -2 18 8\n",
+        "arg 13\n3 13 chosen\narg 1\n7 7 1 1\n512 81 -4 true 1\narg 0\narg 4\n9 1\nC:\\nova\\{file}\n255 -2 64 0 -2 18 8\n",
     );
     source.push_str(
         r##"    print(r#"{"id": 3}

@@ -1885,6 +1885,26 @@ impl Checker<'_> {
                     pending.pop();
                     self.apply_expected(id, context);
                 }
+                HirKind::Conditional => {
+                    for &child in node.children[1..].iter().rev() {
+                        pending.push(Work::Enter(
+                            child,
+                            Context {
+                                direct_callee: false,
+                                ..context
+                            },
+                        ));
+                    }
+                    pending.push(Work::Enter(
+                        node.children[0],
+                        Context {
+                            expected: None,
+                            expected_span: None,
+                            direct_callee: false,
+                            ..context
+                        },
+                    ));
+                }
                 HirKind::Binary(op) if !matches!(op, Symbol::AndAnd | Symbol::OrOr) => {
                     let left = node.children[0];
                     let right = node.children[1];
@@ -2693,6 +2713,59 @@ impl Checker<'_> {
                     .find(|flow| *flow != Flow::Fallthrough)
                     .unwrap_or(Flow::Fallthrough);
                 self.set(id, Type::Unit);
+            }
+            HirKind::Conditional => {
+                let condition = node.children[0];
+                if !matches!(
+                    self.ty(self.result.type_table[condition.0]),
+                    Type::Bool | Type::Error
+                ) {
+                    self.report(
+                        3001,
+                        self.module.nodes()[condition.0].span,
+                        "condition must be Bool",
+                        None,
+                    );
+                }
+                let yes = node.children[1];
+                let no = node.children[2];
+                let branch_type = |child: HirId| {
+                    self.ty(
+                        self.result.coercions[child.0].unwrap_or(self.result.type_table[child.0])
+                    )
+                };
+                let (a, b) = (branch_type(yes), branch_type(no));
+                let ty = if a == Type::Error || b == Type::Error {
+                    Type::Error
+                } else if a == b {
+                    a
+                } else if let Some(common) = a.common_numeric(b) {
+                    let expected = self.result.types.intern(common);
+                    self.mismatch(yes, expected, None);
+                    self.mismatch(no, expected, None);
+                    common
+                } else {
+                    self.report(
+                        2101,
+                        self.module.nodes()[no.0].span,
+                        "conditional branches must have compatible types",
+                        Some(self.module.nodes()[yes.0].span),
+                    );
+                    Type::Error
+                };
+                if ty.span_element().is_some() || matches!(ty, Type::Function | Type::Unit) {
+                    self.report(
+                        2101,
+                        node.span,
+                        "conditional expression requires a storable value with no borrowed span",
+                        None,
+                    );
+                    self.set(id, Type::Error);
+                } else {
+                    self.check_read_owned_move(yes, false);
+                    self.check_read_owned_move(no, false);
+                    self.set(id, ty);
+                }
             }
             HirKind::ExpressionStatement => self.set(id, Type::Unit),
             HirKind::Step { .. } => {

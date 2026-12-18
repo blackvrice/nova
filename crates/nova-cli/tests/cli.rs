@@ -6855,3 +6855,31 @@ fn update_edition_preserves_legacy_unary_and_rejects_invalid_places() {
         );
     }
 }
+
+#[test]
+fn conditional_values_check_both_arms_and_track_possible_moves() {
+    let path = directory().join("conditional.nova");
+    for (body, code) in [
+        ("let a=1 ? 2 : 3", "N3001"),
+        ("let a=true ? 2 : false", "N2101"),
+        ("let a=true ? 2 :", "N1101"),
+        (
+            "let a=[1];let b=[2];let c=true ? a : b;print(\"{a[0]}\")",
+            "N4101",
+        ),
+        (
+            "let a=[1];let b=[2];let c=false ? a : b;print(\"{c[0]}\")",
+            "",
+        ),
+    ] {
+        std::fs::write(&path, format!("func main(){{{body}}}")).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("check")
+            .arg(&path)
+            .output()
+            .unwrap();
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.success(), code.is_empty(), "{body}: {error}");
+        assert!(error.contains(code), "{body}: {error}");
+    }
+}
