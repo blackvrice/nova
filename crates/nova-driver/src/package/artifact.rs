@@ -113,6 +113,14 @@ impl Artifact {
     }
 
     pub fn slot(&self, trusted: &Path) -> Option<Slot<'_>> {
+        self.select_slot(trusted, true)
+    }
+
+    pub fn existing_slot(&self, trusted: &Path) -> Option<Slot<'_>> {
+        self.select_slot(trusted, false)
+    }
+
+    fn select_slot(&self, trusted: &Path, create: bool) -> Option<Slot<'_>> {
         #[cfg(windows)]
         let _parents = guard_directories(trusted)?;
         if !cache_directory_allowed(trusted) {
@@ -125,15 +133,17 @@ impl Artifact {
         let dir = &pinned::path(&root).join("nova-objects-v1");
         #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
         let dir = &directory;
-        #[cfg(unix)]
-        let created =
-            std::os::unix::fs::DirBuilderExt::mode(&mut fs::DirBuilder::new(), 0o700).create(dir);
-        #[cfg(not(unix))]
-        let created = fs::create_dir(dir);
-        match created {
-            Ok(()) => (),
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => (),
-            Err(_) => return None,
+        if create {
+            #[cfg(unix)]
+            let created = std::os::unix::fs::DirBuilderExt::mode(&mut fs::DirBuilder::new(), 0o700)
+                .create(dir);
+            #[cfg(not(unix))]
+            let created = fs::create_dir(dir);
+            match created {
+                Ok(()) => (),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => (),
+                Err(_) => return None,
+            }
         }
         let meta = fs::symlink_metadata(dir).ok()?;
         if !meta.is_dir() || !cache_permissions_allowed(&meta) {
@@ -325,6 +335,19 @@ impl Slot<'_> {
     }
 
     pub fn read(&self) -> Option<Vec<u8>> {
+        self.read_record(None)
+    }
+
+    /// Require an independently supplied digest of the complete metadata
+    /// file, including the object checksum and trailing newline.
+    pub fn read_pinned(&self, metadata_sha256: &str) -> Option<Vec<u8>> {
+        if metadata_sha256.len() != 64 || !metadata_sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        self.read_record(Some(metadata_sha256))
+    }
+
+    fn read_record(&self, pin: Option<&str>) -> Option<Vec<u8>> {
         #[cfg(windows)]
         let _parents = guard_directories(self.path.parent()?)?;
         let path = self.record_path()?;
@@ -358,6 +381,9 @@ impl Slot<'_> {
         let mut bytes = Vec::new();
         file.take(limit + 1).read_to_end(&mut bytes).ok()?;
         let end = bytes.iter().take(MAX_METADATA).position(|&b| b == b'\n')? + 1;
+        if pin.is_some_and(|expected| !expected.eq_ignore_ascii_case(&hash(&bytes[..end]))) {
+            return None;
+        }
         let object = &bytes[end..];
         // Recreate the exact expected schema from known inputs. Never use
         // cached paths, sizes, identifiers or options to drive the compiler.

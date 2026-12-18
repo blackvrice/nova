@@ -59,12 +59,23 @@ impl PackageBuild<'_> {
             exports,
         })
         .ok_or_else(|| (2, "package object metadata exceeds limits".into()))?;
+        let pin = std::env::var_os("NOVA_OBJECT_CACHE_PIN");
         let slot = std::env::var_os("NOVA_OBJECT_CACHE")
             .filter(|_| !self.no_cache)
-            .and_then(|root| artifact.slot(&PathBuf::from(root)));
+            .and_then(|root| {
+                let root = PathBuf::from(root);
+                if pin.is_some() {
+                    artifact.existing_slot(&root)
+                } else {
+                    artifact.slot(&root)
+                }
+            });
         let cached = slot
             .as_ref()
-            .and_then(|s| s.read())
+            .and_then(|s| match &pin {
+                Some(value) => s.read_pinned(value.to_str()?),
+                None => s.read(),
+            })
             .filter(|data| object_matches_target(target, data));
         if self.verbose {
             let state = if slot.is_none() {
@@ -84,7 +95,7 @@ impl PackageBuild<'_> {
                 .codegen_unit(unit, &target, options)
                 .map_err(backend_error)?;
             let bytes = fs::read(&options.object_path).map_err(|e| (3, e.to_string()))?;
-            if let Some(slot) = slot {
+            if let Some(slot) = slot.filter(|_| pin.is_none()) {
                 if let Err(error) = slot.publish(&bytes) {
                     if self.verbose {
                         eprintln!("object cache write skipped: {error}");

@@ -75,6 +75,14 @@ for profile in debug release; do
         grep -Fx "object cache: $state" cache.log
         test "$(cat actual)" = result42
     done
+    metadata=$(grep -lF "\"profile\":\"$profile\"" packages/app/target/nova-build-v1/*/module.metadata.json | head -n 1)
+    pin=$(sha256sum "$metadata")
+    NOVA_OBJECT_CACHE_PIN="${pin%% *}" "$nova" run --manifest-path packages/app/nova.toml --locked --offline --profile "$profile" -v >actual 2>cache.log
+    grep -Fx 'object cache: hit' cache.log
+    test "$(cat actual)" = result42
+    NOVA_OBJECT_CACHE_PIN=invalid "$nova" run --manifest-path packages/app/nova.toml --locked --offline --profile "$profile" -v >actual 2>cache.log
+    grep -Fx 'object cache: miss' cache.log
+    test "$(cat actual)" = result42
 done
 mkdir permission-case
 printf 'test data\n' >permission-case/blocked

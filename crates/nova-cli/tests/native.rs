@@ -1521,8 +1521,13 @@ fn manifest_object_cache_rebuilds_corruption_and_invalidates_transitive_inputs()
     let cache = dir.join("cache");
     std::fs::create_dir(&cache).unwrap();
     let cache = cache.canonicalize().unwrap();
-    let run = |flags: &[&str], state: &str, expected: &[u8]| {
-        let result = Command::new(env!("CARGO_BIN_EXE_nova"))
+    let run_with_pin = |flags: &[&str], state: &str, expected: &[u8], pin: Option<&str>| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_nova"));
+        command.env_remove("NOVA_OBJECT_CACHE_PIN");
+        if let Some(value) = pin {
+            command.env("NOVA_OBJECT_CACHE_PIN", value);
+        }
+        let result = command
             .current_dir(&dir)
             .env("NOVA_OBJECT_CACHE", &cache)
             .args(["run", "--manifest-path", "app/nova.toml", "--offline", "-v"])
@@ -1536,6 +1541,8 @@ fn manifest_object_cache_rebuilds_corruption_and_invalidates_transitive_inputs()
             format!("object cache: {state}")
         );
     };
+    let run =
+        |flags: &[&str], state: &str, expected: &[u8]| run_with_pin(flags, state, expected, None);
     run(&[], "miss", b"result42\n");
     run(&[], "hit", b"result42\n");
     run(&["--no-cache"], "disabled", b"result42\n");
@@ -1546,8 +1553,14 @@ fn manifest_object_cache_rebuilds_corruption_and_invalidates_transitive_inputs()
         .unwrap()
         .path();
     let mut record = std::fs::read(&path).unwrap();
+    let end = record.iter().position(|&b| b == b'\n').unwrap() + 1;
+    let pin = nova_driver::package::artifact::hash(&record[..end]);
+    run_with_pin(&[], "hit", b"result42\n", Some(&pin));
+    run_with_pin(&[], "miss", b"result42\n", Some(""));
     *record.last_mut().unwrap() ^= 1;
-    std::fs::write(&path, record).unwrap();
+    std::fs::write(&path, &record).unwrap();
+    run_with_pin(&[], "miss", b"result42\n", Some(&pin));
+    assert_eq!(std::fs::read(&path).unwrap(), record);
     run(&[], "miss", b"result42\n");
     let rebuilt = std::fs::read(&path).unwrap();
     let metadata_end = rebuilt.iter().position(|&byte| byte == b'\n').unwrap() + 1;

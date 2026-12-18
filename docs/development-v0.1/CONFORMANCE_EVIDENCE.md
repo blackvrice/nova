@@ -61,6 +61,6 @@
 | T055 | 공개 시그니처·모드·효과, 비공개 항목 제외와 문서 예제 진단을 검사한다. [공개 API 문서](../../TESTING.md#공개-api-문서) | |
 | T056 | allow·warn·deny와 미사용·가리기 진단, 안전한 수정과 수정 거부를 검사한다. [린트 규칙](../../TESTING.md#린트-규칙) | |
 | T057 | 동적 인터페이스 객체·Pin·레지스트리·자기 호스팅 등을 0.1 후속 범위로 기록한다. [D27](DECISIONS.md) · [로드맵](ROADMAP.md#backlog-경계) | |
-| T058 | 크기·스키마·경로·체크섬·오브젝트 헤더를 검사하고 손상된 캐시를 재생성한다. [매니페스트 테스트](../../crates/nova-driver/tests/manifest.rs) · [캐시 테스트](../../crates/nova-driver/tests/artifact.rs) · [오브젝트 검사](../../crates/nova-codegen-llvm/src/object.rs) | [신뢰 조건](../../TESTING.md#패키지-오브젝트-캐시) 밖의 작성자 인증과 검사 중 동시 경로 교체는 보장하지 않음 |
+| T058 | 크기·스키마·경로·체크섬·오브젝트 헤더를 검사한다. Linux의 디렉터리 교체와 Windows의 작업 중 이름 변경을 검사한다. 외부 메타데이터 해시를 지정하면 오브젝트와 내부 체크섬을 함께 교체한 기록도 거부한다. [매니페스트 테스트](../../crates/nova-driver/tests/manifest.rs) · [캐시 테스트](../../crates/nova-driver/tests/artifact.rs) · [오브젝트 검사](../../crates/nova-codegen-llvm/src/object.rs) | [신뢰 조건](../../TESTING.md#패키지-오브젝트-캐시)에 따라 기준 해시를 별도로 보호해야 한다. 작성자 신원은 인증하지 않는다. |
 | T059 | 두 호스트에서 아카이브 체크섬과 압축 해제 후 실행, 설치·제거를 검사한다. [후보 검증](../../tools/tests/release-evidence.mjs)에서 커밋과 버전·ABI를 대조한다. [릴리스 준비 상태](RELEASE_STATUS.md) · [CI](../../.github/workflows/ci.yml) | 정식 릴리스 커밋의 결과와 확인 사항 고정 |
 | T060 | 문서 번호, 결정, Stage, 링크, fixture의 연결을 기계적으로 검사한다. [문서 검증 결과](VALIDATION.md) · [결정 기록](DECISIONS.md) | 릴리스 범위의 Draft 결정 처리 |

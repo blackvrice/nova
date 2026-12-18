@@ -263,6 +263,27 @@ fn artifact_cache_corrupt_truncated_mismatched_and_oversized_records_are_misses(
 }
 
 #[test]
+fn pinned_metadata_rejects_self_consistent_substitution() {
+    let dir = directory();
+    let packages = packages();
+    let artifact = Artifact::new(inputs(&packages)).unwrap();
+    assert!(artifact.existing_slot(&dir).is_none());
+    assert!(!dir.join("nova-objects-v1").exists());
+    let writer = artifact.slot(&dir).unwrap();
+    let trusted = b"original";
+    let pin = nova_driver::package::artifact::hash(artifact.metadata(trusted).as_bytes());
+    writer.publish(trusted).unwrap();
+    let reader = artifact.existing_slot(&dir).unwrap();
+    assert_eq!(reader.read_pinned(&pin.to_uppercase()).unwrap(), trusted);
+    for invalid in ["", "not a digest", &pin[..63], &"x".repeat(64)] {
+        assert!(reader.read_pinned(invalid).is_none());
+    }
+    writer.publish(b"substitute").unwrap();
+    assert_eq!(reader.read().unwrap(), b"substitute");
+    assert!(reader.read_pinned(&pin).is_none());
+}
+
+#[test]
 fn artifact_parallel_publishers_make_only_complete_records_visible() {
     let dir = directory();
     let packages = packages();
