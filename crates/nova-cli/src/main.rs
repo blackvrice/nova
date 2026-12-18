@@ -35,7 +35,7 @@ const COMMAND_USAGE: [(&str, &str); 16] = [
     ("fmt", "nova fmt <file.nova>... [--check]\n       nova fmt - [--check]"),
     ("clean", "nova clean --manifest-path <nova.toml> [--dry-run]"),
     ("lock", "nova lock --manifest-path <nova.toml> [--locked] [--offline]"),
-    ("check", "nova check <file.nova>"),
+    ("check", "nova check <file.nova> [--emit=tokens|ast|hir|typed-hir|mir]"),
     ("tokens", "nova tokens <file.nova> [--normalized]"),
     ("ast", "nova ast <file.nova>"),
     ("hir", "nova hir <file.nova>"),
@@ -45,7 +45,7 @@ const COMMAND_USAGE: [(&str, &str); 16] = [
         "emit-ir",
         "nova emit-ir <file.nova> [-o <new-path>] [--executable] [--target x86_64-pc-windows-msvc|x86_64-unknown-linux-gnu]",
     ),
-    ("build", "nova build <file.nova> [-o <new-path>] [--profile debug|release]"),
+    ("build", "nova build <file.nova> [-o <new-path>] [--profile debug|release] [--emit=llvm]"),
     ("run", "nova run <file.nova> [--profile debug|release]"),
 ];
 
@@ -160,6 +160,7 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
         return Ok(0);
     }
     let mut output = None;
+    let mut emit = None;
     let mut source_root = None;
     let mut ir_target = None;
     let mut ir_executable = false;
@@ -204,6 +205,21 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
             break;
         }
         let option = flag.to_string_lossy();
+        if let Some(kind) = option.strip_prefix("--emit=") {
+            if emit.is_some() {
+                return Err(usage_error("repeated option: --emit".into()));
+            }
+            emit = Some(match (command, kind) {
+                ("check", "tokens") => "tokens",
+                ("check", "ast") => "ast",
+                ("check", "hir") => "hir",
+                ("check", "typed-hir") => "typed-hir",
+                ("check", "mir") => "mir",
+                ("build", "llvm") => "llvm",
+                _ => return Err(usage_error(format!("unsupported option: {option}"))),
+            });
+            continue;
+        }
         let toggle = match (command, option.as_ref()) {
             ("emit-ir", "--executable") => Some(&mut ir_executable),
             ("mir", "--deny-panic-risks") => Some(&mut deny_panic_risks),
@@ -469,8 +485,28 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
         }
         return Ok(0);
     }
-    let unit = frontend(&sources, hir, executable, diagnostic_format)?;
+    let entry = hir.units().first().map(|u| u.file);
+    let mut dump = String::new();
+    if emit == Some("hir") {
+        dump = format!("root {}\n{}", hir.root().0, hir.dump());
+    }
+    let unit = frontend_with_dump(
+        &sources,
+        hir,
+        executable,
+        diagnostic_format,
+        (emit == Some("typed-hir")).then_some(&mut dump),
+    )?;
     if command == "check" {
+        match emit {
+            Some(kind @ ("tokens" | "ast")) => {
+                let file = entry.ok_or_else(|| (101, "missing entry source".to_owned()))?;
+                return inspect_loaded(&sources, file, kind, false, diagnostic_format);
+            }
+            Some("hir" | "typed-hir") => write_stdout(&dump, "HIR")?,
+            Some("mir") => write_stdout(&unit.mir().dump(), "MIR")?,
+            _ => {}
+        }
         return Ok(0);
     }
     if command == "mir" {
@@ -545,8 +581,12 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
     }
     validate_native(&sources, &unit, diagnostic_format)?;
     drop(sources);
-    if command == "emit-ir" {
-        let target = ir_target.unwrap_or(TargetSpec::WindowsX64Msvc);
+    if command == "emit-ir" || emit == Some("llvm") {
+        let target = if emit == Some("llvm") {
+            version::platform().ok_or_else(|| (3, "unsupported native LLVM target".to_owned()))?
+        } else {
+            ir_target.unwrap_or(TargetSpec::WindowsX64Msvc)
+        };
         let ir = emit_ir(&unit, target, executable).map_err(backend_error)?;
         if let Some(path) = output {
             publish(&path, |file| file.write_all(ir.text.as_bytes()))?;
@@ -748,13 +788,23 @@ fn inspect_source(
     let text = nova_driver::read_source(path).map_err(|e| (1, e.to_string()))?;
     let mut sources = SourceDatabase::default();
     let file = sources.add(path, text).map_err(|e| (101, e.to_string()))?;
-    let mut lexed = nova_lexer::lex(&sources, file).map_err(|e| (101, e.to_string()))?;
+    inspect_loaded(&sources, file, command, normalized_tokens, format)
+}
+
+fn inspect_loaded(
+    sources: &SourceDatabase,
+    file: nova_source::FileId,
+    command: &str,
+    normalized_tokens: bool,
+    format: RenderFormat,
+) -> Result<u8, Failure> {
+    let mut lexed = nova_lexer::lex(sources, file).map_err(|e| (101, e.to_string()))?;
     if normalized_tokens || command == "ast" {
         lexed.tokens = nova_lexer::normalize_ends(&lexed.tokens);
     }
     if command == "ast" {
         let parsed =
-            nova_parser::parse(&sources, file, &lexed.tokens).map_err(|e| (101, e.to_string()))?;
+            nova_parser::parse(sources, file, &lexed.tokens).map_err(|e| (101, e.to_string()))?;
         let dump = format!("root {}\n{}", parsed.root.index(), parsed.arena.dump());
         write_stdout(&dump, "AST")?;
         let has_parse_errors = parsed.has_errors();
@@ -769,11 +819,11 @@ fn inspect_source(
             .diagnostics
             .sort_by_key(|d| (d.primary.span.start(), d.code.to_string()));
     } else {
-        let dump = lexed.dump(&sources).map_err(|e| (101, e.to_string()))?;
+        let dump = lexed.dump(sources).map_err(|e| (101, e.to_string()))?;
         write_stdout(&dump, "tokens")?;
     }
     if lexed.has_errors() {
-        return Err((1, render(&sources, &lexed.diagnostics, format)?));
+        return Err((1, render(sources, &lexed.diagnostics, format)?));
     }
     Ok(0)
 }
@@ -810,7 +860,17 @@ fn frontend(
     executable: bool,
     diagnostic_format: RenderFormat,
 ) -> Result<CodegenUnit, Failure> {
-    let unit = match frontend_unit(hir) {
+    frontend_with_dump(sources, hir, executable, diagnostic_format, None)
+}
+
+fn frontend_with_dump(
+    sources: &SourceDatabase,
+    hir: nova_hir::Module,
+    executable: bool,
+    diagnostic_format: RenderFormat,
+    dump: Option<&mut String>,
+) -> Result<CodegenUnit, Failure> {
+    let unit = match frontend_unit_with_dump(hir, dump) {
         Ok(unit) => unit,
         Err(FrontendFailure::Diagnostics(diagnostics)) => {
             return Err((1, render(sources, &diagnostics, diagnostic_format)?))
@@ -839,6 +899,13 @@ enum FrontendFailure {
 }
 
 fn frontend_unit(hir: nova_hir::Module) -> Result<CodegenUnit, FrontendFailure> {
+    frontend_unit_with_dump(hir, None)
+}
+
+fn frontend_unit_with_dump(
+    hir: nova_hir::Module,
+    dump: Option<&mut String>,
+) -> Result<CodegenUnit, FrontendFailure> {
     let nova_typecheck::Specialized {
         module: hir,
         resolved,
@@ -853,6 +920,13 @@ fn frontend_unit(hir: nova_hir::Module) -> Result<CodegenUnit, FrontendFailure> 
     })?;
     if checked.has_errors() {
         return Err(FrontendFailure::Diagnostics(checked.diagnostics));
+    }
+    if let Some(dump) = dump {
+        use std::fmt::Write;
+        writeln!(dump, "root {}", hir.root().0).unwrap();
+        dump.push_str(&hir.dump());
+        dump.push_str("\ntyped-hir\n");
+        dump.push_str(&checked.dump());
     }
     let mir = match nova_mir::lower(&hir, &resolved, &checked, false) {
         Ok(mir) => mir,

@@ -1444,13 +1444,81 @@ fn usage_options_and_version_are_deterministic() {
 }
 
 #[test]
+fn roadmap_emit_modes_validate_before_writing_without_native_tools() {
+    let root = directory();
+    let source = root.join("syntax.nova");
+    std::fs::write(&source, include_str!("../../../examples/syntax.nova")).unwrap();
+    let invoke = |command: &str, args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .current_dir(&root)
+            .env("NOVA_CLANG", root.join("missing-clang"))
+            .args([command, "syntax.nova"])
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    for kind in ["tokens", "ast", "hir", "mir"] {
+        let output = invoke("check", &[&format!("--emit={kind}")]);
+        assert!(
+            output.status.success() && !output.stdout.is_empty(),
+            "{output:?}"
+        );
+        assert_eq!(output.stdout, invoke(kind, &[]).stdout);
+    }
+    let typed = invoke("check", &["--emit=typed-hir"]);
+    assert!(typed.status.success(), "{typed:?}");
+    let text = String::from_utf8(typed.stdout).unwrap();
+    assert!(text.contains("Some(Int32) value") && text.contains("call Some(DefId("));
+    for args in [
+        &["--emit=ast", "--emit=mir"][..],
+        &["--emit=llvm"],
+        &["--emit=bad"],
+    ] {
+        assert_eq!(invoke("check", args).status.code(), Some(2));
+    }
+    assert!(!root.join("target").exists());
+    #[cfg(all(
+        target_arch = "x86_64",
+        any(target_os = "windows", target_os = "linux")
+    ))]
+    {
+        let ir = invoke("build", &["--emit=llvm"]);
+        assert!(ir.status.success(), "{ir:?}");
+        let target = if cfg!(windows) {
+            "x86_64-pc-windows-msvc"
+        } else {
+            "x86_64-unknown-linux-gnu"
+        };
+        let reference = invoke("emit-ir", &["--executable", "--target", target]);
+        assert_eq!(ir.stdout, reference.stdout);
+        let file = invoke("build", &["--emit=llvm", "-o", "program.ll"]);
+        assert!(file.status.success() && file.stdout.is_empty());
+        assert_eq!(std::fs::read(root.join("program.ll")).unwrap(), ir.stdout);
+        assert!(!root.join("target").exists());
+    }
+    std::fs::write(source, "func main(){let n:bool=42}").unwrap();
+    for kind in ["tokens", "ast", "hir", "typed-hir", "mir"] {
+        let result = invoke(
+            "check",
+            &[&format!("--emit={kind}"), "--diagnostic-format", "json"],
+        );
+        assert_eq!(result.status.code(), Some(1), "{result:?}");
+        assert!(result.stdout.is_empty());
+        assert_eq!(
+            result.stderr,
+            invoke("check", &["--diagnostic-format", "json"]).stderr
+        );
+    }
+}
+
+#[test]
 fn command_help_and_usage_errors_identify_supported_options() {
     let help = run(&["check", "--help"]);
     assert!(help.status.success());
     let usage = String::from_utf8(help.stdout).unwrap();
     assert_eq!(
         usage.trim(),
-        "nova check <file.nova> [--source-root <directory>] [--diagnostic-format plain|json]\n       nova check --manifest-path <nova.toml> [--package-target <name>] [--locked] [--offline] [--diagnostic-format plain|json]"
+        "nova check <file.nova> [--emit=tokens|ast|hir|typed-hir|mir] [--source-root <directory>] [--diagnostic-format plain|json]\n       nova check --manifest-path <nova.toml> [--package-target <name>] [--locked] [--offline] [--emit=tokens|ast|hir|typed-hir|mir] [--diagnostic-format plain|json]"
     );
 
     for (args, message) in [

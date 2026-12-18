@@ -2,6 +2,24 @@
 
 Windows 테스트 명령은 저장소 루트의 PowerShell에서 실행한다. Rust/MSVC와 Native용 LLVM 21.1.8이 필요하다.
 
+## 컴파일 단계별 출력
+
+[구현 로드맵](docs/00_IMPLEMENTATION_ROADMAP.md)의 구문 예제와 [NOVA-068](docs/07_Compiler_Frontend/NOVA-068_Compiler_전체_아키텍처_사양서.md)의 출력 명령을 저장소 루트에서 실행한다.
+
+```sh
+nova check examples/syntax.nova --emit=tokens
+nova check examples/syntax.nova --emit=ast
+nova check examples/syntax.nova --emit=hir
+nova check examples/syntax.nova --emit=typed-hir
+nova check examples/syntax.nova --emit=mir
+nova build examples/syntax.nova --emit=llvm
+nova run examples/hello.nova
+```
+
+`check`는 전체 검사가 성공한 뒤 한 가지 형식을 표준 출력에 쓴다. 토큰과 AST는 진입 파일만, HIR과 MIR은 불러온 모듈도 포함한다. `typed-hir`는 제네릭 특수화 후의 HIR과 노드별 타입·상수·호출 대상 정보를 함께 표시한다. 구문 오류가 있는 파일의 복구 결과는 `nova ast`로 볼 수 있다.
+
+`build --emit=llvm`은 현재 호스트의 실행 진입점을 검증해 LLVM IR을 출력한다. `-o`로 새 파일에 저장할 수 있다. 오브젝트 생성, 외부 도구 호출과 링크는 수행하지 않는다.
+
 ## 제한과 변형 입력 검사
 
 `fmt`와 `fmt --check`는 한 번에 지정한 파일들의 크기를 합산한다. 정규화한 경로가 같은 파일은 한 번만 계산한다. 64 MiB를 넘거나 수정 대상에 읽기 전용 파일이 있으면 저장을 시작하지 않는다. `--check`는 읽기 전용 파일도 검사한다. 저장 직전에는 각 파일을 8 KiB씩 다시 읽어 외부 변경을 확인한다. 저장 중 오류가 나면 이미 교체한 파일을 역순으로 복구한다.

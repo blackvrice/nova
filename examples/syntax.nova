@@ -1,0 +1,10 @@
+func twice(value: int) -> int {
+    return value * 2
+}
+
+func main() {
+    let answer = twice(20 + 1)
+    if answer == 42 {
+        print("result {answer}")
+    }
+}
