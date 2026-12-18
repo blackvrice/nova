@@ -62,5 +62,5 @@
 | T056 | allow·warn·deny와 미사용·가리기 진단, 안전한 수정과 수정 거부를 검사한다. [린트 규칙](../../TESTING.md#린트-규칙) | |
 | T057 | 동적 인터페이스 객체·Pin·레지스트리·자기 호스팅 등을 0.1 후속 범위로 기록한다. [D27](DECISIONS.md) · [로드맵](ROADMAP.md#backlog-경계) | |
 | T058 | [매니페스트](../../crates/nova-driver/tests/manifest.rs)와 [캐시](../../crates/nova-driver/tests/artifact.rs)의 크기·스키마·경로·체크섬과 [오브젝트 헤더](../../crates/nova-codegen-llvm/src/object.rs)를 검사한다. Linux의 디렉터리 교체와 Windows의 작업 중 이름 변경을 검사한다. [두 호스트의 실행 테스트](../../crates/nova-cli/tests/native_profiles.rs)에서 다른 정상 오브젝트와 그 체크섬으로 교체한 기록을 외부 해시로 거부하고 원래 프로그램을 다시 빌드해 출력을 확인한다. [신뢰 조건](../../TESTING.md#패키지-오브젝트-캐시)에 따라 기준 해시를 별도로 보호해야 한다. 고정하지 않은 캐시는 신뢰한 경로에서만 사용하며 작성자 신원을 인증하지 않는다. | |
-| T059 | 두 호스트에서 아카이브 체크섬과 압축 해제 후 실행, 설치·제거를 검사한다. [후보 검증](../../tools/tests/release-evidence.mjs)에서 커밋과 버전·ABI를 대조한다. [릴리스 준비 상태](RELEASE_STATUS.md) · [CI](../../.github/workflows/ci.yml) | 정식 릴리스 커밋의 결과와 확인 사항 고정 |
+| T059 | 두 호스트에서 아카이브 체크섬과 압축 해제 후 실행, 설치·제거를 검사한다. [후보 검증](../../tools/tests/release-evidence.mjs)에서 커밋과 버전·ABI를 대조한다. [릴리스 검증 기록](RELEASE_STATUS.md)에 bf8d08b의 두 아카이브와 새 러너의 실행 결과, 성능 재검토와 제한을 고정했다. [CI](../../.github/workflows/ci.yml) | |
 | T060 | 문서 번호, 결정, Stage, 링크, fixture의 연결을 기계적으로 검사한다. [문서 검증 결과](VALIDATION.md) · [결정 기록](DECISIONS.md) [승인 범위](RELEASE_REVIEW.md)와 매니페스트의 일치 여부를 검사한다. | |

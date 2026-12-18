@@ -1,9 +1,10 @@
-# Nova 0.1.0 후보 릴리스 노트
+# Nova 0.1.0 릴리스 노트
 
-언어 버전은 0.1, 런타임 ABI는 2다. 현재 후보는 개발과 검증에 사용할 수 있다. 정식 배포 여부와 사양 결정은 [릴리스 준비 상태](RELEASE_STATUS.md)와 [0.1 승인 범위](RELEASE_REVIEW.md)에서 확인할 수 있다.
+언어 버전은 0.1, 런타임 ABI는 2다. [릴리스 검증 기록](RELEASE_STATUS.md)에 커밋 bf8d08b의 설치 파일과 SHA-256, 성능 재검토 결과가 있다. 지원 기능은 [0.1 승인 범위](RELEASE_REVIEW.md)를 따른다.
 
 ## 주요 변경과 사용 예
 
+- [단계별 출력](../../TESTING.md#컴파일-단계별-출력)에서 `nova check examples/syntax.nova --emit=ast`로 구문 트리를 확인한다. `--emit=typed-hir`로 특수화된 타입 정보를, `nova build examples/syntax.nova --emit=llvm`으로 호스트용 LLVM IR을 출력한다.
 - [함수 오버로드](../../examples/overloads.nova)에서 일반 함수와 인스턴스 메서드는 인수별 변환 비용을 비교한다. 이름 인수, 기본값, 전달 방식과 다른 인수의 타입으로 콜백 후보를 좁힌다. 후보가 여전히 모호하면 함수 포인터의 타입을 명시한다.
 - [컬렉션 순회](../../examples/iterable.nova)는 배열과 뷰에서 구간 내 인덱스와 원소를, Map에서 키와 값을 빌려 준다. Map 순서는 보장하지 않는다. 내장 컬렉션에 적용할 Iterable의 콜백 매개변수 이름은 `visit`이다.
 - `nova mir main.nova --format panic-risks`는 패닉 가능성이 있는 연산이나 호출 위치를 함수별로 한 곳씩 표시한다. 위험이 보고되지 않아도 패닉이 없다고 보장하지 않는다. `pure`는 외부 효과를 검사한다. `noPanic` 선언은 후속 버전으로 보류했다.
