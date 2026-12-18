@@ -8,6 +8,7 @@ use nova_syntax::{Keyword, Symbol, Token, TokenKind};
 
 pub(crate) struct Parser<'a> {
     tokens: &'a [Token],
+    extended: bool,
     pending_assignment: Option<Token>,
     text: &'a str,
     cursor: usize,
@@ -30,9 +31,11 @@ impl<'a> Parser<'a> {
         options: ParserOptions,
         file: FileId,
         text: &'a str,
+        extended: bool,
     ) -> Self {
         Self {
             tokens,
+            extended,
             pending_assignment: None,
             text,
             cursor: 0,
@@ -1041,7 +1044,9 @@ impl<'a> Parser<'a> {
                     }
                 }
                 TokenKind::Symbol(Symbol::Equal) => return true,
-                _ if self.fill_none_at(at) || self.compound_at(at).is_some() => return true,
+                _ if self.extended && (self.fill_none_at(at) || self.compound_at(at).is_some()) => {
+                    return true
+                }
                 _ => return false,
             }
         }
@@ -2293,10 +2298,23 @@ impl<'a> Parser<'a> {
                 continue;
             }
             // Leave generic closing brackets separate outside expression context.
+            if self.extended
+                && self.kind() == TokenKind::Symbol(Symbol::Question)
+                && self.tokens.get(self.cursor + 1).is_some_and(|t| {
+                    t.kind == TokenKind::Dot && self.current().span.end() == t.span.start()
+                })
+            {
+                self.bump();
+                self.bump();
+                let name = self.expect(TokenKind::Identifier).span;
+                left = self.node(NodeKind::SafeField { name }, start, vec![left]);
+                continue;
+            }
             let next = self.tokens.get(self.cursor + 1);
-            let adjacent = next.is_some_and(|t| {
-                t.span.start() == self.current().span.end() && t.kind == self.kind()
-            });
+            let adjacent = self.extended
+                && next.is_some_and(|t| {
+                    t.span.start() == self.current().span.end() && t.kind == self.kind()
+                });
             if let TokenKind::Symbol(op @ (Symbol::Increment | Symbol::Decrement)) = self.kind() {
                 self.bump();
                 left = self.node(
@@ -2316,7 +2334,7 @@ impl<'a> Parser<'a> {
                 left = self.node(NodeKind::Coalesce, start, vec![left, fallback]);
                 continue;
             }
-            if minimum == 0 && self.eat(TokenKind::Symbol(Symbol::Question)) {
+            if self.extended && minimum == 0 && self.eat(TokenKind::Symbol(Symbol::Question)) {
                 let yes = self.expression(0);
                 self.expect(TokenKind::Colon);
                 let no = self.expression(0);

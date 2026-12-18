@@ -1584,6 +1584,7 @@ impl Checker<'_> {
             if matches!(
                 node.kind,
                 HirKind::Index
+                    | HirKind::SafeField { .. }
                     | HirKind::Projection { .. }
                     | HirKind::TupleProjection { .. }
                     | HirKind::Exists { .. }
@@ -2725,6 +2726,7 @@ impl Checker<'_> {
             HirKind::TupleProjection { index, index_span } => {
                 self.tuple_projection(id, *index, *index_span)
             }
+            HirKind::SafeField { name, name_span } => self.safe_field(id, *name, *name_span),
             HirKind::Projection { name, name_span } => {
                 self.projection(id, *name, *name_span, context.direct_callee)
             }

@@ -690,6 +690,60 @@ impl Checker<'_> {
             }
             return;
         }
+        self.project_field(id, name, span, sid);
+    }
+    pub(super) fn safe_field(&mut self, id: HirId, name: SymbolId, span: Span) {
+        let recv = self.module.nodes()[id.0].children[0];
+        let ty = self.ty(self.result.type_table[recv.0]);
+        let payload = match ty {
+            Type::Enum(e) => self
+                .result
+                .sums
+                .get(&e)
+                .filter(|s| s.family == nova_types::SumFamily::Option)
+                .map(|s| s.arguments[0]),
+            _ => None,
+        };
+        let Some(Type::Struct(sid)) = payload else {
+            if ty != Type::Error {
+                self.report(
+                    2101,
+                    span,
+                    "safe field access requires Option of a structure",
+                    None,
+                );
+            }
+            self.set(id, Type::Error);
+            return;
+        };
+        self.project_field(id, name, span, sid);
+        let field = self.ty(self.result.type_table[id.0]);
+        if field == Type::Error {
+            return;
+        }
+        if self.needs_drop(Type::Struct(sid)) || self.needs_drop(field) {
+            self.report(
+                2101,
+                span,
+                "safe field access requires a Copy payload and field",
+                None,
+            );
+            self.set(id, Type::Error);
+            return;
+        }
+        let result = self.intern_sum(
+            id,
+            nova_types::SumKey {
+                family: nova_types::SumFamily::Option,
+                arguments: vec![field],
+            },
+            true,
+        );
+        self.set(id, result);
+    }
+    fn project_field(&mut self, id: HirId, name: SymbolId, span: Span, sid: StructId) {
+        let recv = self.module.nodes()[id.0].children[0];
+        let spelling = self.module.symbol(name).expect("field symbol");
         let Some(index) = self.result.structs[&sid]
             .fields
             .iter()

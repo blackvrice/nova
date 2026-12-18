@@ -342,7 +342,7 @@ pub fn lower(
             .iter()
             .map(|(&id, at)| (id, sources[at.0]))
             .collect(),
-        variant_provenance: checked
+        safe_none:BTreeMap::new(),variant_provenance: checked
             .variants
             .iter()
             .enumerate()
@@ -542,7 +542,29 @@ pub fn lower(
                     .ok_or(LoweringError::InvalidAnalysis)?,
             );
         }
-        if matches!(node.kind, HirKind::FillNone | HirKind::Coalesce) {
+        if matches!(node.kind, HirKind::SafeField { .. }) {
+            let Type::Enum(enumeration) = ty(checked.type_table[index])? else {
+                return Err(LoweringError::InvalidAnalysis);
+            };
+            result.variant_provenance.insert(
+                index,
+                nova_types::VariantId {
+                    enumeration,
+                    index: 0,
+                },
+            );
+            result.safe_none.insert(
+                index,
+                nova_types::VariantId {
+                    enumeration,
+                    index: 1,
+                },
+            );
+        }
+        if matches!(
+            node.kind,
+            HirKind::SafeField { .. } | HirKind::FillNone | HirKind::Coalesce
+        ) {
             let Type::Enum(enumeration) = ty(checked.type_table[node.children[0].0])? else {
                 return Err(LoweringError::InvalidAnalysis);
             };
@@ -556,7 +578,10 @@ pub fn lower(
                 result.binder_provenance.insert(index, (some, 0));
             }
         }
-        if matches!(node.kind, HirKind::Coalesce | HirKind::Exists { .. }) {
+        if matches!(
+            node.kind,
+            HirKind::SafeField { .. } | HirKind::Coalesce | HirKind::Exists { .. }
+        ) {
             let operand = ty(checked.type_table[node.children[0].0])?;
             let Type::Enum(enumeration) = operand else {
                 return Err(LoweringError::InvalidAnalysis);
@@ -1015,6 +1040,7 @@ enum Work {
         join: BlockId,
         then_falls: bool,
     },
+    SafeField(HirId),
     DefaultValue(HirId),
     EndDefault {
         join: BlockId,
@@ -2190,6 +2216,10 @@ impl Builder<'_> {
                         }
                         HirKind::Step { .. } => {
                             work.push(Work::Assignment(id));
+                            work.push(Work::Expression(node.children[0]));
+                        }
+                        HirKind::SafeField { .. } => {
+                            work.push(Work::SafeField(id));
                             work.push(Work::Expression(node.children[0]));
                         }
                         HirKind::Coalesce => {
@@ -3760,6 +3790,87 @@ impl Builder<'_> {
                     if !then_falls && !else_falls {
                         self.end(TerminatorKind::Unreachable, id)?;
                     }
+                }
+                Work::SafeField(id) => {
+                    self.has_exists = true;
+                    let recv = self.hir.nodes()[id.0].children[0];
+                    let snapshot = Place(self.local(recv, None)?);
+                    let destination = Place(self.local(id, None)?);
+                    self.assign(snapshot, Rvalue::Use(self.value(recv)?), recv)?;
+                    let Type::Enum(enumeration) = self.body.locals[snapshot.0 .0].ty else {
+                        return Err(LoweringError::InvalidAnalysis);
+                    };
+                    let Type::Enum(output) = self.body.locals[destination.0 .0].ty else {
+                        return Err(LoweringError::InvalidAnalysis);
+                    };
+                    let some = self.block();
+                    let none = self.block();
+                    let join = self.block();
+                    let arms = [some, none]
+                        .into_iter()
+                        .enumerate()
+                        .map(|(index, block)| {
+                            (
+                                nova_typecheck::MatchPattern::Variant(nova_types::VariantId {
+                                    enumeration,
+                                    index,
+                                }),
+                                block,
+                            )
+                        })
+                        .collect();
+                    self.end(
+                        TerminatorKind::Match {
+                            scrutinee: Operand::Place(snapshot),
+                            arms,
+                        },
+                        id,
+                    )?;
+                    self.current = Some(some);
+                    let field =
+                        self.checked.projections[id.0].ok_or(LoweringError::InvalidAnalysis)?;
+                    let payload = self.temporary(Type::Struct(field.structure), id);
+                    self.assign(
+                        payload,
+                        Rvalue::EnumPayload(
+                            Operand::Place(snapshot),
+                            nova_types::VariantId {
+                                enumeration,
+                                index: 0,
+                            },
+                            0,
+                        ),
+                        id,
+                    )?;
+                    let value = self.temporary(self.checked.sums[&output].arguments[0], id);
+                    self.assign(value, Rvalue::Project(Operand::Place(payload), field), id)?;
+                    self.assign(
+                        destination,
+                        Rvalue::Enum(
+                            nova_types::VariantId {
+                                enumeration: output,
+                                index: 0,
+                            },
+                            vec![Operand::Place(value)],
+                        ),
+                        id,
+                    )?;
+                    self.end(TerminatorKind::Goto(join), id)?;
+                    self.current = Some(none);
+                    self.assign(
+                        destination,
+                        Rvalue::Enum(
+                            nova_types::VariantId {
+                                enumeration: output,
+                                index: 1,
+                            },
+                            vec![],
+                        ),
+                        id,
+                    )?;
+                    self.end(TerminatorKind::Goto(join), id)?;
+                    self.current = Some(join);
+                    self.values[id.0] = Some(Operand::Place(destination));
                 }
                 Work::DefaultValue(id) => {
                     self.has_nested_match = true;

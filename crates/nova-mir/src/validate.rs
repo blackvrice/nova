@@ -707,6 +707,7 @@ impl Validator<'_> {
         match value {
             Rvalue::Enum(v, _)
                 if module.variant_provenance.get(&key) != Some(v)
+                    && module.safe_none.get(&key) != Some(v)
                     && !try_statement(module, body, statement) =>
             {
                 self.report(Violation::InvalidSource);

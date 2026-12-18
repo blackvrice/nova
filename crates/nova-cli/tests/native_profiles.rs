@@ -92,6 +92,7 @@ fn pinned_cache_rejects_another_valid_native_object_with_updated_checksum() {
 }
 
 const PRELUDE: &str = r#"// nova: 0.2
+struct Point { let x:int }
 struct Marker {
     let value: int
     drop { print("drop {self.value}") }
@@ -124,6 +125,11 @@ fn cases(seed: u32) -> (String, String) {
     let mut source = PRELUDE.to_owned();
     source.push_str(
         r#"
+    let full: Option<Point> = Option::Some(Point(11))
+    let missing: Option<Point> = none
+    let read = full?.x ?? mark(998)
+    let alt = missing?.x ?? 42
+    print("{read} {alt}")
     var maybe: Option<int> = none
     maybe ??= mark(20)
     maybe ??= mark(21)
@@ -173,7 +179,7 @@ fn cases(seed: u32) -> (String, String) {
 "#,
     );
     let mut expected = String::from(
-        "arg 20\narg 24\n20 20 24\narg 13\n3 13 chosen\narg 1\n7 7 1 1\n512 81 -4 true 1\narg 0\narg 4\n9 1\nC:\\nova\\{file}\n255 -2 64 0 -2 18 8\n",
+        "11 42\narg 20\narg 24\n20 20 24\narg 13\n3 13 chosen\narg 1\n7 7 1 1\n512 81 -4 true 1\narg 0\narg 4\n9 1\nC:\\nova\\{file}\n255 -2 64 0 -2 18 8\n",
     );
     source.push_str(
         r##"    print(r#"{"id": 3}

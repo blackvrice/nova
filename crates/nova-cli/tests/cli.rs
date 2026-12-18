@@ -6911,3 +6911,28 @@ fn option_defaulting_protects_owned_payloads_and_checks_mutability() {
         assert!(error.contains(code), "{body}: {error}");
     }
 }
+
+#[test]
+fn safe_field_requires_visible_copy_payload_and_option() {
+    let path = directory().join("safe.nova");
+    for (body, code) in [
+        ("let s=S(1);let x=s?.n", "N2101"),
+        ("let s:Option<S>=none;let x=s?.missing", "N2001"),
+        ("let s:Option<S>=none;let x=s?.n ?? 8", ""),
+        ("let s:Option<S>=Option::Some(S(9));let x=s?.n ?? 8", ""),
+    ] {
+        std::fs::write(
+            &path,
+            format!("struct S{{let n:int}};func main(){{{body}}}"),
+        )
+        .unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("check")
+            .arg(&path)
+            .output()
+            .unwrap();
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.success(), code.is_empty(), "{body}: {error}");
+        assert!(error.contains(code), "{body}: {error}");
+    }
+}

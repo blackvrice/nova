@@ -30,3 +30,7 @@ conditional_values_check_both_arms_and_track_possible_moves에서 조건 타입,
 ## Option 기본값
 
 Windows native_profiles에서 Some과 None, 연속 ??= 및 오른쪽 결합 시 호출 횟수를 확인했다. option_defaulting_protects_owned_payloads_and_checks_mutability는 잘못된 대상 및 타입, 배열 원소 갱신과 소유 Option 재사용을 검사한다. 로컬 두 프로필에서 Option<Array<int>>와 Option<string>의 결과를 확인했다.
+
+## 안전한 필드 접근과 파서 호환성
+
+Windows x64 MSVC에서 전체 워크스페이스 909건, native_profiles 2건과 Clippy를 통과했다. safe_field_requires_visible_copy_payload_and_option과 네이티브 Some/None → ?.x → ?? 조합에서 미선택 함수 호출 부재를 검사했다. 이전 CI의 x+=1 오류 회귀를 해소하기 위해 0.1 parse와 0.2 parse_v02를 분리했다. unsupported_assignment_and_jump_forms_preserve_later_functions 원본 테스트도 통과했다.

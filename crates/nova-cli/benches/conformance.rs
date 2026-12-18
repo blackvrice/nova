@@ -92,14 +92,14 @@ fn benchmark_file(
     let mut sizes = Vec::with_capacity(runs);
     for trial in 0..runs {
         let lexed = measure(&mut samples, "lex", || {
-            nova_lexer::lex(&sources, file).unwrap()
+            nova_lexer::lex_v02(&sources, file).unwrap()
         });
         assert!(!lexed.has_errors(), "{name}: lex diagnostics");
         let tokens = measure(&mut samples, "normalize", || {
             nova_lexer::normalize_ends(&lexed.tokens)
         });
         let parsed = measure(&mut samples, "parse", || {
-            nova_parser::parse(&sources, file, &tokens).unwrap()
+            nova_parser::parse_v02(&sources, file, &tokens).unwrap()
         });
         assert!(!parsed.has_errors(), "{name}: parse diagnostics");
         let hir = measure(&mut samples, "hir", || {

@@ -135,7 +135,8 @@ fn document<'a>(path: &Path, text: &'a str) -> Result<layout::Document<'a>, Fail
         return Err((1, render(&db, &lexed.diagnostics, RenderFormat::Plain)?));
     }
     let normalized = nova_lexer::normalize_ends(&lexed.tokens);
-    let parsed = nova_parser::parse(&db, file, &normalized).map_err(|e| (101, e.to_string()))?;
+    let parsed =
+        nova_parser::parse_v02(&db, file, &normalized).map_err(|e| (101, e.to_string()))?;
     if parsed.has_errors() || !parsed.synthetic_tokens.is_empty() {
         return Err((1, render(&db, &parsed.diagnostics, RenderFormat::Plain)?));
     }

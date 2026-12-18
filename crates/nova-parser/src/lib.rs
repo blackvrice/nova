@@ -87,6 +87,24 @@ pub fn parse_with_options(
     tokens: &[Token],
     options: ParserOptions,
 ) -> Result<Parsed, ParseInputError> {
+    parse_version(sources, file, tokens, options, false)
+}
+
+/// Parse Nova 0.2 after lex_v02 and END normalization.
+pub fn parse_v02(
+    sources: &SourceDatabase,
+    file: FileId,
+    tokens: &[Token],
+) -> Result<Parsed, ParseInputError> {
+    parse_version(sources, file, tokens, ParserOptions::default(), true)
+}
+fn parse_version(
+    sources: &SourceDatabase,
+    file: FileId,
+    tokens: &[Token],
+    options: ParserOptions,
+    extended: bool,
+) -> Result<Parsed, ParseInputError> {
     if !(1..=128).contains(&options.max_nesting) {
         return Err(ParseInputError::InvalidOptions);
     }
@@ -112,5 +130,5 @@ pub fn parse_with_options(
     if tokens.last().map(|t| t.kind) != Some(TokenKind::Eof) {
         return Err(ParseInputError::InvalidTokenStream);
     }
-    Ok(parser::Parser::new(tokens, options, file, sources.file(file)?.text()).run())
+    Ok(parser::Parser::new(tokens, options, file, sources.file(file)?.text(), extended).run())
 }

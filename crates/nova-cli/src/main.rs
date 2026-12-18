@@ -803,8 +803,8 @@ fn inspect_loaded(
         lexed.tokens = nova_lexer::normalize_ends(&lexed.tokens);
     }
     if command == "ast" {
-        let parsed =
-            nova_parser::parse(sources, file, &lexed.tokens).map_err(|e| (101, e.to_string()))?;
+        let parsed = nova_parser::parse_v02(sources, file, &lexed.tokens)
+            .map_err(|e| (101, e.to_string()))?;
         let dump = format!("root {}\n{}", parsed.root.index(), parsed.arena.dump());
         write_stdout(&dump, "AST")?;
         let has_parse_errors = parsed.has_errors();

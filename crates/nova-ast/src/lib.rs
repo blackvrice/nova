@@ -164,6 +164,9 @@ pub enum NodeKind {
         mutable: bool,
         visibility: Visibility,
     },
+    SafeField {
+        name: Span,
+    },
     Projection {
         name: Span,
     },

@@ -99,7 +99,8 @@ impl Symbols {
         let file = nova_source::FileId::from_raw(0);
         let lexed = nova_lexer::lex_v02(&sources, file).ok()?;
         let parsed =
-            nova_parser::parse(&sources, file, &nova_lexer::normalize_ends(&lexed.tokens)).ok()?;
+            nova_parser::parse_v02(&sources, file, &nova_lexer::normalize_ends(&lexed.tokens))
+                .ok()?;
         let module = nova_hir::lower(&sources, &parsed.arena, parsed.root).ok()?;
         Some(Self::from_module(sources, module))
     }
@@ -289,6 +290,7 @@ impl Symbols {
         let node = self.module.node(id)?;
         Some(match node.kind {
             nova_hir::HirKind::Capture { name_span, .. }
+            | nova_hir::HirKind::SafeField { name_span, .. }
             | nova_hir::HirKind::Projection { name_span, .. } => name_span,
             _ => node.span,
         })

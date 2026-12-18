@@ -470,6 +470,7 @@ pub struct Module {
     pub sums: nova_types::SumRegistry,
     sums_original: nova_types::SumRegistry,
     sum_origins: std::collections::BTreeMap<nova_types::EnumId, SourceInfo>,
+    safe_none: std::collections::BTreeMap<usize, nova_types::VariantId>,
     variant_provenance: std::collections::BTreeMap<usize, nova_types::VariantId>,
     binder_provenance: std::collections::BTreeMap<usize, (nova_types::VariantId, usize)>,
     try_certificates: std::collections::BTreeMap<(usize, usize), TryCertificate>,

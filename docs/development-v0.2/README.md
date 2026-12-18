@@ -19,3 +19,5 @@ Cargo 워크스페이스 17개 크레이트에서 source와 core-ids가 위치�
 | 후속 검토 | D27의 레지스트리와 자체 호스팅은 이번 패키지 명령의 전제가 아니다. |
 
 0.2의 컴파일러 버전 확정 및 배포는 아직 진행하지 않았다.
+
+[설계 결정](DECISIONS.md) · [상속 검토](OOP.md) · [문자열](LANGUAGE_SPEC.md) · [호환성](MIGRATION_GUIDE.md) · [성능](PERFORMANCE.md)

@@ -107,8 +107,9 @@ impl SourceCache {
             self.stats.bypasses = self.stats.bypasses.saturating_add(1);
         }
         let lexed = nova_lexer::lex_v02(sources, file).map_err(internal)?;
-        let parsed = nova_parser::parse(sources, file, &nova_lexer::normalize_ends(&lexed.tokens))
-            .map_err(internal)?;
+        let parsed =
+            nova_parser::parse_v02(sources, file, &nova_lexer::normalize_ends(&lexed.tokens))
+                .map_err(internal)?;
         let analysis = Rc::new(FileAnalysis {
             cached_text: keep.then(|| source.text().to_owned()),
             lex_errors: lexed.has_errors(),

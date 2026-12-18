@@ -445,7 +445,7 @@ fn check_example(
     if lexed.has_errors() {
         return Err((1, render(sources, &lexed.diagnostics, format)?));
     }
-    let parsed = nova_parser::parse(sources, file, &nova_lexer::normalize_ends(&lexed.tokens))
+    let parsed = nova_parser::parse_v02(sources, file, &nova_lexer::normalize_ends(&lexed.tokens))
         .map_err(internal)?;
     if parsed.has_errors() {
         return Err((1, render(sources, &parsed.diagnostics, format)?));

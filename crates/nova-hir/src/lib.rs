@@ -137,6 +137,10 @@ pub enum HirKind {
         mutable: bool,
         visibility: Visibility,
     },
+    SafeField {
+        name: SymbolId,
+        name_span: Span,
+    },
     Projection {
         name: SymbolId,
         name_span: Span,
@@ -729,6 +733,7 @@ impl Module {
                     | HirKind::Variant { name, .. }
                     | HirKind::Binder { name, .. }
                     | HirKind::Field { name, .. }
+                    | HirKind::SafeField { name, .. }
                     | HirKind::Projection { name, .. }
                     | HirKind::Receiver { name, .. }
                     | HirKind::Parameter { name, .. }
@@ -1428,6 +1433,7 @@ pub fn lower(
         | NodeKind::Variant { name }
         | NodeKind::Binder { name }
         | NodeKind::PatternStruct { name }
+        | NodeKind::SafeField { name }
         | NodeKind::Projection { name }
         | NodeKind::GenericType { name } = node.kind
         {
@@ -2226,6 +2232,10 @@ pub fn lower(
                 name_span: name,
                 mutable,
                 visibility,
+            },
+            NodeKind::SafeField { name } => HirKind::SafeField {
+                name: intern(name, &mut module, &mut interned)?,
+                name_span: name,
             },
             NodeKind::Projection { name } => HirKind::Projection {
                 name: intern(name, &mut module, &mut interned)?,
@@ -3044,6 +3054,7 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
                 | NodeKind::Array
                 | NodeKind::Index
                 | NodeKind::TupleProjection { .. }
+                | NodeKind::SafeField { .. }
                 | NodeKind::Projection { .. }
                 | NodeKind::InterpolatedString
                 | NodeKind::Error
@@ -3347,9 +3358,9 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
                         .all(|kind| matches!(kind, NodeKind::TypeParameter { .. }))
             })
         }
-        NodeKind::Projection { .. } | NodeKind::TupleProjection { .. } => {
-            kinds.len() == 1 && expr(kinds[0])
-        }
+        NodeKind::SafeField { .. }
+        | NodeKind::Projection { .. }
+        | NodeKind::TupleProjection { .. } => kinds.len() == 1 && expr(kinds[0]),
         NodeKind::PatternTuple => {
             !kinds.is_empty()
                 && kinds
