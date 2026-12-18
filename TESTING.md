@@ -281,6 +281,8 @@ node tools/tests/compare-benchmarks.mjs target/benchmark-baseline.json target/be
 
 허용 증가율을 결정하기 전에 같은 컴파일러 빌드와 환경에서 독립적으로 세 번 이상 측정한다. 각 실행의 반복 횟수도 같아야 한다.
 
+GitHub Actions에서 `Rust checks`를 수동 실행하면 Linux와 Windows가 각각 같은 러너에서 5회 반복 측정을 세 번 수행한다. 실행 결과의 `linux-calibration-*`, `windows-calibration-*` 아티팩트에서 각 환경의 `baseline.json`을 받을 수 있다. 호스팅 러너는 실행마다 하드웨어가 달라질 수 있으므로 이 자료는 변동 폭을 조사하는 용도로 사용한다. 일반 푸시와 PR은 기존 단일 실행 검사만 수행한다.
+
 ```sh
 node tools/tests/compare-benchmarks.mjs --calibrate target/run1.json target/run2.json target/run3.json > target/baseline.json
 node tools/tests/compare-benchmarks.mjs target/baseline.json target/candidate.json "$NOVA_MAX_REGRESSION_PERCENT"
