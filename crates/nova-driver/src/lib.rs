@@ -457,11 +457,17 @@ fn discover(
     if physical.exists() || !overlays.contains_key(&physical) {
         physical_paths.insert(physical_identity(&physical)?, logical.clone());
     }
+    let edition = |owner: Option<&String>| {
+        owner
+            .and_then(|name| graph?.packages.get(name))
+            .is_some_and(|m| m.edition_02)
+    };
     let mut queue = VecDeque::from([logical.clone()]);
     let mut diagnostics = vec![];
     while let Some(current) = queue.pop_front() {
         let file = files[&current].discovery_id;
-        let analysis = cache.analyze(&discovery, file)?;
+        let analysis =
+            cache.analyze(&discovery, file, edition(files[&current].package.as_ref()))?;
         let parsed = analysis.syntax();
         for (_, node) in parsed.arena.iter() {
             if !matches!(node.kind, NodeKind::Import { .. }) || node.children.len() < 2 {
@@ -628,7 +634,7 @@ fn discover(
     let mut inputs = vec![];
     for path in order {
         let file = mapping[&files[&path].discovery_id];
-        let analysis = cache.analyze(&sources, file)?;
+        let analysis = cache.analyze(&sources, file, edition(files[&path].package.as_ref()))?;
         diagnostics.extend(analysis.diagnostics().cloned());
         if let Some(mut module) = analysis.lower(&sources)? {
             if let Some(package) = files[&path].package.as_ref() {

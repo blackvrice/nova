@@ -6936,3 +6936,43 @@ fn safe_field_requires_visible_copy_payload_and_option() {
         assert!(error.contains(code), "{body}: {error}");
     }
 }
+
+#[test]
+fn scaffold_templates_check_offline_and_never_overwrite_sources() {
+    let root = directory();
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .current_dir(&root)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    for template in ["console", "library", "c-abi", "test", "package"] {
+        let result = run(&["new", template, "--template", template]);
+        assert!(result.status.success(), "{result:?}");
+        let path = format!("{template}/nova.toml");
+        let verify = if template == "test" || template == "package" {
+            run(&["test", "--manifest-path", &path, "--offline", "--check"])
+        } else {
+            run(&["check", "--manifest-path", &path, "--offline"])
+        };
+        assert!(verify.status.success(), "{template}: {verify:?}");
+        assert!(!run(&["new", template]).status.success());
+    }
+    let src = root.join("console/src/main.nova");
+    std::fs::write(&src, "func main(){var n=0;n++;println(n)}").unwrap();
+    assert!(
+        run(&["check", "--manifest-path", "console/nova.toml", "--offline"])
+            .status
+            .success()
+    );
+    assert!(run(&["init", "--name", "sample"]).status.success());
+    let main = root.join("src/main.nova");
+    std::fs::write(&main, "my content").unwrap();
+    assert!(!run(&["init", "--name", "sample"]).status.success());
+    assert_eq!(std::fs::read_to_string(main).unwrap(), "my content");
+    assert!(!run(&["new", "invalid", "--name", "bad\"name"])
+        .status
+        .success());
+    assert!(!root.join("invalid").exists());
+}

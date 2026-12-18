@@ -40,11 +40,15 @@ impl Lexed {
 
 pub fn lex(sources: &SourceDatabase, file: FileId) -> Result<Lexed, SourceError> {
     let text = sources.file(file)?.text();
-    Ok(scanner::Scanner::new(file, text, false).run())
+    Ok(scanner::Scanner::new(file, text, false, false).run())
 }
 
+/// Lex a module whose manifest opts into Nova 0.2 source semantics.
+pub fn lex_package_02(sources: &SourceDatabase, file: FileId) -> Result<Lexed, SourceError> {
+    Ok(scanner::Scanner::new(file, sources.file(file)?.text(), true, true).run())
+}
 /// Nova 0.2 source, including integer bit operators.
 pub fn lex_v02(sources: &SourceDatabase, file: FileId) -> Result<Lexed, SourceError> {
     let text = sources.file(file)?.text();
-    Ok(scanner::Scanner::new(file, text, true).run())
+    Ok(scanner::Scanner::new(file, text, true, false).run())
 }

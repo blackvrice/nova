@@ -31,11 +31,11 @@ pub(crate) struct Scanner<'a> {
 }
 
 impl<'a> Scanner<'a> {
-    pub(crate) fn new(file: FileId, text: &'a str, extended: bool) -> Self {
+    pub(crate) fn new(file: FileId, text: &'a str, extended: bool, edition_02: bool) -> Self {
         Self {
             file,
             text,
-            updates: extended && nova_syntax::edition_02(text),
+            updates: extended && (edition_02 || nova_syntax::edition_02(text)),
             extended,
             cursor: 0,
             tokens: Vec::new(),

@@ -3,6 +3,7 @@ mod doc;
 mod format;
 mod lint;
 mod lsp;
+mod scaffold;
 mod testing;
 mod version;
 use nova_codegen::{
@@ -27,7 +28,7 @@ enum MirFormat {
 static DIRECTORY_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 const RUNTIME: &str = include_str!(concat!(env!("OUT_DIR"), "/runtime.rs"));
 const DIAGNOSTIC_USAGE: &str = "[--diagnostic-format plain|json]";
-const COMMAND_USAGE: [(&str, &str); 16] = [
+const COMMAND_USAGE: [(&str, &str); 18] = [("new","nova new <path> [--name <name>] [--template console|library|package|c-abi|test]"),("init","nova init [--name <name>] [--template console|library|package|c-abi|test]"),
     ("lint", "nova lint <file.nova> [--allow <rule>] [--warn <rule>] [--deny <rule>] [--fix]"),
     ("lsp", "nova lsp"),
     ("test", "nova test <file.nova>... [--check] [--profile debug|release] [--timeout-ms <n>] [--jobs <n>]"),
@@ -50,7 +51,7 @@ const COMMAND_USAGE: [(&str, &str); 16] = [
 ];
 
 fn command_usage(command: &str, usage: &str) -> String {
-    if matches!(command, "lock" | "clean" | "fmt" | "lsp") {
+    if matches!(command, "new" | "init" | "lock" | "clean" | "fmt" | "lsp") {
         usage.to_owned()
     } else if matches!(command, "tokens" | "ast") {
         format!("{usage} {DIAGNOSTIC_USAGE}")
@@ -117,6 +118,9 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
     if args.len() == 2 && args[1] == "--help" {
         println!("{usage}");
         return Ok(0);
+    }
+    if matches!(command, "new" | "init") {
+        return scaffold::execute(command, &args[1..], &usage);
     }
     if command == "lsp" {
         if args.len() != 1 {

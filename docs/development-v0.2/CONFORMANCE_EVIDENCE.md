@@ -38,3 +38,7 @@ Windows x64 MSVC에서 전체 워크스페이스 909건, native_profiles 2건과
 ## 출력 스트림
 
 Windows native_profiles 3건 및 Clippy 통과. edition_output_separates_streams_and_keeps_legacy_module_newlines에서 같은 실행 파일 안의 0.1 모듈과 0.2 소스를 조합했다. Debug와 Release 모두 stdout과 stderr를 각각 UTF-8 바이트로 대조했다.
+
+## 프로젝트 생성 및 버전 선택
+
+edition_change_invalidates_cached_tokens_and_lowered_module에서 동일 파일의 0.1과 0.2 분석 결과를 분리했다. scaffold_templates_check_offline_and_never_overwrite_sources는 5개 템플릿의 오프라인 검사와 기존 파일 보존을 검사한다. Windows에서 생성된 console 실행과 test 및 package 테스트가 통과했다. c-abi는 소스 검사까지 실행했다.

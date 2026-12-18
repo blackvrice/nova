@@ -66,6 +66,7 @@ pub enum Dependency {
 
 #[derive(Debug)]
 pub struct Manifest {
+    pub edition_02: bool,
     pub root: PathBuf,
     pub path: PathBuf,
     pub name: String,
@@ -76,7 +77,7 @@ pub struct Manifest {
     pub release: Profile,
 }
 
-fn valid_name(name: &str) -> bool {
+pub fn valid_name(name: &str) -> bool {
     name.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
         && name
             .bytes()
@@ -159,9 +160,11 @@ impl Manifest {
         if !version(ver) {
             return Err(format!("invalid semantic version {ver}"));
         }
-        if field(&parsed.package, "edition")? != "0.1" {
-            return Err("unsupported edition (expected 0.1)".into());
-        }
+        let edition_02 = match field(&parsed.package, "edition")? {
+            "0.1" => false,
+            "0.2" => true,
+            _ => return Err("unsupported edition (expected 0.1 or 0.2)".into()),
+        };
         let mut names = BTreeSet::new();
         let mut paths = BTreeSet::new();
         let mut targets = Vec::new();
@@ -226,6 +229,7 @@ impl Manifest {
             root,
             path,
             name: name.into(),
+            edition_02,
             version: ver.into(),
             targets,
             dependencies,

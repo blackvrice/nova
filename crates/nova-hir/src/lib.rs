@@ -418,6 +418,12 @@ pub struct ImportEdge {
     pub source: HirId,
 }
 impl Module {
+    /// The driver applies package defaults before combining modules.
+    pub fn enable_edition_02(&mut self) {
+        for unit in &mut self.units {
+            unit.edition_02 = true;
+        }
+    }
     pub fn units(&self) -> &[ModuleUnit] {
         &self.units
     }
