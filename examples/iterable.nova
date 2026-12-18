@@ -11,6 +11,7 @@ func walk<C,K,V>(source:C, visit:func(K,V)->void) where C implements Iterable<K,
     source.forEach(visit: visit)
 }
 func show(index:uint64, item:int) { print("{index} {item}") }
+func show(index:int, item:int) { print("unexpected signed index") }
 struct Token {
     let id: int
     drop { print("drop {self.id}") }

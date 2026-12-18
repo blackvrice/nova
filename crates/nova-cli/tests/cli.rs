@@ -4807,6 +4807,32 @@ fn thread_calls_require_sendable_captures_and_consume_both_owners() {
 }
 
 #[test]
+fn iterable_bound_contextualizes_overloaded_visitors() {
+    let path = directory().join("walk.nova");
+    let check = |body: &str| {
+        let contract = "interface Iterable<K,V>{func forEach(self,visit:func(K,V)->void)}
+            func walk<C,K,V>(visit:func(K,V)->void, source:C) where C implements Iterable<K,V> {source.forEach(visit)}
+            func show(k:uint64,v:int){} func show(k:string,v:bool){}";
+        std::fs::write(&path, format!("{contract} {body}")).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("check")
+            .arg(&path)
+            .output()
+            .unwrap()
+    };
+    let good = check(
+        "func test(a:Array<int>,m:Map<string,bool>){walk(show,a);walk(visit:(show),source:m)}",
+    );
+    assert!(good.status.success(), "{good:?}");
+    let bad = check("func test(m:Map<string,int>){walk(show,m)}");
+    assert_eq!(bad.status.code(), Some(1), "{bad:?}");
+    assert!(
+        String::from_utf8_lossy(&bad.stderr).contains("show"),
+        "{bad:?}"
+    );
+}
+
+#[test]
 fn iterable_requires_the_full_read_only_contract() {
     let path = directory().join("iterable.nova");
     for (requirement, callback) in [

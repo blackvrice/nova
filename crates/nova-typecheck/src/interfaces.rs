@@ -817,10 +817,7 @@ impl Checker<'_> {
         }
     }
 
-    pub(super) fn satisfies_bound(&self, bound: &Bound, variables: &[SpecializationType]) -> bool {
-        if self.interface_witness(bound, variables).is_some() {
-            return true;
-        }
+    fn indexed_visitor_contract(&self, bound: &Bound) -> bool {
         // Builtin collections provide just the indexed, synchronous Read visitor.
         // Never accept a same-named interface with a stronger contract.
         if self.resolved.definitions[bound.interface.0].name != "Iterable" {
@@ -844,6 +841,78 @@ impl Checker<'_> {
             || !matches!(types.as_slice(),[Pattern::Variable(0),Pattern::Variable(1),Pattern::Concrete(t)] if self.ty(*t)==Type::Unit)
             || !matches!(method.returned,Pattern::Concrete(t) if self.ty(t)==Type::Unit)
         {
+            return false;
+        }
+        true
+    }
+
+    // These are contextual hints only. The actual callback still participates
+    // in unification and the complete bound is checked after inference.
+    pub(super) fn visitor_hints(
+        &mut self,
+        bounds: &[Bound],
+        variables: &[Option<TypeId>],
+    ) -> Option<Vec<Option<TypeId>>> {
+        let mut hints = variables.to_vec();
+        for bound in bounds {
+            let Some(owner) = variables[bound.index] else {
+                continue;
+            };
+            if !self.indexed_visitor_contract(bound) {
+                continue;
+            }
+            let pair = match self.ty(owner) {
+                Type::Map(k, v) => [k, v],
+                Type::Array(v) | Type::Span(v) | Type::ReadOnlySpan(v) => {
+                    [self.result.types.intern(Type::UInt64), v]
+                }
+                ty if ty.aggregate().is_some() => {
+                    let id = ty.aggregate()?;
+                    let Some(contracts) = self
+                        .result
+                        .interface_implementations
+                        .get(&(id.0, bound.interface.0))
+                    else {
+                        continue;
+                    };
+                    // Multiple implementations cannot provide a unique context.
+                    if contracts.len() != 1 {
+                        continue;
+                    }
+                    let method = contracts.values().next()?.values().next()?;
+                    let signature = self.result.signatures[method.0].as_ref()?;
+                    let Type::FunctionPointer(callback) = self.ty(*signature.parameters.last()?)
+                    else {
+                        continue;
+                    };
+                    let [(PassingMode::Read, k), (PassingMode::Read, v)] =
+                        self.result.function_pointer_signatures[callback.0]
+                            .parameters
+                            .as_slice()
+                    else {
+                        continue;
+                    };
+                    [*k, *v]
+                }
+                _ => continue,
+            };
+            for (argument, ty) in bound.arguments.iter().zip(pair) {
+                if let Argument::Variable(i) = argument {
+                    if hints[*i].is_some_and(|known| known != ty) {
+                        return None;
+                    }
+                    hints[*i] = Some(ty);
+                }
+            }
+        }
+        (hints != variables).then_some(hints)
+    }
+
+    pub(super) fn satisfies_bound(&self, bound: &Bound, variables: &[SpecializationType]) -> bool {
+        if self.interface_witness(bound, variables).is_some() {
+            return true;
+        }
+        if !self.indexed_visitor_contract(bound) {
             return false;
         }
         let [key, value] = bound.arguments.as_slice() else {

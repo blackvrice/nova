@@ -409,7 +409,11 @@ impl Checker<'_> {
             .zip(slots)
             .collect::<Vec<_>>();
         // Check contextual literals after expressions that contribute their own type.
-        arguments.sort_by_key(|&(argument, _)| self.generic_argument_priority(argument));
+        arguments.sort_by_key(|&(argument, slot)| {
+            let callback = !signature.bounds.is_empty()
+                && slot.is_some_and(|at| matches!(signature.parameters[at], Pattern::Function(..)));
+            self.generic_argument_priority(argument, callback)
+        });
         let mut inferred = vec![None; signature.variables];
         if let Some(expected) = context.expected.filter(|&ty| self.ty(ty) != Type::Error) {
             if !self.unify_generic(&signature.returned, expected, &mut inferred, true) {
@@ -433,7 +437,17 @@ impl Checker<'_> {
         }))
     }
 
-    fn generic_argument_priority(&self, id: HirId) -> u8 {
+    fn overloaded_argument(&self, argument: HirId) -> bool {
+        let id = self.module.ungroup(self.argument_value(argument));
+        matches!(self.module.nodes()[id.0].kind, HirKind::Name(_))
+            && matches!(self.resolved.references[id.0],
+                Some(Resolution::Definition(def)) if self.resolved.overloads.contains_key(&def.0))
+    }
+
+    fn generic_argument_priority(&self, id: HirId, callback: bool) -> u8 {
+        if callback && self.overloaded_argument(id) {
+            return 1;
+        }
         let id = self.module.ungroup(self.argument_value(id));
         let node = &self.module.nodes()[id.0];
         match node.kind {
@@ -525,6 +539,16 @@ impl Checker<'_> {
                 return None;
             }
             self.generic_hint(pattern, &call.variables, argument, true)
+                .or_else(|| {
+                    if !matches!(pattern, Pattern::Function(..))
+                        || call.signature.bounds.is_empty()
+                        || !self.overloaded_argument(argument)
+                    {
+                        return None;
+                    }
+                    let hints = self.visitor_hints(&call.signature.bounds, &call.variables)?;
+                    self.generic_hint(pattern, &hints, argument, true)
+                })
         });
         let cx = Context {
             expected,
