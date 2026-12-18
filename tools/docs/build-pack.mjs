@@ -224,7 +224,8 @@ fs.writeFileSync(path.join(out, 'SPEC_AUDIT.md'), `# 원본 사양 감사와 보
   `| 원본 | 조사 분류 | 보완 문서 |\n|---|---|---|\n${audit.join('\n')}\n`, 'utf8');
 fs.writeFileSync(path.join(out, 'MANIFEST.json'), JSON.stringify({
   schema_version: 1, language: 'Nova', language_version: '0.1', document_status: 'PartiallyAccepted',
-  accepted_decisions: ['D01', 'D02', 'D03', 'D04', 'D05'],
+  accepted_decisions: Array.from({length: 30}, (_, i) => 'D' + String(i + 1).padStart(2, '0')),
+  release_scope: { document: 'RELEASE_REVIEW.md', approval_date: '2026-12-18', first: 'D06', last: 'D30' },
   accepted_proposals: [
     { id: 'P01', scope: 'Stage A Parser syntax and recovery', approval_date: '2026-10-04', document: 'PARSER_STAGE_A_PROPOSAL.md', grammar: 'GRAMMAR_STAGE_A.ebnf' },
     { id: 'P02', scope: 'Stage A single-file HIR name and type checking', approval_date: '2026-10-04', document: 'SEMANTICS_STAGE_A_PROPOSAL.md' },

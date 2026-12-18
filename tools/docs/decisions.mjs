@@ -32,8 +32,12 @@ export const decisions = [
 ];
 
 export function decisionMarkdown() {
-  let text = '# Nova 0.1 사양 결정 기록 — Accepted 5 / Draft 25\n\n';
-  text += '작성일 2026-10-03. **D01~D05는 2026-10-03 사용자 승인으로 Accepted이며, D06~D30은 Draft다.** ' +
+  let text = '# Nova 0.1 사양 결정 기록 — 릴리스 범위 30건 승인\n\n';
+  text += '2026-12-18 사용자 승인 “검토안의 0.1 범위만 승인하고 나머지는 후속 버전으로 보류”에 따라 ' +
+    'D06~D30은 [0.1 승인 범위](RELEASE_REVIEW.md)의 각 행으로 한정한다. 아래 과거 기록과 제안의 추가 상세는 이 범위를 확장하지 않는다. ' +
+    'D14는 pure와 MIR 위험 검사만 포함하며 noPanic 선언은 후속으로 보류한다. ' +
+    'D26은 지표별 후보 3회 중앙값이 기준 3회 최댓값을 초과하면 재검토한다.\n\n';
+  text += '## 이전 승인 이력\n\n작성일 2026-10-03. **D01~D05는 2026-10-03 사용자 승인으로 Accepted다.** ' +
     '승인 기록: 사용자 답변 “D01~D05 승인하고 Lexer 진행”. 적용 상세는 [승인 Lexer 기준](ACCEPTED_LEXER.md). ' +
     'Parser 전체/타입/소유권/Backend의 미승인 제안을 함께 승인한 것으로 해석하지 않는다.\n\n';
   text += '2026-10-04 사용자 답변 “P01 승인하고 Stage A Parser 구현 진행”으로 ' +
@@ -86,7 +90,7 @@ export function decisionMarkdown() {
     '표기/의미를 공식 API로 동결하는 변경이다. 기존 확정 의미와 충돌하면 기존 의미가 우선이며 재제안한다.\n\n';
   for (const [id,title,stage,docs,gap,proposal,alternative,test] of decisions) {
     text += `## ${id} — ${title}\n\n` +
-      `- 상태/승인: ${Number(id.slice(1)) <= 5 ? 'Accepted / 2026-10-03 사용자 승인' : 'Draft / 미승인'}. Stage: ${stage}.\n` +
+      `- 상태/승인: ${Number(id.slice(1)) <= 5 ? 'Accepted / 2026-10-03 사용자 승인' : 'Accepted / 2026-12-18 사용자 승인. [0.1 승인 범위](RELEASE_REVIEW.md) 중 ' + id + ' 행에 한정'}. Stage: ${stage}.\n` +
       `- 관련 문서: NOVA-${docs}.\n` +
       `- 현재 사양과 발견된 문제: ${gap}\n` +
       `- 제안 변경: ${proposal}\n` +

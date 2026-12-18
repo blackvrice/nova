@@ -1,5 +1,7 @@
 # Nova 0.1 — 개발 문서 보완팩
 
+2026-12-18 현재 D01~D30의 [0.1 범위](RELEASE_REVIEW.md)가 승인됐다. [수용 근거](CONFORMANCE_EVIDENCE.md)와 [릴리스 상태](RELEASE_STATUS.md)를 기준으로 진행 상황을 확인한다. 아래 단계별 기록의 승인 대기 표시는 각 기록 작성 시점의 상태다.
+
 현재 구현은 **P41 float literal 패턴까지 완료**다.
 [P41 계약](FLOAT_PATTERN_STAGE_B_PROPOSAL.md)·[71-production EBNF](GRAMMAR_STAGE_B_FLOAT_PATTERN.ebnf)·[수용 fixture](float-pattern-proposal-fixtures/README.md)·[구현 기록](FLOAT_PATTERN_IMPLEMENTATION.md)·[직접 테스트](../../TESTING.md).
 Float32/64 literal pattern·직접 반올림·signed-zero/NaN IEEE 비교·finite/complement coverage·nested/guard/try를 지원한다. range/or·string literal·Array·일반 Move/Drop은 후속 계약이다.

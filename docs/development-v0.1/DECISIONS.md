@@ -1,6 +1,10 @@
-# Nova 0.1 사양 결정 기록 — Accepted 5 / Draft 25
+# Nova 0.1 사양 결정 기록 — 릴리스 범위 30건 승인
 
-작성일 2026-10-03. **D01~D05는 2026-10-03 사용자 승인으로 Accepted이며, D06~D30은 Draft다.** 승인 기록: 사용자 답변 “D01~D05 승인하고 Lexer 진행”. 적용 상세는 [승인 Lexer 기준](ACCEPTED_LEXER.md). Parser 전체/타입/소유권/Backend의 미승인 제안을 함께 승인한 것으로 해석하지 않는다.
+2026-12-18 사용자 승인 “검토안의 0.1 범위만 승인하고 나머지는 후속 버전으로 보류”에 따라 D06~D30은 [0.1 승인 범위](RELEASE_REVIEW.md)의 각 행으로 한정한다. 아래 과거 기록과 제안의 추가 상세는 이 범위를 확장하지 않는다. D14는 pure와 MIR 위험 검사만 포함하며 noPanic 선언은 후속으로 보류한다. D26은 지표별 후보 3회 중앙값이 기준 3회 최댓값을 초과하면 재검토한다.
+
+## 이전 승인 이력
+
+작성일 2026-10-03. **D01~D05는 2026-10-03 사용자 승인으로 Accepted다.** 승인 기록: 사용자 답변 “D01~D05 승인하고 Lexer 진행”. 적용 상세는 [승인 Lexer 기준](ACCEPTED_LEXER.md). Parser 전체/타입/소유권/Backend의 미승인 제안을 함께 승인한 것으로 해석하지 않는다.
 
 2026-10-04 사용자 답변 “P01 승인하고 Stage A Parser 구현 진행”으로 [Stage A Parser P01](PARSER_STAGE_A_PROPOSAL.md)과 [전용 EBNF](GRAMMAR_STAGE_A.ebnf)를 승인했다. 해당 구문/복구 subset에만 적용하며 아래 D06~D30 전체 정책은 Draft를 유지한다.
 
@@ -136,7 +140,7 @@
 
 ## D06 — Scope/Module/Visibility
 
-- 상태/승인: Draft / 미승인. Stage: A~B~E.
+- 상태/승인: Accepted / 2026-12-18 사용자 승인. [0.1 승인 범위](RELEASE_REVIEW.md) 중 D06 행에 한정. Stage: A~B~E.
 - 관련 문서: NOVA-019~024.
 - 현재 사양과 발견된 문제: namespace 방향 외 import grammar/default visibility/경로 충돌 정책이 없다.
 - 제안 변경: qualified :: path, use alias, src 경로 module, same-scope duplicate 오류/nested shadow 허용, public/internal/private 경계.
@@ -148,7 +152,7 @@
 
 ## D07 — 숫자 모델
 
-- 상태/승인: Draft / 미승인. Stage: A~B.
+- 상태/승인: Accepted / 2026-12-18 사용자 승인. [0.1 승인 범위](RELEASE_REVIEW.md) 중 D07 행에 한정. Stage: A~B.
 - 관련 문서: NOVA-025/026/037/087/115.
 - 현재 사양과 발견된 문제: lossless 승격은 있으나 기본 literal/overflow/cast/float가 미정이다.
 - 제안 변경: NUMERIC_RULES: int32/float32 default, 전체 범위 lossless widening, checked Abort 모든 profile, float IEEE, fast-math off.
@@ -160,7 +164,7 @@
 
 ## D08 — 표현식/제어 흐름/Pattern
 
-- 상태/승인: Draft / 미승인. Stage: A~B.
+- 상태/승인: Accepted / 2026-12-18 사용자 승인. [0.1 승인 범위](RELEASE_REVIEW.md) 중 D08 행에 한정. Stage: A~B.
 - 관련 문서: NOVA-028/043~050.
 - 현재 사양과 발견된 문제: if/match/loop의 value 여부, bool 조건, guard, range, try E 변환이 미정이다.
 - 제안 변경: statement control flow, bool-only 조건, left-to-right, short circuit, integer step1 range, explicit pattern mode, exact-E try, using→Drop.
@@ -172,7 +176,7 @@
 
 ## D09 — const subset
 
-- 상태/승인: Draft / 미승인. Stage: B.
+- 상태/승인: Accepted / 2026-12-18 사용자 승인. [0.1 승인 범위](RELEASE_REVIEW.md) 중 D09 행에 한정. Stage: B.
 - 관련 문서: NOVA-032/087.
 - 현재 사양과 발견된 문제: 허용 연산과 evaluation budget이 미정이다.
 - 제안 변경: 순수 primitive/aggregate const subset, allocation/I/O/FFI/user const function 제외, target semantics와 budget.
@@ -184,7 +188,7 @@
 
 ## D10 — Move/Loan/Drop 상세
 
-- 상태/승인: Draft / 미승인. Stage: C.
+- 상태/승인: Accepted / 2026-12-18 사용자 승인. [0.1 승인 범위](RELEASE_REVIEW.md) 중 D10 행에 한정. Stage: C.
 - 관련 문서: NOVA-051~056/070/084~086/118.
 - 현재 사양과 발견된 문제: 핵심 모드는 있으나 Copy 조건/암묵 move/return view/drop body 순서가 부족하다.
 - 제안 변경: primitive/component Copy, owned binding/return move, explicit take call, no partial move, NLL, user body→역순 field Drop, local view return 금지.
@@ -196,7 +200,7 @@
 
 ## D11 — 호출/Receiver/Overload
 
-- 상태/승인: Draft / 미승인. Stage: A~D.
+- 상태/승인: Accepted / 2026-12-18 사용자 승인. [0.1 승인 범위](RELEASE_REVIEW.md) 중 D11 행에 한정. Stage: A~D.
 - 관련 문서: NOVA-035~039.
 - 현재 사양과 발견된 문제: caller default 외 순서/receiver 철자/비용 tie-break가 없다.
 - 제안 변경: self/change self/take self, named 뒤 positional 금지, provided source order 후 default declaration order, identity0/widen1 Pareto.
@@ -208,7 +212,7 @@
 
 ## D12 — Aggregate/alias/constructor
 
-- 상태/승인: Draft / 미승인. Stage: B~D.
+- 상태/승인: Accepted / 2026-12-18 사용자 승인. [0.1 승인 범위](RELEASE_REVIEW.md) 중 D12 행에 한정. Stage: B~D.
 - 관련 문서: NOVA-027/029~034/056.
 - 현재 사양과 발견된 문제: 완전 declaration grammar 및 equality/constructor/drop 표기가 없다.
 - 제안 변경: GRAMMAR init/drop/members/tuple/Array, field let/var, explicit init, enum tuple payload. type alias와 Class identity API를 구분.
@@ -220,7 +224,7 @@
 
 ## D13 — Closure 구문/캡처
 
-- 상태/승인: Draft / 미승인. Stage: D.
+- 상태/승인: Accepted / 2026-12-18 사용자 승인. [0.1 승인 범위](RELEASE_REVIEW.md) 중 D13 행에 한정. Stage: D.
 - 관련 문서: NOVA-038/039.
 - 현재 사양과 발견된 문제: capture 분류 외 source 구문/default capture/call receiver가 없다.
 - 제안 변경: lambda + optional capture list, implicit capture는 실제 use의 요구 mode로 검사하되 take/change 요구를 명시, owned environment와 once-call.
@@ -232,7 +236,7 @@
 
 ## D14 — pure/noPanic
 
-- 상태/승인: Draft / 미승인. Stage: B~D.
+- 상태/승인: Accepted / 2026-12-18 사용자 승인. [0.1 승인 범위](RELEASE_REVIEW.md) 중 D14 행에 한정. Stage: B~D.
 - 관련 문서: NOVA-041/074.
 - 현재 사양과 발견된 문제: pure 제한 범위와 noPanic 표기가 미정이다.
 - 제안 변경: pure 외부 effect 보수적 금지, noPanic 지원/철자 보류, transitive EffectTable.
@@ -244,7 +248,7 @@
 
 ## D15 — Generic/Interface coherence
 
-- 상태/승인: Draft / 미승인. Stage: D.
+- 상태/승인: Accepted / 2026-12-18 사용자 승인. [0.1 승인 범위](RELEASE_REVIEW.md) 중 D15 행에 한정. Stage: D.
 - 관련 문서: NOVA-061~065/089.
 - 현재 사양과 발견된 문제: constraint 철자/orphan/overlap/default methods 정책이 없다.
 - 제안 변경: explicit implements/where, concrete type inference, unique pair, local type 또는 interface 소유, conservative overlap, no default method 최초안.
@@ -256,7 +260,7 @@
 
 ## D16 — Layout/ABI/Mangling
 
-- 상태/승인: Draft / 미승인. Stage: A~E.
+- 상태/승인: Accepted / 2026-12-18 사용자 승인. [0.1 승인 범위](RELEASE_REVIEW.md) 중 D16 행에 한정. Stage: A~E.
 - 관련 문서: NOVA-033/042/094~097/106.
 - 현재 사양과 발견된 문제: Target ABI 세부와 stable Nova ABI가 없다.
 - 제안 변경: target layout query, bool memory byte/char32 후보, direct/indirect pass, versioned length-prefixed mangling, foreign ABI 별도.
@@ -268,7 +272,7 @@
 
 ## D17 — C FFI/Pointer/Annotation
 
-- 상태/승인: Draft / 미승인. Stage: E.
+- 상태/승인: Accepted / 2026-12-18 사용자 승인. [0.1 승인 범위](RELEASE_REVIEW.md) 중 D17 행에 한정. Stage: E.
 - 관련 문서: NOVA-058/105~110.
 - 현재 사양과 발견된 문제: foreign example 외 raw pointer 철자와 wrapper 계약이 불완전하다.
 - 제안 변경: *T/*change T 후보, explicit unsafe deref API, contextual library/@symbol, ownership/length/null/thread annotation manifest, C shim exceptions.
@@ -280,7 +284,7 @@
 
 ## D18 — OOM/Panic 실패 정책
 
-- 상태/승인: Draft / 미승인. Stage: A~E.
+- 상태/승인: Accepted / 2026-12-18 사용자 승인. [0.1 승인 범위](RELEASE_REVIEW.md) 중 D18 행에 한정. Stage: A~E.
 - 관련 문서: NOVA-100/101.
 - 현재 사양과 발견된 문제: Abort는 정해졌지만 OOM/print 실패와 trace 방식은 미정이다.
 - 제안 변경: OOM Abort, stderr best effort panic+Span, no unwind, optional trace, recoverable I/O는 Result.
@@ -292,7 +296,7 @@
 
 ## D19 — Entry/Main/Startup
 
-- 상태/승인: Draft / 미승인. Stage: A~E.
+- 상태/승인: Accepted / 2026-12-18 사용자 승인. [0.1 승인 범위](RELEASE_REVIEW.md) 중 D19 행에 한정. Stage: A~E.
 - 관련 문서: NOVA-040/099.
 - 현재 사양과 발견된 문제: main() 외 허용 signature/argv/exit 코드가 없다.
 - 제안 변경: 최초 parameterless Unit main, exit0, args std API, platform wrapper.
@@ -304,7 +308,7 @@
 
 ## D20 — Thread/Atomic 안전성
 
-- 상태/승인: Draft / 미승인. Stage: C~E.
+- 상태/승인: Accepted / 2026-12-18 사용자 승인. [0.1 승인 범위](RELEASE_REVIEW.md) 중 D20 행에 한정. Stage: C~E.
 - 관련 문서: NOVA-057/060/102~104/124.
 - 현재 사양과 발견된 문제: thread predicates/order/Shared payload mutation 정책이 미정이다.
 - 제안 변경: internal Sendable/Shareable, explicit atomic order, conservative foreign handles, guard Drop unlock, Shared clone explicit.
@@ -316,7 +320,7 @@
 
 ## D21 — Package/Lock/Artifact/Cache
 
-- 상태/승인: Draft / 미승인. Stage: E.
+- 상태/승인: Accepted / 2026-12-18 사용자 승인. [0.1 승인 범위](RELEASE_REVIEW.md) 중 D21 행에 한정. Stage: E.
 - 관련 문서: NOVA-126~130/135.
 - 현재 사양과 발견된 문제: 필드 방향만 있고 schema/source/resolve/atomic write가 없다.
 - 제안 변경: MANIFEST_SCHEMA v1, path+pinned git, locked/offline, SHA256 content, versioned artifact/cache, no registry/build hooks.
@@ -328,7 +332,7 @@
 
 ## D22 — CLI I/O와 child exit
 
-- 상태/승인: Draft / 미승인. Stage: A~E.
+- 상태/승인: Accepted / 2026-12-18 사용자 승인. [0.1 승인 범위](RELEASE_REVIEW.md) 중 D22 행에 한정. Stage: A~E.
 - 관련 문서: NOVA-125.
 - 현재 사양과 발견된 문제: 명령과 compiler exit는 있으나 run child/output/clean 경계가 없다.
 - 제안 변경: CLI_CONTRACTS, check 무산출물, build output dir, run 성공 build 뒤 child 상태 전달, JSON diagnostics stream 구분.
@@ -340,7 +344,7 @@
 
 ## D23 — Core/std 공개 API
 
-- 상태/승인: Draft / 미승인. Stage: A~E.
+- 상태/승인: Accepted / 2026-12-18 사용자 승인. [0.1 승인 범위](RELEASE_REVIEW.md) 중 D23 행에 한정. Stage: A~E.
 - 관련 문서: NOVA-114~124.
 - 현재 사양과 발견된 문제: UTF-8/Array/Enum 개념 외 exact API/print newline/List 역할이 없다.
 - 제안 변경: STDLIB_API의 모드/Result/panic/cost, print line output, List=Array convenience, Move Shared explicit clone.
@@ -352,7 +356,7 @@
 
 ## D24 — Formatter/LSP/문서
 
-- 상태/승인: Draft / 미승인. Stage: E.
+- 상태/승인: Accepted / 2026-12-18 사용자 승인. [0.1 승인 범위](RELEASE_REVIEW.md) 중 D24 행에 한정. Stage: E.
 - 관련 문서: NOVA-018/131/133/134.
 - 현재 사양과 발견된 문제: 100열 외 줄바꿈/오류 파일/position/doc comment 규칙이 부족하다.
 - 제안 변경: 4-space/LF/final newline, parse error write 거부, UTF-16 LSP 기본, stale version discard, /// doc, sanitized HTML.
@@ -364,7 +368,7 @@
 
 ## D25 — 진단/Lint/Test schema
 
-- 상태/승인: Draft / 미승인. Stage: A~E.
+- 상태/승인: Accepted / 2026-12-18 사용자 승인. [0.1 승인 범위](RELEASE_REVIEW.md) 중 D25 행에 한정. Stage: A~E.
 - 관련 문서: NOVA-024/078/132/136~140.
 - 현재 사양과 발견된 문제: 범위만 있고 individual code/schema/lint suppression/baseline 정책이 없다.
 - 제안 변경: DIAGNOSTICS.csv 제안 code, structured schema v1, sidecar exact Span tests, approved baseline updates, code reuse 금지.
@@ -376,7 +380,7 @@
 
 ## D26 — Optimization/Profiles/성능
 
-- 상태/승인: Draft / 미승인. Stage: A~E.
+- 상태/승인: Accepted / 2026-12-18 사용자 승인. [0.1 승인 범위](RELEASE_REVIEW.md) 중 D26 행에 한정. Stage: A~E.
 - 관련 문서: NOVA-090/128/143.
 - 현재 사양과 발견된 문제: pass order/default options/performance threshold가 미정이다.
 - 제안 변경: validator 전후, conservative folds/CFG, O0/O2/Os, checked semantics 유지, fast-math off, baseline 후 threshold 승인.
@@ -388,7 +392,7 @@
 
 ## D27 — Hosted adapters 제외 경계
 
-- 상태/승인: Draft / 미승인. Stage: E/후속.
+- 상태/승인: Accepted / 2026-12-18 사용자 승인. [0.1 승인 범위](RELEASE_REVIEW.md) 중 D27 행에 한정. Stage: E/후속.
 - 관련 문서: NOVA-111~113.
 - 현재 사양과 발견된 문제: 동결표는 C FFI만인데 hosted 문서가 확정으로 표시된다.
 - 제안 변경: C만 0.1 구현, .NET/JVM/Python은 후속 검토로 분리.
@@ -400,7 +404,7 @@
 
 ## D28 — Toolchain/Target 지원표
 
-- 상태/승인: Draft / 미승인. Stage: A~E.
+- 상태/승인: Accepted / 2026-12-18 사용자 승인. [0.1 승인 범위](RELEASE_REVIEW.md) 중 D28 행에 한정. Stage: A~E.
 - 관련 문서: NOVA-069/093/104/128/146.
 - 현재 사양과 발견된 문제: 우선 Target은 있으나 최소 release matrix/LLVM pin이 없다.
 - 제안 변경: Windows x64 MSVC/Linux x64 GNU release 필수 후보; AArch64 experimental; backend 착수 때 Rust/LLVM/binding version pin과 clean-machine 검증.
@@ -412,7 +416,7 @@
 
 ## D29 — 버전/호환성 정책
 
-- 상태/승인: Draft / 미승인. Stage: 전 Stage.
+- 상태/승인: Accepted / 2026-12-18 사용자 승인. [0.1 승인 범위](RELEASE_REVIEW.md) 중 D29 행에 한정. Stage: 전 Stage.
 - 관련 문서: NOVA-007/129/146/147.
 - 현재 사양과 발견된 문제: 세부 compatibility 기준과 bug fix 예외 절차가 없다.
 - 제안 변경: 언어/compiler/runtime ABI/schema 독립 version, patch 의미 유지 원칙, bug-fix impact/migration, incompatible artifact rebuild.
@@ -424,7 +428,7 @@
 
 ## D30 — Resource budgets
 
-- 상태/승인: Draft / 미승인. Stage: 전 Stage.
+- 상태/승인: Accepted / 2026-12-18 사용자 승인. [0.1 승인 범위](RELEASE_REVIEW.md) 중 D30 행에 한정. Stage: 전 Stage.
 - 관련 문서: NOVA-017/065/079/087/141/145.
 - 현재 사양과 발견된 문제: 깊은 입력/특수화/query budgets 수치와 failure class가 미정이다.
 - 제안 변경: 모든 budget를 config/toolchain 기록, user limit diagnostic과 ICE 구분, corpus 측정 후 수치 승인.

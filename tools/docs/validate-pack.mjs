@@ -71,6 +71,9 @@ const accepted = new Set(manifest.accepted_decisions);
 assert(accepted.size === manifest.accepted_decisions.length && [...accepted].every(id => knownD.has(id)),
   'Unknown or duplicate accepted decision');
 const readPack = name => fs.readFileSync(path.join(pack, name), 'utf8');
+const scope = manifest.release_scope;
+assert(scope?.document === 'RELEASE_REVIEW.md' && scope.approval_date === '2026-12-18' &&
+  scope.first === 'D06' && scope.last === 'D30', 'Missing scoped 0.1 approval');
 const records = readPack('DECISIONS.md').split(/^## (?=D\d{2}\b)/m).slice(1);
 assert(records.length === knownD.size, 'Decision section count mismatch');
 for (const id of knownD) {
@@ -82,6 +85,10 @@ for (const id of knownD) {
   if (accepted.has(id)) {
     assert(/^\d{4}-\d{2}-\d{2} 사용자 승인\./.test(states[0]?.[2] ?? ''),
       `${id} missing dated user approval in decision record`);
+    if (Number(id.slice(1)) >= 6) {
+      assert(states[0]?.[2].startsWith(`${scope?.approval_date} 사용자 승인. [0.1 승인 범위](RELEASE_REVIEW.md) 중 ${id} 행에 한정.`),
+        `${id} approval must be limited to the reviewed release scope`);
+    }
   }
 }
 function indexedRows(name, ids) {

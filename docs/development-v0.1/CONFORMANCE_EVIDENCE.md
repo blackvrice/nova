@@ -17,7 +17,7 @@
 | T011 | 동일·다중 파일의 이름 해석과 잘못된 import·중복 정의를 검사한다. import 순서가 달라도 모듈의 ID와 호출 대상이 일치하는지 대조한다. [모듈 테스트](../../crates/nova-driver/tests/modules.rs) · [타입 검사](../../crates/nova-typecheck/tests/frontend.rs) | |
 | T012 | Bool 조건과 단락 평가, 범위 순회와 루프 정리를 검사한다. [Windows 네이티브 테스트](../../crates/nova-cli/tests/native.rs) · [네이티브 비교](../../crates/nova-cli/tests/native_profiles.rs) | |
 | T013 | Unit main으로 Hello를 실행하고 잘못된 진입점을 빌드 전에 차단한다. [CLI 테스트](../../crates/nova-cli/tests/cli.rs) · [설치 검증](../../TESTING.md#릴리스-설치-검증) | |
-| T014 | 이름 인자 평가 순서와 생략된 기본 인자 평가 시점을 검사한다. [MIR 테스트](../../crates/nova-mir/tests/mir.rs) [함수 오버로드](../../TESTING.md#함수-오버로드)의 Pareto 동률, 가시성, 제네릭 후보와 메서드 수신자 및 인터페이스 제약을 검사한다. | D11 오버로드 범위 확정 |
+| T014 | 이름 인자 평가 순서와 생략된 기본 인자 평가 시점을 검사한다. [MIR 테스트](../../crates/nova-mir/tests/mir.rs) [함수 오버로드](../../TESTING.md#함수-오버로드)의 Pareto 동률, 가시성, 제네릭 후보와 메서드 수신자 및 인터페이스 제약을 검사한다. [D11](RELEASE_REVIEW.md)의 일반 함수·인스턴스 메서드와 함수 값 범위에 한정한다. | |
 | T015 | 숨겨진 타입의 공개 노출과 비공개 항목 접근을 거부한다. [CLI 테스트](../../crates/nova-cli/tests/cli.rs) · [타입 검사](../../crates/nova-typecheck/tests/frontend.rs) | |
 | T016 | 배열·튜플·열거형의 페이로드와 배치, 재귀 타입의 정적 한계를 검사한다. [타입 검사](../../crates/nova-typecheck/tests/frontend.rs) · [배열 이동](../../TESTING.md#배열-이동) | |
 | T017 | Option·Result의 타입 추론, `try`의 오류 일치와 정리를 검사한다. [CLI 테스트](../../crates/nova-cli/tests/cli.rs) · [배열을 담은 Result](../../TESTING.md#배열을-담은-result) | |
@@ -33,10 +33,10 @@
 | T027 | Windows·Linux x64의 레코드 배치와 C 스칼라 호출을 Clang과 대조한다. [C 호출 규약](../../TESTING.md#c-호출-규약-대조) | |
 | T028 | 할당 실패·오버플로·재귀 오류 보고에서 정리 없이 중단하는지 검사한다. [런타임 할당 실패](../../TESTING.md#런타임-할당-실패와-중단) | |
 | T029 | 공개 스레드의 캡처 이전·종료 대기·오류 정리와 `Atomic<T>`의 순서·동시 갱신을 검사한다. `Mutex<T>`의 조기 반환·재잠금과 스레드에 종속된 가드의 배타적 뷰 수명을 확인한다. [스레드 런타임](../../TESTING.md#스레드-런타임) | — |
-| T030 | 호출, 소유값 정리, 호출자 변경에 대한 `pure` 제한을 검사한다. [pure 검증](../../TESTING.md#pure-함수와-외부-상태) | `noPanic`의 지원 범위와 표기 |
+| T030 | 호출, 소유값 정리, 호출자 변경에 대한 `pure` 제한을 검사한다. [pure 검증](../../TESTING.md#pure-함수와-외부-상태) [D14](RELEASE_REVIEW.md)에 따라 [MIR 패닉 위험](../../crates/nova-mir/src/effects.rs)을 검사하고 noPanic 선언은 후속 버전으로 보류한다. | |
 | T031 | 잠금·오프라인 해석, 체크섬, 종속성 충돌, 캐시 복구와 동시 쓰기를 검사한다. [잠금 테스트](../../crates/nova-driver/tests/lock.rs) · [Git 캐시 테스트](../../crates/nova-driver/tests/git.rs) | |
 | T032 | 종료 코드·check 실행 범위·인수·표준 스트림·clean의 보존 범위를 검사한다. [CLI 테스트](../../crates/nova-cli/tests/cli.rs) · [표준 입출력](../../TESTING.md#표준-입력출력) | |
-| T033 | 기본 타입·배열·문자열·Option·Result와 시스템 API를 검사한다. `List<T>`와 `Array<T>`의 타입 동일성 및 원소 소유권을 검증한다. [배열과 List](../../TESTING.md#배열-구문과-타입-검사) · [기본 타입 메서드](../../TESTING.md#기본-타입-메서드) · [표준 라이브러리 계획](STDLIB_API.md) · [조건부 배열 뷰](../../examples/array_get.nova)의 경계·빌림·원소 해제를 검사한다. [Map](../../examples/map.nova)의 내장 키, 교체·삭제, 소유권 이전과 읽기 전용 콜백 순회를 검사한다. [구조체 키](../../examples/map_keys.nova)는 Hash/Equality 구현, 충돌 처리와 키 해제를 검증한다. [Iterable 제약](../../examples/iterable.nova)으로 배열, Span, Map과 사용자 정의 컬렉션을 순회한다. | D15·D23 순회 계약 확정 |
+| T033 | 기본 타입·배열·문자열·Option·Result와 시스템 API를 검사한다. `List<T>`와 `Array<T>`의 타입 동일성 및 원소 소유권을 검증한다. [배열과 List](../../TESTING.md#배열-구문과-타입-검사) · [기본 타입 메서드](../../TESTING.md#기본-타입-메서드) · [표준 라이브러리 계획](STDLIB_API.md) · [조건부 배열 뷰](../../examples/array_get.nova)의 경계·빌림·원소 해제를 검사한다. [Map](../../examples/map.nova)의 내장 키, 교체·삭제, 소유권 이전과 읽기 전용 콜백 순회를 검사한다. [구조체 키](../../examples/map_keys.nova)는 Hash/Equality 구현, 충돌 처리와 키 해제를 검증한다. [Iterable 제약](../../examples/iterable.nova)으로 배열, Span, Map과 사용자 정의 컬렉션을 순회한다. [D15·D23](RELEASE_REVIEW.md)의 읽기 전용 순회 계약을 적용한다. | |
 | T034 | 포맷 반복, UTF-16 편집, 버전 순서, HTML 이스케이프와 LSP 요청 취소를 검사한다. 반환 람다의 분기별 매개변수, 지역 람다의 중첩 캡처 및 이름 인자, 지역 변수의 캡처 모드 보존과 최상위 함수 매개변수 변경 시 별칭 호출의 이름 인자 갱신을 검사한다. 타입 이름 변경은 생성자·패턴·제약 및 제네릭 이름 가림을 검사한다. 메서드는 수신 타입을 구별하고 인터페이스 선언·구현·제약 호출의 일괄 변경과 충돌 거부를 검사한다. 최상위 함수 이름 변경은 열린 파일과 닫힌 파일, 로컬 패키지, 별칭 보존과 충돌을 검증한다. [편집기 언어 서버](../../TESTING.md#편집기-언어-서버) · [공개 API 문서](../../TESTING.md#공개-api-문서) | — |
 | T035 | 코드, 바이트 범위, 부가 진단, JSON 이스케이프, 오류 단계와 종료 코드를 검사한다. [CLI JSON 진단](../../TESTING.md#cli-json-진단) · [CLI 테스트](../../crates/nova-cli/tests/cli.rs) | |
 | T036 | 두 최적화 프로필의 실행 결과와 정리 순서를 대조하고 fast-math 기본값을 검사한다. [네이티브 비교](../../crates/nova-cli/tests/native_profiles.rs) · [LLVM 테스트](../../crates/nova-codegen-llvm/tests/emission.rs) | |
@@ -63,4 +63,4 @@
 | T057 | 동적 인터페이스 객체·Pin·레지스트리·자기 호스팅 등을 0.1 후속 범위로 기록한다. [D27](DECISIONS.md) · [로드맵](ROADMAP.md#backlog-경계) | |
 | T058 | [매니페스트](../../crates/nova-driver/tests/manifest.rs)와 [캐시](../../crates/nova-driver/tests/artifact.rs)의 크기·스키마·경로·체크섬과 [오브젝트 헤더](../../crates/nova-codegen-llvm/src/object.rs)를 검사한다. Linux의 디렉터리 교체와 Windows의 작업 중 이름 변경을 검사한다. [두 호스트의 실행 테스트](../../crates/nova-cli/tests/native_profiles.rs)에서 다른 정상 오브젝트와 그 체크섬으로 교체한 기록을 외부 해시로 거부하고 원래 프로그램을 다시 빌드해 출력을 확인한다. [신뢰 조건](../../TESTING.md#패키지-오브젝트-캐시)에 따라 기준 해시를 별도로 보호해야 한다. 고정하지 않은 캐시는 신뢰한 경로에서만 사용하며 작성자 신원을 인증하지 않는다. | |
 | T059 | 두 호스트에서 아카이브 체크섬과 압축 해제 후 실행, 설치·제거를 검사한다. [후보 검증](../../tools/tests/release-evidence.mjs)에서 커밋과 버전·ABI를 대조한다. [릴리스 준비 상태](RELEASE_STATUS.md) · [CI](../../.github/workflows/ci.yml) | 정식 릴리스 커밋의 결과와 확인 사항 고정 |
-| T060 | 문서 번호, 결정, Stage, 링크, fixture의 연결을 기계적으로 검사한다. [문서 검증 결과](VALIDATION.md) · [결정 기록](DECISIONS.md) | 릴리스 범위의 Draft 결정 처리 |
+| T060 | 문서 번호, 결정, Stage, 링크, fixture의 연결을 기계적으로 검사한다. [문서 검증 결과](VALIDATION.md) · [결정 기록](DECISIONS.md) [승인 범위](RELEASE_REVIEW.md)와 매니페스트의 일치 여부를 검사한다. | |

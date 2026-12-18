@@ -5,8 +5,8 @@
 결과: **PASS**
 
 - 148개 NOVA ID 연속성/중복/원본·보완 SHA-256/상태/본문 섹션
-- 5804개 로컬 Markdown 링크/코드 fence/D·T 참조
-- 30개 결정 (Accepted 5 / Draft 25), 60개 수용 묶음, 44개 진단 코드 유일성/영역
+- 5841개 로컬 Markdown 링크/코드 fence/D·T 참조
+- 30개 결정 (Accepted 30 / Draft 0), 60개 수용 묶음, 44개 진단 코드 유일성/영역
 - 결정별 승인 상태와 매니페스트 대조, 수용 계획·근거 링크·릴리스 검토안의 항목 대응
 - GRAMMAR.ebnf: 94개 EBNF production 중복/미정의·도달 불가 nonterminal 검사 (무모호성 증명 아님)
 - GRAMMAR_STAGE_A.ebnf: 26개 EBNF production 중복/미정의·도달 불가 nonterminal 검사 (무모호성 증명 아님)
