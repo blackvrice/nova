@@ -95,6 +95,13 @@ fn cache_rejects_group_and_world_writable_directories_and_records() {
         .unwrap()
         .unwrap()
         .path();
+    let alias = root.join("external-alias");
+    fs::hard_link(&record, &alias).unwrap();
+    assert!(slot.read().is_none());
+    let original = fs::read(&alias).unwrap();
+    slot.publish(b"independent").unwrap();
+    assert_eq!(slot.read().unwrap(), b"independent");
+    assert_eq!(fs::read(alias).unwrap(), original);
     for bit in [0o020, 0o002] {
         fs::set_permissions(&cache, fs::Permissions::from_mode(0o700 | bit)).unwrap();
         assert!(artifact.slot(&root).is_none());
@@ -104,6 +111,29 @@ fn cache_rejects_group_and_world_writable_directories_and_records() {
         slot.publish(b"valid").unwrap();
         assert_eq!(slot.read().unwrap(), b"valid");
     }
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn stale_cache_slot_cannot_follow_a_replacement_directory() {
+    let root = directory();
+    let packages = packages();
+    let artifact = Artifact::new(inputs(&packages)).unwrap();
+    let old = artifact.slot(&root).unwrap();
+    old.publish(b"original").unwrap();
+    fs::rename(root.join("nova-objects-v1"), root.join("saved")).unwrap();
+    let new = artifact.slot(&root).unwrap();
+    new.publish(b"replacement").unwrap();
+    assert!(old.read().is_none());
+    assert_eq!(
+        old.publish(b"stale").unwrap_err().kind(),
+        std::io::ErrorKind::PermissionDenied
+    );
+    assert_eq!(new.read().unwrap(), b"replacement");
+    fs::rename(root.join("nova-objects-v1"), root.join("other")).unwrap();
+    fs::rename(root.join("saved"), root.join("nova-objects-v1")).unwrap();
+    assert_eq!(old.read().unwrap(), b"original");
+    assert!(new.read().is_none());
 }
 
 fn packages() -> Vec<PackageIdentity> {

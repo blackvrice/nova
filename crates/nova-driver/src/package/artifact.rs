@@ -117,6 +117,11 @@ impl Artifact {
             return None;
         }
         let directory = trusted.join("nova-objects-v1");
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        let root = pinned::open_root(trusted)?;
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        let dir = &pinned::path(&root).join("nova-objects-v1");
+        #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
         let dir = &directory;
         #[cfg(unix)]
         let created =
@@ -138,7 +143,52 @@ impl Artifact {
         Some(Slot {
             artifact: self,
             path,
+            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            directory: pinned::open_directory(dir)?,
         })
+    }
+}
+
+// Linux x86-64 open(2) flags. Keep each parent alive while resolving the
+// next component. The procfs alias follows our descriptor, not a path that
+// can be redirected between a permission check and create/open/rename.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod pinned {
+    use super::*;
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::OpenOptionsExt;
+    const O_PATH: i32 = 0o10000000;
+    const O_DIRECTORY: i32 = 0o200000;
+    pub(super) const O_NOFOLLOW: i32 = 0o400000;
+    pub(super) const O_NONBLOCK: i32 = 0o4000;
+
+    pub(super) fn path(file: &File) -> PathBuf {
+        PathBuf::from(format!("/proc/self/fd/{}", file.as_raw_fd()))
+    }
+
+    fn open(path: &Path) -> Option<File> {
+        File::options()
+            .read(true)
+            .custom_flags(O_PATH | O_DIRECTORY | O_NOFOLLOW)
+            .open(path)
+            .ok()
+    }
+
+    pub(super) fn open_directory(path: &Path) -> Option<File> {
+        let file = open(path)?;
+        cache_permissions_allowed(&file.metadata().ok()?).then_some(file)
+    }
+
+    pub(super) fn open_root(root: &Path) -> Option<File> {
+        let mut current = open(Path::new("/"))?;
+        for part in root.components() {
+            match part {
+                std::path::Component::RootDir => continue,
+                std::path::Component::Normal(name) => current = open(&path(&current).join(name))?,
+                _ => return None,
+            }
+        }
+        cache_permissions_allowed(&current.metadata().ok()?).then_some(current)
     }
 }
 
@@ -179,33 +229,64 @@ fn cache_permissions_allowed(meta: &fs::Metadata) -> bool {
 pub struct Slot<'a> {
     artifact: &'a Artifact,
     path: PathBuf,
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    directory: File,
 }
 
 impl Slot<'_> {
-    fn directory_still_allowed(&self) -> bool {
-        let Some(directory) = self.path.parent() else {
-            return false;
-        };
-        directory.parent().is_some_and(cache_directory_allowed)
-            && fs::symlink_metadata(directory)
-                .is_ok_and(|meta| meta.is_dir() && cache_permissions_allowed(&meta))
+    fn record_path(&self) -> Option<PathBuf> {
+        let directory = self.path.parent()?;
+        if !cache_directory_allowed(directory.parent()?) {
+            return None;
+        }
+        let meta = fs::symlink_metadata(directory).ok()?;
+        if !meta.is_dir() || !cache_permissions_allowed(&meta) {
+            return None;
+        }
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let held = self.directory.metadata().ok()?;
+            if (held.dev(), held.ino()) != (meta.dev(), meta.ino())
+                || !cache_permissions_allowed(&held)
+            {
+                return None;
+            }
+            Some(pinned::path(&self.directory).join(self.path.file_name()?))
+        }
+        #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+        Some(self.path.clone())
     }
 
     pub fn read(&self) -> Option<Vec<u8>> {
-        if !self.directory_still_allowed() {
-            return None;
-        }
-        let meta = fs::symlink_metadata(&self.path).ok()?;
+        let path = self.record_path()?;
+        let meta = fs::symlink_metadata(&path).ok()?;
         let limit = (MAX_OBJECT + MAX_METADATA) as u64;
         if !meta.is_file() || !cache_permissions_allowed(&meta) || meta.len() > limit {
             return None;
         }
+        let mut options = File::options();
+        options.read(true);
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        std::os::unix::fs::OpenOptionsExt::custom_flags(
+            &mut options,
+            pinned::O_NOFOLLOW | pinned::O_NONBLOCK,
+        );
+        #[cfg(windows)]
+        std::os::windows::fs::OpenOptionsExt::custom_flags(&mut options, 0x00200000); // FILE_FLAG_OPEN_REPARSE_POINT
+        let file = options.open(path).ok()?;
+        let opened = file.metadata().ok()?;
+        // Concurrent publication may unlink an already opened record. No
+        // legitimate publisher creates another hard link to the same file.
+        #[cfg(unix)]
+        if std::os::unix::fs::MetadataExt::nlink(&opened) > 1 {
+            return None;
+        }
+        if !opened.is_file() || !cache_permissions_allowed(&opened) || opened.len() > limit {
+            return None;
+        }
         let mut bytes = Vec::new();
-        File::open(&self.path)
-            .ok()?
-            .take(limit + 1)
-            .read_to_end(&mut bytes)
-            .ok()?;
+        file.take(limit + 1).read_to_end(&mut bytes).ok()?;
         let end = bytes.iter().take(MAX_METADATA).position(|&b| b == b'\n')? + 1;
         let object = &bytes[end..];
         // Recreate the exact expected schema from known inputs. Never use
@@ -220,12 +301,12 @@ impl Slot<'_> {
     }
 
     pub fn publish(&self, object: &[u8]) -> std::io::Result<()> {
-        if !self.directory_still_allowed() {
+        let Some(path) = self.record_path() else {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::PermissionDenied,
                 "cache directory changed",
             ));
-        }
+        };
         if object.is_empty() || object.len() > MAX_OBJECT {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
@@ -233,7 +314,7 @@ impl Slot<'_> {
             ));
         }
         static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let stage = self.path.with_extension(format!(
+        let stage = path.with_extension(format!(
             "{}.{}.tmp",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
@@ -248,7 +329,7 @@ impl Slot<'_> {
             .and_then(|_| file.write_all(object))
             .and_then(|_| file.sync_all());
         drop(file);
-        if let Err(error) = result.and_then(|_| replace_record(&stage, &self.path)) {
+        if let Err(error) = result.and_then(|_| replace_record(&stage, &path)) {
             let _ = fs::remove_file(&stage);
             return Err(error);
         }
