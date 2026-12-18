@@ -2282,6 +2282,18 @@ impl<'a> Parser<'a> {
             let adjacent = next.is_some_and(|t| {
                 t.span.start() == self.current().span.end() && t.kind == self.kind()
             });
+            if let TokenKind::Symbol(op @ (Symbol::Increment | Symbol::Decrement)) = self.kind() {
+                self.bump();
+                left = self.node(
+                    NodeKind::Step {
+                        increment: op == Symbol::Increment,
+                        postfix: true,
+                    },
+                    start,
+                    vec![left],
+                );
+                continue;
+            }
             let pair = match self.kind() {
                 TokenKind::Symbol(Symbol::Star) if adjacent => Some((Symbol::Power, 14)),
                 TokenKind::Symbol(Symbol::Less) if adjacent => Some((Symbol::ShiftLeft, 9)),
@@ -2376,6 +2388,18 @@ impl<'a> Parser<'a> {
                 return self.node(
                     NodeKind::Try {
                         keyword: token.span,
+                    },
+                    start,
+                    vec![operand],
+                );
+            }
+            TokenKind::Symbol(op @ (Symbol::Increment | Symbol::Decrement)) => {
+                self.bump();
+                let operand = self.expression(15);
+                return self.node(
+                    NodeKind::Step {
+                        increment: op == Symbol::Increment,
+                        postfix: false,
                     },
                     start,
                     vec![operand],

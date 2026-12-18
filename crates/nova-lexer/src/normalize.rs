@@ -239,7 +239,7 @@ fn can_finish(kind: TokenKind) -> bool {
             | TokenKind::RightParen
             | TokenKind::RightBracket
             | TokenKind::RightBrace
-            | TokenKind::Symbol(Symbol::Question)
+            | TokenKind::Symbol(Symbol::Increment | Symbol::Decrement | Symbol::Question)
             | TokenKind::Keyword(
                 Keyword::True
                     | Keyword::False

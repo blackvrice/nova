@@ -607,7 +607,7 @@ impl Checker<'_> {
     pub(super) fn ownership_write_place(&self, expression: HirId) -> Option<HirId> {
         let node = &self.module.nodes()[expression.0];
         match node.kind {
-            HirKind::Take { .. } | HirKind::Change { .. } => {
+            HirKind::Step { .. } | HirKind::Take { .. } | HirKind::Change { .. } => {
                 Some(self.module.ungroup(node.children[0]))
             }
             HirKind::Try { .. }

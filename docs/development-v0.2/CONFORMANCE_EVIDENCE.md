@@ -18,3 +18,7 @@ Windows 네이티브 두 프로필에서 mark(0), mark(4)의 호출 순서와 �
 ## 거듭제곱
 
 const_exponents_and_shift_bounds_are_checked 8개 입력과 Windows native_profiles 두 프로필에서 오른쪽 결합, 전위 부호, 0의 0제곱, **=, 음수 실수 지수, 불법 지수, 정수 오버플로를 검사했다. Clippy 통과.
+
+## 증감
+
+Windows에서 update_edition_preserves_legacy_unary_and_rejects_invalid_places와 native_profiles 통과. 인덱스 호출 한 번, 배열 전후위 및 지역 변수 증감, 이전 소스의 중첩 단항 호환성을 검사했다. 추가로 필드, 2차원 배열과 i++ + ++i를 조합한 로컬 프로그램에서 두 프로필 모두 5 6 5 5 8 5를 출력했다.

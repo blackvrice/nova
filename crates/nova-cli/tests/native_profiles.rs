@@ -91,7 +91,7 @@ fn pinned_cache_rejects_another_valid_native_object_with_updated_checksum() {
     assert_eq!(fs::read(path).unwrap(), substituted);
 }
 
-const PRELUDE: &str = r#"
+const PRELUDE: &str = r#"// nova: 0.2
 struct Marker {
     let value: int
     drop { print("drop {self.value}") }
@@ -124,6 +124,13 @@ fn cases(seed: u32) -> (String, String) {
     let mut source = PRELUDE.to_owned();
     source.push_str(
         r#"
+    var numbers = [6,7]
+    let old = numbers[mark(1)]++
+    let current = --numbers[1]
+    var count = 1
+    let before = count--
+    ++count
+    print("{old} {current} {before} {count}")
     const pow = 2 ** 3 ** 2
     const frac = 2.0 ** -3.0
     var power = 3
@@ -154,7 +161,7 @@ fn cases(seed: u32) -> (String, String) {
 "#,
     );
     let mut expected = String::from(
-        "512 81 -4 true 1\narg 0\narg 4\n9 1\nC:\\nova\\{file}\n255 -2 64 0 -2 18 8\n",
+        "arg 1\n7 7 1 1\n512 81 -4 true 1\narg 0\narg 4\n9 1\nC:\\nova\\{file}\n255 -2 64 0 -2 18 8\n",
     );
     source.push_str(
         r##"    print(r#"{"id": 3}

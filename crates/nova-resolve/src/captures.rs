@@ -145,7 +145,8 @@ pub(super) fn discover(module: &Module, result: &mut Resolved, id: HirId, inner:
                 for (index, &child) in node.children.iter().enumerate().rev() {
                     let needs = match node.kind {
                         HirKind::Take { .. } => PassingMode::Take,
-                        HirKind::CompoundAssignment(_)
+                        HirKind::Step { .. }
+                        | HirKind::CompoundAssignment(_)
                         | HirKind::Assignment
                         | HirKind::Change { .. }
                             if index == 0 =>

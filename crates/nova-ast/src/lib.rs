@@ -316,6 +316,10 @@ pub enum NodeKind {
     Boolean(bool),
     Unit,
     Group,
+    Step {
+        increment: bool,
+        postfix: bool,
+    },
     Prefix(Symbol),
     /// One operand; exact prefix keyword subspan.
     Try {

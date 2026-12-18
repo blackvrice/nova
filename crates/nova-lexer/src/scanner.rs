@@ -22,6 +22,7 @@ enum Mode {
 pub(crate) struct Scanner<'a> {
     file: FileId,
     text: &'a str,
+    updates: bool,
     extended: bool,
     cursor: usize,
     tokens: Vec<Token>,
@@ -34,6 +35,12 @@ impl<'a> Scanner<'a> {
         Self {
             file,
             text,
+            updates: extended
+                && text
+                    .trim_start_matches('\u{feff}')
+                    .lines()
+                    .next()
+                    .is_some_and(|line| line.trim() == "// nova: 0.2"),
             extended,
             cursor: 0,
             tokens: Vec::new(),
@@ -207,6 +214,16 @@ impl<'a> Scanner<'a> {
 
     fn punctuation(&mut self) {
         let start = self.cursor;
+        if self.updates && (self.starts("++") || self.starts("--")) {
+            let op = if self.starts("++") {
+                Symbol::Increment
+            } else {
+                Symbol::Decrement
+            };
+            self.cursor += 2;
+            self.emit(TokenKind::Symbol(op), start, self.cursor);
+            return;
+        }
         let pairs = [
             ("&&", Symbol::AndAnd),
             ("||", Symbol::OrOr),

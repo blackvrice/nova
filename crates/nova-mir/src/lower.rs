@@ -144,7 +144,9 @@ pub fn lower(
         .enumerate()
         .filter_map(|(index, node)| {
             let place = match node.kind {
-                HirKind::Take { .. } | HirKind::Change { .. } => Some(node.children[0]),
+                HirKind::Step { .. } | HirKind::Take { .. } | HirKind::Change { .. } => {
+                    Some(node.children[0])
+                }
                 HirKind::Try { .. }
                     if checked
                         .types
@@ -565,7 +567,7 @@ pub fn lower(
         }
         if matches!(
             node.kind,
-            HirKind::Assignment | HirKind::CompoundAssignment(_)
+            HirKind::Step { .. } | HirKind::Assignment | HirKind::CompoundAssignment(_)
         ) {
             let mut root = node.children[0];
             let mut path = vec![];
@@ -2148,6 +2150,10 @@ impl Builder<'_> {
                             self.assign(destination, Rvalue::Take(source), id)?;
                             self.values[id.0] = Some(Operand::Place(destination));
                         }
+                        HirKind::Step { .. } => {
+                            work.push(Work::Assignment(id));
+                            work.push(Work::Expression(node.children[0]));
+                        }
                         HirKind::Binary(Symbol::AndAnd | Symbol::OrOr) => {
                             work.push(Work::Logical(id));
                             work.push(Work::Expression(node.children[0]));
@@ -3388,7 +3394,36 @@ impl Builder<'_> {
                         self.assign(root, Rvalue::Take(Place(origin)), source)?;
                         continue;
                     }
-                    let mut rhs = self.value(children[1])?;
+                    let mut rhs =
+                        if let HirKind::Step { increment, postfix } = self.hir.nodes()[id.0].kind {
+                            let target = children[0];
+                            let old = self.value(target)?;
+                            let ty = self
+                                .checked
+                                .types
+                                .get(self.checked.type_table[target.0])
+                                .ok_or(LoweringError::InvalidAnalysis)?;
+                            let kind = ty.integer().ok_or(LoweringError::InvalidAnalysis)?;
+                            let one = Constant::from_integer(
+                                IntegerValue::new(kind, 1).ok_or(LoweringError::InvalidAnalysis)?,
+                            );
+                            let op = if increment {
+                                Symbol::Plus
+                            } else {
+                                Symbol::Minus
+                            };
+                            let result = self.temporary(ty, id);
+                            self.assign(
+                                result,
+                                Rvalue::Binary(op, old.clone(), Operand::Constant(one)),
+                                id,
+                            )?;
+                            self.values[id.0] =
+                                Some(if postfix { old } else { Operand::Place(result) });
+                            Operand::Place(result)
+                        } else {
+                            self.value(children[1])?
+                        };
                     if let HirKind::CompoundAssignment(op) = self.hir.nodes()[id.0].kind {
                         let target = children[0];
                         let ty = self

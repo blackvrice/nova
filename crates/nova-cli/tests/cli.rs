@@ -6827,3 +6827,31 @@ fn const_exponents_and_shift_bounds_are_checked() {
         }
     }
 }
+
+#[test]
+fn update_edition_preserves_legacy_unary_and_rejects_invalid_places() {
+    let path = directory().join("step.nova");
+    for (edition, statement, ok) in [
+        (false, "let a=1;let b=++a", true),
+        (true, "let a=1;let b=++a", false),
+        (true, "var a=true;a++", false),
+        (true, "var a=1; a+=a++", false),
+        (true, "1++", false),
+        (true, "var a=[1,2];a[0]++;--a[1]", true),
+        (true, "var a=1;let b=a++ + ++a", true),
+    ] {
+        let header = if edition { "// nova: 0.2\n" } else { "" };
+        std::fs::write(&path, format!("{header}func main(){{{statement}}}")).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("check")
+            .arg(&path)
+            .output()
+            .unwrap();
+        assert_eq!(
+            output.status.code(),
+            Some(if ok { 0 } else { 1 }),
+            "{statement}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}

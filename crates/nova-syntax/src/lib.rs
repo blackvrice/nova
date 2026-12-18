@@ -81,6 +81,8 @@ pub enum Symbol {
     Minus,
     Star,
     Slash,
+    Increment,
+    Decrement,
     Power,
     Percent,
     BitAnd,

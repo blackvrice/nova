@@ -53,7 +53,8 @@ impl<'a> Document<'a> {
                 node.children.iter().map(|id| id.index()).collect(),
             ));
             match node.kind {
-                N::Prefix(_)
+                N::Step { postfix: false, .. }
+                | N::Prefix(_)
                 | N::PointerType { .. }
                 | N::PatternInteger { minus: Some(_), .. }
                 | N::PatternFloat { minus: Some(_), .. } => {
@@ -224,6 +225,9 @@ fn space(left: Atom<'_>, right: Atom<'_>) -> bool {
     }
     if right.kind == T::Dot && left.kind == T::Comma {
         return true;
+    }
+    if matches!(right.kind, T::Symbol(S::Increment | S::Decrement)) && right.role != Role::Prefix {
+        return false;
     }
     if matches!(left.role, Role::Prefix | Role::Open)
         || matches!(right.role, Role::Open | Role::Close)

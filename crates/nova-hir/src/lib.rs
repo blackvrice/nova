@@ -292,6 +292,10 @@ pub enum HirKind {
     Boolean(bool),
     Unit,
     Group,
+    Step {
+        increment: bool,
+        postfix: bool,
+    },
     Prefix(Symbol),
     Try {
         keyword: Span,
@@ -2424,6 +2428,7 @@ pub fn lower(
             NodeKind::Boolean(value) => HirKind::Boolean(value),
             NodeKind::Unit => HirKind::Unit,
             NodeKind::Group => HirKind::Group,
+            NodeKind::Step { increment, postfix } => HirKind::Step { increment, postfix },
             NodeKind::Prefix(op) => HirKind::Prefix(op),
             NodeKind::Try { keyword } => HirKind::Try { keyword },
             NodeKind::Take { keyword } => HirKind::Take { keyword },
@@ -3022,6 +3027,7 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
                 | NodeKind::Take { .. }
                 | NodeKind::Change { .. }
                 | NodeKind::Exists { .. }
+                | NodeKind::Step { .. }
                 | NodeKind::Prefix(_)
                 | NodeKind::Binary(_)
                 | NodeKind::Cast { .. }
@@ -3451,6 +3457,7 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
         }),
         NodeKind::ExpressionStatement
         | NodeKind::Group
+        | NodeKind::Step { .. }
         | NodeKind::Prefix(_)
         | NodeKind::Try { .. }
         | NodeKind::Take { .. }

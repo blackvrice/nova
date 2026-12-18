@@ -1982,8 +1982,9 @@ impl Checker<'_> {
                 HirKind::Try { .. }
                 | HirKind::Exists { .. }
                 | HirKind::Take { .. }
+                | HirKind::Step { .. }
                 | HirKind::Change { .. } => {
-                    if matches!(node.kind, HirKind::Change { .. }) {
+                    if matches!(node.kind, HirKind::Step { .. } | HirKind::Change { .. }) {
                         self.mark_nested_read(node.children[0]);
                     }
                     pending.push(Work::Enter(
@@ -2694,6 +2695,28 @@ impl Checker<'_> {
                 self.set(id, Type::Unit);
             }
             HirKind::ExpressionStatement => self.set(id, Type::Unit),
+            HirKind::Step { .. } => {
+                let target = node.children[0];
+                let ty = self.ty(self.result.type_table[target.0]);
+                if ty == Type::Error
+                    || ty.integer().is_none()
+                    || !self.assignment_target(target)
+                    || self.result.initializer_fields.contains_key(&target.0)
+                {
+                    if ty != Type::Error {
+                        self.report(
+                            2101,
+                            node.span,
+                            "increment and decrement require a mutable integer place",
+                            None,
+                        );
+                    }
+                    self.set(id, Type::Error);
+                } else {
+                    self.check_update_loan(target, target, true);
+                    self.set(id, ty);
+                }
+            }
             HirKind::Prefix(op) => {
                 let operand = node.children[0];
                 let ty = self
