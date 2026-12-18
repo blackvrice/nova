@@ -184,6 +184,7 @@ jobs:
           name: windows-calibration-${{ github.sha }}-${{ github.run_attempt }}
           path: baseline.json
           if-no-files-found: error
+      - run: cargo test --locked --offline -p nova-driver --lib --test artifact
       - run: cargo test -p nova-runtime --release
       - run: cargo test -p nova-cli --test runtime_faults
       - run: cargo test -p nova-codegen-llvm --test emission -- --ignored --test-threads=1

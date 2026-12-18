@@ -113,6 +113,8 @@ impl Artifact {
     }
 
     pub fn slot(&self, trusted: &Path) -> Option<Slot<'_>> {
+        #[cfg(windows)]
+        let _parents = guard_directories(trusted)?;
         if !cache_directory_allowed(trusted) {
             return None;
         }
@@ -192,6 +194,70 @@ mod pinned {
     }
 }
 
+// Keep the handles alive through the filesystem operation. Excluding
+// FILE_SHARE_DELETE prevents ordinary rename/delete while a component is
+// in use. Do not follow a junction even when opening the guard itself.
+#[cfg(windows)]
+fn guard_directories(path: &Path) -> Option<Vec<File>> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::path::Component;
+    const FILE_LIST_DIRECTORY: u32 = 1;
+    const SHARE_READ_WRITE: u32 = 3;
+    const BACKUP_SEMANTICS: u32 = 0x02000000;
+    const OPEN_REPARSE_POINT: u32 = 0x00200000;
+    if !path.is_absolute() {
+        return None;
+    }
+    let mut guards = Vec::new();
+    let mut current = PathBuf::new();
+    for component in path.components() {
+        if component == Component::ParentDir {
+            return None;
+        }
+        current.push(component);
+        if matches!(component, Component::Normal(_)) {
+            let file = File::options()
+                .access_mode(FILE_LIST_DIRECTORY)
+                .share_mode(SHARE_READ_WRITE)
+                .custom_flags(BACKUP_SEMANTICS | OPEN_REPARSE_POINT)
+                .open(&current)
+                .ok()?;
+            let meta = file.metadata().ok()?;
+            if !meta.is_dir() || super::is_link(&meta) {
+                return None;
+            }
+            guards.push(file);
+        }
+    }
+    Some(guards)
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn directory_guards_block_renames_until_the_operation_finishes() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/object-cache-tests")
+        .join(format!(
+            "guards-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+    let parent = root.join("parent");
+    let leaf = parent.join("cache");
+    fs::create_dir_all(&leaf).unwrap();
+    let moved = root.join("moved");
+    let guards = guard_directories(&leaf.canonicalize().unwrap()).unwrap();
+    for path in [&leaf, &parent] {
+        let error = fs::rename(path, &moved).unwrap_err();
+        assert!(matches!(error.raw_os_error(), Some(5 | 32)), "{error}");
+    }
+    drop(guards);
+    for path in [&leaf, &parent] {
+        fs::rename(path, &moved).unwrap();
+        fs::rename(&moved, path).unwrap();
+    }
+}
+
 // Walk from the root so a redirected ancestor is rejected before we inspect
 // its children. The caller must still control the tree during each operation.
 fn cache_directory_allowed(path: &Path) -> bool {
@@ -259,6 +325,8 @@ impl Slot<'_> {
     }
 
     pub fn read(&self) -> Option<Vec<u8>> {
+        #[cfg(windows)]
+        let _parents = guard_directories(self.path.parent()?)?;
         let path = self.record_path()?;
         let meta = fs::symlink_metadata(&path).ok()?;
         let limit = (MAX_OBJECT + MAX_METADATA) as u64;
@@ -275,6 +343,8 @@ impl Slot<'_> {
         #[cfg(windows)]
         std::os::windows::fs::OpenOptionsExt::custom_flags(&mut options, 0x00200000); // FILE_FLAG_OPEN_REPARSE_POINT
         let file = options.open(path).ok()?;
+        #[cfg(windows)]
+        drop(_parents);
         let opened = file.metadata().ok()?;
         // Concurrent publication may unlink an already opened record. No
         // legitimate publisher creates another hard link to the same file.
@@ -301,6 +371,17 @@ impl Slot<'_> {
     }
 
     pub fn publish(&self, object: &[u8]) -> std::io::Result<()> {
+        #[cfg(windows)]
+        let _parents = self
+            .path
+            .parent()
+            .and_then(guard_directories)
+            .ok_or_else(|| {
+                std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "cannot guard cache directory",
+                )
+            })?;
         let Some(path) = self.record_path() else {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::PermissionDenied,
