@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { appendFileSync, createReadStream, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { fileURLToPath } from "node:url";
 
 const platforms = {
@@ -65,6 +66,14 @@ export async function collect(platform, commit, directory) {
     return record;
 }
 
+export async function verifyDownload(platform, commit, directory, expected) {
+    validate(platform, commit, expected);
+    const actual = await collect(platform, commit, directory);
+    if (!isDeepStrictEqual(actual, expected)) {
+        throw new Error("Downloaded candidate differs from tested " + platform + " archive");
+    }
+}
+
 export function summary(commit, linux, windows, baseline) {
     if (!hex(baseline, 40) || baseline === commit) throw new Error("Invalid compatibility baseline");
     validate("linux", commit, linux);
@@ -100,8 +109,14 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const { GITHUB_SHA, GITHUB_OUTPUT, GITHUB_STEP_SUMMARY, LINUX_RECORD, WINDOWS_RECORD } = process.env;
     const [, , action, directory] = process.argv;
     if (action === "summary") {
-        const report = summary(GITHUB_SHA, JSON.parse(LINUX_RECORD), JSON.parse(WINDOWS_RECORD),
-            process.env.NOVA_COMPAT_REVISION);
+        const linux = JSON.parse(LINUX_RECORD);
+        const windows = JSON.parse(WINDOWS_RECORD);
+        if (directory) {
+            await verifyDownload("linux", GITHUB_SHA, join(directory, "linux"), linux);
+            await verifyDownload("windows", GITHUB_SHA, join(directory, "windows"), windows);
+        }
+        const report = summary(GITHUB_SHA, linux, windows, process.env.NOVA_COMPAT_REVISION)
+            + (directory ? "\nDownloaded candidate archives matched both native job records.\n" : "");
         appendFileSync(GITHUB_STEP_SUMMARY, report);
         console.log(report);
     } else {

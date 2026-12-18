@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { collect, sourceDigest, summary as renderSummary } from "./release-evidence.mjs";
+import { collect, sourceDigest, summary as renderSummary, verifyDownload } from "./release-evidence.mjs";
 
 const commit = "a".repeat(40);
 const baseline = "b".repeat(40);
@@ -30,6 +30,11 @@ test("bind the digest to the bytes and exact archive name", async t => {
     writeFileSync(join(dir, "version.json"), JSON.stringify(linux));
     writeFileSync(path + ".sha256", linux.sha256 + "  " + linux.archive + "\n");
     assert.deepEqual(await collect("linux", commit, dir), linux);
+    await verifyDownload("linux", commit, dir, linux);
+    for (const changes of [{ sha256: windows.sha256 }, { compiler_build: windows.compiler_build }]) {
+        await assert.rejects(verifyDownload("linux", commit, dir, { ...linux, ...changes }),
+            /differs from tested linux archive/);
+    }
     writeFileSync(path, "changed");
     await assert.rejects(collect("linux", commit, dir), /checksum mismatch/);
     writeFileSync(path, "abc");

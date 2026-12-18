@@ -95,6 +95,7 @@ jobs:
   native-linux:
     outputs:
       record: ${{ steps.evidence.outputs.record }}
+      candidate: ${{ steps.candidate.outputs.artifact-id }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -127,6 +128,14 @@ jobs:
       - name: Verify Linux archive digest
         id: evidence
         run: node tools/tests/release-evidence.mjs linux "$RUNNER_TEMP/nova-evidence"
+      - uses: actions/upload-artifact@v4
+        id: candidate
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: linux-candidate-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/nova-evidence/
+          retention-days: 14
+          if-no-files-found: error
       - name: Check compatibility with the previous release candidate
         run: |
           baseline="$NOVA_COMPAT_REVISION"
@@ -143,6 +152,7 @@ jobs:
   native-windows:
     outputs:
       record: ${{ steps.evidence.outputs.record }}
+      candidate: ${{ steps.candidate.outputs.artifact-id }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -204,6 +214,14 @@ jobs:
         id: evidence
         shell: pwsh
         run: node tools/tests/release-evidence.mjs windows "$env:RUNNER_TEMP/nova-evidence"
+      - uses: actions/upload-artifact@v4
+        id: candidate
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: windows-candidate-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/nova-evidence/
+          retention-days: 14
+          if-no-files-found: error
       - name: Check benchmark workloads and incremental cache invariants
         run: cargo bench --locked --offline -p nova-cli --bench conformance -- 1
 
@@ -212,8 +230,25 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v5
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          artifact-ids: ${{ needs.native-linux.outputs.candidate }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/candidates/linux
+      - uses: actions/download-artifact@v5
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          artifact-ids: ${{ needs.native-windows.outputs.candidate }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/candidates/windows
       - name: Compare host metadata and record tested archive checksums
         env:
           LINUX_RECORD: ${{ needs.native-linux.outputs.record }}
           WINDOWS_RECORD: ${{ needs.native-windows.outputs.record }}
-        run: node tools/tests/release-evidence.mjs summary
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            node tools/tests/release-evidence.mjs summary "$RUNNER_TEMP/candidates"
+          else
+            node tools/tests/release-evidence.mjs summary
+          fi
