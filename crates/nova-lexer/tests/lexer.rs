@@ -655,3 +655,19 @@ fn raw_multiline_strings_preserve_bytes_and_delimiter_depth() {
         }
     }
 }
+
+#[test]
+fn explicit_interpolation_is_lossless_and_versioned() {
+    for source in [
+        r#"$"Hello {name}""#,
+        r#"$"{{literal}}""#,
+        r#"$"nested {$"{x}"}""#,
+    ] {
+        let mut db = SourceDatabase::default();
+        let file = db.add("explicit.nova", source.into()).unwrap();
+        let result = nova_lexer::lex_v02(&db, file).unwrap();
+        assert_lossless(source, &db, &result);
+        assert!(!result.has_errors(), "{source}");
+        assert!(nova_lexer::lex(&db, file).unwrap().has_errors());
+    }
+}

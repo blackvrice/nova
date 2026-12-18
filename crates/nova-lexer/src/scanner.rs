@@ -151,8 +151,8 @@ impl<'a> Scanner<'a> {
             'r' if self.extended && self.raw_string() => {}
             '/' if self.starts("//") => self.line_comment(),
             '/' if self.starts("/*") => self.block_comment(),
-            '"' => {
-                self.cursor += 1;
+            '"' | '$' if character == '"' || (self.extended && self.starts("$\"")) => {
+                self.cursor += if character == '$' { 2 } else { 1 };
                 let token_start = self.tokens.len();
                 self.emit(TokenKind::StringStart, start, self.cursor);
                 self.modes.push(Mode::String {

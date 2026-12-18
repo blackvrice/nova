@@ -3527,6 +3527,8 @@ fn decode_string(spelling: &str) -> Result<String, LoweringError> {
             .ok_or(LoweringError::MalformedAst);
     }
     let body = spelling
+        .strip_prefix('$')
+        .unwrap_or(spelling)
         .strip_prefix('"')
         .and_then(|s| s.strip_suffix('"'))
         .ok_or(LoweringError::MalformedAst)?;

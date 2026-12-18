@@ -62,3 +62,8 @@ explain_covers_diagnostic_registry_and_all_examples_compile에서 0.1 진단 목
 ## 편집기 심벌과 빠른 수정
 
 0697a49 Windows 전체 테스트 917개 통과. 심벌 및 빠른 수정 추가 후 nova-cli LSP 테스트 20개와 전체 Clippy 통과. symbols_search_open_buffers_and_closed_files_in_utf16은 미저장 편집과 닫힌 파일, quick_fix_is_versioned_range_scoped_and_requires_selection은 UTF-16, 버전과 종류 필터를 검증한다.
+
+
+## 명시적 문자열 보간
+
+explicit_interpolation_is_lossless_and_versioned에서 중첩, 이스케이프, 원문 보존 및 0.1 거부를 확인했다. Windows Clang 21.1.8 native_profiles 3건과 전체 Clippy 통과. generated_programs_preserve_observable_behavior_across_formatting_and_profiles에서 mark(8), mark(9) 출력 후 {9} 9와 {ok}를 확인한다.

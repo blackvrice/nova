@@ -125,6 +125,8 @@ fn cases(seed: u32) -> (String, String) {
     let mut source = PRELUDE.to_owned();
     source.push_str(
         r#"
+    println($"{{{mark(8) + 1}}} {mark(9)}")
+    println($"{{ok}}")
     let full: Option<Point> = Option::Some(Point(11))
     let missing: Option<Point> = none
     let read = full?.x ?? mark(998)
@@ -179,7 +181,7 @@ fn cases(seed: u32) -> (String, String) {
 "#,
     );
     let mut expected = String::from(
-        "11 42\narg 20\narg 24\n20 20 24\narg 13\n3 13 chosen\narg 1\n7 7 1 1\n512 81 -4 true 1\narg 0\narg 4\n9 1\nC:\\nova\\{file}\n255 -2 64 0 -2 18 8\n",
+        "arg 8\narg 9\n{9} 9\n{ok}\n11 42\narg 20\narg 24\n20 20 24\narg 13\n3 13 chosen\narg 1\n7 7 1 1\n512 81 -4 true 1\narg 0\narg 4\n9 1\nC:\\nova\\{file}\n255 -2 64 0 -2 18 8\n",
     );
     source.push_str(
         r##"    println(r#"{"id": 3}
