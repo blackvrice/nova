@@ -7,6 +7,7 @@ mod output;
 mod parse;
 pub use graph::Graph;
 pub use lock::PackageIdentity;
+pub use parse::dependency_comment;
 mod sha256;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -129,10 +130,12 @@ fn field<'a>(map: &'a parse::Fields, key: &str) -> Result<&'a str, String> {
 
 impl Manifest {
     pub fn read(path: &Path) -> Result<Self, String> {
-        Self::read_inner(path).map_err(|error| format!("{}: {error}", path.display()))
+        Self::read_with_source(path)
+            .map(|(manifest, _)| manifest)
+            .map_err(|error| format!("{}: {error}", path.display()))
     }
 
-    fn read_inner(path: &Path) -> Result<Self, String> {
+    pub fn read_with_source(path: &Path) -> Result<(Self, String), String> {
         let metadata = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
         if !metadata.is_file() || is_link(&metadata) || metadata.len() > MAX_MANIFEST {
             return Err("expected a regular manifest of at most 1 MiB".into());
@@ -151,7 +154,17 @@ impl Manifest {
         if source.len() as u64 > MAX_MANIFEST {
             return Err("manifest too large".into());
         }
-        let parsed = parse::parse(&source)?;
+        let manifest = Self::parse_at(path, root, &source)?;
+        Ok((manifest, source))
+    }
+    pub fn with_source(&self, source: &str) -> Result<Self, String> {
+        if source.len() as u64 > MAX_MANIFEST {
+            return Err("manifest too large".into());
+        }
+        Self::parse_at(self.path.clone(), self.root.clone(), source)
+    }
+    fn parse_at(path: PathBuf, root: PathBuf, source: &str) -> Result<Self, String> {
+        let parsed = parse::parse(source)?;
         let name = field(&parsed.package, "name")?;
         if !valid_name(name) {
             return Err(format!("invalid package name {name}"));

@@ -1,4 +1,5 @@
 mod artifact;
+mod dependencies;
 mod doc;
 mod format;
 mod lint;
@@ -28,7 +29,12 @@ enum MirFormat {
 static DIRECTORY_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 const RUNTIME: &str = include_str!(concat!(env!("OUT_DIR"), "/runtime.rs"));
 const DIAGNOSTIC_USAGE: &str = "[--diagnostic-format plain|json]";
-const COMMAND_USAGE: [(&str, &str); 19] = [("fix","nova fix <file.nova> [--dry-run] [--migrate]"),("new","nova new <path> [--name <name>] [--template console|library|package|c-abi|test]"),("init","nova init [--name <name>] [--template console|library|package|c-abi|test]"),
+const COMMAND_USAGE: [(&str, &str); 23] = [
+("add","nova add <alias> (--path <dir> | --git <url> --rev <commit>) [--manifest-path <nova.toml>] [--offline]"),
+("remove","nova remove <alias> [--manifest-path <nova.toml>] [--offline]"),
+("update","nova update [--manifest-path <nova.toml>] [--offline]"),
+("tree","nova tree [--manifest-path <nova.toml>] [--offline]"),
+("fix","nova fix <file.nova> [--dry-run] [--migrate]"),("new","nova new <path> [--name <name>] [--template console|library|package|c-abi|test]"),("init","nova init [--name <name>] [--template console|library|package|c-abi|test]"),
     ("lint", "nova lint <file.nova> [--allow <rule>] [--warn <rule>] [--deny <rule>] [--fix]"),
     ("lsp", "nova lsp"),
     ("test", "nova test <file.nova>... [--check] [--profile debug|release] [--timeout-ms <n>] [--jobs <n>]"),
@@ -51,7 +57,10 @@ const COMMAND_USAGE: [(&str, &str); 19] = [("fix","nova fix <file.nova> [--dry-r
 ];
 
 fn command_usage(command: &str, usage: &str) -> String {
-    if matches!(command, "new" | "init" | "lock" | "clean" | "fmt" | "lsp") {
+    if matches!(
+        command,
+        "tree" | "add" | "remove" | "update" | "new" | "init" | "lock" | "clean" | "fmt" | "lsp"
+    ) {
         usage.to_owned()
     } else if matches!(command, "tokens" | "ast") {
         format!("{usage} {DIAGNOSTIC_USAGE}")
@@ -118,6 +127,9 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
     if args.len() == 2 && args[1] == "--help" {
         println!("{usage}");
         return Ok(0);
+    }
+    if matches!(command, "add" | "remove" | "tree" | "update") {
+        return dependencies::execute(command, &args[1..], &usage);
     }
     if matches!(command, "new" | "init") {
         return scaffold::execute(command, &args[1..], &usage);

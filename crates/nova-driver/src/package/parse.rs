@@ -53,6 +53,16 @@ fn finish(text: &str) -> Result<(), String> {
     }
 }
 
+/// Extract a trailing comment using the same quoting rules as manifest validation.
+pub fn dependency_comment(line: &str) -> Result<&str, String> {
+    let (_, value) = line
+        .split_once('=')
+        .ok_or("expected dependency assignment")?;
+    let mut raw = value.trim_start_matches([' ', '\t']);
+    dependency(&mut raw)?;
+    Ok(if raw.starts_with('#') { raw } else { "" })
+}
+
 fn dependency(raw: &mut &str) -> Result<super::Dependency, String> {
     consume(raw, "{")?;
     let result = if raw.starts_with("path") {

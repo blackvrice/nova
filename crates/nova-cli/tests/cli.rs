@@ -7016,3 +7016,73 @@ fn fix_previews_and_migrates_only_resolved_print_calls() {
     assert!(!run(&["--migrate"]).status.success());
     assert_eq!(std::fs::read_to_string(&main).unwrap(), collision);
 }
+
+#[test]
+fn dependency_cli_validates_before_writing_and_keeps_pins_and_comments() {
+    let root = directory();
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .current_dir(&root)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    for name in ["app", "math"] {
+        assert!(run(&["new", name, "--template", "library"])
+            .status
+            .success());
+    }
+    let path = root.join("app/nova.toml");
+    let mut original = std::fs::read_to_string(&path).unwrap();
+    original.push_str("\n[dependencies] # keep\n# notes\n");
+    std::fs::write(&path, &original).unwrap();
+    let invoke = |command: &str, args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .current_dir(root.join("app"))
+            .arg(command)
+            .args(args)
+            .arg("--offline")
+            .output()
+            .unwrap()
+    };
+    for args in [
+        vec!["a", "--path", "../missing"],
+        vec!["a", "--path", "../app"],
+        vec!["a", "--git", "https://example.org/test", "--rev", "main"],
+        vec!["a", "--path", "../math\"\n#"],
+    ] {
+        assert!(!invoke("add", &args).status.success());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+    }
+    let add = invoke("add", &["m", "--path", "../math"]);
+    assert!(add.status.success(), "{add:?}");
+    let added = std::fs::read_to_string(&path).unwrap();
+    assert!(added.contains("m = { path = \"../math\" }"));
+    assert!(!invoke("add", &["m", "--path", "../math"]).status.success());
+    assert!(!invoke("remove", &["missing"]).status.success());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), added);
+    let tree = invoke("tree", &[]);
+    assert!(tree.status.success(), "{tree:?}");
+    assert_eq!(tree.stdout, b"app 0.1.0\n  m -> math 0.1.0\n");
+    assert!(invoke("update", &[]).status.success());
+    assert!(run(&[
+        "lock",
+        "--manifest-path",
+        "app/nova.toml",
+        "--offline",
+        "--locked"
+    ])
+    .status
+    .success());
+    assert!(invoke("remove", &["m"]).status.success());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+    assert!(!run(&[
+        "lock",
+        "--manifest-path",
+        "app/nova.toml",
+        "--offline",
+        "--locked"
+    ])
+    .status
+    .success());
+}

@@ -22,3 +22,14 @@ nova init은 현재 폴더, nova new는 새 폴더에 작성한다. --name으로
 ## nova fix
 
 nova fix main.nova --dry-run은 변경할 파일의 전체 새 소스를 stdout에 표시한다. 변경이 없으면 빈 출력이다. --dry-run을 빼면 해당 파일의 변경 전 내용을 다시 확인하고 저장한다. 한 줄짜리 단독 미사용 import, 사용하지 않는 지역 변수의 이름과 불필요한 var를 대상으로 한다. 한 줄에 다른 코드 또는 주석이 있는 import는 유지한다. --migrate는 버전 전환만 수행한다. 변환 후 오버레이의 컴파일러 검사를 통과해야 저장한다. 누락된 import나 타입 오류로 현재 컴파일에 실패하는 파일은 아직 자동 수정하지 않는다.
+
+## 의존성 관리
+
+~~~sh
+nova add math --path ../arithmetic --offline
+nova tree --offline
+nova update --offline
+nova remove math
+~~~
+
+기본 매니페스트는 현재 폴더의 nova.toml이다. --manifest-path로 다른 패키지를 지정할 수 있다. Git은 --path 대신 --git <url> --rev <40자리 커밋>을 사용한다. add와 remove는 변경 후 의존성 그래프를 먼저 검증하고 원본이 바뀌지 않았을 때만 저장한다. 소스의 import는 수정하지 않는다. update는 현재 경로와 고정된 Git 커밋에서 nova.lock을 다시 계산한다. Git 브랜치를 추적하거나 고정 커밋을 변경하지 않는다. tree는 별칭, 실제 이름 및 버전을 표시한다.

@@ -46,3 +46,7 @@ edition_change_invalidates_cached_tokens_and_lowered_module에서 동일 파일�
 ## 자동 수정
 
 fix_previews_and_migrates_only_resolved_print_calls에서 파일 미변경, 미리보기와 실제 결과 일치, 반복 실행, 이름 충돌 시 원본 보존 및 기존 단항 부호의 의미 보존을 검사했다. Clippy 통과.
+
+## 의존성 관리
+
+dependency_cli_validates_before_writing_and_keeps_pins_and_comments와 removing_dependency_preserves_comment_and_newline_style에서 오프라인 경로 추가, 잘못된 리비전, 순환, 중복, 제거, 주석, 잠금 파일 재검증을 확인했다. Clippy 통과. 새 CLI로 원격 Git을 내려받는 검사는 미실행이다.
