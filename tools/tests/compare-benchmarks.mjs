@@ -73,7 +73,7 @@ function median(samples, expectedCount) {
     return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 }
 
-function compare(baseline, candidate, limit) {
+function compare(baseline, candidate, limit, calibration) {
     for (const key of identity) {
         if (baseline[key] !== candidate[key]) {
             throw new Error(`incompatible benchmark reports: ${key} differs`);
@@ -87,6 +87,8 @@ function compare(baseline, candidate, limit) {
     }
     const metrics = [];
     const record = (name, unit, before, after) => {
+        const range = calibration?.metrics[metrics.length];
+        if (range) before = range.median;
         if (![before, after].every((value) => Number.isFinite(value) && value >= 0) ||
             (limit !== null && before === 0 && after !== 0)) {
             throw new Error(`cannot compare ${name}: invalid or unmeasurable baseline`);
@@ -96,7 +98,13 @@ function compare(baseline, candidate, limit) {
             return;
         }
         const change = before === 0 ? 0 : (after - before) * 100 / before;
-        metrics.push({ name, unit, baseline: before, candidate: after, change_percent: change, exceeded: change > limit });
+        const metric = { name, unit, baseline: before, candidate: after, change_percent: change, exceeded: change > limit };
+        if (range) {
+            metric.observed_min = range.min;
+            metric.observed_max = range.max;
+            metric.within_observed_range = after >= range.min && after <= range.max;
+        }
+        metrics.push(metric);
     };
     const count = baseline.repetitions;
     for (const [name, before] of baseline.cases) {
@@ -124,14 +132,16 @@ function compare(baseline, candidate, limit) {
     }
     return {
         baseline_build: baseline.compiler_build,
+        baseline_runs: calibration?.runs,
         candidate_build: candidate.compiler_build,
         max_regression_percent: limit,
         metrics,
     };
 }
 
-function calibrate(paths) {
-    if (paths.length < 3 || new Set(paths.map(path => realpathSync(path))).size !== paths.length) {
+function calibrate(paths, candidatePath) {
+    const all = candidatePath ? [...paths, candidatePath] : paths;
+    if (paths.length < 3 || new Set(all.map(path => realpathSync(path))).size !== all.length) {
         throw new Error("calibration requires at least three distinct reports");
     }
     const reports = paths.map(loadReport);
@@ -153,25 +163,28 @@ function calibrate(paths) {
             max_increase_percent: center === 0 ? null : (high - center) * 100 / center,
         };
     });
-    return { compiler_build: first.compiler_build, runs: runs.length, repetitions: first.repetitions, metrics };
+    return { first, calibration: { compiler_build: first.compiler_build, runs: runs.length, repetitions: first.repetitions, metrics } };
 }
 
 const [baselinePath, candidatePath, limitText, ...rest] = process.argv.slice(2);
 const limit = Number(limitText);
 if (baselinePath === "--calibrate") {
     try {
-        console.log(JSON.stringify(calibrate(process.argv.slice(3)), null, 2));
+        console.log(JSON.stringify(calibrate(process.argv.slice(3)).calibration, null, 2));
     } catch (error) {
         console.error(error.message);
         process.exitCode = 2;
     }
-} else if (!baselinePath || !candidatePath || !limitText?.trim() || rest.length ||
+} else if (!baselinePath || !candidatePath || !limitText?.trim() || (baselinePath !== "--baseline-set" && rest.length) ||
     !Number.isFinite(limit) || limit < 0) {
     console.error("usage: node tools/tests/compare-benchmarks.mjs <baseline.json> <candidate.json> <maximum-regression-percent>");
+    console.error("   or: node tools/tests/compare-benchmarks.mjs --baseline-set <candidate.json> <maximum-regression-percent> <base1.json> <base2.json> <base3.json> ...");
     process.exitCode = 2;
 } else {
     try {
-        const result = compare(loadReport(baselinePath), loadReport(candidatePath), limit);
+        const { first, calibration } = baselinePath === "--baseline-set"
+            ? calibrate(rest, candidatePath) : { first: loadReport(baselinePath) };
+        const result = compare(first, loadReport(candidatePath), limit, calibration);
         console.log(JSON.stringify(result, null, 2));
         process.exitCode = result.metrics.some((metric) => metric.exceeded) ? 1 : 0;
     } catch (error) {

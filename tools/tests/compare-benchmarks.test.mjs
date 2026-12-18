@@ -9,6 +9,9 @@ import { fileURLToPath } from "node:url";
 test("calibration measures between-run noise only for compatible builds", () => {
     const dir = mkdtempSync(join(tmpdir(), "nova-calibrate-"));
     const paths = [0, 1, 2].map(i => join(dir, i + ".json"));
+    const candidate = join(dir, "candidate.json");
+    const compareSet = (limit, path = candidate) => spawnSync(process.execPath,
+        [script, "--baseline-set", path, limit, ...paths], { encoding: "utf8", windowsHide: true });
     const script = fileURLToPath(new URL("compare-benchmarks.mjs", import.meta.url));
     const run = (...files) => spawnSync(process.execPath, [script, "--calibrate", ...files],
         { encoding: "utf8", windowsHide: true });
@@ -23,6 +26,23 @@ test("calibration measures between-run noise only for compatible builds", () => 
     }));
     try {
         reports.forEach((report, i) => writeFileSync(paths[i], JSON.stringify(report)));
+        const next = structuredClone(reports[0]);
+        next.compiler_build = "d".repeat(64);
+        next.cases[0].phases.parse.samples_ms = [12, 12, 12];
+        writeFileSync(candidate, JSON.stringify(next));
+        const allowed = compareSet("20");
+        assert.equal(allowed.status, 0, allowed.stderr);
+        const comparison = JSON.parse(allowed.stdout);
+        assert.equal(comparison.baseline_runs, 3);
+        assert.equal(comparison.candidate_build, next.compiler_build);
+        assert.deepEqual(comparison.metrics[0], { name: "sample/parse", unit: "ms",
+            baseline: 10, candidate: 12, change_percent: 20, exceeded: false,
+            observed_min: 8, observed_max: 15, within_observed_range: true });
+        assert.equal(compareSet("19").status, 1);
+        assert.equal(compareSet("20", paths[1]).status, 2);
+        next.cases[0].phases.load.samples_ms = [1, 1, 1];
+        writeFileSync(candidate, JSON.stringify(next));
+        assert.match(compareSet("20").stderr, /unmeasurable baseline/);
         const result = run(...paths);
         assert.equal(result.status, 0, result.stderr);
         const { metrics } = JSON.parse(result.stdout);
@@ -37,6 +57,7 @@ test("calibration measures between-run noise only for compatible builds", () => 
         assert.match(run(...paths).stderr, /compiler_build differs/);
     } finally {
         paths.forEach(path => unlinkSync(path));
+        unlinkSync(candidate);
         rmdirSync(dir);
     }
 });

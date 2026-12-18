@@ -287,6 +287,14 @@ node tools/tests/compare-benchmarks.mjs --calibrate target/run1.json target/run2
 
 각 실행의 중앙값(최대 RSS는 실행별 측정값)을 모아 최솟값, 중앙값, 최댓값, 중앙 절대 편차를 계산한다. `max_increase_percent`는 중앙값 대비 최댓값의 증가율이며 중앙값이 0이면 `null`이다. 짧은 단계에서는 작은 시간 차이도 큰 비율로 나타나므로 절대 편차를 함께 확인한다. 이 결과는 비교 허용치를 자동으로 변경하지 않는다.
 
+후보 빌드를 여러 기준 실행과 비교하려면 아래처럼 후보 파일과 허용률을 먼저 지정한다. 기준 보고서는 같은 빌드에서 세 번 이상 독립 실행한 결과여야 한다. 후보 파일을 기준 목록에 다시 넣을 수 없다.
+
+```sh
+node tools/tests/compare-benchmarks.mjs --baseline-set target/candidate.json "$NOVA_MAX_REGRESSION_PERCENT" target/run1.json target/run2.json target/run3.json
+```
+
+각 지표의 기준은 실행별 중앙값의 중앙값이다. 후보가 기준 실행의 최솟값과 최댓값 사이에 있는지는 `within_observed_range`에 표시한다. 그 범위에 들어도 지정한 허용률을 초과하면 종료 코드는 1이다. 기준이 0이고 후보가 양수이면 증가율을 구할 수 없어 2로 종료한다.
+
 ## 환경 변수 조회
 
 `Env::get(name)`은 현재 프로세스의 환경을 읽어 `Result<Option<string>, EnvError>`를 반환한다.
