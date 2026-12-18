@@ -2,6 +2,9 @@ name: Rust checks
 
 on: [push, pull_request]
 
+env:
+  NOVA_COMPAT_REVISION: '7cfc520dff623b75d17685c08c17a7b6472d4ad5'
+
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -108,7 +111,7 @@ jobs:
         run: node tools/tests/release-evidence.mjs linux "$RUNNER_TEMP/nova-evidence"
       - name: Check compatibility with the previous release candidate
         run: |
-          baseline=7cfc520dff623b75d17685c08c17a7b6472d4ad5
+          baseline="$NOVA_COMPAT_REVISION"
           git fetch --no-tags --depth=1 origin "$baseline"
           git archive --format=tar --output="$RUNNER_TEMP/nova-old.tar" "$baseline" .cargo Cargo.toml Cargo.lock crates vendor
           git archive HEAD .cargo Cargo.toml Cargo.lock crates vendor examples tools/tests/fixtures tools/tests/compatibility.sh |
@@ -143,7 +146,7 @@ jobs:
       - name: Check native compatibility across runtime ABI versions
         shell: pwsh
         run: |
-          $baseline = '7cfc520dff623b75d17685c08c17a7b6472d4ad5'
+          $baseline = $env:NOVA_COMPAT_REVISION
           $root = Join-Path $env:RUNNER_TEMP 'nova-abi-baseline'
           $archive = Join-Path $env:RUNNER_TEMP 'nova-abi-baseline.zip'
           git fetch --no-tags --depth=1 origin $baseline

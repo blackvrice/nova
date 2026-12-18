@@ -65,7 +65,8 @@ export async function collect(platform, commit, directory) {
     return record;
 }
 
-export function summary(commit, linux, windows) {
+export function summary(commit, linux, windows, baseline) {
+    if (!hex(baseline, 40) || baseline === commit) throw new Error("Invalid compatibility baseline");
     validate("linux", commit, linux);
     validate("windows", commit, windows);
     if (linux.source_digest !== sourceDigest()) throw new Error("Candidate source differs from checkout");
@@ -75,9 +76,13 @@ export function summary(commit, linux, windows) {
     // Build identity includes rustc -vV and is intentionally host-specific.
     const rows = [linux, windows].map(r => [r.archive, r.sha256, r.compiler_build].join(" | "));
     return [
-        "## Nova candidate verification",
+        "## Nova " + linux.compiler_version + " candidate verification",
         "",
         "Tested commit " + commit,
+        "",
+        "[Candidate release notes](https://github.com/blackvrice/nova/blob/" + commit +
+            "/docs/development-v0.1/RELEASE_NOTES.md) · " +
+            "[Compatibility baseline](https://github.com/blackvrice/nova/commit/" + baseline + ")",
         "",
         shared.map(field => field + "=" + linux[field]).join(", "),
         "",
@@ -95,7 +100,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const { GITHUB_SHA, GITHUB_OUTPUT, GITHUB_STEP_SUMMARY, LINUX_RECORD, WINDOWS_RECORD } = process.env;
     const [, , action, directory] = process.argv;
     if (action === "summary") {
-        const report = summary(GITHUB_SHA, JSON.parse(LINUX_RECORD), JSON.parse(WINDOWS_RECORD));
+        const report = summary(GITHUB_SHA, JSON.parse(LINUX_RECORD), JSON.parse(WINDOWS_RECORD),
+            process.env.NOVA_COMPAT_REVISION);
         appendFileSync(GITHUB_STEP_SUMMARY, report);
         console.log(report);
     } else {

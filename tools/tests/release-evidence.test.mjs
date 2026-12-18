@@ -3,9 +3,11 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { collect, sourceDigest, summary } from "./release-evidence.mjs";
+import { collect, sourceDigest, summary as renderSummary } from "./release-evidence.mjs";
 
 const commit = "a".repeat(40);
+const baseline = "b".repeat(40);
+const summary = (revision, linux, windows) => renderSummary(revision, linux, windows, baseline);
 const linux = {
     source_digest: sourceDigest(),
     commit, compiler_version: "0.1.0", language_version: "0.1", llvm_version: "21.1.8",
@@ -37,6 +39,11 @@ test("bind the digest to the bytes and exact archive name", async t => {
 
 test("summarize distinct builds of the same revision", () => {
     const report = summary(commit, linux, windows);
+    assert.ok(report.includes("/blob/" + commit + "/docs/development-v0.1/RELEASE_NOTES.md"));
+    assert.ok(report.includes("/commit/" + baseline + ")"));
+    for (const invalid of [undefined, "main", commit]) {
+        assert.throws(() => renderSummary(commit, linux, windows, invalid), /Invalid compatibility baseline/);
+    }
     assert.ok(report.includes(linux.source_digest));
     for (const field of [commit, linux.sha256, windows.sha256, linux.compiler_build, windows.compiler_build]) {
         assert.ok(report.includes(field));
