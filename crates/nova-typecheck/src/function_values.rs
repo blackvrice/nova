@@ -170,17 +170,22 @@ impl Checker<'_> {
         self.intern_function_pointer(id, signature)
     }
 
+    pub(super) fn function_needs_context(&self, def: DefId) -> bool {
+        self.resolved.overloads.contains_key(&def.0)
+            || matches!(self.resolved.definitions[def.0].kind,
+                DefinitionKind::Function(item) if self.module.is_template_node(item))
+    }
+
     pub(super) fn function_value(
         &mut self,
         site: HirId,
         def: DefId,
         expected: Option<TypeId>,
     ) -> Type {
-        let group = self.resolved.overloads.get(&def.0);
-        let generic = matches!(self.resolved.definitions[def.0].kind,DefinitionKind::Function(item) if self.module.is_template_node(item));
-        if group.is_none() && !generic {
+        if !self.function_needs_context(def) {
             return self.named_function_pointer(site, def);
         }
+        let group = self.resolved.overloads.get(&def.0);
         let span = self.module.nodes()[site.0].span;
         let expected = expected.map(|id| self.ty(id));
         if expected == Some(Type::Error) {

@@ -12,15 +12,22 @@ impl Checker<'_> {
         let callbacks = self.common_callback_types(id, None);
         // Only delay contextual function values. MIR still evaluates the
         // original arguments in source order, including effectful expressions.
-        let deferred = node.children[1..].iter().enumerate().map(|(ordinal, &child)| {
-            let value = self.module.ungroup(self.argument_value(child));
-            callbacks[ordinal].is_none() && match self.module.nodes()[value.0].kind {
-                HirKind::Lambda { .. } => true,
-                HirKind::Name(_) => matches!(self.resolved.references[value.0],
-                    Some(Resolution::Definition(def)) if matches!(self.resolved.definitions[def.0].kind, DefinitionKind::Function(_))),
-                _ => false,
-            }
-        }).collect::<Vec<_>>();
+        let deferred = node.children[1..]
+            .iter()
+            .enumerate()
+            .map(|(ordinal, &child)| {
+                let value = self.module.ungroup(self.argument_value(child));
+                callbacks[ordinal].is_none()
+                    && match self.module.nodes()[value.0].kind {
+                        HirKind::Lambda { .. } => true,
+                        // A concrete named function already has a signature. Checking
+                        // it now can disambiguate another callback in the same call.
+                        HirKind::Name(_) => matches!(self.resolved.references[value.0],
+                    Some(Resolution::Definition(def)) if self.function_needs_context(def)),
+                        _ => false,
+                    }
+            })
+            .collect::<Vec<_>>();
         if deferred.contains(&true) {
             pending.push(Work::OverloadCallbacks(id, context, deferred.clone()));
         }

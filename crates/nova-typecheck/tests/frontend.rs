@@ -1232,6 +1232,22 @@ fn overload_pointer_requires_one_exact_visible_signature() {
 }
 
 #[test]
+fn concrete_function_arguments_disambiguate_peer_callbacks() {
+    let functions = "func pick(x:int)->int{return 1} func pick(x:bool)->int{return 2}
+        func fixed(x:bool)->int{return 42}";
+    let a = "func run(cb:func(int)->int,peer:func(int)->int,n:int=0){}";
+    let b = "func run(cb:func(bool)->int,peer:func(bool)->int,n:int=0){}";
+    for (first, second) in [(a, b), (b, a)] {
+        let source = format!("{functions} {first} {second}");
+        pass(&format!(
+            "{source} func main(){{run(pick,fixed);run(peer:(fixed),cb:(pick));run(fixed,pick,1)}}"
+        ));
+        let ambiguous = frontend(&format!("{source} func main(){{run(pick,pick)}}"));
+        assert!(codes(&ambiguous).contains(&"N2201".to_string()));
+    }
+}
+
+#[test]
 fn overload_callback_context_filters_incompatible_peer_types() {
     let callbacks = "func pick(x:int)->int{return 1} func pick(x:bool)->int{return 2}";
     let a = "func run(cb:func(int)->int,n:int){}";

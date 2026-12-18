@@ -15,6 +15,9 @@ func dispatch(cb:func(int)->int, small:int)->int {return cb(small)}
 func dispatch(cb:func(int64)->int, large:int64)->int {return cb(large)}
 func apply<T>(n:T, cb:func(T)->int)->int {return cb(n)}
 func identity<T>(x:T)->T {return x}
+func wide(x:int64)->int{return 1}
+func combine(cb:func(int)->int,peer:func(int)->int,n:int=0)->int{return cb(n)+peer(n)}
+func combine(cb:func(int64)->int,peer:func(int64)->int,n:int64=0)->int{return cb(n)+peer(n)}
 struct Runner {
     func apply(self, cb:func(int)->int, n:int)->int {return cb(n)}
     func apply(self, cb:func(bool)->bool, n:bool)->bool {return cb(n)}
@@ -75,4 +78,5 @@ func main(){
     print("{r.apply(identity, 42)} {r.apply(n:false,cb:identity)}")
     let next = r.apply(lambda (x:int) => x+1, 7)
     print("{next}")
+    print("{combine(select,wide)} {combine(peer:wide,cb:select)}")
 }
