@@ -43,3 +43,7 @@ nova watch check main.nova 또는 nova watch run --manifest-path nova.toml --off
 ## 오류 설명
 
 nova explain N2101은 코드, 원인과 수정 방법을 표시한다. n2101 및 2101도 가능하다. 원인별 예제는 현재 컴파일러에서 검사한다. [오타 진단](DIAGNOSTICS.md)도 참고한다.
+
+## 편집기 심벌과 빠른 수정
+
+textDocument/documentSymbol과 workspace/symbol은 함수, 메서드, 구조체, 인터페이스, 열거형, 타입 별칭과 전역 상수의 이름 위치를 반환한다. 작업 공간 검색은 대소문자를 구분하지 않는 부분 일치를 사용한다. 루트가 없으면 열린 문서만 검색한다. textDocument/codeAction은 최신 문서의 해당 범위에서 진단 제안을 다시 구하고 문서 버전을 편집에 포함한다. N2001 추천은 사용자가 직접 선택한다.

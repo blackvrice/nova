@@ -185,6 +185,65 @@ impl Server {
         }]))
     }
 
+    fn quick_fixes(&self, params: &Value) -> Option<Value> {
+        if params
+            .pointer("/context/only")
+            .and_then(Value::as_array)
+            .is_some_and(|only| !only.iter().any(|kind| kind == "quickfix"))
+        {
+            return Some(json!([]));
+        }
+        let path = local_document(params)?;
+        let document = self.documents.get(&path)?;
+        let Ok(loaded) = self.load(&path) else {
+            return Some(json!([]));
+        };
+        let (sources, diagnostics) = analysis::diagnostics(loaded);
+        let entry = nova_source::FileId::from_raw(0);
+        let file = sources.file(entry).ok()?;
+        let start = file
+            .byte_from_utf16(analysis::position(params.pointer("/range/start")?)?)
+            .ok()?;
+        let end = file
+            .byte_from_utf16(analysis::position(params.pointer("/range/end")?)?)
+            .ok()?;
+        if start > end {
+            return None;
+        }
+        let mut actions = Vec::new();
+        for diagnostic in diagnostics {
+            let span = diagnostic.primary.span;
+            if span.file() != entry
+                || span.end() < start
+                || span.start() > end
+                || (start != end && (span.end() == start || span.start() == end))
+            {
+                continue;
+            }
+            for suggestion in &diagnostic.suggestions {
+                use nova_diagnostics::Applicability;
+                if suggestion.span.file() != entry
+                    || !matches!(
+                        suggestion.applicability,
+                        Applicability::MaybeIncorrect | Applicability::MachineApplicable
+                    )
+                {
+                    continue;
+                }
+                actions.push(json!({
+                    "title":suggestion.message,"kind":"quickfix",
+                    "isPreferred":suggestion.applicability==Applicability::MachineApplicable,
+                    "diagnostics":[analysis::render_diagnostic(&sources,diagnostic.clone())?],
+                    "edit":{"documentChanges":[{
+                        "textDocument":{"uri":document.uri,"version":document.version},
+                        "edits":[{"range":analysis::range(&sources,suggestion.span)?,"newText":suggestion.replacement}]
+                    }]}
+                }));
+            }
+        }
+        Some(Value::Array(actions))
+    }
+
     fn query(&self, method: &str, params: &Value) -> Option<Value> {
         let path = local_document(params)?;
         if method == "textDocument/formatting" {
@@ -268,6 +327,15 @@ fn answer(
         return error(output, id, -32800, "Request cancelled");
     }
     let result = match method {
+        "textDocument/codeAction" => server
+            .quick_fixes(params)
+            .ok_or((-32602, "Invalid quick fix range or document")),
+        "workspace/symbol" => server
+            .search_symbols(params, cancellation)
+            .map_err(|message| (-32602, message)),
+        "textDocument/documentSymbol" => server
+            .document_symbols(params)
+            .ok_or((-32602, "Expected an open document")),
         "textDocument/formatting"
         | "textDocument/hover"
         | "textDocument/definition"
@@ -346,7 +414,7 @@ fn serve(
                         id,
                         json!({
                             "capabilities":{"positionEncoding":"utf-16","textDocumentSync":{"openClose":true,"change":2},
-                            "documentFormattingProvider":true,"hoverProvider":true,"definitionProvider":true,
+                            "codeActionProvider":{"codeActionKinds":["quickfix"]},"documentSymbolProvider":true,"workspaceSymbolProvider":true,"documentFormattingProvider":true,"hoverProvider":true,"definitionProvider":true,
                         "referencesProvider":true,"completionProvider":{},"renameProvider":{"prepareProvider":true}},
                             "serverInfo":{"name":"nova","version":env!("CARGO_PKG_VERSION")}
                         }),

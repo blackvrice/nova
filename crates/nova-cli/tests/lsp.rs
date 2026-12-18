@@ -1117,3 +1117,79 @@ fn lsp_uses_unsaved_imports_for_diagnostics_and_navigation() {
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn symbols_search_open_buffers_and_closed_files_in_utf16() {
+    let root = workspace();
+    let file = root.join("current.nova");
+    let current = uri(&file);
+    std::fs::write(&file, "func findOld(){}").unwrap();
+    std::fs::write(root.join("other.nova"), "func findClosed(){}").unwrap();
+    let text = "/*🙂*/ func findNew(){let findLocal = 1}\r\nfunc other(){}";
+    let frames = messages(vec![
+        request(1, "initialize", json!({"rootUri":uri(&root)})),
+        open(&current, 2, text),
+        request(
+            2,
+            "textDocument/documentSymbol",
+            json!({"textDocument":{"uri":current}}),
+        ),
+        request(3, "workspace/symbol", json!({"query":"FIND"})),
+        request(4, "shutdown", Value::Null),
+        notify("exit", Value::Null),
+    ]);
+    let doc = result(&frames, 2);
+    assert_eq!(doc.as_array().unwrap().len(), 2, "{doc}");
+    assert_eq!(doc[0]["name"], "findNew");
+    assert_eq!(doc[0]["kind"], 12);
+    assert_eq!(
+        doc[0]["location"]["range"]["start"]["character"],
+        text[..text.find("findNew").unwrap()].encode_utf16().count()
+    );
+    let mut names: Vec<_> = result(&frames, 3)
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["name"].as_str().unwrap())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["findClosed", "findNew"]);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn quick_fix_is_versioned_range_scoped_and_requires_selection() {
+    let root = workspace();
+    let current = uri(&root.join("new.nova"));
+    let text = "func main(){print(\"🙂\");let total=42;let n=toatl}";
+    let at = text[..text.find("toatl").unwrap()].encode_utf16().count();
+    let action = |id, offset, kind: &str| {
+        request(
+            id,
+            "textDocument/codeAction",
+            json!({
+ "textDocument":{"uri":current},"context":{"only":[kind],"diagnostics":[]},
+ "range":{"start":{"line":0,"character":offset},"end":{"line":0,"character":offset}}}),
+        )
+    };
+    let frames = messages(vec![
+        request(1, "initialize", json!({})),
+        open(&current, 7, text),
+        action(2, at + 1, "quickfix"),
+        action(3, 0, "quickfix"),
+        action(4, at, "refactor"),
+        request(5, "shutdown", Value::Null),
+        notify("exit", Value::Null),
+    ]);
+    let fix = &result(&frames, 2)[0];
+    assert_eq!(fix["isPreferred"], false, "{frames:?}");
+    assert_eq!(fix["diagnostics"][0]["code"], "N2001");
+    let change = &fix["edit"]["documentChanges"][0];
+    assert_eq!(change["textDocument"]["version"], 7);
+    assert_eq!(change["edits"][0]["newText"], "total");
+    assert_eq!(change["edits"][0]["range"]["start"]["character"], at);
+    for id in [3, 4] {
+        assert_eq!(result(&frames, id), &json!([]));
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}

@@ -443,3 +443,37 @@ impl Symbols {
         )
     }
 }
+
+pub(super) fn declarations(sources: SourceDatabase, query: &str) -> Vec<Value> {
+    use nova_resolve::DefinitionKind::*;
+    let Some(symbols) = Symbols::recover_completion(sources) else {
+        return vec![];
+    };
+    let methods: std::collections::BTreeSet<_> =
+        symbols.resolved.methods.values().map(|id| id.0).collect();
+    let mut entries = Vec::new();
+    for (index, def) in symbols.resolved.definitions.iter().enumerate() {
+        let kind = match def.kind {
+            Function(_) if methods.contains(&index) => 6,
+            Function(_) => 12,
+            Struct(_) => 23,
+            Interface(_) => 11,
+            Enum(_) => 10,
+            TypeAlias(_) => 5,
+            GlobalConst(_) => 14,
+            _ => continue,
+        };
+        let Some(span) = def.span else { continue };
+        if !def.name.to_lowercase().contains(query) {
+            continue;
+        }
+        if let Some(loc) = location(&symbols.sources, span) {
+            entries.push((
+                span.start(),
+                json!({"name":def.name,"kind":kind,"location":loc}),
+            ));
+        }
+    }
+    entries.sort_by_key(|entry| entry.0);
+    entries.into_iter().map(|(_, value)| value).collect()
+}

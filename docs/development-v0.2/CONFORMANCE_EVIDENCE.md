@@ -58,3 +58,7 @@ watch_recovers_after_a_source_edit_and_ignores_build_outputs는 생성 파일 �
 ## 오류 설명
 
 explain_covers_diagnostic_registry_and_all_examples_compile에서 0.1 진단 목록 45개와 제공 예제 32개를 검사했다. typo_suggestions_are_scoped_unambiguous_and_not_machine_applicable에서 한글, 삽입, 삭제, 인접 전치, 후보 중복과 가시 범위를 검증했다. Clippy 통과.
+
+## 편집기 심벌과 빠른 수정
+
+0697a49 Windows 전체 테스트 917개 통과. 심벌 및 빠른 수정 추가 후 nova-cli LSP 테스트 20개와 전체 Clippy 통과. symbols_search_open_buffers_and_closed_files_in_utf16은 미저장 편집과 닫힌 파일, quick_fix_is_versioned_range_scoped_and_requires_selection은 UTF-16, 버전과 종류 필터를 검증한다.

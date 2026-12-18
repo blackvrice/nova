@@ -163,3 +163,67 @@ impl Server {
         Ok(json!({"documentChanges": changes}))
     }
 }
+
+impl Server {
+    pub(super) fn document_symbols(&self, params: &Value) -> Option<Value> {
+        let file = super::local_document(params)?;
+        let sources = super::source(&file, &self.documents.get(&file)?.text)?;
+        Some(Value::Array(analysis::declarations(sources, "")))
+    }
+
+    pub(super) fn search_symbols(
+        &self,
+        params: &Value,
+        cancellation: &super::transport::Cancellation,
+    ) -> Result<Value, &'static str> {
+        let query = params
+            .get("query")
+            .and_then(Value::as_str)
+            .ok_or("Expected a symbol query")?
+            .to_lowercase();
+        let roots = &self.workspace_roots;
+        let mut files = workspace_files(roots)?;
+        files.extend(
+            self.documents
+                .keys()
+                .filter(|file| {
+                    roots.is_empty()
+                        || roots.iter().any(|root| {
+                            file.strip_prefix(root)
+                                .is_ok_and(|relative| !excluded(relative))
+                        })
+                })
+                .cloned(),
+        );
+        let mut remaining = MAX_WORKSPACE_BYTES;
+        let mut results = Vec::new();
+        for file in files {
+            if cancellation.is_cancelled() {
+                break;
+            }
+            let mut disk = String::new();
+            let text = if let Some(document) = self.documents.get(&file) {
+                &document.text
+            } else {
+                std::fs::File::open(&file)
+                    .and_then(|input| {
+                        input
+                            .take(remaining.min(super::MAX_DOCUMENT) as u64 + 1)
+                            .read_to_string(&mut disk)
+                    })
+                    .map_err(|_| "Could not read workspace source")?;
+                &disk
+            };
+            remaining = remaining
+                .checked_sub(text.len())
+                .ok_or("Symbol search exceeds workspace size limit")?;
+            if text.len() > super::MAX_DOCUMENT {
+                return Err("Source exceeds document size limit");
+            }
+            if let Some(sources) = super::source(&file, text) {
+                results.extend(analysis::declarations(sources, &query));
+            }
+        }
+        Ok(Value::Array(results))
+    }
+}
