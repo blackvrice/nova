@@ -49,6 +49,7 @@ pub enum TokenKind {
     Integer,
     Float,
     String,
+    RawString,
     Character,
     StringStart,
     StringText,

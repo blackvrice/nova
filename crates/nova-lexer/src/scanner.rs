@@ -146,6 +146,7 @@ impl<'a> Scanner<'a> {
                 self.advance();
                 self.emit(TokenKind::Whitespace, start, self.cursor);
             }
+            'r' if self.extended && self.raw_string() => {}
             '/' if self.starts("//") => self.line_comment(),
             '/' if self.starts("/*") => self.block_comment(),
             '"' => {
@@ -175,6 +176,33 @@ impl<'a> Scanner<'a> {
             }
             _ => self.punctuation(),
         }
+    }
+
+    // Return false without consuming an identifier such as read or r.
+    fn raw_string(&mut self) -> bool {
+        let start = self.cursor;
+        let bytes = self.text.as_bytes();
+        let mut quote = start + 1;
+        while bytes.get(quote) == Some(&b'#') {
+            quote += 1
+        }
+        if bytes.get(quote) != Some(&b'"') {
+            return false;
+        }
+        let hashes = &bytes[start + 1..quote];
+        self.cursor = quote + 1;
+        while let Some(offset) = self.text[self.cursor..].find('"') {
+            self.cursor += offset + 1;
+            if bytes[self.cursor..].starts_with(hashes) {
+                self.cursor += hashes.len();
+                self.emit(TokenKind::RawString, start, self.cursor);
+                return true;
+            }
+        }
+        self.cursor = self.text.len();
+        self.unterminated(start, quote + 1, "unterminated raw string literal");
+        self.emit(TokenKind::Error, start, self.cursor);
+        true
     }
 
     fn punctuation(&mut self) {

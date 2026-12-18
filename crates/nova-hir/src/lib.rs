@@ -3476,6 +3476,14 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
 }
 
 fn decode_string(spelling: &str) -> Result<String, LoweringError> {
+    if let Some(raw) = spelling.strip_prefix('r') {
+        let (hashes, body) = raw.split_once('"').ok_or(LoweringError::MalformedAst)?;
+        return body
+            .strip_suffix(hashes)
+            .and_then(|s| s.strip_suffix('"'))
+            .map(str::to_owned)
+            .ok_or(LoweringError::MalformedAst);
+    }
     let body = spelling
         .strip_prefix('"')
         .and_then(|s| s.strip_suffix('"'))

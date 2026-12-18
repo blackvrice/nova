@@ -633,3 +633,25 @@ fn p21_alias_rhs_end_generics_and_recovery_preserve_comparisons() {
         );
     }
 }
+
+#[test]
+fn raw_multiline_strings_preserve_bytes_and_delimiter_depth() {
+    for (source, valid) in [
+        (r##"r"{}\n""##, true),
+        ("r#\"a\r\n\"한글\" {x}\"#", true),
+        (r###"r##"a"#b"##"###, true),
+        ("r#\"missing\"", false),
+        ("r\"unterminated", false),
+    ] {
+        let mut db = SourceDatabase::default();
+        let file = db.add("raw.nova", source.into()).unwrap();
+        let result = nova_lexer::lex_v02(&db, file).unwrap();
+        assert_lossless(source, &db, &result);
+        assert_eq!(!result.has_errors(), valid, "{source}");
+        if valid {
+            assert_eq!(result.tokens[0].kind, TokenKind::RawString);
+        } else {
+            assert_eq!(result.diagnostics[0].code.to_string(), "N1003");
+        }
+    }
+}

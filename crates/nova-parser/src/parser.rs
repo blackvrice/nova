@@ -2364,7 +2364,7 @@ impl<'a> Parser<'a> {
             TokenKind::Integer => NodeKind::Integer,
             TokenKind::Float => NodeKind::Float,
             TokenKind::Character => NodeKind::Character,
-            TokenKind::String => NodeKind::String,
+            TokenKind::String | TokenKind::RawString => NodeKind::String,
             TokenKind::Identifier
                 if self
                     .tokens

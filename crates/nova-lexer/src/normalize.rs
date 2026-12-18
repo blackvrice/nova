@@ -233,6 +233,7 @@ fn can_finish(kind: TokenKind) -> bool {
             | TokenKind::Integer
             | TokenKind::Float
             | TokenKind::String
+            | TokenKind::RawString
             | TokenKind::Character
             | TokenKind::StringEnd
             | TokenKind::RightParen
