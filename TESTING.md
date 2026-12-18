@@ -282,12 +282,15 @@ node tools/tests/compare-benchmarks.mjs target/benchmark-baseline.json target/be
 허용 증가율을 결정하기 전에 같은 컴파일러 빌드와 환경에서 독립적으로 세 번 이상 측정한다. 각 실행의 반복 횟수도 같아야 한다.
 
 ```sh
-node tools/tests/compare-benchmarks.mjs --calibrate target/run1.json target/run2.json target/run3.json
+node tools/tests/compare-benchmarks.mjs --calibrate target/run1.json target/run2.json target/run3.json > target/baseline.json
+node tools/tests/compare-benchmarks.mjs target/baseline.json target/candidate.json "$NOVA_MAX_REGRESSION_PERCENT"
 ```
 
 각 실행의 중앙값(최대 RSS는 실행별 측정값)을 모아 최솟값, 중앙값, 최댓값, 중앙 절대 편차를 계산한다. `max_increase_percent`는 중앙값 대비 최댓값의 증가율이며 중앙값이 0이면 `null`이다. 짧은 단계에서는 작은 시간 차이도 큰 비율로 나타나므로 절대 편차를 함께 확인한다. 이 결과는 비교 허용치를 자동으로 변경하지 않는다.
 
-후보 빌드를 여러 기준 실행과 비교하려면 아래처럼 후보 파일과 허용률을 먼저 지정한다. 기준 보고서는 같은 빌드에서 세 번 이상 독립 실행한 결과여야 한다. 후보 파일을 기준 목록에 다시 넣을 수 없다.
+저장한 기준 파일에는 요약과 각 실행의 입력 및 측정값이 포함된다. 다시 읽을 때 각 보고서를 검증하고 요약을 재계산해 저장값과 다르면 종료 코드 2를 반환한다. 이 검사는 파일 출처를 인증하지 않는다. Clang의 `InstalledDir`은 제거하지만 CPU와 도구 버전 등 환경 정보는 남으므로 공유 전에 확인한다.
+
+기준 파일을 따로 저장하지 않고 비교하려면 아래처럼 후보 파일과 허용률을 먼저 지정한다. 기준 보고서는 같은 빌드에서 세 번 이상 독립 실행한 결과여야 한다. 후보 파일을 기준 목록에 다시 넣을 수 없다.
 
 ```sh
 node tools/tests/compare-benchmarks.mjs --baseline-set target/candidate.json "$NOVA_MAX_REGRESSION_PERCENT" target/run1.json target/run2.json target/run3.json

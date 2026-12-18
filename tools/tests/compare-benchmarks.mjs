@@ -1,4 +1,5 @@
 import { readFileSync, realpathSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 
 const identity = [
     "target", "cpu", "logical_cpus", "cpu_governor", "rustc",
@@ -32,11 +33,15 @@ function checkLookups(item, repetitions) {
 }
 
 function loadReport(path) {
-    const report = JSON.parse(readFileSync(path, "utf8"));
+    return validateReport(JSON.parse(readFileSync(path, "utf8")), path);
+}
+
+function validateReport(report, path) {
     const peak = report.benchmark_process_peak_rss_kib;
     const policy = report.cpu_governor;
     if (report.schema !== 2 || !sha256.test(report.compiler_build) ||
-        typeof report.cpu !== "string" || !report.cpu.trim() ||
+        ["cpu", "target", "rustc", "clang", "object_optimization", "runtime_optimization"]
+            .some(key => typeof report[key] !== "string" || !report[key].trim()) ||
         (policy !== null && (typeof policy !== "string" || !policy.trim())) ||
         (peak !== null && (!Number.isSafeInteger(peak) || peak <= 0)) ||
         !Number.isInteger(report.logical_cpus) || report.logical_cpus < 1 ||
@@ -144,7 +149,10 @@ function calibrate(paths, candidatePath) {
     if (paths.length < 3 || new Set(all.map(path => realpathSync(path))).size !== all.length) {
         throw new Error("calibration requires at least three distinct reports");
     }
-    const reports = paths.map(loadReport);
+    return aggregate(paths.map(loadReport));
+}
+
+function aggregate(reports) {
     const first = reports[0];
     const runs = reports.map(report => {
         if (report.compiler_build !== first.compiler_build) {
@@ -163,14 +171,33 @@ function calibrate(paths, candidatePath) {
             max_increase_percent: center === 0 ? null : (high - center) * 100 / center,
         };
     });
-    return { first, calibration: { compiler_build: first.compiler_build, runs: runs.length, repetitions: first.repetitions, metrics } };
+    return { first, reports, calibration: { compiler_build: first.compiler_build, runs: runs.length, repetitions: first.repetitions, metrics } };
+}
+
+function pack(paths) {
+    const { calibration, reports } = calibrate(paths);
+    return { calibration_schema: 1, ...calibration, reports: reports.map(report => ({
+        ...report, clang: toolIdentity(report.clang), cases: [...report.cases.values()],
+    })) };
+}
+
+function baseline(path) {
+    const data = JSON.parse(readFileSync(path, "utf8"));
+    if (!Object.hasOwn(data, "calibration_schema")) return { first: validateReport(data, path) };
+    const { calibration_schema, reports, ...saved } = data;
+    if (calibration_schema !== 1 || !Array.isArray(reports) || reports.length < 3) {
+        throw new Error("invalid calibration bundle");
+    }
+    const result = aggregate(reports.map(report => validateReport(report, path)));
+    if (!isDeepStrictEqual(saved, result.calibration)) throw new Error("inconsistent calibration summary");
+    return result;
 }
 
 const [baselinePath, candidatePath, limitText, ...rest] = process.argv.slice(2);
 const limit = Number(limitText);
 if (baselinePath === "--calibrate") {
     try {
-        console.log(JSON.stringify(calibrate(process.argv.slice(3)).calibration, null, 2));
+        console.log(JSON.stringify(pack(process.argv.slice(3)), null, 2));
     } catch (error) {
         console.error(error.message);
         process.exitCode = 2;
@@ -183,7 +210,7 @@ if (baselinePath === "--calibrate") {
 } else {
     try {
         const { first, calibration } = baselinePath === "--baseline-set"
-            ? calibrate(rest, candidatePath) : { first: loadReport(baselinePath) };
+            ? calibrate(rest, candidatePath) : baseline(baselinePath);
         const result = compare(first, loadReport(candidatePath), limit, calibration);
         console.log(JSON.stringify(result, null, 2));
         process.exitCode = result.metrics.some((metric) => metric.exceeded) ? 1 : 0;

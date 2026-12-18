@@ -10,6 +10,7 @@ test("calibration measures between-run noise only for compatible builds", () => 
     const dir = mkdtempSync(join(tmpdir(), "nova-calibrate-"));
     const paths = [0, 1, 2].map(i => join(dir, i + ".json"));
     const candidate = join(dir, "candidate.json");
+    const bundle = join(dir, "baseline.json");
     const compareSet = (limit, path = candidate) => spawnSync(process.execPath,
         [script, "--baseline-set", path, limit, ...paths], { encoding: "utf8", windowsHide: true });
     const script = fileURLToPath(new URL("compare-benchmarks.mjs", import.meta.url));
@@ -17,7 +18,7 @@ test("calibration measures between-run noise only for compatible builds", () => 
         { encoding: "utf8", windowsHide: true });
     const reports = [8, 10, 15].map((value, i) => ({
         schema: 2, compiler_build: "a".repeat(64), target: "test", cpu: "test",
-        logical_cpus: 1, cpu_governor: null, rustc: "rust", clang: "clang",
+        logical_cpus: 1, cpu_governor: null, rustc: "rust", clang: "clang\nInstalledDir: /local/test",
         object_optimization: "O2", runtime_optimization: "O0", repetitions: 3,
         benchmark_process_peak_rss_kib: null,
         cases: [{ name: "sample", source_bytes: 1, sources_sha256: "b".repeat(64),
@@ -40,6 +41,20 @@ test("calibration measures between-run noise only for compatible builds", () => 
             observed_min: 8, observed_max: 15, within_observed_range: true });
         assert.equal(compareSet("19").status, 1);
         assert.equal(compareSet("20", paths[1]).status, 2);
+        const packed = run(...paths);
+        assert.equal(packed.status, 0, packed.stderr);
+        assert.ok(!packed.stdout.includes("/local/test"));
+        const replay = data => {
+            writeFileSync(bundle, JSON.stringify(data));
+            return spawnSync(process.execPath, [script, bundle, candidate, "20"],
+                { encoding: "utf8", windowsHide: true });
+        };
+        const data = JSON.parse(packed.stdout);
+        assert.deepEqual(JSON.parse(replay(data).stdout), comparison);
+        data.metrics[0].median = 999;
+        assert.match(replay(data).stderr, /inconsistent calibration summary/);
+        data.reports[1].cpu = "different";
+        assert.match(replay(data).stderr, /cpu differs/);
         next.cases[0].phases.load.samples_ms = [1, 1, 1];
         writeFileSync(candidate, JSON.stringify(next));
         assert.match(compareSet("20").stderr, /unmeasurable baseline/);
@@ -58,6 +73,7 @@ test("calibration measures between-run noise only for compatible builds", () => 
     } finally {
         paths.forEach(path => unlinkSync(path));
         unlinkSync(candidate);
+        unlinkSync(bundle);
         rmdirSync(dir);
     }
 });
