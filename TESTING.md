@@ -297,6 +297,15 @@ node tools/tests/compare-benchmarks.mjs target/baseline.json target/candidate.js
 
 저장한 기준 파일에는 요약과 각 실행의 입력 및 측정값이 포함된다. 다시 읽을 때 각 보고서를 검증하고 요약을 재계산해 저장값과 다르면 종료 코드 2를 반환한다. 이 검사는 파일 출처를 인증하지 않는다. Clang의 `InstalledDir`은 제거하지만 CPU와 도구 버전 등 환경 정보는 남으므로 공유 전에 확인한다.
 
+후보도 독립적으로 세 번 이상 측정했다면 양쪽 실행별 중앙값의 중앙값을 비교할 수 있다. 수동 CI 실행 두 건에서 같은 플랫폼의 기준 파일을 각각 받아 아래 두 파일명으로 저장해도 된다.
+
+```sh
+node tools/tests/compare-benchmarks.mjs --calibrate target/new1.json target/new2.json target/new3.json > target/candidate-set.json
+node tools/tests/compare-benchmarks.mjs target/baseline.json target/candidate-set.json "$NOVA_MAX_REGRESSION_PERCENT"
+```
+
+`candidate_runs`는 후보 실행 횟수다. 지표별 `candidate_min`, `candidate_max`, `candidate_median_absolute_deviation`으로 후보 측정의 분산 정도를 확인한다. 실행별 극단값은 판정 기준에 더하지 않는다. 양쪽 빌드 식별자는 달라도 되지만 CPU, 도구 체인, 반복 횟수와 입력 조건은 같아야 한다. 같은 운영체제라도 CPU가 다르면 비교를 거부한다.
+
 기준 파일을 따로 저장하지 않고 비교하려면 아래처럼 후보 파일과 허용률을 먼저 지정한다. 기준 보고서는 같은 빌드에서 세 번 이상 독립 실행한 결과여야 한다. 후보 파일을 기준 목록에 다시 넣을 수 없다.
 
 ```sh

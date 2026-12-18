@@ -51,6 +51,30 @@ test("calibration measures between-run noise only for compatible builds", () => 
         };
         const data = JSON.parse(packed.stdout);
         assert.deepEqual(JSON.parse(replay(data).stdout), comparison);
+        // Candidate reports deliberately list phases in the opposite order.
+        // A single high first run must not decide the comparison.
+        [80, 12, 11].forEach((value, i) => {
+            const report = structuredClone(next);
+            const { load } = report.cases[0].phases;
+            report.cases[0].phases = { load, parse: { samples_ms: [0, value, 100] } };
+            writeFileSync(paths[i], JSON.stringify(report));
+        });
+        const candidateBundle = JSON.parse(run(...paths).stdout);
+        reports.forEach((report, i) => writeFileSync(paths[i], JSON.stringify(report)));
+        writeFileSync(candidate, JSON.stringify(candidateBundle));
+        const paired = replay(data);
+        assert.equal(paired.status, 0, paired.stderr);
+        const both = JSON.parse(paired.stdout);
+        assert.equal(both.candidate_runs, 3);
+        assert.equal(both.candidate_build, next.compiler_build);
+        assert.deepEqual(both.metrics[0], { ...comparison.metrics[0],
+            candidate_min: 11, candidate_max: 80, candidate_median_absolute_deviation: 1 });
+        assert.equal(both.metrics[1].candidate, 0);
+        assert.equal(compareSet("19").status, 1);
+        candidateBundle.metrics[1].median = 0;
+        writeFileSync(candidate, JSON.stringify(candidateBundle));
+        assert.match(replay(data).stderr, /inconsistent calibration summary/);
+        writeFileSync(candidate, JSON.stringify(next));
         data.metrics[0].median = 999;
         assert.match(replay(data).stderr, /inconsistent calibration summary/);
         data.reports[1].cpu = "different";

@@ -78,7 +78,7 @@ function median(samples, expectedCount) {
     return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 }
 
-function compare(baseline, candidate, limit, calibration) {
+function compare(baseline, candidate, limit, calibration, candidateCalibration) {
     for (const key of identity) {
         if (baseline[key] !== candidate[key]) {
             throw new Error(`incompatible benchmark reports: ${key} differs`);
@@ -93,7 +93,9 @@ function compare(baseline, candidate, limit, calibration) {
     const metrics = [];
     const record = (name, unit, before, after) => {
         const range = calibration?.metrics[metrics.length];
+        const observed = candidateCalibration?.metrics[metrics.length];
         if (range) before = range.median;
+        if (observed) after = observed.median;
         if (![before, after].every((value) => Number.isFinite(value) && value >= 0) ||
             (limit !== null && before === 0 && after !== 0)) {
             throw new Error(`cannot compare ${name}: invalid or unmeasurable baseline`);
@@ -104,6 +106,11 @@ function compare(baseline, candidate, limit, calibration) {
         }
         const change = before === 0 ? 0 : (after - before) * 100 / before;
         const metric = { name, unit, baseline: before, candidate: after, change_percent: change, exceeded: change > limit };
+        if (observed) {
+            metric.candidate_min = observed.min;
+            metric.candidate_max = observed.max;
+            metric.candidate_median_absolute_deviation = observed.median_absolute_deviation;
+        }
         if (range) {
             metric.observed_min = range.min;
             metric.observed_max = range.max;
@@ -139,6 +146,7 @@ function compare(baseline, candidate, limit, calibration) {
         baseline_build: baseline.compiler_build,
         baseline_runs: calibration?.runs,
         candidate_build: candidate.compiler_build,
+        candidate_runs: candidateCalibration?.runs,
         max_regression_percent: limit,
         metrics,
     };
@@ -152,14 +160,14 @@ function calibrate(paths, candidatePath) {
     return aggregate(paths.map(loadReport));
 }
 
-function aggregate(reports) {
+function aggregate(reports, order = reports[0]) {
     const first = reports[0];
     const runs = reports.map(report => {
         if (report.compiler_build !== first.compiler_build) {
             throw new Error("incompatible calibration reports: compiler_build differs");
         }
-        // compare walks the first report's cases and phases in a stable order.
-        return compare(first, report, null).metrics;
+        // Align every run to the same case and phase order, even across builds.
+        return compare(order, report, null).metrics;
     });
     const metrics = runs[0].map(({ name, unit }, index) => {
         const values = runs.map(run => run[index].candidate);
@@ -181,7 +189,7 @@ function pack(paths) {
     })) };
 }
 
-function baseline(path) {
+function readInput(path) {
     const data = JSON.parse(readFileSync(path, "utf8"));
     if (!Object.hasOwn(data, "calibration_schema")) return { first: validateReport(data, path) };
     const { calibration_schema, reports, ...saved } = data;
@@ -210,8 +218,11 @@ if (baselinePath === "--calibrate") {
 } else {
     try {
         const { first, calibration } = baselinePath === "--baseline-set"
-            ? calibrate(rest, candidatePath) : baseline(baselinePath);
-        const result = compare(first, loadReport(candidatePath), limit, calibration);
+            ? calibrate(rest, candidatePath) : readInput(baselinePath);
+        const candidate = readInput(candidatePath);
+        // Verify the saved summary in its original order before realigning.
+        const aligned = candidate.reports && aggregate(candidate.reports, first).calibration;
+        const result = compare(first, candidate.first, limit, calibration, aligned);
         console.log(JSON.stringify(result, null, 2));
         process.exitCode = result.metrics.some((metric) => metric.exceeded) ? 1 : 0;
     } catch (error) {
