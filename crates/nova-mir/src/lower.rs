@@ -420,6 +420,7 @@ pub fn lower(
         if !matches!(
             definition.kind,
             DefinitionKind::BuiltinPrint
+                | DefinitionKind::BuiltinOutput
                 | DefinitionKind::BuiltinArgs
                 | DefinitionKind::Function(_)
         ) {
@@ -465,6 +466,7 @@ pub fn lower(
             return_type: ty(signature.return_type)?,
             builtin: match definition.kind {
                 DefinitionKind::BuiltinPrint => Some(crate::Builtin::Print),
+                DefinitionKind::BuiltinOutput => Some(crate::Builtin::Output),
                 DefinitionKind::BuiltinArgs => Some(crate::Builtin::Args),
                 _ => None,
             },
@@ -3291,6 +3293,24 @@ impl Builder<'_> {
                                 .iter()
                                 .map(|&c| self.value(c))
                                 .collect::<Result<Vec<_>, _>>()?;
+                            if matches!(
+                                self.resolved.definitions[definition.0].kind,
+                                DefinitionKind::BuiltinOutput
+                            ) {
+                                if arguments.is_empty() {
+                                    arguments
+                                        .push(Operand::Constant(Constant::String(String::new())));
+                                } else if self
+                                    .checked
+                                    .types
+                                    .get(self.checked.type_table[node.children[1].0])
+                                    != Some(Type::String)
+                                {
+                                    let text = self.temporary(Type::String, id);
+                                    self.assign(text, Rvalue::Interpolate(arguments), id)?;
+                                    arguments = vec![Operand::Place(text)];
+                                }
+                            }
                             let mut default_snapshots = vec![];
                             if let Some(mapping) = self.checked.named_calls[id.0].clone() {
                                 let count = self.checked.signatures[definition.0]

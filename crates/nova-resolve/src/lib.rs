@@ -14,6 +14,7 @@ pub struct ScopeId(pub usize);
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DefinitionKind {
     BuiltinPrint,
+    BuiltinOutput,
     BuiltinArgs,
     Function(HirId),
     Struct(HirId),
@@ -608,6 +609,7 @@ pub fn resolve(module: &Module) -> Resolved {
                 .insert(name.into(), definition.expect("valid import"));
         }
     }
+    let mut output_builtins = BTreeMap::new();
     let constructor_heads = module
         .nodes()
         .iter()
@@ -855,6 +857,29 @@ pub fn resolve(module: &Module) -> Resolved {
                         } else if let Some(&ty) = root.types.get(spelling) {
                             found = Some(ty);
                         }
+                    }
+                    // Edition-specific fallback never leaks into a 0.1 dependency.
+                    if module.units()[module.owner(item).expect("file ownership")].edition_02
+                        && ((spelling == "print" && found == Some(DefId(0)))
+                            || (matches!(spelling, "println" | "eprint" | "eprintln")
+                                && found.is_none()
+                                && current.is_none()))
+                    {
+                        found = Some(*output_builtins.entry(spelling.to_owned()).or_insert_with(
+                            || {
+                                let def = DefId(result.definitions.len());
+                                result.definitions.push(Definition {
+                                    name: spelling.to_owned(),
+                                    kind: DefinitionKind::BuiltinOutput,
+                                    span: None,
+                                    scope: ScopeId(0),
+                                    visible_after: None,
+                                    mutable: false,
+                                    constant: false,
+                                });
+                                def
+                            },
+                        ));
                     }
                     // Resolve the prelude fallback lazily after checking user bindings
                     // and failed imports. Existing programs keep their definition IDs.

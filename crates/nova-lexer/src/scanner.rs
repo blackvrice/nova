@@ -35,12 +35,7 @@ impl<'a> Scanner<'a> {
         Self {
             file,
             text,
-            updates: extended
-                && text
-                    .trim_start_matches('\u{feff}')
-                    .lines()
-                    .next()
-                    .is_some_and(|line| line.trim() == "// nova: 0.2"),
+            updates: extended && nova_syntax::edition_02(text),
             extended,
             cursor: 0,
             tokens: Vec::new(),

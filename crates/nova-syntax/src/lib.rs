@@ -121,6 +121,14 @@ pub struct Token {
     pub span: Span,
 }
 
+/// Opt in to source-incompatible Nova 0.2 semantics per compilation unit.
+pub fn edition_02(text: &str) -> bool {
+    text.trim_start_matches('\u{feff}')
+        .lines()
+        .next()
+        .is_some_and(|line| line.trim() == "// nova: 0.2")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

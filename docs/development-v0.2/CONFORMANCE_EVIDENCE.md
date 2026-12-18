@@ -34,3 +34,7 @@ Windows native_profiles에서 Some과 None, 연속 ??= 및 오른쪽 결합 시 
 ## 안전한 필드 접근과 파서 호환성
 
 Windows x64 MSVC에서 전체 워크스페이스 909건, native_profiles 2건과 Clippy를 통과했다. safe_field_requires_visible_copy_payload_and_option과 네이티브 Some/None → ?.x → ?? 조합에서 미선택 함수 호출 부재를 검사했다. 이전 CI의 x+=1 오류 회귀를 해소하기 위해 0.1 parse와 0.2 parse_v02를 분리했다. unsupported_assignment_and_jump_forms_preserve_later_functions 원본 테스트도 통과했다.
+
+## 출력 스트림
+
+Windows native_profiles 3건 및 Clippy 통과. edition_output_separates_streams_and_keeps_legacy_module_newlines에서 같은 실행 파일 안의 0.1 모듈과 0.2 소스를 조합했다. Debug와 Release 모두 stdout과 stderr를 각각 UTF-8 바이트로 대조했다.

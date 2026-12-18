@@ -214,6 +214,13 @@ fn validate_declarations(module: &Module, validator: &mut Validator<'_>) -> BTre
                         && callee.parameters == [Type::String]
                         && callee.return_type == Type::Unit
                 }
+                crate::Builtin::Output => {
+                    matches!(
+                        callee.name.as_str(),
+                        "print" | "println" | "eprint" | "eprintln"
+                    ) && callee.parameters == [Type::String]
+                        && callee.return_type == Type::Unit
+                }
                 crate::Builtin::Args => {
                     callee.name == "args"
                         && callee.parameters.is_empty()

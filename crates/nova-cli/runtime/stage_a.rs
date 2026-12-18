@@ -1916,6 +1916,19 @@ pub extern "C" fn nova_stream_flush(stderr: u32) -> u64 {
 
 #[no_mangle]
 pub unsafe extern "C" fn nova_print(ptr: *const u8, len: u64, file: u32, start: u32, end: u32) {
+    unsafe { nova_output(ptr, len, 1, file, start, end) }
+}
+
+// Bit 0 appends LF. Bit 1 selects stderr. Keep a single lock per call.
+#[no_mangle]
+pub unsafe extern "C" fn nova_output(
+    ptr: *const u8,
+    len: u64,
+    mode: u32,
+    file: u32,
+    start: u32,
+    end: u32,
+) {
     let value = unsafe {
         bytes(
             NovaString {
@@ -1928,14 +1941,19 @@ pub unsafe extern "C" fn nova_print(ptr: *const u8, len: u64, file: u32, start: 
             end,
         )
     };
-    let mut output = io::stdout().lock();
-    if output
-        .write_all(value)
-        .and_then(|_| output.write_all(b"\n"))
-        .and_then(|_| output.flush())
-        .is_err()
-    {
-        fatal("stdout write failed", file, start, end)
+    let write = |output: &mut dyn Write| -> io::Result<()> {
+        output.write_all(value)?;
+        if mode & 1 != 0 {
+            output.write_all(b"\n")?;
+        }
+        output.flush()
+    };
+    if mode & 2 == 0 {
+        if write(&mut io::stdout().lock()).is_err() {
+            fatal("stdout write failed", file, start, end)
+        }
+    } else if write(&mut io::stderr().lock()).is_err() {
+        fatal("stderr write failed", file, start, end)
     }
 }
 #[no_mangle]

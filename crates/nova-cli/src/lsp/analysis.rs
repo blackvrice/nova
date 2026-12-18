@@ -232,7 +232,7 @@ impl Symbols {
         let (id, span) = self.selected(byte)?;
         let definition = &self.resolved.definitions[id.0];
         let kind = match definition.kind {
-            D::Function(_) | D::BuiltinPrint | D::BuiltinArgs => "func",
+            D::Function(_) | D::BuiltinPrint | D::BuiltinOutput | D::BuiltinArgs => "func",
             D::Struct(_) => "struct",
             D::Enum(_) => "enum",
             D::Interface(_) => "interface",

@@ -404,6 +404,7 @@ pub struct Module {
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ModuleUnit {
+    pub edition_02: bool,
     pub path: String,
     pub package: Option<String>,
     import_targets: std::collections::BTreeMap<String, String>,
@@ -766,6 +767,7 @@ impl Module {
                 out.root = root;
             }
             out.units.push(ModuleUnit {
+                edition_02: module.units[0].edition_02,
                 package: module.units[0].package.clone(),
                 import_targets: module.units[0].import_targets.clone(),
                 path,
@@ -2506,6 +2508,7 @@ pub fn lower(
     module.mark_template_nodes();
     module.mark_interface_nodes();
     module.units.push(ModuleUnit {
+        edition_02: nova_syntax::edition_02(sources.file(root_node.span.file())?.text()),
         package: None,
         import_targets: Default::default(),
         path: String::new(),

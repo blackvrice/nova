@@ -95,10 +95,10 @@ const PRELUDE: &str = r#"// nova: 0.2
 struct Point { let x:int }
 struct Marker {
     let value: int
-    drop { print("drop {self.value}") }
+    drop { println("drop {self.value}") }
 }
 
-func mark(value: int) -> int { print("arg {value}"); return value }
+func mark(value: int) -> int { println("arg {value}"); return value }
 func fail(value: int) -> Result<int, int> { return Result::Error(value) }
 
 func sample(a: int, b: int, stop: bool) -> Result<int, int> {
@@ -113,8 +113,8 @@ func sample(a: int, b: int, stop: bool) -> Result<int, int> {
 
 func display(value: Result<int, int>) {
     match value {
-        Result::Success(n) => { print("성공 🙂 {n}") },
-        Result::Error(n) => { print("오류 🙂 {n}") },
+        Result::Success(n) => { println("성공 🙂 {n}") },
+        Result::Error(n) => { println("오류 🙂 {n}") },
     }
 }
 
@@ -129,7 +129,7 @@ fn cases(seed: u32) -> (String, String) {
     let missing: Option<Point> = none
     let read = full?.x ?? mark(998)
     let alt = missing?.x ?? 42
-    print("{read} {alt}")
+    println("{read} {alt}")
     var maybe: Option<int> = none
     maybe ??= mark(20)
     maybe ??= mark(21)
@@ -137,24 +137,24 @@ fn cases(seed: u32) -> (String, String) {
     let empty: Option<int> = none
     let alternate = empty ?? maybe ?? mark(23)
     let fallback = empty ?? mark(24)
-    print("{joined} {alternate} {fallback}")
+    println("{joined} {alternate} {fallback}")
     const lazy = true ? 3 : 5 / 0
     let selected = false ? mark(12) : true ? mark(13) : mark(14)
     let text = selected == 13 ? "chosen" : "wrong"
-    print("{lazy} {selected} {text}")
+    println("{lazy} {selected} {text}")
     var numbers = [6,7]
     let old = numbers[mark(1)]++
     let current = --numbers[1]
     var count = 1
     let before = count--
     ++count
-    print("{old} {current} {before} {count}")
+    println("{old} {current} {before} {count}")
     const pow = 2 ** 3 ** 2
     const frac = 2.0 ** -3.0
     var power = 3
     power **= 4
     let base = 2.0
-    print("{pow} {power} {-2 ** 2} {base ** -3.0 == frac} {0 ** 0}")
+    println("{pow} {power} {-2 ** 2} {base ** -3.0 == frac} {0 ** 0}")
     var slots = [5, 8]
     slots[mark(0)] += mark(4)
     var flags = slots[0]
@@ -167,22 +167,22 @@ fn cases(seed: u32) -> (String, String) {
     flags /= 2
     flags -= 1
     flags %= 4
-    print("{slots[0]} {flags}")
+    println("{slots[0]} {flags}")
     let path = r"C:\nova\{file}"
-    print(path)
+    println(path)
     let nested: Option<Option<int8>> = Option::Some(none)
     const mask: uint8 = ~0
     const shifted = -8 >> 2
     let high: uint8 = 128
     let n = -8
-    print("{mask} {shifted} {high >> 1} {high << 1} {n >> 2} {~n & 3 ^ 1 | 16} {1 << 2 + 1}")
+    println("{mask} {shifted} {high >> 1} {high << 1} {n >> 2} {~n & 3 ^ 1 | 16} {1 << 2 + 1}")
 "#,
     );
     let mut expected = String::from(
         "11 42\narg 20\narg 24\n20 20 24\narg 13\n3 13 chosen\narg 1\n7 7 1 1\n512 81 -4 true 1\narg 0\narg 4\n9 1\nC:\\nova\\{file}\n255 -2 64 0 -2 18 8\n",
     );
     source.push_str(
-        r##"    print(r#"{"id": 3}
+        r##"    println(r#"{"id": 3}
 second"#)
 "##,
     );
@@ -311,6 +311,62 @@ fn generated_programs_preserve_observable_behavior_across_formatting_and_profile
                 );
             }
         }
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and a supported x64 native linker"]
+fn edition_output_separates_streams_and_keeps_legacy_module_newlines() {
+    let sequence = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/native-profile-tests")
+        .join(format!("output-{sequence}"));
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(
+        root.join("legacy.nova"),
+        r#"public func legacy(){ print("old") }"#,
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("main.nova"),
+        r#"// nova: 0.2
+use legacy::legacy
+func main(){
+print("새")
+print(42)
+println()
+legacy()
+println(true)
+eprint("오류")
+eprintln(7)
+eprintln()
+}"#,
+    )
+    .unwrap();
+    for profile in ["debug", "release"] {
+        let run = Command::new(env!("CARGO_BIN_EXE_nova"))
+            .current_dir(&root)
+            .args([
+                "run",
+                "main.nova",
+                "--source-root",
+                ".",
+                "--profile",
+                profile,
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            run.status.success(),
+            "{}",
+            String::from_utf8_lossy(&run.stderr)
+        );
+        assert_eq!(run.stdout, "새42\nold\ntrue\n".as_bytes());
+        assert_eq!(run.stderr, "오류7\n\n".as_bytes());
     }
     std::fs::remove_dir_all(root).unwrap();
 }

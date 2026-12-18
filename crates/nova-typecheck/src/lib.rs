@@ -395,7 +395,9 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
     }
     for (index, definition) in resolved.definitions.iter().enumerate() {
         let id = match definition.kind {
-            DefinitionKind::BuiltinPrint | DefinitionKind::BuiltinArgs => {
+            DefinitionKind::BuiltinPrint
+            | DefinitionKind::BuiltinOutput
+            | DefinitionKind::BuiltinArgs => {
                 if definition.mutable || definition.constant {
                     return Err(CheckError::InvalidResolution);
                 }
@@ -974,7 +976,7 @@ impl Checker<'_> {
                         return_span: None,
                     });
                 }
-                DefinitionKind::BuiltinPrint => {
+                DefinitionKind::BuiltinPrint | DefinitionKind::BuiltinOutput => {
                     self.result.definition_types[index] = self.result.types.intern(Type::Function);
                     self.result.signatures[index] = Some(Signature {
                         parameters: vec![self.result.types.intern(Type::String)],
@@ -1889,7 +1891,13 @@ impl Checker<'_> {
                                 .map_or(Some(index - 1), |m| m.parameters[index - 1])
                         };
                         self.allow_change_argument(child, def, parameter);
-                        let expected = if index == 0 {
+                        let expected = if index == 0
+                            || def.is_some_and(|d| {
+                                matches!(
+                                    self.resolved.definitions[d.0].kind,
+                                    DefinitionKind::BuiltinOutput
+                                )
+                            }) {
                             None
                         } else {
                             def.and_then(|d| self.result.signatures[d.0].as_ref())
@@ -2194,6 +2202,7 @@ impl Checker<'_> {
                 self.resolved.definitions[def.0].kind,
                 DefinitionKind::Function(_)
                     | DefinitionKind::BuiltinPrint
+                    | DefinitionKind::BuiltinOutput
                     | DefinitionKind::BuiltinArgs
                     | DefinitionKind::Struct(_)
             ) {
@@ -2947,7 +2956,17 @@ impl Checker<'_> {
                         .expect("function signature collected");
                     self.result.calls[id.0] = Some(def);
                     let mut wrong = !self.constructor_visible(def, node.span);
-                    if node.children.len() - 1 != signature.parameters.len() {
+                    let output = matches!(
+                        self.resolved.definitions[def.0].kind,
+                        DefinitionKind::BuiltinOutput
+                    );
+                    let blank = output
+                        && node.children.len() == 1
+                        && matches!(
+                            self.resolved.definitions[def.0].name.as_str(),
+                            "println" | "eprintln"
+                        );
+                    if !blank && node.children.len() - 1 != signature.parameters.len() {
                         self.report(
                             2201,
                             node.span,
@@ -2961,8 +2980,10 @@ impl Checker<'_> {
                         .zip(&signature.parameters)
                         .enumerate()
                     {
-                        let mismatch =
-                            self.mismatch(argument, expected, signature.parameter_spans[index]);
+                        let ty = self.ty(self.result.type_table[argument.0]);
+                        let mismatch = !(output
+                            && (ty.numeric() || matches!(ty, Type::Bool | Type::Char)))
+                            && self.mismatch(argument, expected, signature.parameter_spans[index]);
                         wrong |=
                             mismatch || self.ty(self.result.type_table[argument.0]) == Type::Error;
                         if !mismatch {

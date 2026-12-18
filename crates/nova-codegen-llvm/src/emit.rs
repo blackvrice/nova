@@ -278,6 +278,15 @@ pub fn emit_ir(
     if mir
         .callees
         .iter()
+        .any(|callee| callee.builtin == Some(Builtin::Output))
+    {
+        emitter
+            .output
+            .push_str("declare void @nova_output(ptr, i64, i32, i32, i32, i32)\n");
+    }
+    if mir
+        .callees
+        .iter()
         .any(|callee| callee.builtin == Some(Builtin::Args))
     {
         emitter
@@ -3785,14 +3794,28 @@ impl Emitter<'_> {
                             destination.0,
                             Self::location(terminator.source)
                         ));
-                    } else if callee_.builtin == Some(Builtin::Print) {
+                    } else if matches!(callee_.builtin, Some(Builtin::Print | Builtin::Output)) {
                         let string = &args[0].1;
                         let ptr = self.instruction(format!("extractvalue %String {string}, 0"));
                         let len = self.instruction(format!("extractvalue %String {string}, 1"));
-                        self.line(format!(
-                            "call void @nova_print(ptr {ptr}, i64 {len}, {})",
-                            Self::location(terminator.source)
-                        ));
+                        let location = Self::location(terminator.source);
+                        if callee_.builtin == Some(Builtin::Output) {
+                            let CallTarget::Direct(target) = callee else {
+                                unreachable!("only direct calls can target a builtin")
+                            };
+                            let mode = match self.mir.callees[target.0].name.as_str() {
+                                "print" => 0,
+                                "println" => 1,
+                                "eprint" => 2,
+                                "eprintln" => 3,
+                                _ => unreachable!("validated output builtin"),
+                            };
+                            self.line(format!("call void @nova_output(ptr {ptr}, i64 {len}, i32 {mode}, {location})"));
+                        } else {
+                            self.line(format!(
+                                "call void @nova_print(ptr {ptr}, i64 {len}, {location})"
+                            ));
+                        }
                         self.line(format!(
                             "store {{}} zeroinitializer, ptr %p{}",
                             destination.0
