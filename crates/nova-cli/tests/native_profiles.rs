@@ -124,6 +124,19 @@ fn cases(seed: u32) -> (String, String) {
     let mut source = PRELUDE.to_owned();
     source.push_str(
         r#"
+    var slots = [5, 8]
+    slots[mark(0)] += mark(4)
+    var flags = slots[0]
+    flags <<= 2
+    flags |= 3
+    flags >>= 1
+    flags &= 15
+    flags ^= 1
+    flags *= 6
+    flags /= 2
+    flags -= 1
+    flags %= 4
+    print("{slots[0]} {flags}")
     let path = r"C:\nova\{file}"
     print(path)
     let nested: Option<Option<int8>> = Option::Some(none)
@@ -134,7 +147,7 @@ fn cases(seed: u32) -> (String, String) {
     print("{mask} {shifted} {high >> 1} {high << 1} {n >> 2} {~n & 3 ^ 1 | 16} {1 << 2 + 1}")
 "#,
     );
-    let mut expected = String::from("C:\\nova\\{file}\n255 -2 64 0 -2 18 8\n");
+    let mut expected = String::from("arg 0\narg 4\n9 1\nC:\\nova\\{file}\n255 -2 64 0 -2 18 8\n");
     source.push_str(
         r##"    print(r#"{"id": 3}
 second"#)

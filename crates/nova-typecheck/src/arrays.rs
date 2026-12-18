@@ -553,7 +553,7 @@ impl Checker<'_> {
         true
     }
 
-    pub(super) fn check_array_update_loan(&mut self, target: HirId, value: HirId) {
+    pub(super) fn check_update_loan(&mut self, target: HirId, value: HirId, compound: bool) {
         if self.ty(self.result.type_table[target.0]) == Type::Error
             || self.ty(self.result.type_table[value.0]) == Type::Error
         {
@@ -570,7 +570,7 @@ impl Checker<'_> {
             }
             receiver = node.children[0];
         }
-        if pending.len() == 1 {
+        if !compound && pending.len() == 1 {
             return;
         }
         let Some(destination) = self.loan_place(target) else {
@@ -590,7 +590,11 @@ impl Checker<'_> {
                     self.report(
                         4201,
                         node.span,
-                        "cannot move or change the array during indexed assignment",
+                        if compound {
+                            "cannot move or change the target during compound assignment"
+                        } else {
+                            "cannot move or change the array during indexed assignment"
+                        },
                         Some(origin),
                     );
                     return;

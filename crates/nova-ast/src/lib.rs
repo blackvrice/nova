@@ -270,6 +270,7 @@ pub enum NodeKind {
     },
     /// Target Name, then value. Assignment is a statement, never an expression.
     Assignment,
+    CompoundAssignment(Symbol),
     /// Zero or one value child.
     Return,
     /// Condition, then block, optional else block/if.

@@ -249,6 +249,7 @@ pub enum HirKind {
         equals: Span,
     },
     Assignment,
+    CompoundAssignment(Symbol),
     Return,
     If,
     While,
@@ -2386,6 +2387,7 @@ pub fn lower(
                 colon,
                 equals,
             },
+            NodeKind::CompoundAssignment(op) => HirKind::CompoundAssignment(op),
             NodeKind::Assignment => HirKind::Assignment,
             NodeKind::Return => HirKind::Return,
             NodeKind::If => HirKind::If,
@@ -3387,7 +3389,7 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
                 && expr(*kinds.last().expect("length checked"))
         }
         NodeKind::Return => kinds.len() <= 1 && kinds.iter().all(|k| expr(*k)),
-        NodeKind::Assignment => {
+        NodeKind::Assignment | NodeKind::CompoundAssignment(_) => {
             if kinds.len() != 2 || !expr(kinds[1]) {
                 return false;
             }
@@ -3434,6 +3436,7 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
                     | NodeKind::Unsafe { .. }
                     | NodeKind::DestructuringBinding { .. }
                     | NodeKind::Assignment
+                    | NodeKind::CompoundAssignment(_)
                     | NodeKind::While
                     | NodeKind::For { .. }
                     | NodeKind::Loop { .. }

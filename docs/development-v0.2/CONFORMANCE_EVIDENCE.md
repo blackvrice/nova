@@ -10,3 +10,7 @@ Windows x64에서 cargo test --workspace --locked --offline --no-fail-fast 실�
 ## 원시 문자열
 
 nova-lexer의 raw_multiline_strings_preserve_bytes_and_delimiter_depth는 경로, CRLF, 유니코드, 구분자 깊이와 닫기 오류를 확인했다. Windows native_profiles의 원본 및 포맷 후 Debug와 Release 실행에서 역슬래시, 중괄호, 여러 줄 JSON과 CRLF 출력을 대조했다.
+
+## 복합 대입
+
+Windows 네이티브 두 프로필에서 mark(0), mark(4)의 호출 순서와 횟수, 산술 및 비트 복합 대입 10종의 결과를 확인했다. CLI의 compound_assignments_enforce_type_and_exclusive_access에서 불변 대상, 불리언 및 타입 불일치, 분리된 기호, 변수와 배열 원소의 재변경을 거부했다.

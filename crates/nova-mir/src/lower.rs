@@ -563,7 +563,10 @@ pub fn lower(
                 ),
             );
         }
-        if node.kind == HirKind::Assignment {
+        if matches!(
+            node.kind,
+            HirKind::Assignment | HirKind::CompoundAssignment(_)
+        ) {
             let mut root = node.children[0];
             let mut path = vec![];
             while matches!(
@@ -1572,6 +1575,7 @@ impl Builder<'_> {
                             node.kind,
                             HirKind::Binding { .. }
                                 | HirKind::Assignment
+                                | HirKind::CompoundAssignment(_)
                                 | HirKind::ExpressionStatement
                         )
                     {
@@ -1652,6 +1656,11 @@ impl Builder<'_> {
                         }
                         HirKind::If => {
                             work.push(Work::If(id));
+                            work.push(Work::Expression(node.children[0]));
+                        }
+                        HirKind::CompoundAssignment(_) => {
+                            work.push(Work::Assignment(id));
+                            work.push(Work::Expression(node.children[1]));
                             work.push(Work::Expression(node.children[0]));
                         }
                         HirKind::Assignment => {
@@ -3379,7 +3388,18 @@ impl Builder<'_> {
                         self.assign(root, Rvalue::Take(Place(origin)), source)?;
                         continue;
                     }
-                    let rhs = self.value(children[1])?;
+                    let mut rhs = self.value(children[1])?;
+                    if let HirKind::CompoundAssignment(op) = self.hir.nodes()[id.0].kind {
+                        let target = children[0];
+                        let ty = self
+                            .checked
+                            .types
+                            .get(self.checked.type_table[target.0])
+                            .ok_or(LoweringError::InvalidAnalysis)?;
+                        let result = self.temporary(ty, id);
+                        self.assign(result, Rvalue::Binary(op, self.value(target)?, rhs), id)?;
+                        rhs = Operand::Place(result);
+                    }
                     let value = if path.is_empty() {
                         self.storage_value(rhs)
                     } else if index_count == 0

@@ -1619,7 +1619,7 @@ impl Checker<'_> {
                         },
                     ));
                 }
-                HirKind::Assignment => {
+                HirKind::Assignment | HirKind::CompoundAssignment(_) => {
                     let target = node.children[0];
                     self.mark_nested_read(target);
                     pending.push(Work::AssignmentValue(id, context));
@@ -2562,8 +2562,38 @@ impl Checker<'_> {
                 }
                 self.set(id, Type::Unit);
             }
-            HirKind::Assignment => {
-                self.check_array_update_loan(node.children[0], node.children[1]);
+            HirKind::Assignment | HirKind::CompoundAssignment(_) => {
+                if let HirKind::CompoundAssignment(op) = node.kind {
+                    let target = node.children[0];
+                    let ty = self.ty(self.result.type_table[target.0]);
+                    if self.result.initializer_fields.contains_key(&target.0) {
+                        self.report(
+                            2101,
+                            node.span,
+                            "compound assignment requires an initialized field",
+                            None,
+                        );
+                    } else if ty != Type::Error
+                        && !(ty.integer().is_some()
+                            || ty.float().is_some()
+                                && matches!(
+                                    op,
+                                    Symbol::Plus | Symbol::Minus | Symbol::Star | Symbol::Slash
+                                ))
+                    {
+                        self.report(
+                            2101,
+                            node.span,
+                            "invalid compound assignment operand type",
+                            None,
+                        );
+                    }
+                }
+                self.check_update_loan(
+                    node.children[0],
+                    node.children[1],
+                    matches!(node.kind, HirKind::CompoundAssignment(_)),
+                );
                 self.check_read_owned_move(node.children[1], false);
                 self.set(id, Type::Unit);
             }

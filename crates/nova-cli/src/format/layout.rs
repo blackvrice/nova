@@ -44,7 +44,7 @@ impl<'a> Document<'a> {
     ) -> Self {
         let mut prefix = BTreeSet::new();
         let mut binary = BTreeSet::new();
-        let mut shifts = BTreeSet::new();
+        let mut joined = BTreeSet::new();
         let mut items = BTreeSet::new();
         let mut shape = vec![];
         for (_, node) in parsed.arena.iter() {
@@ -59,12 +59,14 @@ impl<'a> Document<'a> {
                 | N::PatternFloat { minus: Some(_), .. } => {
                     prefix.insert(node.span.start());
                 }
-                N::Binary(op) => {
+                N::Binary(op) | N::CompoundAssignment(op) => {
                     let left = parsed.arena.get(node.children[0]).unwrap().span.end();
                     let at = normalized.partition_point(|token| token.span.start() < left);
-                    if matches!(op, S::ShiftLeft | S::ShiftRight) {
+                    if matches!(node.kind, N::CompoundAssignment(_))
+                        || matches!(op, S::ShiftLeft | S::ShiftRight)
+                    {
                         if let Some(token) = normalized.get(at) {
-                            shifts.insert(token.span.start());
+                            joined.insert(token.span.start());
                             binary.insert(token.span.start());
                         }
                     } else if let Some(token) = normalized
@@ -129,10 +131,10 @@ impl<'a> Document<'a> {
                 }
                 _ => (),
             }
-            if shifts.contains(&start)
+            if joined.contains(&start)
                 && raw
                     .get(cursor)
-                    .is_some_and(|next| next.kind == token.kind && next.span.start() == stop)
+                    .is_some_and(|next| next.span.start() == stop)
             {
                 stop = raw[cursor].span.end();
                 cursor += 1;

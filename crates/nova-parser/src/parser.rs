@@ -973,6 +973,25 @@ impl<'a> Parser<'a> {
             fields,
         )
     }
+    fn compound_at(&self, at: usize) -> Option<Symbol> {
+        let first = self.tokens.get(at)?;
+        let second = self.tokens.get(at + 1)?;
+        if first.span.end() != second.span.start() {
+            return None;
+        }
+        use Symbol::*;
+        match (first.kind, second.kind) {
+            (
+                TokenKind::Symbol(
+                    op @ (Plus | Minus | Star | Slash | Percent | BitAnd | BitOr | BitXor),
+                ),
+                TokenKind::Symbol(Equal),
+            ) => Some(op),
+            (TokenKind::Symbol(Less), TokenKind::Symbol(LessEqual)) => Some(ShiftLeft),
+            (TokenKind::Symbol(Greater), TokenKind::Symbol(GreaterEqual)) => Some(ShiftRight),
+            _ => None,
+        }
+    }
     fn assignment_ahead(&self) -> bool {
         let mut at = self.cursor;
         if self.tokens[at].kind != TokenKind::Identifier {
@@ -1004,6 +1023,7 @@ impl<'a> Parser<'a> {
                     }
                 }
                 TokenKind::Symbol(Symbol::Equal) => return true,
+                _ if self.compound_at(at).is_some() => return true,
                 _ => return false,
             }
         }
@@ -2039,9 +2059,15 @@ impl<'a> Parser<'a> {
                         _ => break,
                     };
                 }
+                let kind = if let Some(op) = self.compound_at(self.cursor) {
+                    self.bump();
+                    NodeKind::CompoundAssignment(op)
+                } else {
+                    NodeKind::Assignment
+                };
                 self.bump();
                 let value = self.expression(0);
-                self.node(NodeKind::Assignment, start, vec![target, value])
+                self.node(kind, start, vec![target, value])
             }
             TokenKind::Keyword(Keyword::Break | Keyword::Continue) => {
                 let kind = if self.bump().kind == TokenKind::Keyword(Keyword::Break) {

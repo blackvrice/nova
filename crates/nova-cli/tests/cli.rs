@@ -6771,3 +6771,32 @@ fn integer_masks_are_checked_in_constants_and_runtime_expressions() {
         }
     }
 }
+
+#[test]
+fn compound_assignments_enforce_type_and_exclusive_access() {
+    let path = directory().join("compound.nova");
+    for (body, code) in [
+        ("let a=1; a+=1", "N3004"),
+        ("var a=true; a|=false", "N2101"),
+        ("var a=1; a+=true", "N2101"),
+        ("var a=1; a + = 1", "N1102"),
+        ("var a=1; a+=mutate(change a)", "N4201"),
+        ("var a=[1,2]; a[0]+=mutate(change a[0])", "N4201"),
+    ] {
+        std::fs::write(
+            &path,
+            format!("func mutate(change a:int)->int{{a=3;return a}};func main(){{{body}}}"),
+        )
+        .unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("check")
+            .arg(&path)
+            .output()
+            .unwrap();
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !output.status.success() && error.contains(code),
+            "{body}: {error}"
+        );
+    }
+}
