@@ -157,7 +157,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - name: Prepare pinned LLVM 21.1.8
+      - &windows-llvm
+        name: Prepare pinned LLVM 21.1.8
         shell: pwsh
         run: |
           $installer = Join-Path $env:RUNNER_TEMP 'LLVM-21.1.8-win64.exe'
@@ -252,3 +253,76 @@ jobs:
           else
             node tools/tests/release-evidence.mjs summary
           fi
+
+  clean-linux:
+    if: github.event_name == 'workflow_dispatch'
+    needs: [native-linux, candidate-evidence]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tools/tests/linux
+      - run: docker build --tag nova-clean tools/tests/linux
+      - uses: actions/download-artifact@v5
+        with:
+          artifact-ids: ${{ needs.native-linux.outputs.candidate }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/candidate
+      - name: Run downloaded compiler without source checkout or network
+        env:
+          EXPECTED: ${{ fromJSON(needs.native-linux.outputs.record).sha256 }}
+        run: |
+          docker run --rm --network none -e EXPECTED \
+            --mount "type=bind,source=$RUNNER_TEMP/candidate,target=/candidate,readonly" \
+            nova-clean sh -ec '
+              archive=/candidate/nova-linux-x64-gnu.tar.gz
+              printf "%s  %s\n" "$EXPECTED" "$archive" | sha256sum -c -
+              mkdir /opt/nova
+              tar -xzf "$archive" -C /opt/nova
+              (cd /opt/nova && sha256sum -c SHA256SUMS)
+              /opt/nova/nova version --format json > actual.json
+              cmp actual.json /candidate/version.json
+              echo "func main() { print(\"Hello, Nova\") }" > hello.nova
+              for profile in debug release; do
+                /opt/nova/nova run hello.nova --profile "$profile" > output
+                test "$(cat output)" = "Hello, Nova"
+              done
+              rm /opt/nova/nova /opt/nova/version.json /opt/nova/SHA256SUMS
+              rmdir /opt/nova'
+
+  clean-windows:
+    if: github.event_name == 'workflow_dispatch'
+    needs: [native-windows, candidate-evidence]
+    runs-on: windows-latest
+    steps:
+      - uses: dtolnay/rust-toolchain@stable
+      - *windows-llvm
+      - uses: actions/download-artifact@v5
+        with:
+          artifact-ids: ${{ needs.native-windows.outputs.candidate }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/candidate
+      - name: Run downloaded compiler without source checkout
+        shell: pwsh
+        env:
+          EXPECTED: ${{ fromJSON(needs.native-windows.outputs.record).sha256 }}
+        run: |
+          $candidate = Join-Path $env:RUNNER_TEMP 'candidate'
+          $archive = Join-Path $candidate 'nova-windows-x64-msvc.zip'
+          if ((Get-FileHash -LiteralPath $archive).Hash -ne $env:EXPECTED) { throw 'Candidate checksum mismatch' }
+          $install = Join-Path $candidate 'installed'
+          Expand-Archive -LiteralPath $archive -DestinationPath $install
+          $nova = Join-Path $install 'nova.exe'
+          $version = & $nova version --format json
+          if ($LASTEXITCODE -ne 0 -or $version -ne (Get-Content (Join-Path $candidate 'version.json'))) {
+            throw 'Candidate version mismatch'
+          }
+          Set-Content hello.nova 'func main() { print("Hello, Nova") }'
+          foreach ($profile in 'debug', 'release') {
+            $output = & $nova run hello.nova --profile $profile
+            if ($LASTEXITCODE -ne 0 -or $output -ne 'Hello, Nova') { throw "Failed $profile smoke test" }
+          }
+          foreach ($file in 'nova.exe', 'version.json', 'SHA256SUMS') {
+            Remove-Item -LiteralPath (Join-Path $install $file)
+          }
+          if (Get-ChildItem -LiteralPath $install -Force) { throw 'Unexpected installed files' }

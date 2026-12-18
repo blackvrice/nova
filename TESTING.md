@@ -72,6 +72,8 @@ Rust 1.80.0에서는 `cargo check --locked --offline --workspace --all-features`
 
 `Rust checks`를 수동 실행하면 `linux-candidate-*`와 `windows-candidate-*` 아티팩트에 각 설치 아카이브, 외부 SHA-256 파일, `version.json`을 14일간 보관한다. `candidate-evidence` 작업은 각 네이티브 작업에서 받은 아티팩트 ID로 다시 내려받아 SHA-256과 버전 정보를 원래 검사 기록과 대조한다. 전체 실행이 성공했는지 확인하고, 아티팩트의 바깥쪽 ZIP을 푼 뒤 내부 설치 아카이브의 SHA-256을 실행 요약과 비교한다. 이 절차는 릴리스 승인이나 서명을 대신하지 않는다.
 
+수동 실행의 `clean-linux`와 `clean-windows` 작업은 후보 검증 뒤 새 러너에서 설치 아카이브를 다시 받는다. 각 작업은 원래 네이티브 작업의 SHA-256과 버전 정보를 대조하고, 소스 트리 없이 별도 디렉터리에서 Hello 프로그램을 debug와 release로 실행한 뒤 설치 파일을 제거한다. Linux는 네트워크를 끈 검증 컨테이너를 사용한다. 두 환경 모두 네이티브 빌드에 필요한 Rust와 LLVM 도구 체인을 준비한다.
+
 [릴리스 준비 상태](docs/development-v0.1/RELEASE_STATUS.md)
 
 ## 린트 규칙
