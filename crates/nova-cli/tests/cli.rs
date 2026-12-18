@@ -7086,3 +7086,55 @@ fn dependency_cli_validates_before_writing_and_keeps_pins_and_comments() {
     .status
     .success());
 }
+
+#[test]
+fn watch_recovers_after_a_source_edit_and_ignores_build_outputs() {
+    use std::io::{BufRead, BufReader};
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
+    let root = directory();
+    let program = root.join("main.nova");
+    std::fs::write(&program, "func main(){let x=unknown}").unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_nova"))
+        .args(["watch", "--runs", "2", "check", "main.nova"])
+        .current_dir(&root)
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let pipe = child.stderr.take().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let reader = std::thread::spawn(move || {
+        let mut runs = 0;
+        for line in BufReader::new(pipe).lines() {
+            let line = line.unwrap();
+            if line.starts_with("watch: check") {
+                runs += 1;
+            }
+            if line.contains("unknown") {
+                let _ = tx.send(());
+            }
+        }
+        runs
+    });
+    if rx.recv_timeout(Duration::from_secs(15)).is_err() {
+        let _ = child.kill();
+        let _ = child.wait();
+        panic!("initial diagnostic missing");
+    }
+    std::fs::create_dir(root.join("target")).unwrap();
+    std::fs::write(root.join("target/generated.nova"), "ignored").unwrap();
+    std::thread::sleep(Duration::from_millis(750));
+    assert!(child.try_wait().unwrap().is_none());
+    std::fs::write(program, "func main(){}").unwrap();
+    let start = Instant::now();
+    while child.try_wait().unwrap().is_none() {
+        if start.elapsed() > Duration::from_secs(15) {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("watch did not rerun");
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(child.wait().unwrap().success());
+    assert_eq!(reader.join().unwrap(), 2);
+}

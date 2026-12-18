@@ -50,3 +50,7 @@ fix_previews_and_migrates_only_resolved_print_calls에서 파일 미변경, 미�
 ## 의존성 관리
 
 dependency_cli_validates_before_writing_and_keeps_pins_and_comments와 removing_dependency_preserves_comment_and_newline_style에서 오프라인 경로 추가, 잘못된 리비전, 순환, 중복, 제거, 주석, 잠금 파일 재검증을 확인했다. Clippy 통과. 새 CLI로 원격 Git을 내려받는 검사는 미실행이다.
+
+## 변경 감지
+
+watch_recovers_after_a_source_edit_and_ignores_build_outputs는 생성 파일 무시와 첫 오류 이후 편집에 따른 재검사를 확인했다. Windows에서 새 콘솔 프로젝트로 watch --runs 1 build, run, test를 실행했다. Clippy 통과.

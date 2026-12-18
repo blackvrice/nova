@@ -7,6 +7,7 @@ mod lsp;
 mod scaffold;
 mod testing;
 mod version;
+mod watch;
 use nova_codegen::{
     CodegenBackend, CodegenError, CodegenOptions, CodegenUnit, OptimizationLevel, TargetSpec,
 };
@@ -29,7 +30,7 @@ enum MirFormat {
 static DIRECTORY_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 const RUNTIME: &str = include_str!(concat!(env!("OUT_DIR"), "/runtime.rs"));
 const DIAGNOSTIC_USAGE: &str = "[--diagnostic-format plain|json]";
-const COMMAND_USAGE: [(&str, &str); 23] = [
+const COMMAND_USAGE: [(&str, &str); 24] = [("watch","nova watch [--runs <n>] build|run|test|check <command arguments>"),
 ("add","nova add <alias> (--path <dir> | --git <url> --rev <commit>) [--manifest-path <nova.toml>] [--offline]"),
 ("remove","nova remove <alias> [--manifest-path <nova.toml>] [--offline]"),
 ("update","nova update [--manifest-path <nova.toml>] [--offline]"),
@@ -59,7 +60,17 @@ const COMMAND_USAGE: [(&str, &str); 23] = [
 fn command_usage(command: &str, usage: &str) -> String {
     if matches!(
         command,
-        "tree" | "add" | "remove" | "update" | "new" | "init" | "lock" | "clean" | "fmt" | "lsp"
+        "watch"
+            | "tree"
+            | "add"
+            | "remove"
+            | "update"
+            | "new"
+            | "init"
+            | "lock"
+            | "clean"
+            | "fmt"
+            | "lsp"
     ) {
         usage.to_owned()
     } else if matches!(command, "tokens" | "ast") {
@@ -127,6 +138,9 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
     if args.len() == 2 && args[1] == "--help" {
         println!("{usage}");
         return Ok(0);
+    }
+    if command == "watch" {
+        return watch::execute(&args[1..], &usage);
     }
     if matches!(command, "add" | "remove" | "tree" | "update") {
         return dependencies::execute(command, &args[1..], &usage);
