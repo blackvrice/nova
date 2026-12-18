@@ -1,10 +1,30 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+
+test("preserved Nova 0.1 measurements replay all 49 metrics per host", () => {
+    for (const [os, digest] of [
+        ["linux", "fd8c4f84bcdc9da91621f7c42a68d73d14db203613e9c2c9aeab74d594e2d066"],
+        ["windows", "37da41ef784a8af9d9aaab49e0db03395201fdb57d661c313c8cc5a0978da86c"],
+    ]) {
+        const path = fileURLToPath(new URL(`baselines/a7c1d25/${os}.json`, import.meta.url));
+        assert.equal(createHash("sha256").update(readFileSync(path)).digest("hex"), digest);
+        const script = fileURLToPath(new URL("compare-benchmarks.mjs", import.meta.url));
+        const replay = spawnSync(process.execPath, [script, path, path, "--observed-max"],
+            { encoding: "utf8", windowsHide: true });
+        assert.equal(replay.status, 0, replay.stderr);
+        const report = JSON.parse(replay.stdout);
+        assert.equal(report.metrics.length, 49);
+        assert.equal(report.comparison, "candidate_median_vs_baseline_max");
+        assert.ok(report.metrics.every(m => m.candidate <= m.observed_max && !m.exceeded));
+    }
+});
 
 test("calibration measures between-run noise only for compatible builds", () => {
     const dir = mkdtempSync(join(tmpdir(), "nova-calibrate-"));
@@ -40,6 +60,7 @@ test("calibration measures between-run noise only for compatible builds", () => 
             baseline: 10, candidate: 12, change_percent: 20, exceeded: false,
             observed_min: 8, observed_max: 15, within_observed_range: true });
         assert.equal(compareSet("19").status, 1);
+        assert.equal(compareSet("--observed-max").status, 2);
         assert.equal(compareSet("20", paths[1]).status, 2);
         const packed = run(...paths);
         assert.equal(packed.status, 0, packed.stderr);
@@ -60,6 +81,18 @@ test("calibration measures between-run noise only for compatible builds", () => 
             writeFileSync(paths[i], JSON.stringify(report));
         });
         const candidateBundle = JSON.parse(run(...paths).stdout);
+        const changed = structuredClone(next);
+        for (const [value, expected] of [[15, 0], [16, 1]]) {
+            changed.cases[0].phases.parse.samples_ms = [value, value, value];
+            writeFileSync(paths[1], JSON.stringify(changed));
+            writeFileSync(candidate, run(...paths).stdout);
+            const check = spawnSync(process.execPath, [script, bundle, candidate, "--observed-max"],
+                { encoding: "utf8", windowsHide: true });
+            assert.equal(check.status, expected, check.stderr);
+            const metric = JSON.parse(check.stdout).metrics[0];
+            assert.equal(metric.candidate, value);
+            assert.equal(metric.exceeded, expected === 1);
+        }
         reports.forEach((report, i) => writeFileSync(paths[i], JSON.stringify(report)));
         writeFileSync(candidate, JSON.stringify(candidateBundle));
         const paired = replay(data);

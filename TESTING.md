@@ -268,12 +268,27 @@ lexer, END 정규화, parser, HIR, 타입 검사와 단형화, MIR 검증, IR �
 `cache_lookups`의 적중·누락·우회 횟수 합은 파일 수와 다를 수 있다.
 비교 도구는 수정본의 해시도 대조하며 횟수가 누락되거나 서로 모순되면 비교를 거부한다.
 양쪽 운영체제의 CI는 각 예제를 한 번 실행해 정확성을 검사한다. 성능 판정에는 별도의
-반복 측정과 승인된 허용률을 사용한다.
+반복 측정과 아래의 지표별 기준을 사용한다.
 JSON 보고서에 표본, 중앙값, 표준편차, 대상, 도구 버전과 CPU 정보를 담는다.
 벤치마크 프로세스의 최대 메모리 사용량을 Linux에서는 `VmHWM`, Windows에서는 `PeakWorkingSet64`로 읽어 KiB로 기록한다. 외부 컴파일러와 실행한 프로그램의 메모리는 포함하지 않는다. Windows에서는 시간 측정이 끝난 뒤 Windows PowerShell로 조회한다.
 
 `cpu_governor`에는 Linux의 CPU 주파수 정책 또는 Windows의 활성 전원 구성표 GUID를 기록한다. 조회할 수 없으면 `null`이다. 전원 정책이 다르거나 한쪽에서만 최대 메모리를 측정했다면 비교를 거부한다. 두 보고서 모두 정책이 비어 있으면 같은 전원 설정인지 별도로 확인한다.
 새 세션 측정에는 파일 시스템 캐시가 남아 있다. 하드웨어와 도구 버전별로 보고서를 보관한다.
+
+### 0.1 릴리스 성능 판정
+
+2026-12-18 사용자 승인에 따라 각 지표에서 **후보 3회의 중앙값이 기준 3회의 최댓값을 초과하면 재검토**한다. 같으면 통과한다. 시간과 크기는 실행별 5회 표본의 중앙값을 먼저 구하며, 최대 메모리는 실행별 측정값을 사용한다. 초과는 원인 조사 대상이며 성능 회귀 확정이나 자동 배포 승인을 뜻하지 않는다.
+
+[기준 커밋 a7c1d25](https://github.com/blackvrice/nova/commit/a7c1d25f17cc81fd0e34599592bfc08af25f795e)의 [측정 실행](https://github.com/blackvrice/nova/actions/runs/50199857008)에서 수집한 원본을 저장했다. 각 파일에 시간 44개, 실행 파일 크기 4개, 최대 메모리 1개와 환경 정보가 있다. [Linux 기준](tools/tests/baselines/a7c1d25/linux.json)은 Xeon 6975P-C, [Windows 기준](tools/tests/baselines/a7c1d25/windows.json)은 EPYC 9V74에서 측정했다. Linux 전원 정책은 수집되지 않았다. 환경이 다르면 같은 러너에서 기준 커밋과 후보를 다시 측정한다.
+
+```sh
+node tools/tests/compare-benchmarks.mjs --calibrate target/new1.json target/new2.json target/new3.json > target/candidate-set.json
+node tools/tests/compare-benchmarks.mjs tools/tests/baselines/a7c1d25/linux.json target/candidate-set.json --observed-max
+```
+
+Windows에서는 `windows.json`을 사용한다. 종료 코드 0은 전부 통과, 1은 `exceeded`인 지표 재검토, 2는 비교 불가다. 기준 중앙값이 0이고 후보가 양수이면 증가율은 `null`이지만 실제 측정값과 최댓값을 비교한다.
+
+### 별도 백분율 비교
 
 같은 머신과 도구로 기준 빌드와 후보 빌드의 JSON을 각각 저장한다. 비교 도구는 CPU, 도구 버전, 반복 수, 최적화 옵션과 입력의 SHA-256이 일치하는 보고서에서 단계별 중앙값, 실행 파일 크기와 측정 가능한 최대 RSS를 비교한다. 마지막 인수로 허용할 증가율을 백분율로 지정한다.
 

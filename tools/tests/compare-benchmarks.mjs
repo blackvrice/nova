@@ -79,6 +79,10 @@ function median(samples, expectedCount) {
 }
 
 function compare(baseline, candidate, limit, calibration, candidateCalibration) {
+    const observedMax = limit === "--observed-max";
+    if (observedMax && (calibration?.runs !== 3 || candidateCalibration?.runs !== 3)) {
+        throw new Error("--observed-max requires exactly three runs on each side");
+    }
     for (const key of identity) {
         if (baseline[key] !== candidate[key]) {
             throw new Error(`incompatible benchmark reports: ${key} differs`);
@@ -97,15 +101,16 @@ function compare(baseline, candidate, limit, calibration, candidateCalibration) 
         if (range) before = range.median;
         if (observed) after = observed.median;
         if (![before, after].every((value) => Number.isFinite(value) && value >= 0) ||
-            (limit !== null && before === 0 && after !== 0)) {
+            (!observedMax && limit !== null && before === 0 && after !== 0)) {
             throw new Error(`cannot compare ${name}: invalid or unmeasurable baseline`);
         }
         if (limit === null) {
             metrics.push({ name, unit, candidate: after });
             return;
         }
-        const change = before === 0 ? 0 : (after - before) * 100 / before;
-        const metric = { name, unit, baseline: before, candidate: after, change_percent: change, exceeded: change > limit };
+        const change = before === 0 ? (after === 0 ? 0 : null) : (after - before) * 100 / before;
+        const exceeded = observedMax ? after > range.max : change > limit;
+        const metric = { name, unit, baseline: before, candidate: after, change_percent: change, exceeded };
         if (observed) {
             metric.candidate_min = observed.min;
             metric.candidate_max = observed.max;
@@ -147,7 +152,8 @@ function compare(baseline, candidate, limit, calibration, candidateCalibration) 
         baseline_runs: calibration?.runs,
         candidate_build: candidate.compiler_build,
         candidate_runs: candidateCalibration?.runs,
-        max_regression_percent: limit,
+        max_regression_percent: observedMax ? null : limit,
+        comparison: observedMax ? "candidate_median_vs_baseline_max" : undefined,
         metrics,
     };
 }
@@ -202,7 +208,7 @@ function readInput(path) {
 }
 
 const [baselinePath, candidatePath, limitText, ...rest] = process.argv.slice(2);
-const limit = Number(limitText);
+const limit = limitText === "--observed-max" ? limitText : Number(limitText);
 if (baselinePath === "--calibrate") {
     try {
         console.log(JSON.stringify(pack(process.argv.slice(3)), null, 2));
@@ -211,8 +217,8 @@ if (baselinePath === "--calibrate") {
         process.exitCode = 2;
     }
 } else if (!baselinePath || !candidatePath || !limitText?.trim() || (baselinePath !== "--baseline-set" && rest.length) ||
-    !Number.isFinite(limit) || limit < 0) {
-    console.error("usage: node tools/tests/compare-benchmarks.mjs <baseline.json> <candidate.json> <maximum-regression-percent>");
+    (limit !== "--observed-max" && (!Number.isFinite(limit) || limit < 0))) {
+    console.error("usage: node tools/tests/compare-benchmarks.mjs <baseline.json> <candidate.json> <maximum-regression-percent|--observed-max>");
     console.error("   or: node tools/tests/compare-benchmarks.mjs --baseline-set <candidate.json> <maximum-regression-percent> <base1.json> <base2.json> <base3.json> ...");
     process.exitCode = 2;
 } else {
