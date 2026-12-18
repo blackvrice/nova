@@ -40,7 +40,7 @@ const COMMAND_USAGE: [(&str, &str); 16] = [
     ("ast", "nova ast <file.nova>"),
     ("hir", "nova hir <file.nova>"),
     ("resolve", "nova resolve <file.nova>"),
-    ("mir", "nova mir <file.nova> [--format text|dot|panic-risks] [--function <name|module::name>]"),
+    ("mir", "nova mir <file.nova> [--format text|dot|panic-risks] [--function <name|module::name>] [--deny-panic-risks]"),
     (
         "emit-ir",
         "nova emit-ir <file.nova> [-o <new-path>] [--executable] [--target x86_64-pc-windows-msvc|x86_64-unknown-linux-gnu]",
@@ -165,6 +165,7 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
     let mut ir_executable = false;
     let mut normalized_tokens = false;
     let mut mir_format = None;
+    let mut deny_panic_risks = false;
     let mut doc_json = None;
     let mut lint_policy = lint::Policy::default();
     let mut lint_fix = false;
@@ -205,6 +206,7 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
         let option = flag.to_string_lossy();
         let toggle = match (command, option.as_ref()) {
             ("emit-ir", "--executable") => Some(&mut ir_executable),
+            ("mir", "--deny-panic-risks") => Some(&mut deny_panic_risks),
             ("tokens", "--normalized") => Some(&mut normalized_tokens),
             (_, "--locked") if package => Some(&mut locked),
             (_, "--offline") if package => Some(&mut offline),
@@ -352,6 +354,14 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
     };
     let mut runtime_debug = false;
     let mut check_binary = false;
+    if deny_panic_risks {
+        if matches!(mir_format, Some(MirFormat::Text | MirFormat::Dot)) {
+            return Err(usage_error(
+                "--deny-panic-risks requires --format panic-risks".into(),
+            ));
+        }
+        mir_format = Some(MirFormat::PanicRisks);
+    }
     let mut package_graph = None;
     let mut target_name = String::new();
     if package {
@@ -491,6 +501,7 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
         } else {
             None
         };
+        let mut denied = false;
         let dump = match (mir_format.unwrap_or(MirFormat::Text), selected) {
             (MirFormat::Text, None) => mir.dump(),
             (MirFormat::Dot, None) => mir.dump_dot(),
@@ -523,12 +534,14 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
                 }
                 if report.is_empty() {
                     report.push_str("No panic risks identified in the selected MIR bodies.\n");
+                } else {
+                    denied = deny_panic_risks;
                 }
                 report
             }
         };
         write_stdout(&dump, "MIR")?;
-        return Ok(0);
+        return Ok(u8::from(denied));
     }
     validate_native(&sources, &unit, diagnostic_format)?;
     drop(sources);

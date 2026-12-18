@@ -5396,6 +5396,34 @@ fn mir_panic_risks_trace_across_modules_before_filtering() {
     );
     assert!(all.contains(&caller));
     assert!(report(&["--function", "safe"]).starts_with("No panic risks identified"));
+    let deny = |options: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("mir")
+            .arg(&source)
+            .arg("--deny-panic-risks")
+            .args(options)
+            .current_dir(&root)
+            .output()
+            .unwrap()
+    };
+    let rejected = deny(&[]);
+    assert_eq!(rejected.status.code(), Some(1));
+    assert_eq!(rejected.stdout, all.as_bytes());
+    assert!(rejected.stderr.is_empty());
+    let selected = deny(&["--function", "호출", "--format", "panic-risks"]);
+    assert_eq!(selected.status.code(), Some(1));
+    assert_eq!(selected.stdout, caller.as_bytes());
+    assert!(deny(&["--function", "safe"]).status.success());
+    for invalid in [
+        &["--format", "dot"][..],
+        &["--format", "text"],
+        &["--deny-panic-risks"],
+        &["--function", "missing"],
+    ] {
+        let output = deny(invalid);
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        assert!(output.stdout.is_empty());
+    }
     assert!(!root.join("target").exists());
 }
 
