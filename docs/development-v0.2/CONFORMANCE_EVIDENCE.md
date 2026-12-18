@@ -42,3 +42,7 @@ Windows native_profiles 3건 및 Clippy 통과. edition_output_separates_streams
 ## 프로젝트 생성 및 버전 선택
 
 edition_change_invalidates_cached_tokens_and_lowered_module에서 동일 파일의 0.1과 0.2 분석 결과를 분리했다. scaffold_templates_check_offline_and_never_overwrite_sources는 5개 템플릿의 오프라인 검사와 기존 파일 보존을 검사한다. Windows에서 생성된 console 실행과 test 및 package 테스트가 통과했다. c-abi는 소스 검사까지 실행했다.
+
+## 자동 수정
+
+fix_previews_and_migrates_only_resolved_print_calls에서 파일 미변경, 미리보기와 실제 결과 일치, 반복 실행, 이름 충돌 시 원본 보존 및 기존 단항 부호의 의미 보존을 검사했다. Clippy 통과.

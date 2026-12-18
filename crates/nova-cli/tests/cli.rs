@@ -6976,3 +6976,43 @@ fn scaffold_templates_check_offline_and_never_overwrite_sources() {
         .success());
     assert!(!root.join("invalid").exists());
 }
+
+#[test]
+fn fix_previews_and_migrates_only_resolved_print_calls() {
+    let root = directory();
+    let main = root.join("main.nova");
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .current_dir(&root)
+            .args(["fix", "main.nova"])
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    std::fs::write(
+        root.join("math.nova"),
+        "public func answer()->int{return 42}",
+    )
+    .unwrap();
+    let source = "use math::answer\nfunc main(){var unused=2;let a=1;print(\"print {++a}\")}\n";
+    std::fs::write(&main, source).unwrap();
+    let dry = run(&["--dry-run"]);
+    assert!(dry.status.success(), "{dry:?}");
+    assert_eq!(
+        dry.stdout,
+        b"func main(){let _unused=2;let a=1;print(\"print {++a}\")}\n"
+    );
+    assert_eq!(std::fs::read_to_string(&main).unwrap(), source);
+    let preview = run(&["--migrate", "--dry-run"]);
+    assert!(preview.status.success(), "{preview:?}");
+    assert_eq!(std::fs::read_to_string(&main).unwrap(), source);
+    assert!(run(&["--migrate"]).status.success());
+    assert_eq!(std::fs::read(&main).unwrap(), preview.stdout);
+    assert_eq!(std::fs::read_to_string(&main).unwrap(),"// nova: 0.2\nuse math::answer\nfunc main(){var unused=2;let a=1;println(\"print {+ +a}\")}\n");
+    assert!(run(&["--migrate"]).status.success());
+    assert_eq!(std::fs::read(&main).unwrap(), preview.stdout);
+    let collision = "func println(x:string){};func main(){print(\"x\")}";
+    std::fs::write(&main, collision).unwrap();
+    assert!(!run(&["--migrate"]).status.success());
+    assert_eq!(std::fs::read_to_string(&main).unwrap(), collision);
+}

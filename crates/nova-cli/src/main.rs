@@ -28,7 +28,7 @@ enum MirFormat {
 static DIRECTORY_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 const RUNTIME: &str = include_str!(concat!(env!("OUT_DIR"), "/runtime.rs"));
 const DIAGNOSTIC_USAGE: &str = "[--diagnostic-format plain|json]";
-const COMMAND_USAGE: [(&str, &str); 18] = [("new","nova new <path> [--name <name>] [--template console|library|package|c-abi|test]"),("init","nova init [--name <name>] [--template console|library|package|c-abi|test]"),
+const COMMAND_USAGE: [(&str, &str); 19] = [("fix","nova fix <file.nova> [--dry-run] [--migrate]"),("new","nova new <path> [--name <name>] [--template console|library|package|c-abi|test]"),("init","nova init [--name <name>] [--template console|library|package|c-abi|test]"),
     ("lint", "nova lint <file.nova> [--allow <rule>] [--warn <rule>] [--deny <rule>] [--fix]"),
     ("lsp", "nova lsp"),
     ("test", "nova test <file.nova>... [--check] [--profile debug|release] [--timeout-ms <n>] [--jobs <n>]"),
@@ -131,6 +131,8 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
     if command == "fmt" {
         return format::execute(&args[1..], &usage);
     }
+    let fixing = command == "fix";
+    let command = if fixing { "lint" } else { command };
     let usage_error = |message: String| (2, format!("{message}\nusage: {usage}"));
     let input = args
         .get(1)
@@ -173,7 +175,9 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
     let mut deny_panic_risks = false;
     let mut doc_json = None;
     let mut lint_policy = lint::Policy::default();
-    let mut lint_fix = false;
+    let mut lint_fix = fixing;
+    let mut dry_run = false;
+    let mut migrate = false;
     let mut mir_function = None;
     let mut diagnostic_format = None;
     let mut optimization = OptimizationLevel::None;
@@ -231,6 +235,8 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
             (_, "--locked") if package => Some(&mut locked),
             (_, "--offline") if package => Some(&mut offline),
             ("test", "--check") => Some(&mut check_tests),
+            ("lint", "--dry-run") if fixing => Some(&mut dry_run),
+            ("lint", "--migrate") if fixing => Some(&mut migrate),
             ("lint", "--fix") => Some(&mut lint_fix),
             ("build" | "run" | "test", "--no-cache") if package => Some(&mut no_cache),
             ("build" | "run" | "test", "-v") if package => Some(&mut verbose),
@@ -451,6 +457,9 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
     )?;
     if command == "lint" {
         let fix = lint_fix.then_some(lint::Fix {
+            dry_run,
+            migrate,
+            fixing,
             source: &source,
             source_root: source_root.as_deref(),
             graph: package_graph.as_ref(),

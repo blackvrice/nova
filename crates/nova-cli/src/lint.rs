@@ -280,6 +280,9 @@ fn collect(hir: &Module, policy: &Policy) -> Result<Vec<Diagnostic>, Failure> {
 }
 
 pub(super) struct Fix<'a> {
+    pub dry_run: bool,
+    pub migrate: bool,
+    pub fixing: bool,
     pub source: &'a Path,
     pub source_root: Option<&'a Path>,
     pub graph: Option<&'a nova_driver::package::Graph>,
@@ -289,6 +292,7 @@ impl Fix<'_> {
     fn apply(
         &self,
         sources: &SourceDatabase,
+        hir: &Module,
         diagnostics: &[Diagnostic],
         format: RenderFormat,
     ) -> Result<Option<(SourceDatabase, Module)>, Failure> {
@@ -297,19 +301,126 @@ impl Fix<'_> {
             .file(entry)
             .map_err(|e| (101, e.to_string()))?
             .text();
-        let changes: Vec<_> = diagnostics
+        let mut changes: Vec<_> = diagnostics
             .iter()
             .flat_map(|d| &d.suggestions)
             .filter(|s| {
                 s.applicability == Applicability::MachineApplicable && s.span.file() == entry
             })
+            .map(|s| (s.span.start(), s.span.end(), s.replacement.clone()))
             .collect();
+        if self.migrate {
+            changes.clear();
+            if !hir.units()[0].edition_02 {
+                let resolved = nova_resolve::resolve(hir);
+                let tokens = nova_lexer::lex_v02(sources, entry)
+                    .map_err(|e| (1, e.to_string()))?
+                    .tokens;
+                for pair in tokens.windows(2) {
+                    if pair[0].kind == pair[1].kind
+                        && matches!(
+                            pair[0].kind,
+                            nova_syntax::TokenKind::Symbol(
+                                nova_syntax::Symbol::Plus | nova_syntax::Symbol::Minus
+                            )
+                        )
+                    {
+                        let at = pair[0].span.end();
+                        changes.push((at, at, " ".into()));
+                    }
+                }
+                for (i, node) in hir.nodes().iter().enumerate() {
+                    if node.span.file() != entry || !matches!(node.kind, HirKind::Name(_)) {
+                        continue;
+                    }
+                    if let Some(Resolution::Definition(def)) = resolved.references[i] {
+                        if matches!(
+                            resolved.definitions[def.0].kind,
+                            DefinitionKind::BuiltinPrint
+                        ) {
+                            if resolved.definitions.iter().any(|d| d.name == "println")
+                                || resolved
+                                    .scopes
+                                    .iter()
+                                    .any(|scope| scope.definitions.contains_key("println"))
+                            {
+                                return Err((
+                                    1,
+                                    "cannot migrate print safely because println is already bound"
+                                        .into(),
+                                ));
+                            }
+                            changes.push((node.span.start(), node.span.end(), "println".into()));
+                        }
+                    }
+                }
+                let at = original.len() - original.trim_start_matches('\u{feff}').len();
+                let newline = if original.contains("\r\n") {
+                    "\r\n"
+                } else {
+                    "\n"
+                };
+                changes.push((at, at, format!("// nova: 0.2{newline}")));
+            }
+        } else if self.fixing {
+            for d in diagnostics
+                .iter()
+                .filter(|d| d.primary.span.file() == entry)
+            {
+                let at = d.primary.span.start();
+                for node in hir
+                    .nodes()
+                    .iter()
+                    .filter(|n| n.span.file() == entry && n.span.start() <= at && at < n.span.end())
+                {
+                    let start = node.span.start();
+                    match node.kind {
+                        HirKind::Import { keyword, .. }
+                            if d.primary.message == "unused-import" && start == keyword.start() =>
+                        {
+                            let line_start = original[..start].rfind('\n').map_or(0, |n| n + 1);
+                            let end = original[start..]
+                                .find('\n')
+                                .map_or(original.len(), |n| start + n + 1);
+                            let text = &original[start..end];
+                            if original[line_start..start].trim().is_empty()
+                                && !text.contains('/')
+                                && !text.contains(';')
+                                && !text.contains(',')
+                                && node.span.end() <= end
+                                && original[node.span.end()..end].trim().is_empty()
+                            {
+                                changes.push((line_start, end, String::new()));
+                            }
+                        }
+                        HirKind::Binding {
+                            mutable: true,
+                            name_span,
+                            ..
+                        } if d.primary.message == "unused-local"
+                            && name_span == d.primary.span
+                            && original[start..].starts_with("var ") =>
+                        {
+                            changes.push((start, start + 3, "let".into()));
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
         if changes.is_empty() {
             return Ok(None);
         }
+        changes.sort();
+        changes.dedup();
         let mut replacement = original.to_owned();
-        for change in changes.into_iter().rev() {
-            replacement.replace_range(change.span.start()..change.span.end(), &change.replacement);
+        let mut bound = original.len();
+        for (start, end, text) in changes.into_iter().rev() {
+            if end > bound {
+                return Err((1, "overlapping edits; source preserved".into()));
+            }
+            replacement.replace_range(start..end, &text);
+            bound = start;
         }
         let absolute = self.source.canonicalize().map_err(|e| (3, e.to_string()))?;
         let overlays = BTreeMap::from([(absolute.clone(), replacement.as_str())]);
@@ -326,6 +437,10 @@ impl Fix<'_> {
             return Err((1, render(&loaded.sources, &loaded.diagnostics, format)?));
         };
         frontend(&loaded.sources, module.clone(), false, format)?;
+        if self.dry_run {
+            crate::write_stdout(&replacement, "fix preview")?;
+            return Ok(None);
+        }
         crate::format::replace(self.source, original, &replacement)
             .map_err(|e| (3, e.to_string()))?;
         Ok(Some((loaded.sources, module)))
@@ -342,7 +457,9 @@ pub(super) fn run(
     frontend(&sources, hir.clone(), false, format)?;
     let mut diagnostics = collect(&hir, policy)?;
     if let Some(fix) = fix {
-        if let Some((updated_sources, updated_hir)) = fix.apply(&sources, &diagnostics, format)? {
+        if let Some((updated_sources, updated_hir)) =
+            fix.apply(&sources, &hir, &diagnostics, format)?
+        {
             sources = updated_sources;
             diagnostics = collect(&updated_hir, policy)?;
         }
