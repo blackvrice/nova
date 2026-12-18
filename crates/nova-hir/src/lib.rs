@@ -309,6 +309,8 @@ pub enum HirKind {
     Exists {
         keyword: Span,
     },
+    Coalesce,
+    FillNone,
     Conditional,
     Binary(Symbol),
     Call,
@@ -2435,6 +2437,8 @@ pub fn lower(
             NodeKind::Take { keyword } => HirKind::Take { keyword },
             NodeKind::Change { keyword } => HirKind::Change { keyword },
             NodeKind::Exists { keyword } => HirKind::Exists { keyword },
+            NodeKind::Coalesce => HirKind::Coalesce,
+            NodeKind::FillNone => HirKind::FillNone,
             NodeKind::Conditional => HirKind::Conditional,
             NodeKind::Binary(op) => HirKind::Binary(op),
             NodeKind::Call => HirKind::Call,
@@ -3031,6 +3035,7 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
                 | NodeKind::Exists { .. }
                 | NodeKind::Step { .. }
                 | NodeKind::Prefix(_)
+                | NodeKind::Coalesce
                 | NodeKind::Conditional
                 | NodeKind::Binary(_)
                 | NodeKind::Cast { .. }
@@ -3398,7 +3403,7 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
                 && expr(*kinds.last().expect("length checked"))
         }
         NodeKind::Return => kinds.len() <= 1 && kinds.iter().all(|k| expr(*k)),
-        NodeKind::Assignment | NodeKind::CompoundAssignment(_) => {
+        NodeKind::FillNone | NodeKind::Assignment | NodeKind::CompoundAssignment(_) => {
             if kinds.len() != 2 || !expr(kinds[1]) {
                 return false;
             }
@@ -3444,6 +3449,7 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
                 NodeKind::Binding { .. }
                     | NodeKind::Unsafe { .. }
                     | NodeKind::DestructuringBinding { .. }
+                    | NodeKind::FillNone
                     | NodeKind::Assignment
                     | NodeKind::CompoundAssignment(_)
                     | NodeKind::While
@@ -3469,7 +3475,9 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
         | NodeKind::NamedArgument { .. }
         | NodeKind::Interpolation => kinds.len() == 1 && expr(kinds[0]),
         NodeKind::Conditional => kinds.len() == 3 && kinds.iter().all(|k| expr(*k)),
-        NodeKind::Binary(_) => kinds.len() == 2 && kinds.iter().all(|k| expr(*k)),
+        NodeKind::Coalesce | NodeKind::Binary(_) => {
+            kinds.len() == 2 && kinds.iter().all(|k| expr(*k))
+        }
         NodeKind::Cast { .. } => kinds.len() == 2 && expr(kinds[0]) && ty(kinds[1]),
         NodeKind::Call => {
             !kinds.is_empty()

@@ -973,6 +973,17 @@ impl<'a> Parser<'a> {
             fields,
         )
     }
+    fn fill_none_at(&self, at: usize) -> bool {
+        let Some(tokens) = self.tokens.get(at..at + 3) else {
+            return false;
+        };
+        tokens[0].kind == TokenKind::Symbol(Symbol::Question)
+            && tokens[1].kind == tokens[0].kind
+            && tokens[2].kind == TokenKind::Symbol(Symbol::Equal)
+            && tokens
+                .windows(2)
+                .all(|w| w[0].span.end() == w[1].span.start())
+    }
     fn compound_at(&self, at: usize) -> Option<Symbol> {
         let first = self.tokens.get(at)?;
         let second = self.tokens.get(at + 1)?;
@@ -1030,7 +1041,7 @@ impl<'a> Parser<'a> {
                     }
                 }
                 TokenKind::Symbol(Symbol::Equal) => return true,
-                _ if self.compound_at(at).is_some() => return true,
+                _ if self.fill_none_at(at) || self.compound_at(at).is_some() => return true,
                 _ => return false,
             }
         }
@@ -2066,7 +2077,11 @@ impl<'a> Parser<'a> {
                         _ => break,
                     };
                 }
-                let kind = if let Some(op) = self.compound_at(self.cursor) {
+                let kind = if self.fill_none_at(self.cursor) {
+                    self.bump();
+                    self.bump();
+                    NodeKind::FillNone
+                } else if let Some(op) = self.compound_at(self.cursor) {
                     self.bump();
                     if op == Symbol::Power {
                         self.bump();
@@ -2292,6 +2307,13 @@ impl<'a> Parser<'a> {
                     start,
                     vec![left],
                 );
+                continue;
+            }
+            if minimum <= 1 && adjacent && self.kind() == TokenKind::Symbol(Symbol::Question) {
+                self.bump();
+                self.bump();
+                let fallback = self.expression(1);
+                left = self.node(NodeKind::Coalesce, start, vec![left, fallback]);
                 continue;
             }
             if minimum == 0 && self.eat(TokenKind::Symbol(Symbol::Question)) {
@@ -2646,7 +2668,7 @@ fn binary(kind: TokenKind) -> Option<(Symbol, u8)> {
         return None;
     };
     let precedence = match operator {
-        Symbol::OrOr => 1,
+        Symbol::OrOr => 2,
         Symbol::AndAnd => 3,
         Symbol::EqualEqual
         | Symbol::BangEqual

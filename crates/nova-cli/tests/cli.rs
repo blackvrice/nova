@@ -6883,3 +6883,31 @@ fn conditional_values_check_both_arms_and_track_possible_moves() {
         assert!(error.contains(code), "{body}: {error}");
     }
 }
+
+#[test]
+fn option_defaulting_protects_owned_payloads_and_checks_mutability() {
+    let path = directory().join("option.nova");
+    for (body, code) in [
+        ("let a=1 ?? 2", "N2101"),
+        ("let a:Option<int>=none;let b=a ?? false", "N2101"),
+        ("let a:Option<int>=none;a ??= 2", "N3004"),
+        (
+            "var a:Option<Array<int>>=none;a ??= [1];let b=a ?? [2];let c=a ?? [3]",
+            "N4101",
+        ),
+        (
+            "var a:Array<Option<int>>=[none];a[0] ??= 2;let x=a[0] ?? 0",
+            "",
+        ),
+    ] {
+        std::fs::write(&path, format!("func main(){{{body}}}")).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("check")
+            .arg(&path)
+            .output()
+            .unwrap();
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.success(), code.is_empty(), "{body}: {error}");
+        assert!(error.contains(code), "{body}: {error}");
+    }
+}

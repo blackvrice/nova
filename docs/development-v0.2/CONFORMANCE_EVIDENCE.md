@@ -26,3 +26,7 @@ Windows에서 update_edition_preserves_legacy_unary_and_rejects_invalid_places�
 ## 조건식
 
 conditional_values_check_both_arms_and_track_possible_moves에서 조건 타입, 분기 타입, 누락된 식과 배열 이동을 검사했다. Windows native_profiles의 원본 및 포맷 후 두 프로필에서 상수식의 미선택 0 나누기, 중첩 분기의 호출 횟수와 문자열 값을 검사했다.
+
+## Option 기본값
+
+Windows native_profiles에서 Some과 None, 연속 ??= 및 오른쪽 결합 시 호출 횟수를 확인했다. option_defaulting_protects_owned_payloads_and_checks_mutability는 잘못된 대상 및 타입, 배열 원소 갱신과 소유 Option 재사용을 검사한다. 로컬 두 프로필에서 Option<Array<int>>와 Option<string>의 결과를 확인했다.

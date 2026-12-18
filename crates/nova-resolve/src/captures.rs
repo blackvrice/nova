@@ -146,6 +146,7 @@ pub(super) fn discover(module: &Module, result: &mut Resolved, id: HirId, inner:
                     let needs = match node.kind {
                         HirKind::Take { .. } => PassingMode::Take,
                         HirKind::Step { .. }
+                        | HirKind::FillNone
                         | HirKind::CompoundAssignment(_)
                         | HirKind::Assignment
                         | HirKind::Change { .. }

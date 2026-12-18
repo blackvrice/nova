@@ -60,6 +60,14 @@ impl<'a> Document<'a> {
                 | N::PatternFloat { minus: Some(_), .. } => {
                     prefix.insert(node.span.start());
                 }
+                N::Coalesce | N::FillNone => {
+                    let left = parsed.arena.get(node.children[0]).unwrap().span.end();
+                    let at = normalized.partition_point(|token| token.span.start() < left);
+                    if let Some(token) = normalized.get(at) {
+                        binary.insert(token.span.start());
+                        joined.insert(token.span.start());
+                    }
+                }
                 N::Conditional => {
                     for child in &node.children[..2] {
                         let left = parsed.arena.get(*child).unwrap().span.end();
@@ -148,7 +156,7 @@ impl<'a> Document<'a> {
             {
                 stop = raw[cursor].span.end();
                 cursor += 1;
-                if token.kind == T::Symbol(S::Star)
+                if matches!(token.kind, T::Symbol(S::Star | S::Question))
                     && raw.get(cursor).is_some_and(|next| {
                         next.kind == T::Symbol(S::Equal) && next.span.start() == stop
                     })

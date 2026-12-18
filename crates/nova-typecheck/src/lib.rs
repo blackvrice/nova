@@ -331,6 +331,7 @@ enum Work {
     RangeBody(HirId, Context),
     Enter(HirId, Context),
     Exit(HirId, Context),
+    Fallback(HirId, Context),
     AssignmentValue(HirId, Context),
     MatchArms(HirId, Context),
     GuardCoverage(HirId, usize),
@@ -1327,6 +1328,46 @@ impl Checker<'_> {
                     }
                     continue;
                 }
+                Work::Fallback(id, cx) => {
+                    let node = &self.module.nodes()[id.0];
+                    let target = node.children[0];
+                    let ty = self.ty(self.result.type_table[target.0]);
+                    let payload = match ty {
+                        Type::Enum(e) => self
+                            .result
+                            .sums
+                            .get(&e)
+                            .filter(|k| k.family == nova_types::SumFamily::Option)
+                            .map(|k| k.arguments[0]),
+                        _ => None,
+                    };
+                    if payload.is_none() && ty != Type::Error {
+                        self.report(
+                            2101,
+                            self.module.nodes()[target.0].span,
+                            "defaulting requires Option<T>",
+                            None,
+                        );
+                    }
+                    if matches!(node.kind, HirKind::FillNone) && !self.assignment_target(target) {
+                        self.report(2101, node.span, "??= requires a mutable Option place", None);
+                    }
+                    let ty = payload.unwrap_or(Type::Error);
+                    if ty.span_element().is_some() {
+                        self.report(2101, node.span, "cannot default a borrowed span", None);
+                    }
+                    let expected = self.result.types.intern(ty);
+                    pending.push(Work::Enter(
+                        node.children[1],
+                        Context {
+                            expected: Some(expected),
+                            expected_span: Some(self.module.nodes()[target.0].span),
+                            direct_callee: false,
+                            ..cx
+                        },
+                    ));
+                    continue;
+                }
                 Work::AssignmentValue(id, cx) => {
                     let n = &self.module.nodes()[id.0];
                     let expected = if self
@@ -1884,6 +1925,22 @@ impl Checker<'_> {
                     self.result.type_table[child.0] = ty;
                     pending.pop();
                     self.apply_expected(id, context);
+                }
+                HirKind::Coalesce | HirKind::FillNone => {
+                    let target = node.children[0];
+                    if matches!(node.kind, HirKind::FillNone) {
+                        self.mark_nested_read(target);
+                    }
+                    pending.push(Work::Fallback(id, context));
+                    pending.push(Work::Enter(
+                        target,
+                        Context {
+                            expected: None,
+                            expected_span: None,
+                            direct_callee: false,
+                            ..context
+                        },
+                    ));
                 }
                 HirKind::Conditional => {
                     for &child in node.children[1..].iter().rev() {
@@ -2713,6 +2770,20 @@ impl Checker<'_> {
                     .find(|flow| *flow != Flow::Fallthrough)
                     .unwrap_or(Flow::Fallthrough);
                 self.set(id, Type::Unit);
+            }
+            HirKind::Coalesce | HirKind::FillNone => {
+                let target = node.children[0];
+                let fallback = node.children[1];
+                self.check_read_owned_move(fallback, false);
+                if matches!(node.kind, HirKind::FillNone) {
+                    self.check_update_loan(target, fallback, true);
+                    self.set(id, Type::Unit);
+                } else {
+                    self.check_read_owned_move(target, false);
+                    let ty = self.ty(self.result.coercions[fallback.0]
+                        .unwrap_or(self.result.type_table[fallback.0]));
+                    self.set(id, ty);
+                }
             }
             HirKind::Conditional => {
                 let condition = node.children[0];

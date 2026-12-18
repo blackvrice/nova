@@ -182,7 +182,8 @@ pub fn lower(
         }
         let id = HirId(index);
         let operands = match node.kind {
-            HirKind::Conditional => &node.children[1..],
+            HirKind::FillNone | HirKind::Conditional => &node.children[1..],
+            HirKind::Coalesce => node.children.as_slice(),
             HirKind::Array | HirKind::Tuple => node.children.as_slice(),
             HirKind::Assignment
                 if matches!(
@@ -541,7 +542,21 @@ pub fn lower(
                     .ok_or(LoweringError::InvalidAnalysis)?,
             );
         }
-        if matches!(node.kind, HirKind::Exists { .. }) {
+        if matches!(node.kind, HirKind::FillNone | HirKind::Coalesce) {
+            let Type::Enum(enumeration) = ty(checked.type_table[node.children[0].0])? else {
+                return Err(LoweringError::InvalidAnalysis);
+            };
+            let some = nova_types::VariantId {
+                enumeration,
+                index: 0,
+            };
+            if node.kind == HirKind::FillNone {
+                result.variant_provenance.insert(index, some);
+            } else {
+                result.binder_provenance.insert(index, (some, 0));
+            }
+        }
+        if matches!(node.kind, HirKind::Coalesce | HirKind::Exists { .. }) {
             let operand = ty(checked.type_table[node.children[0].0])?;
             let Type::Enum(enumeration) = operand else {
                 return Err(LoweringError::InvalidAnalysis);
@@ -568,7 +583,10 @@ pub fn lower(
         }
         if matches!(
             node.kind,
-            HirKind::Step { .. } | HirKind::Assignment | HirKind::CompoundAssignment(_)
+            HirKind::Step { .. }
+                | HirKind::Assignment
+                | HirKind::FillNone
+                | HirKind::CompoundAssignment(_)
         ) {
             let mut root = node.children[0];
             let mut path = vec![];
@@ -996,6 +1014,12 @@ enum Work {
         id: HirId,
         join: BlockId,
         then_falls: bool,
+    },
+    DefaultValue(HirId),
+    EndDefault {
+        join: BlockId,
+        base: usize,
+        id: HirId,
     },
     Conditional(HirId),
     EndChoice {
@@ -1586,6 +1610,7 @@ impl Builder<'_> {
                             node.kind,
                             HirKind::Binding { .. }
                                 | HirKind::Assignment
+                                | HirKind::FillNone
                                 | HirKind::CompoundAssignment(_)
                                 | HirKind::ExpressionStatement
                         )
@@ -1667,6 +1692,10 @@ impl Builder<'_> {
                         }
                         HirKind::If => {
                             work.push(Work::If(id));
+                            work.push(Work::Expression(node.children[0]));
+                        }
+                        HirKind::FillNone => {
+                            work.push(Work::DefaultValue(id));
                             work.push(Work::Expression(node.children[0]));
                         }
                         HirKind::CompoundAssignment(_) => {
@@ -2162,6 +2191,10 @@ impl Builder<'_> {
                         HirKind::Step { .. } => {
                             work.push(Work::Assignment(id));
                             work.push(Work::Expression(node.children[0]));
+                        }
+                        HirKind::Coalesce => {
+                            work.push(Work::DefaultValue(id));
+                            work.push(self.owner_expression(node.children[0]));
                         }
                         HirKind::Conditional => {
                             work.push(Work::Conditional(id));
@@ -3437,6 +3470,29 @@ impl Builder<'_> {
                         } else {
                             self.value(children[1])?
                         };
+                    if self.hir.nodes()[id.0].kind == HirKind::FillNone {
+                        let ty = self
+                            .checked
+                            .types
+                            .get(self.checked.type_table[children[0].0])
+                            .ok_or(LoweringError::InvalidAnalysis)?;
+                        let Type::Enum(enumeration) = ty else {
+                            return Err(LoweringError::InvalidAnalysis);
+                        };
+                        let result = self.temporary(ty, id);
+                        self.assign(
+                            result,
+                            Rvalue::Enum(
+                                nova_types::VariantId {
+                                    enumeration,
+                                    index: 0,
+                                },
+                                vec![rhs],
+                            ),
+                            id,
+                        )?;
+                        rhs = Operand::Place(result);
+                    }
                     if let HirKind::CompoundAssignment(op) = self.hir.nodes()[id.0].kind {
                         let target = children[0];
                         let ty = self
@@ -3705,6 +3761,94 @@ impl Builder<'_> {
                         self.end(TerminatorKind::Unreachable, id)?;
                     }
                 }
+                Work::DefaultValue(id) => {
+                    self.has_nested_match = true;
+                    let node = &self.hir.nodes()[id.0];
+                    let lhs = node.children[0];
+                    let ty = self
+                        .checked
+                        .types
+                        .get(self.checked.type_table[lhs.0])
+                        .ok_or(LoweringError::InvalidAnalysis)?;
+                    let Type::Enum(enumeration) = ty else {
+                        return Err(LoweringError::InvalidAnalysis);
+                    };
+                    let some = nova_types::VariantId {
+                        enumeration,
+                        index: 0,
+                    };
+                    let join = self.block();
+                    let fallback = self.block();
+                    if node.kind == HirKind::FillNone {
+                        let present = self.temporary(Type::Bool, id);
+                        self.assign(present, Rvalue::SumIsVariant(self.value(lhs)?, some), id)?;
+                        self.end(
+                            TerminatorKind::Branch {
+                                condition: Operand::Place(present),
+                                then_block: join,
+                                else_block: fallback,
+                            },
+                            id,
+                        )?;
+                        work.push(Work::EndDefault {
+                            join,
+                            base: self.scoped_owners.len(),
+                            id,
+                        });
+                        work.push(Work::Assignment(id));
+                    } else {
+                        let snapshot = self.temporary(ty, id);
+                        self.assign(snapshot, self.storage_value(self.value(lhs)?), lhs)?;
+                        let destination = Place(self.local(id, None)?);
+                        let present = self.block();
+                        let arms = [present, fallback]
+                            .into_iter()
+                            .enumerate()
+                            .map(|(index, block)| {
+                                (
+                                    nova_typecheck::MatchPattern::Variant(nova_types::VariantId {
+                                        enumeration,
+                                        index,
+                                    }),
+                                    block,
+                                )
+                            })
+                            .collect();
+                        self.end(
+                            TerminatorKind::Match {
+                                scrutinee: Operand::Place(snapshot),
+                                arms,
+                            },
+                            id,
+                        )?;
+                        self.current = Some(present);
+                        let value = if self
+                            .checked
+                            .requires_move(self.body.locals[destination.0 .0].ty)
+                        {
+                            Rvalue::TakePayload(snapshot, vec![(some, 0)])
+                        } else {
+                            Rvalue::EnumPayload(Operand::Place(snapshot), some, 0)
+                        };
+                        self.assign(destination, value, id)?;
+                        self.end(TerminatorKind::Goto(join), id)?;
+                        work.push(Work::EndChoice {
+                            id,
+                            destination,
+                            join,
+                            other: None,
+                            base: self.scoped_owners.len(),
+                        });
+                    }
+                    self.current = Some(fallback);
+                    work.push(self.owner_expression(node.children[1]));
+                }
+                Work::EndDefault { join, base, id } => {
+                    self.drop_owners_since(base, id)?;
+                    self.scoped_owners.truncate(base);
+                    self.end(TerminatorKind::Goto(join), id)?;
+                    self.current = Some(join);
+                }
                 Work::Conditional(id) => {
                     let children = &self.hir.nodes()[id.0].children;
                     let destination = Place(self.local(id, None)?);
@@ -3737,7 +3881,11 @@ impl Builder<'_> {
                     base,
                 } => {
                     let children = &self.hir.nodes()[id.0].children;
-                    let branch = children[if other.is_some() { 1 } else { 2 }];
+                    let branch = children[if other.is_some() || children.len() == 2 {
+                        1
+                    } else {
+                        2
+                    }];
                     self.assign(destination, self.storage_value(self.value(branch)?), branch)?;
                     self.drop_owners_since(base, branch)?;
                     self.scoped_owners.truncate(base);
