@@ -9,8 +9,25 @@ impl Checker<'_> {
         pending: &mut Vec<Work>,
     ) {
         let node = &self.module.nodes()[id.0];
-        let callbacks = self.common_callback_types(id);
+        let callbacks = self.common_callback_types(id, None);
+        // Only delay contextual function values. MIR still evaluates the
+        // original arguments in source order, including effectful expressions.
+        let deferred = node.children[1..].iter().enumerate().map(|(ordinal, &child)| {
+            let value = self.module.ungroup(self.argument_value(child));
+            callbacks[ordinal].is_none() && match self.module.nodes()[value.0].kind {
+                HirKind::Lambda { .. } => true,
+                HirKind::Name(_) => matches!(self.resolved.references[value.0],
+                    Some(Resolution::Definition(def)) if matches!(self.resolved.definitions[def.0].kind, DefinitionKind::Function(_))),
+                _ => false,
+            }
+        }).collect::<Vec<_>>();
+        if deferred.contains(&true) {
+            pending.push(Work::OverloadCallbacks(id, context, deferred.clone()));
+        }
         for (ordinal, &child) in node.children[1..].iter().enumerate().rev() {
+            if deferred[ordinal] {
+                continue;
+            }
             let value = self.module.ungroup(self.argument_value(child));
             if matches!(self.module.nodes()[value.0].kind, HirKind::Change { .. }) {
                 self.change_arguments.insert(value.0);
@@ -24,6 +41,33 @@ impl Checker<'_> {
                     ..context
                 },
             ));
+        }
+    }
+
+    pub(super) fn schedule_overload_callbacks(
+        &mut self,
+        id: HirId,
+        context: Context,
+        deferred: &[bool],
+        pending: &mut Vec<Work>,
+    ) {
+        let callbacks = self.common_callback_types(id, Some(deferred));
+        for (ordinal, &child) in self.module.nodes()[id.0].children[1..]
+            .iter()
+            .enumerate()
+            .rev()
+        {
+            if deferred[ordinal] {
+                pending.push(Work::Enter(
+                    child,
+                    Context {
+                        expected: callbacks[ordinal],
+                        expected_span: None,
+                        direct_callee: false,
+                        ..context
+                    },
+                ));
+            }
         }
     }
 
@@ -47,7 +91,11 @@ impl Checker<'_> {
 
     // Reject impossible call shapes before contextualizing callback values.
     // A surviving generic or disagreeing signature still prevents a guess.
-    fn common_callback_types(&mut self, call: HirId) -> Vec<Option<TypeId>> {
+    fn common_callback_types(
+        &mut self,
+        call: HirId,
+        deferred: Option<&[bool]>,
+    ) -> Vec<Option<TypeId>> {
         let count = self.module.nodes()[call.0].children.len() - 1;
         let mut common = vec![None; count];
         let mut first = true;
@@ -61,6 +109,27 @@ impl Checker<'_> {
             let Some(signature) = &self.result.signatures[def.0] else {
                 return vec![None; count];
             };
+            if let Some(deferred) = deferred {
+                if args
+                    .iter()
+                    .zip(deferred)
+                    .any(|(&(at, value, mode), &skip)| {
+                        if skip {
+                            return false;
+                        }
+                        let actual = self.ty(self.result.type_table[value.0]);
+                        let Some(&parameter) = signature.parameters.get(at) else {
+                            return true;
+                        };
+                        let expected = self.ty(parameter);
+                        actual != Type::Error
+                            && actual != expected
+                            && (mode == PassingMode::Change || !actual.widens_to(expected))
+                    })
+                {
+                    continue;
+                }
+            }
             for (slot, (at, _, _)) in common.iter_mut().zip(args) {
                 let expected = signature
                     .parameters

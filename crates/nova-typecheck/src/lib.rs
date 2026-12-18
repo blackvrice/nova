@@ -337,6 +337,7 @@ enum Work {
     Guard(HirId, HirId, Context),
     EndGuard,
     MethodArguments(HirId, Context),
+    OverloadCallbacks(HirId, Context, Vec<bool>),
     FunctionPointerArguments(HirId, Context),
     Peer {
         literal: HirId,
@@ -1195,6 +1196,10 @@ impl Checker<'_> {
                 Work::GenericArgumentResult(mut call, argument, parameter) => {
                     self.infer_generic_argument(&mut call, argument, parameter);
                     pending.push(Work::GenericArgument(call));
+                    continue;
+                }
+                Work::OverloadCallbacks(id, cx, deferred) => {
+                    self.schedule_overload_callbacks(id, cx, &deferred, &mut pending);
                     continue;
                 }
                 Work::RangeBody(id, cx) => {

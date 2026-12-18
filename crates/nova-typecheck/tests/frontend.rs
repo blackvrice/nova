@@ -1232,6 +1232,23 @@ fn overload_pointer_requires_one_exact_visible_signature() {
 }
 
 #[test]
+fn overload_callback_context_filters_incompatible_peer_types() {
+    let callbacks = "func pick(x:int)->int{return 1} func pick(x:bool)->int{return 2}";
+    let a = "func run(cb:func(int)->int,n:int){}";
+    let b = "func run(cb:func(bool)->int,n:bool){}";
+    for (first, second) in [(a, b), (b, a)] {
+        pass(&format!("{callbacks} {first} {second} func main(){{let flag=true;run(pick,flag);run(n:1,cb:(pick))}}"));
+    }
+    // An implicit widening is still viable, so it cannot be discarded merely
+    // to give an otherwise ambiguous function value a context.
+    let other = "func run(cb:func(bool)->int,n:int64){}";
+    let result = frontend(&format!(
+        "{callbacks} {a} {other} func main(){{run(pick,1)}}"
+    ));
+    assert!(codes(&result).contains(&"N2201".to_string()));
+}
+
+#[test]
 fn overload_callback_context_uses_the_whole_call_shape() {
     let callbacks = "func pick(x:int)->int{return 1} func pick(x:bool)->int{return 2}";
     for (a, b, call) in [

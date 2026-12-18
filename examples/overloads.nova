@@ -16,6 +16,8 @@ func dispatch(cb:func(int64)->int, large:int64)->int {return cb(large)}
 func apply<T>(n:T, cb:func(T)->int)->int {return cb(n)}
 func identity<T>(x:T)->T {return x}
 struct Runner {
+    func apply(self, cb:func(int)->int, n:int)->int {return cb(n)}
+    func apply(self, cb:func(bool)->bool, n:bool)->bool {return cb(n)}
     func run(self, cb:func(int)->int, left:int)->int {return cb(left)}
     func run(self, cb:func(bool)->bool, right:bool)->bool {return cb(right)}
 }
@@ -70,4 +72,7 @@ func main(){
     print("{dispatch(select, small:a)} {dispatch(large:b, cb:select)}")
     let r=Runner()
     print("{r.run(identity,left:1)} {r.run(right:true,cb:identity)}")
+    print("{r.apply(identity, 42)} {r.apply(n:false,cb:identity)}")
+    let next = r.apply(lambda (x:int) => x+1, 7)
+    print("{next}")
 }
