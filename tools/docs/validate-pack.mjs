@@ -3,6 +3,13 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { cases, codes } from './registries.mjs';
 import { decisions } from './decisions.mjs';
+import { releaseCheck, releaseSummary } from './release-check.mjs';
+
+const strict = process.argv[2] === '--release-check';
+if (process.argv.length > (strict ? 3 : 2)) {
+  console.error('usage: node tools/docs/validate-pack.mjs [--release-check]');
+  process.exit(2);
+}
 
 const root = path.resolve(import.meta.dirname, '../..');
 const pack = path.join(root, 'docs/development-v0.1');
@@ -72,6 +79,10 @@ for (const id of knownD) {
   const expected = accepted.has(id) ? 'Accepted' : 'Draft';
   assert(sections.length === 1 && states.length === 1 && states[0][1] === expected,
     `${id} decision status disagrees with manifest or is missing/duplicated`);
+  if (accepted.has(id)) {
+    assert(/^\d{4}-\d{2}-\d{2} 사용자 승인\./.test(states[0]?.[2] ?? ''),
+      `${id} missing dated user approval in decision record`);
+  }
 }
 function indexedRows(name, ids) {
   const rows = new Map();
@@ -1849,12 +1860,21 @@ checks.push(`${fixtureManifest.fixtures.length}개 예제 sidecar/UTF-8 byte Spa
 const validationDate = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit',
 }).format(new Date());
-const report = `# 문서 기계 검증 결과\n\n검사일: ${validationDate}. 명령: node tools/docs/validate-pack.mjs\n\n` +
-  `결과: **${failures.length ? 'FAIL' : 'PASS'}**\n\n` + checks.map(c => `- ${c}`).join('\n') + '\n\n' +
-  '## 검증의 범위\n\n이 검사는 문서 구조/링크/ID/hash/grammar 참조와 fixture 데이터 유효성을 확인한다. ' +
-  '언어 사양 승인, EBNF 무모호성/완전성 증명, parser/semantic 구현 검증, 예제 Native 실행, ' +
-  'Rust fmt/clippy/test/check는 실행하지 않았다. 초안 수용 테스트가 통과했다는 뜻이 아니다.\n' +
-  (failures.length ? '\n## 실패\n\n' + failures.map(f => `- ${f}`).join('\n') + '\n' : '');
-fs.writeFileSync(path.join(pack, 'VALIDATION.md'), report);
-console.log(report);
-if (failures.length) process.exitCode = 1;
+const release = releaseCheck(decisions, cases, accepted, evidence, failures);
+if (strict) {
+  console.log(JSON.stringify(release, null, 2));
+  process.exitCode = release.status === 'invalid' ? 2 : release.status === 'pending' ? 1 : 0;
+} else {
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, releaseSummary(release));
+  }
+  const report = `# 문서 기계 검증 결과\n\n검사일: ${validationDate}. 명령: node tools/docs/validate-pack.mjs\n\n` +
+    `결과: **${failures.length ? 'FAIL' : 'PASS'}**\n\n` + checks.map(c => `- ${c}`).join('\n') + '\n\n' +
+    '## 검증의 범위\n\n이 검사는 문서 구조/링크/ID/hash/grammar 참조와 fixture 데이터 유효성을 확인한다. ' +
+    '언어 사양 승인, EBNF 무모호성/완전성 증명, parser/semantic 구현 검증, 예제 Native 실행, ' +
+    'Rust fmt/clippy/test/check는 실행하지 않았다. 초안 수용 테스트가 통과했다는 뜻이 아니다.\n' +
+    (failures.length ? '\n## 실패\n\n' + failures.map(f => `- ${f}`).join('\n') + '\n' : '');
+  fs.writeFileSync(path.join(pack, 'VALIDATION.md'), report);
+  console.log(report);
+  if (failures.length) process.exitCode = 1;
+}
