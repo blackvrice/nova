@@ -1,0 +1,22 @@
+// nova: 0.2
+interface Iterable<K, V> {
+    func forEach(self, visit: func(K, V) -> void)
+}
+func rounds<C, K, V>(input: C, visit: func(K, V) -> void, count: int) where C implements Iterable<K,
+    V> {
+    if count > 0 {
+        input.forEach(visit)
+        rounds(count: count - 1, visit: visit, input: input)
+    }
+}
+func main() {
+    let values: List<int> = [2, 4, 6]
+    var total = 0
+    let factor = 3
+    let add = lambda[change total, factor](i: uint64, v: int) => {
+        total = total + v * factor
+    }
+    rounds(values, add, 0)
+    rounds(visit: add, count: 3, input: values)
+    println(total)
+}

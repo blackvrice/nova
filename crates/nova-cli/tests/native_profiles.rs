@@ -580,6 +580,7 @@ fn productivity_examples_match_their_golden_output() {
             "span_visits",
             "map_visits",
             "generic_visits",
+            "recursive_visits",
             "student_management",
             "inventory_system",
             "vector_math",

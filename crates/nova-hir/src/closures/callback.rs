@@ -9,6 +9,8 @@ pub struct CallbackRoute {
     pub argument: HirId,
     pub index: usize,
     pub invocations: Vec<HirId>,
+    /// Recursive call and the argument forwarding this same parameter.
+    pub self_calls: Vec<(HirId, HirId)>,
     pub traversals: Vec<HirId>,
     pub forwards: Vec<CallbackRoute>,
 }
@@ -53,6 +55,7 @@ impl Module {
                 argument: original,
                 index,
                 invocations,
+                self_calls,
                 traversals,
                 forwards,
                 ..
@@ -107,17 +110,8 @@ impl Module {
                     self.capture_loans.insert(argument, vec![loan]);
                 }
                 let argument = if named {
-                    let id = HirId(self.nodes.len());
-                    self.nodes.push(HirNode {
-                        kind: HirKind::NamedArgument {
-                            name,
-                            name_span: caller_span,
-                            colon: caller_span,
-                        },
-                        span: caller_span,
-                        origin: caller_origin,
-                        children: vec![argument],
-                    });
+                    let id =
+                        self.named_callback_argument(name, argument, caller_span, caller_origin);
                     // MIR records a change borrow at the named argument, while
                     // ordinary reads are recorded on the inner expression.
                     if let Some(loan) = loan {
@@ -166,6 +160,34 @@ impl Module {
                 return Err(LoweringError::MalformedAst);
             };
             *parameters += captures.len();
+            // Close a recursive edge on this copy instead of expanding a new
+            // function. Reborrow the current frame's fields in declaration order.
+            for (target, arg) in self_calls {
+                let target = *copies.get(&target).ok_or(LoweringError::MalformedAst)?;
+                let arg = *copies.get(&arg).ok_or(LoweringError::MalformedAst)?;
+                let head = self.nodes[target.0].children[0];
+                self.clear_specialization_target(head);
+                self.captured_locals.insert(self.ungroup(head), instance);
+                let at = self.nodes[target.0]
+                    .children
+                    .iter()
+                    .position(|id| *id == arg)
+                    .ok_or(LoweringError::MalformedAst)?;
+                let named = matches!(self.nodes[arg.0].kind, HirKind::NamedArgument { .. });
+                let (span, origin) = (self.nodes[arg.0].span, self.nodes[arg.0].origin);
+                for (offset, (capture, &(field, _))) in captures.iter().zip(&fields).enumerate() {
+                    let value = self.callback_argument(capture, field, false, span, origin);
+                    let value = if named {
+                        let HirKind::Parameter { name, .. } = self.nodes[field.0].kind else {
+                            return Err(LoweringError::MalformedAst);
+                        };
+                        self.named_callback_argument(name, value, span, origin)
+                    } else {
+                        value
+                    };
+                    self.nodes[target.0].children.insert(at + offset, value);
+                }
+            }
             // The next receiver borrows from this instance's parameters,
             // never from the original caller's locals.
             for mut route in forwards {
@@ -191,6 +213,27 @@ impl Module {
             self.lift_callbacks(call, function, sites)?;
         }
         Ok(())
+    }
+
+    fn named_callback_argument(
+        &mut self,
+        name: SymbolId,
+        value: HirId,
+        span: Span,
+        origin: SourceOrigin,
+    ) -> HirId {
+        let id = HirId(self.nodes.len());
+        self.nodes.push(HirNode {
+            kind: HirKind::NamedArgument {
+                name,
+                name_span: span,
+                colon: span,
+            },
+            span,
+            origin,
+            children: vec![value],
+        });
+        id
     }
 
     fn callback_argument(

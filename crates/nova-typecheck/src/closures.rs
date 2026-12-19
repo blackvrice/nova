@@ -552,7 +552,7 @@ struct CallbackAnalysis<'a> {
 }
 impl CallbackAnalysis<'_> {
     fn route(&mut self, reference: HirId, depth: usize) -> Option<nova_hir::CallbackRoute> {
-        // Recursive forwarding has no finite expansion in this calling convention.
+        // Same-slot self calls reuse the current instance. Bound other forwarding chains.
         if depth >= 32 {
             return None;
         }
@@ -617,6 +617,7 @@ impl CallbackAnalysis<'_> {
             }
             pending.extend_from_slice(&item.children);
         }
+        let mut self_calls = Vec::new();
         let mut traversals = Vec::new();
         let mut invocations = Vec::new();
         let mut forwards = Vec::new();
@@ -630,9 +631,35 @@ impl CallbackAnalysis<'_> {
                         && self.checked.array_methods[head.0] == Some(crate::ArrayMethod::ForEach))
             }) {
                 traversals.push(call);
+            } else if let Some(&(target, _, argument)) =
+                self.arguments.get(&id).filter(|(target, slot, _)| {
+                    if !self.scalar || *slot != index {
+                        return false;
+                    }
+                    let head = module.nodes()[target.0].children[0];
+                    let callee = module.specialization_target(head).or_else(|| {
+                        let def = self.checked.calls[target.0]?;
+                        match resolved.definitions[def.0].kind {
+                            DefinitionKind::Function(id) => Some(id),
+                            _ => None,
+                        }
+                    });
+                    callee == Some(function)
+                })
+            {
+                self_calls.push((target, argument));
             } else {
                 forwards.push(self.route(id, depth + 1)?);
             }
+        }
+        // A cycle that only passes the closure around has no proven use.
+        // Preserve the unsupported-callback diagnostic for that case.
+        if !self_calls.is_empty()
+            && invocations.is_empty()
+            && traversals.is_empty()
+            && !forwards.iter().any(has_callback_use)
+        {
+            return None;
         }
         Some(nova_hir::CallbackRoute {
             call,
@@ -641,10 +668,17 @@ impl CallbackAnalysis<'_> {
             argument,
             index,
             invocations,
+            self_calls,
             traversals,
             forwards,
         })
     }
+}
+
+fn has_callback_use(route: &nova_hir::CallbackRoute) -> bool {
+    !route.invocations.is_empty()
+        || !route.traversals.is_empty()
+        || route.forwards.iter().any(has_callback_use)
 }
 
 struct FactoryCalls {

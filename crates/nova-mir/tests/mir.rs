@@ -3725,16 +3725,14 @@ fn p26_discard_has_no_local_and_unit_call_is_preserved() {
     );
 }
 
-#[test]
-fn map_iteration_rejects_reordered_capture_parameters() {
-    let source = "func sum(m:Map<int,int>,n:int){var x=0;let cb=lambda[change x,n](k:int,v:int)=>{x=x+n+v};m.forEach(cb)}";
+fn specialize_visitor(source: &str) -> Module {
     let mut sources = SourceDatabase::default();
     let file = sources.add("visitor.nova", source.into()).unwrap();
     let lexed = lex(&sources, file).unwrap();
     let parsed = parse(&sources, file, &normalize_ends(&lexed.tokens)).unwrap();
     let hir = nova_hir::lower(&sources, &parsed.arena, parsed.root).unwrap();
     let analysis = nova_typecheck::specialize(hir).unwrap();
-    let mut mir = lower(
+    let mir = lower(
         &analysis.module,
         &analysis.resolved,
         &analysis.checked,
@@ -3742,6 +3740,50 @@ fn map_iteration_rejects_reordered_capture_parameters() {
     )
     .unwrap();
     assert!(validate(&mir).is_empty());
+    mir
+}
+
+#[test]
+fn recursive_visitor_calls_its_own_lifted_body() {
+    let mir = specialize_visitor(
+        "
+        func apply(n:int, action:func(int)->void) {
+            if n>0 { action(n); apply(n-1, action) }
+        }
+        func main() {
+            var total=0
+            let add=lambda[change total](x:int)=>{total=total+x}
+            apply(100, add)
+        }",
+    );
+    let calls = |body: &Body| {
+        body.blocks
+            .iter()
+            .filter_map(|block| match block.terminator.as_ref()?.kind {
+                TerminatorKind::Call {
+                    callee: CallTarget::Direct(callee),
+                    ..
+                } => Some(callee),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let entry_calls = calls(body_named(&mir, "main"));
+    let [target] = entry_calls.as_slice() else {
+        panic!("unexpected calls: {entry_calls:?}")
+    };
+    let lifted = mir
+        .bodies
+        .iter()
+        .find(|body| body.callee == *target)
+        .unwrap();
+    assert_eq!(calls(lifted), [*target]);
+}
+
+#[test]
+fn map_iteration_rejects_reordered_capture_parameters() {
+    let source = "func sum(m:Map<int,int>,n:int){var x=0;let cb=lambda[change x,n](k:int,v:int)=>{x=x+n+v};m.forEach(cb)}";
+    let mut mir = specialize_visitor(source);
     let fields = mir
         .bodies
         .iter_mut()

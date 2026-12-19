@@ -7390,6 +7390,51 @@ fn module_migration_preflights_all_calls_and_leaves_dependencies_untouched() {
 }
 
 #[test]
+fn recursive_visitors_reuse_the_lifted_callback_and_preserve_loans() {
+    let path = directory().join("rounds.nova");
+    let sample = include_str!("../../../examples/v02/recursive_visits.nova");
+    let compile = |source: &str| {
+        std::fs::write(&path, source).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("mir")
+            .arg(&path)
+            .output()
+            .unwrap()
+    };
+    for source in [
+        sample.to_owned(),
+        sample.replace(
+            "count: count - 1, visit: visit, input: input",
+            "input, visit, count - 1",
+        ),
+    ] {
+        let result = compile(&source);
+        assert!(result.status.success(), "{result:?}");
+    }
+    for (source, expected) in [
+        (
+            sample.replace("rounds(visit: add", "println(total);rounds(visit: add"),
+            "N4201",
+        ),
+        (
+            sample
+                .replace("let values:", "var values:")
+                .replace("change total, factor", "change values")
+                .replace("total = total + v * factor", "values.push(v)"),
+            "N4201",
+        ),
+        (sample.replace("i: uint64", "i: int"), "N2101"),
+        (sample.replace("count - 1", "true"), "N2101"),
+    ] {
+        let result = compile(&source);
+        assert!(
+            !result.status.success() && String::from_utf8_lossy(&result.stderr).contains(expected),
+            "{result:?}"
+        );
+    }
+}
+
+#[test]
 fn captured_generic_visitors_recheck_signatures_and_borrows() {
     let path = directory().join("walk.nova");
     let sample = include_str!("../../../examples/v02/generic_visits.nova");
