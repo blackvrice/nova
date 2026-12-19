@@ -247,13 +247,7 @@ pub(super) fn lift_static_lambdas(
             };
             let (collection, key, item) = match checked.types.get(checked.type_table[receiver.0]) {
                 Some(Type::Map(k, v)) => {
-                    if captures.iter().any(|c| {
-                        checked
-                            .types
-                            .get(checked.definition_types[c.definition.0])
-                            .and_then(crate::generics::scalar_name)
-                            .is_none()
-                    }) {
+                    if !checked.scalar_environment(captures) {
                         continue;
                     }
                     let Some(key) = checked.types.get(k).and_then(map_element) else {
@@ -358,6 +352,7 @@ pub(super) fn lift_static_lambdas(
             };
             let mut direct = Vec::new();
             let mut passed = Vec::new();
+            let scalar = checked.scalar_environment(captures);
             for &reference in references {
                 if let Some(&call) = heads.get(&reference) {
                     direct.push((reference, call));
@@ -371,6 +366,8 @@ pub(super) fn lift_static_lambdas(
                     arguments: &arguments,
                     budget: &mut callback_budget,
                     fields: environment.len(),
+                    checked,
+                    scalar,
                 };
                 let Some(route) = analysis.route(reference, 0) else {
                     break;
@@ -550,6 +547,8 @@ struct CallbackAnalysis<'a> {
     arguments: &'a BTreeMap<HirId, (HirId, usize, HirId)>,
     budget: &'a mut usize,
     fields: usize,
+    checked: &'a crate::Checked,
+    scalar: bool,
 }
 impl CallbackAnalysis<'_> {
     fn route(&mut self, reference: HirId, depth: usize) -> Option<nova_hir::CallbackRoute> {
@@ -567,6 +566,17 @@ impl CallbackAnalysis<'_> {
         };
         let DefinitionKind::Function(function) = resolved.definitions[def.0].kind else {
             return None;
+        };
+        // The original template may be shared by callbacks with different
+        // environments. Copy only its resolved concrete body.
+        let function = module.specialization_target(args[0]).unwrap_or(function);
+        // A pending closure can prevent the final named-call certificate
+        // from being built. Recover the slot from the declared label.
+        let index = if let HirKind::NamedArgument { name, .. } = module.node(argument)?.kind {
+            module.function_parameters(function).iter().position(|p|
+                matches!(module.nodes()[p.0].kind, HirKind::Parameter {name: label,..} if label == name))?
+        } else {
+            index
         };
         let node = module.node(function)?;
         let HirKind::Function { parameters, .. } = node.kind else {
@@ -613,11 +623,12 @@ impl CallbackAnalysis<'_> {
         for &id in references {
             if let Some(&target) = self.heads.get(&id) {
                 invocations.push(target);
-            } else if let Some(&(call, _, _)) = self
-                .arguments
-                .get(&id)
-                .filter(|(call, _, _)| module.visitor_fields(*call).is_some())
-            {
+            } else if let Some(&(call, _, _)) = self.arguments.get(&id).filter(|(call, _, _)| {
+                let head = module.nodes()[call.0].children[0];
+                module.visitor_fields(*call).is_some()
+                    || (self.scalar
+                        && self.checked.array_methods[head.0] == Some(crate::ArrayMethod::ForEach))
+            }) {
                 traversals.push(call);
             } else {
                 forwards.push(self.route(id, depth + 1)?);
@@ -666,6 +677,20 @@ fn factory_calls(
     Some(FactoryCalls { calls, storage })
 }
 
+impl crate::Checked {
+    fn scalar_environment(&self, captures: &[nova_resolve::Capture]) -> bool {
+        captures.iter().all(|capture| {
+            !capture.consumed
+                && capture.mode != PassingMode::Take
+                && self
+                    .types
+                    .get(self.definition_types[capture.definition.0])
+                    .and_then(crate::generics::scalar_name)
+                    .is_some()
+        })
+    }
+}
+
 #[derive(Default)]
 pub(super) struct VisitorLoans {
     pub(super) pending: BTreeMap<HirId, usize>,
@@ -675,6 +700,31 @@ pub(super) struct VisitorLoans {
 }
 
 impl Checker<'_> {
+    pub(super) fn pending_visitor(&self, argument: HirId) -> Option<HirId> {
+        self.visitors
+            .origins
+            .get(argument.0)
+            .copied()
+            .flatten()
+            .filter(|lambda| self.visitors.pending.contains_key(lambda))
+    }
+
+    pub(super) fn scalar_visitor(&self, argument: HirId, parameter: HirId) -> bool {
+        if !self
+            .visitors
+            .traversals
+            .values()
+            .any(|targets| targets.contains(&parameter))
+        {
+            return false;
+        }
+        let Some(lambda) = self.pending_visitor(argument) else {
+            return false;
+        };
+        self.result
+            .scalar_environment(&self.resolved.captures[&lambda])
+    }
+
     // Follow immutable aliases once, using binding identities rather than names.
     pub(super) fn index_visitor_loans(&mut self) {
         if self.visitors.pending.is_empty() {
@@ -687,9 +737,6 @@ impl Checker<'_> {
                     changes.insert((*lambda, capture.definition.0), capture.source);
                 }
             }
-        }
-        if changes.is_empty() {
-            return;
         }
         let nodes = self.module.nodes();
         self.visitors.origins = vec![None; nodes.len()];

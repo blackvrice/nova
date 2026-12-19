@@ -1593,11 +1593,20 @@ impl Validator<'_> {
             Rvalue::ForEach(map, callback, fields) => {
                 let pair = match self.operand_type(body, map) {
                     Some(Type::Map(k, v)) => self.module.map_types(k, v),
-                    Some(Type::Array(v) | Type::Span(v) | Type::ReadOnlySpan(v))
-                        if fields.is_empty() =>
-                    {
+                    Some(Type::Array(v) | Type::Span(v) | Type::ReadOnlySpan(v)) => {
                         self.module.array_element(v).map(|t| (Type::UInt64, t))
                     }
+                    _ => None,
+                };
+                // Hidden fields must be the contiguous parameters immediately
+                // preceding the invoked visitor, even with extra user arguments.
+                let start = match callback {
+                    Operand::Place(place) if !fields.is_empty() => body
+                        .parameters
+                        .iter()
+                        .position(|p| *p == place.0)
+                        .and_then(|end| end.checked_sub(fields.len())),
+                    _ if fields.is_empty() => Some(0),
                     _ => None,
                 };
                 let valid = match self.operand_type(body, callback) {
@@ -1610,12 +1619,11 @@ impl Validator<'_> {
                                     .change_parameters
                                     .iter()
                                     .all(|i| *i < fields.len())
-                                // Generated adapters receive (map, fields..., visitor).
-                                // The environment cannot alias an unrelated local.
-                                && (fields.is_empty() || (body.parameters.len() == fields.len()+2
-                                    && body.parameters[1..=fields.len()] == fields[..]))
+                                && start.is_some_and(|start| {
+                                    body.parameters[start..start + fields.len()] == fields[..]
+                                })
                                 && fields.iter().enumerate().all(|(i, field)| {
-                                    let at = i+1;
+                                    let at = start.unwrap_or_default() + i;
                                     let Some(owner) = self.module.callees.get(body.callee.0) else {
                                         return false;
                                     };

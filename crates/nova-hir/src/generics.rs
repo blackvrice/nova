@@ -336,6 +336,10 @@ impl Module {
         self.generics.instances.len()
     }
 
+    pub(super) fn clear_specialization_target(&mut self, head: HirId) {
+        self.generics.targets.remove(&head);
+    }
+
     pub fn specialization_target(&self, head: HirId) -> Option<HirId> {
         self.generics.targets.get(&head).copied()
     }

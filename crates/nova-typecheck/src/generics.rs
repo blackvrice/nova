@@ -446,6 +446,10 @@ impl Checker<'_> {
     }
 
     fn generic_argument_priority(&self, id: HirId, callback: bool) -> u8 {
+        if callback && self.pending_visitor(id).is_some() {
+            // Infer the collection first even when a visitor label appears first.
+            return 3;
+        }
         if callback && self.overloaded_argument(id) {
             return 1;
         }
@@ -707,7 +711,26 @@ impl Checker<'_> {
     }
 
     pub(super) fn infer_generic_argument(&mut self, call: &mut Call, argument: HirId, at: usize) {
-        let actual = self.result.type_table[self.argument_value(argument).0];
+        let value = self.argument_value(argument);
+        let mut actual = self.result.type_table[value.0];
+        // A capturing visitor has no bare pointer type before lifting. Use the
+        // collection's contract to request a concrete body. The next round
+        // checks the lifted pointer, including its real parameters and result.
+        if self.ty(actual) == Type::Error
+            && call.valid
+            && matches!(call.signature.parameters[at], Pattern::Function(..))
+            && self
+                .parameter(call.definition, at)
+                .is_some_and(|param| self.scalar_visitor(value, param))
+        {
+            let hints = self.visitor_hints(&call.signature.bounds, &call.variables);
+            let variables = hints.as_deref().unwrap_or(&call.variables);
+            if let Some(expected) =
+                self.generic_hint(&call.signature.parameters[at], variables, argument, true)
+            {
+                actual = expected;
+            }
+        }
         if self.ty(actual) == Type::Error {
             call.valid = false;
             return;

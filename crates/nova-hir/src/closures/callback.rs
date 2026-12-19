@@ -37,6 +37,7 @@ impl Module {
             })
             .collect();
         let head = self.ungroup(self.nodes[call.0].children[0]);
+        self.clear_specialization_target(self.nodes[call.0].children[0]);
         self.captured_locals.insert(head, instance);
         // Insert from right to left so all original argument indices stay valid.
         let mut forwarded = std::collections::BTreeMap::<_, Vec<_>>::new();

@@ -93,14 +93,15 @@ Windows x64 전체 오프라인 테스트 926건, Clippy, Clang 21.1.8 native_pr
 
 ## 실용 예제와 출력 호환 · a579a21 후속
 
-Windows x64 MSVC와 네트워크를 차단한 Linux x64 GNU 컨테이너에서 Clang 21.1.8로 cargo test --locked --offline -p nova-cli --test native_profiles -- --ignored 5건을 각각 통과했다. productivity_examples_match_their_golden_output은 [실용 예제 16개](../../examples/v02/README.md)를 debug/release에서 실행한다. C 연동은 각 호스트의 C 런타임, 패키지는 임시 복사본의 실제 manifest를 사용한다. 파일 처리기는 여러 번 읽어야 하는 UTF-8 입력의 바이트 수를 비교한다.
+Windows x64 MSVC와 네트워크를 차단한 Linux x64 GNU 컨테이너에서 Clang 21.1.8로 cargo test --locked --offline -p nova-cli --test native_profiles -- --ignored 5건을 각각 통과했다. productivity_examples_match_their_golden_output은 [실용 예제 17개](../../examples/v02/README.md)를 debug/release에서 실행한다. C 연동은 각 호스트의 C 런타임, 패키지는 임시 복사본의 실제 manifest를 사용한다. 파일 처리기는 여러 번 읽어야 하는 UTF-8 입력의 바이트 수를 비교한다.
 
 게임 시뮬레이션에서 Component 제약과 strength 특수화, Inventory로의 배열 소유권 이동, Entity 변경과 종료 상태를 대조했다. 객체 연산자·상속·Property는 지원 근거로 삼지 않는다. [성능 비교](PERFORMANCE.md)와 실행 파일 크기 재연결 시험을 별도 기록했다.
 
 ## 통합 시험 8·11·14
 
 - iterable_list_closures_enforce_ownership_and_callback_boundaries는 이동한 List 재사용(N4101)과 비캡처 방문자를 검사한다. 내장 forEach가 순회하는 변수와 방문자가 change로 캡처한 변수의 선언이 같으면 N4201 한 건으로 순회 위치와 빌림 시작 위치를 표시한다. visit 이름 인자, 괄호와 불변 콜백 별칭을 추적한다. 제네릭 walk가 인자로 받은 컬렉션과 방문자를 직접 forEach에 전달할 때도 호출부 인자를 선언에 맞춰 검사한다. 다른 컬렉션을 change로 캡처하면 N4201을 내지 않으며 해당 변경 캡처는 N1102로 거부된다.
-- captured_array_visitors_check_callback_types_and_reject_receiver_changes와 [실행 예제](../../examples/v02/captured_visits.nova)는 스칼라 원소의 Array와 List에 직접 호출하는 forEach를 다룬다. 일반 클로저 호출로 변환해 컬렉션을 한 번만 평가하고 순회 동안 빌린다. 외부 값 읽기와 별도 스칼라 변수의 change를 지원한다. 잘못된 키 타입과 반환형은 N2101, 순회 대상의 change는 N4201이다. 빈 배열은 방문자를 호출하지 않는다. 이 경로는 take 캡처와 제네릭 함수를 거쳐 전달하는 캡처 콜백은 지원하지 않는다.
+- captured_array_visitors_check_callback_types_and_reject_receiver_changes와 [실행 예제](../../examples/v02/captured_visits.nova)는 스칼라 원소의 Array와 List에 직접 호출하는 forEach를 다룬다. 일반 클로저 호출로 변환해 컬렉션을 한 번만 평가하고 순회 동안 빌린다. 외부 값 읽기와 별도 스칼라 변수의 change를 지원한다. 잘못된 키 타입과 반환형은 N2101, 순회 대상의 change는 N4201이다. 빈 배열은 방문자를 호출하지 않는다. 이 경로는 take 캡처를 지원하지 않는다.
+- captured_generic_visitors_recheck_signatures_and_borrows와 [제네릭 순회 예제](../../examples/v02/generic_visits.nova)는 Iterable 제약이 있는 walk와 relay를 통해 스칼라 읽기·변경 캡처를 전달한다. 컬렉션에서 키와 값 타입을 추론해 구체화한 뒤, 실제 콜백의 인자와 결과를 다시 검사한다. List, ReadOnlySpan 부분 구간, Span과 Map에서 실행하며 이름 인자 순서 변경, 두 단계 전달, 같은 함수의 서로 다른 캡처도 검사한다. 키·결과 타입 불일치는 N2101, 변경 빌림 중 읽기와 순회 대상 변경은 N4201이다. 재귀 전달과 중간 별칭의 충돌 진단이 해당 경로의 실행 지원을 뜻하지는 않는다.
 - captured_map_visitors_check_types_and_loans와 [Map 예제](../../examples/v02/map_visits.nova)는 직접 forEach 호출에서 스칼라 값을 읽고 별도 스칼라 변수를 변경한다. 키와 값은 Map에서 허용하는 스칼라 또는 문자열이다. 기존 nova_map_next로 순회하며 키와 값은 빌려서 전달한다. 순서에 의존하지 않는 합계로 빈 Map, 삭제, 교체, 반복 호출을 검사한다. 순회 대상 변경과 변경 캡처의 중간 읽기는 N4201이고, 잘못된 키 타입은 N2101이다. map_iteration_rejects_reordered_capture_parameters는 같은 타입인 두 캡처의 순서를 바꾼 MIR도 거부하는지 확인한다.
 - captured_span_visitors_keep_owner_and_named_capture_loans_live와 [구간 예제](../../examples/v02/span_visits.nova)는 스칼라 원소의 Span과 ReadOnlySpan에서도 직접 forEach에 캡처 방문자를 전달한다. 부분 구간의 인덱스는 0부터 시작하고 빈 구간에서는 방문자를 호출하지 않는다. 방문자가 change로 빌린 합계는 마지막 호출 뒤에 읽는다. 위치 인자와 visit 이름 인자를 섞어도 방문자의 마지막 사용 전 합계를 읽거나 구간의 마지막 사용 전 원본을 변경하면 N4201을 보고한다.
 - forwarded_visitor_requires_a_real_traversal_and_indexed_contract는 함수 이름을 scan으로 바꿔도 같은 충돌을 찾는지 확인한다. 본문에 순회가 없거나 별도 Custom 인터페이스를 사용하면 충돌로 분류하지 않는다. 이 검사는 타입 추론 실패 시 진단만 구체화한다.

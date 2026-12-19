@@ -7390,6 +7390,49 @@ fn module_migration_preflights_all_calls_and_leaves_dependencies_untouched() {
 }
 
 #[test]
+fn captured_generic_visitors_recheck_signatures_and_borrows() {
+    let path = directory().join("walk.nova");
+    let sample = include_str!("../../../examples/v02/generic_visits.nova");
+    for (source, expected) in [
+        (sample.to_owned(), None),
+        (
+            sample.replace("i: uint64, v: int", "i: int, v: int"),
+            Some("N2101"),
+        ),
+        (
+            sample.replace("total = total + v", "return total + v"),
+            Some("N2101"),
+        ),
+        (
+            sample.replace("relay(values, add)", "println(total);relay(values, add)"),
+            Some("N4201"),
+        ),
+        (
+            sample
+                .replace("change total", "change values")
+                .replace("total = total + v", "values.push(v)"),
+            Some("N4201"),
+        ),
+    ] {
+        std::fs::write(&path, &source).unwrap();
+        let result = Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("check")
+            .arg(&path)
+            .output()
+            .unwrap();
+        let errors = String::from_utf8_lossy(&result.stderr);
+        assert_eq!(
+            result.status.success(),
+            expected.is_none(),
+            "{source}: {errors}"
+        );
+        if let Some(code) = expected {
+            assert!(errors.contains(code), "{source}: {errors}");
+        }
+    }
+}
+
+#[test]
 fn captured_map_visitors_check_types_and_loans() {
     let path = directory().join("map.nova");
     let sample = include_str!("../../../examples/v02/map_visits.nova");
