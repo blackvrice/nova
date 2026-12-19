@@ -297,6 +297,8 @@ pub enum Rvalue {
     Binary(Symbol, Operand, Operand),
     /// Ordered, already evaluated components. Runtime formatting is deferred.
     Interpolate(Vec<Operand>),
+    /// One width per part. Zero preserves the normal formatting path.
+    FormattedInterpolate(Vec<Operand>, Vec<u8>),
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum StatementKind {

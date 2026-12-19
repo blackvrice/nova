@@ -1984,8 +1984,7 @@ pub unsafe extern "C" fn nova_format_int(
     let result = own_string(text, file, start, end);
     unsafe { out.write(result) }
 }
-fn format_wide(mut magnitude: u64, negative: bool, file: u32, start: u32, end: u32) -> NovaString {
-    let mut buffer = [0u8; 21];
+fn decimal_digits(buffer: &mut [u8], mut magnitude: u64, negative: bool, width: usize) -> &[u8] {
     let mut position = buffer.len();
     loop {
         position -= 1;
@@ -1995,13 +1994,52 @@ fn format_wide(mut magnitude: u64, negative: bool, file: u32, start: u32, end: u
             break;
         }
     }
+    while buffer.len() - position + usize::from(negative) < width {
+        position -= 1;
+        buffer[position] = b'0';
+    }
     if negative {
         position -= 1;
         buffer[position] = b'-';
     }
-    let mut text = allocate(buffer.len() - position, file, start, end);
-    text.extend_from_slice(&buffer[position..]);
+    &buffer[position..]
+}
+
+fn format_wide(magnitude: u64, negative: bool, file: u32, start: u32, end: u32) -> NovaString {
+    let mut buffer = [0u8; 21];
+    let digits = decimal_digits(&mut buffer, magnitude, negative, 0);
+    let mut text = allocate(digits.len(), file, start, end);
+    text.extend_from_slice(digits);
     own_string(text, file, start, end)
+}
+
+/// # Safety
+/// The caller supplies separate writable output and 64-byte scratch storage.
+/// Scratch remains live through nova_concat, which copies this borrowed part.
+#[no_mangle]
+pub unsafe extern "C" fn nova_format_padded(
+    out: *mut NovaString,
+    scratch: *mut u8,
+    bits: u64,
+    signed: u32,
+    width: u32,
+) {
+    let negative = signed != 0 && (bits as i64) < 0;
+    let magnitude = if negative {
+        (bits as i64).unsigned_abs()
+    } else {
+        bits
+    };
+    let mut buffer = [0u8; 64];
+    let digits = decimal_digits(&mut buffer, magnitude, negative, width.min(64) as usize);
+    unsafe {
+        std::ptr::copy_nonoverlapping(digits.as_ptr(), scratch, digits.len());
+        out.write(NovaString {
+            ptr: scratch,
+            len: digits.len() as u64,
+            owner: std::ptr::null_mut(),
+        });
+    }
 }
 /// Safety: out points to writable NovaString storage owned by generated code.
 #[no_mangle]

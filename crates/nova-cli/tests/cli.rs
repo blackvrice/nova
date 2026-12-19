@@ -7011,6 +7011,13 @@ fn fix_previews_and_migrates_only_resolved_print_calls() {
     assert_eq!(std::fs::read_to_string(&main).unwrap(),"// nova: 0.2\nuse math::answer\nfunc main(){var unused=2;let a=1;println(\"print {+ +a}\")}\n");
     assert!(run(&["--migrate"]).status.success());
     assert_eq!(std::fs::read(&main).unwrap(), preview.stdout);
+    // An unrelated binding does not intercept the migrated call.
+    std::fs::write(&main,"func other(){let println=1;printLocal(println)};func printLocal(n:int){};func main(){print(\"한글\");print(\"next\")}").unwrap();
+    let unrelated = run(&["--migrate"]);
+    assert!(unrelated.status.success(), "{unrelated:?}");
+    assert!(std::fs::read_to_string(&main)
+        .unwrap()
+        .contains("println(\"한글\");println(\"next\")"));
     let collision = "func println(x:string){};func main(){print(\"x\")}";
     std::fs::write(&main, collision).unwrap();
     assert!(!run(&["--migrate"]).status.success());
@@ -7207,5 +7214,34 @@ fn typo_suggestions_are_scoped_unambiguous_and_not_machine_applicable() {
         } else {
             assert_eq!(data["suggestions"].as_array().unwrap().len(), 0, "{data}");
         }
+    }
+}
+
+#[test]
+fn padded_interpolation_checks_edition_type_and_width() {
+    let root = directory();
+    let path = root.join("width.nova");
+    for (header, expr, expected) in [
+        ("", r#"$"{1:04}""#, "N2101"),
+        ("// nova: 0.2\n", r#""{1:04}""#, "N1101"),
+        ("// nova: 0.2\n", r#"$"{true:04}""#, "N2101"),
+        ("// nova: 0.2\n", r#"$"{1.5:04}""#, "N2101"),
+        ("// nova: 0.2\n", r#"$"{1:065}""#, "N1101"),
+        ("// nova: 0.2\n", r#"$"{1:01}""#, ""),
+        ("// nova: 0.2\n", r#"r"{1:04}""#, ""),
+    ] {
+        std::fs::write(&path, format!("{header}func main(){{let s={expr}}}")).unwrap();
+        let result = Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("check")
+            .arg(&path)
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&result.stderr);
+        assert_eq!(
+            result.status.code(),
+            Some(i32::from(!expected.is_empty())),
+            "{expr}: {err}"
+        );
+        assert!(err.contains(expected), "{expr}: {err}");
     }
 }

@@ -1930,7 +1930,23 @@ impl Validator<'_> {
                     left
                 }
             }
-            Rvalue::Interpolate(parts) => {
+            Rvalue::Interpolate(parts) | Rvalue::FormattedInterpolate(parts, _) => {
+                if let Rvalue::FormattedInterpolate(_, widths) = value {
+                    if widths.len() != parts.len() || !widths.iter().any(|w| *w != 0) {
+                        self.report(Violation::TypeMismatch);
+                    }
+                    for (part, &width) in parts.iter().zip(widths) {
+                        if width > 64
+                            || (width != 0
+                                && self
+                                    .operand_type(body, part)
+                                    .and_then(Type::integer)
+                                    .is_none())
+                        {
+                            self.report(Violation::TypeMismatch);
+                        }
+                    }
+                }
                 for part in parts {
                     let ty = self.operand_type(body, part);
                     if !ty.is_some_and(Type::numeric)
@@ -3101,7 +3117,8 @@ impl Validator<'_> {
                     | Rvalue::Aggregate(_, parts)
                     | Rvalue::Array(_, parts)
                     | Rvalue::ForeignCall(_, parts)
-                    | Rvalue::Interpolate(parts) => {
+                    | Rvalue::Interpolate(parts)
+                    | Rvalue::FormattedInterpolate(parts, _) => {
                         for part in parts {
                             read(self, &state, part, before);
                         }

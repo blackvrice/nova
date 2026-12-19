@@ -2457,3 +2457,42 @@ fn p41_float_pattern_unsupported_forms_and_end_trivia() {
         assert!(run(s).2.has_errors(), "{s}");
     }
 }
+
+#[test]
+fn explicit_integer_format_follows_the_complete_expression() {
+    for (part, valid) in [
+        ("n:01", true),
+        ("f(n: 2):064", true),
+        ("true ? 1 : 2:04", true),
+        ("n:00", false),
+        ("n:065", false),
+        ("n:004", false),
+        ("n:4", false),
+        ("n: 04", false),
+        ("n:04 ", false),
+        ("n:0x4", false),
+        ("n:width", false),
+    ] {
+        let mut sources = SourceDatabase::default();
+        let text = format!(r#"func main(){{let s=$"{{{part}}} tail {{n}}"}}"#);
+        let file = sources.add("width.nova", text).unwrap();
+        let tokens = nova_lexer::lex_v02(&sources, file).unwrap();
+        let parsed =
+            nova_parser::parse_v02(&sources, file, &nova_lexer::normalize_ends(&tokens.tokens))
+                .unwrap();
+        assert_eq!(
+            !parsed.has_errors(),
+            valid,
+            "{part}: {:?}",
+            parsed.diagnostics
+        );
+        assert!(
+            parsed
+                .arena
+                .iter()
+                .any(|(_, node)| node.kind == NodeKind::Interpolation),
+            "{part}"
+        );
+        assert_spans(&sources, &parsed);
+    }
+}

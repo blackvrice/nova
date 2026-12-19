@@ -2440,6 +2440,7 @@ impl Builder<'_> {
                         }
                         HirKind::Group
                         | HirKind::NamedArgument { .. }
+                        | HirKind::FormattedInterpolation(_)
                         | HirKind::Interpolation
                         | HirKind::Index
                         | HirKind::TupleProjection { .. }
@@ -2669,7 +2670,10 @@ impl Builder<'_> {
                 Work::FinishExpression(id) => {
                     let node = &self.hir.nodes()[id.0];
                     let value = match node.kind {
-                        HirKind::Group | HirKind::Interpolation | HirKind::NamedArgument { .. } => {
+                        HirKind::Group
+                        | HirKind::FormattedInterpolation(_)
+                        | HirKind::Interpolation
+                        | HirKind::NamedArgument { .. } => {
                             self.values[id.0] = Some(self.value(node.children[0])?);
                             continue;
                         }
@@ -2737,12 +2741,25 @@ impl Builder<'_> {
                             self.value(node.children[0])?,
                             self.value(node.children[1])?,
                         ),
-                        HirKind::InterpolatedString => Rvalue::Interpolate(
-                            node.children
+                        HirKind::InterpolatedString => {
+                            let parts = node
+                                .children
                                 .iter()
                                 .map(|&c| self.value(c))
-                                .collect::<Result<_, _>>()?,
-                        ),
+                                .collect::<Result<_, _>>()?;
+                            let width = |c: &HirId| match self.hir.nodes()[c.0].kind {
+                                HirKind::FormattedInterpolation(w) => w,
+                                _ => 0,
+                            };
+                            if node.children.iter().any(|c| width(c) != 0) {
+                                Rvalue::FormattedInterpolate(
+                                    parts,
+                                    node.children.iter().map(width).collect(),
+                                )
+                            } else {
+                                Rvalue::Interpolate(parts)
+                            }
+                        }
                         HirKind::Call
                             if self.checked.pointer_null_tests.contains(&node.children[0]) =>
                         {

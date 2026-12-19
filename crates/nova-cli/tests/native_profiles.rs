@@ -127,6 +127,12 @@ fn cases(seed: u32) -> (String, String) {
         r#"
     println($"{{{mark(8) + 1}}} {mark(9)}")
     println($"{{ok}}")
+    let lo:int64 = -9223372036854775808
+    let hi:uint64 = 18446744073709551615
+    let small:int8 = -7
+    let byteMax:uint8 = 255
+    println($"🙂 {small:04} {byteMax:02} {lo:021} {hi:01} {0:064}")
+    println($"{mark(value: 3):03} {true ? mark(4) : mark(5):04} {true}")
     let full: Option<Point> = Option::Some(Point(11))
     let missing: Option<Point> = none
     let read = full?.x ?? mark(998)
@@ -181,7 +187,7 @@ fn cases(seed: u32) -> (String, String) {
 "#,
     );
     let mut expected = String::from(
-        "arg 8\narg 9\n{9} 9\n{ok}\n11 42\narg 20\narg 24\n20 20 24\narg 13\n3 13 chosen\narg 1\n7 7 1 1\n512 81 -4 true 1\narg 0\narg 4\n9 1\nC:\\nova\\{file}\n255 -2 64 0 -2 18 8\n",
+        "arg 8\narg 9\n{9} 9\n{ok}\n🙂 -007 255 -09223372036854775808 18446744073709551615 0000000000000000000000000000000000000000000000000000000000000000\narg 3\narg 4\n003 0004 true\n11 42\narg 20\narg 24\n20 20 24\narg 13\n3 13 chosen\narg 1\n7 7 1 1\n512 81 -4 true 1\narg 0\narg 4\n9 1\nC:\\nova\\{file}\n255 -2 64 0 -2 18 8\n",
     );
     source.push_str(
         r##"    println(r#"{"id": 3}
@@ -371,4 +377,76 @@ eprintln()
         assert_eq!(run.stderr, "오류7\n\n".as_bytes());
     }
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+#[ignore = "requires Clang 21.1.8 and the host linker"]
+fn manifest_edition_cache_and_migration_preserve_program_output() {
+    use std::fs;
+    let sequence = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/native-profile-tests")
+        .join(format!("edition-{}-{sequence}", std::process::id()));
+    fs::create_dir_all(root.join("src")).unwrap();
+    let root = root.canonicalize().unwrap();
+    let manifest = include_str!("../../../examples/packages/app/nova.toml")
+        .split("[dependencies]")
+        .next()
+        .unwrap();
+    let set_edition = |edition: &str| {
+        fs::write(
+            root.join("nova.toml"),
+            manifest.replace("edition = \"0.1\"", &format!("edition = \"{edition}\"")),
+        )
+        .unwrap()
+    };
+    let main = root.join("src/main.nova");
+    let helper = root.join("src/helper.nova");
+    let cache = root.join("cache");
+    fs::create_dir(&cache).unwrap();
+    #[cfg(unix)]
+    fs::set_permissions(&cache, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+    let nova = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_nova"))
+            .current_dir(&root)
+            .env("NOVA_OBJECT_CACHE", &cache)
+            .env_remove("NOVA_OBJECT_CACHE_PIN")
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{args:?}: {out:?}");
+        out
+    };
+    let run = || nova(&["run", "--manifest-path", "nova.toml", "--offline", "-v"]);
+    fs::write(
+        &main,
+        "use helper::show\nfunc main(){show();print(\"7\")}\n",
+    )
+    .unwrap();
+    fs::write(&helper, "public func show(){print(\"3\")}\n").unwrap();
+    set_edition("0.1");
+    let baseline = run();
+    assert_eq!(baseline.stdout, b"3\n7\n");
+    set_edition("0.2");
+    let modern = run();
+    assert_eq!(modern.stdout, b"37");
+    assert!(String::from_utf8_lossy(&modern.stderr).contains("object cache: miss"));
+    set_edition("0.1");
+    assert_eq!(run().stdout, baseline.stdout);
+    for name in ["src/helper.nova", "src/main.nova"] {
+        let args = ["fix", name, "--migrate"];
+        nova(&args);
+        let first = fs::read(root.join(name)).unwrap();
+        nova(&args);
+        assert_eq!(first, fs::read(root.join(name)).unwrap());
+    }
+    assert_eq!(run().stdout, baseline.stdout);
+    set_edition("0.2");
+    assert_eq!(run().stdout, baseline.stdout);
+    fs::write(&main, r#"func main(){println($"value {7:04}")}"#).unwrap();
+    assert_eq!(run().stdout, b"value 0007\n");
+    fs::remove_dir_all(root).unwrap();
 }

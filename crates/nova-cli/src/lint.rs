@@ -338,18 +338,6 @@ impl Fix<'_> {
                             resolved.definitions[def.0].kind,
                             DefinitionKind::BuiltinPrint
                         ) {
-                            if resolved.definitions.iter().any(|d| d.name == "println")
-                                || resolved
-                                    .scopes
-                                    .iter()
-                                    .any(|scope| scope.definitions.contains_key("println"))
-                            {
-                                return Err((
-                                    1,
-                                    "cannot migrate print safely because println is already bound"
-                                        .into(),
-                                ));
-                            }
                             changes.push((node.span.start(), node.span.end(), "println".into()));
                         }
                     }
@@ -413,15 +401,21 @@ impl Fix<'_> {
         }
         changes.sort();
         changes.dedup();
-        let mut replacement = original.to_owned();
-        let mut bound = original.len();
-        for (start, end, text) in changes.into_iter().rev() {
-            if end > bound {
+        let mut replacement = String::with_capacity(original.len());
+        let mut migrated_calls = BTreeSet::new();
+        let mut cursor = 0;
+        for (start, end, text) in changes {
+            if start < cursor {
                 return Err((1, "overlapping edits; source preserved".into()));
             }
-            replacement.replace_range(start..end, &text);
-            bound = start;
+            replacement.push_str(&original[cursor..start]);
+            if self.migrate && text == "println" {
+                migrated_calls.insert(replacement.len());
+            }
+            replacement.push_str(&text);
+            cursor = end;
         }
+        replacement.push_str(&original[cursor..]);
         let absolute = self.source.canonicalize().map_err(|e| (3, e.to_string()))?;
         let overlays = BTreeMap::from([(absolute.clone(), replacement.as_str())]);
         let loaded = match self.graph {
@@ -436,6 +430,30 @@ impl Fix<'_> {
         let Some(module) = loaded.module else {
             return Err((1, render(&loaded.sources, &loaded.diagnostics, format)?));
         };
+        // Check each edited site in the new edition, not unrelated bindings
+        // or output builtins in already migrated dependencies.
+        if !migrated_calls.is_empty() {
+            let resolved = nova_resolve::resolve(&module);
+            for (i, node) in module.nodes().iter().enumerate() {
+                if node.span.file() != module.units()[0].file
+                    || !matches!(node.kind, HirKind::Name(_))
+                {
+                    continue;
+                }
+                if let Some(Resolution::Definition(def)) = resolved.references[i] {
+                    let target = &resolved.definitions[def.0];
+                    if target.kind == DefinitionKind::BuiltinOutput && target.name == "println" {
+                        migrated_calls.remove(&node.span.start());
+                    }
+                }
+            }
+            if !migrated_calls.is_empty() {
+                return Err((
+                    1,
+                    "cannot migrate print safely because println is already bound".into(),
+                ));
+            }
+        }
         frontend(&loaded.sources, module.clone(), false, format)?;
         if self.dry_run {
             crate::write_stdout(&replacement, "fix preview")?;

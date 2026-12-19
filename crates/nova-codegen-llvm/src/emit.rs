@@ -376,9 +376,25 @@ pub fn emit_ir(
         .any(|ty| ty != Type::Int32 && ty.integer().is_some())
         || mir.bodies.iter().flat_map(|b| &b.blocks).flat_map(|b| &b.statements).any(|s| {
             matches!(&s.kind, StatementKind::Assign(_, Rvalue::IntegerChecked(..))) ||
-            matches!(&s.kind, StatementKind::Assign(_, Rvalue::Interpolate(parts)) if parts.iter().any(|p| matches!(p, Operand::Constant(Constant::Integer(_)))))
+            matches!(&s.kind, StatementKind::Assign(_, Rvalue::Interpolate(parts) | Rvalue::FormattedInterpolate(parts, _)) if parts.iter().any(|p| matches!(p, Operand::Constant(Constant::Integer(_)))))
         });
     emitter.output.push_str("declare void @nova_panic(i32, i32, i32, i32) noreturn\ndeclare void @nova_print(ptr, i64, i32, i32, i32)\ndeclare void @nova_format_int(ptr, i32, i32, i32, i32)\n");
+    if mir
+        .bodies
+        .iter()
+        .flat_map(|b| &b.blocks)
+        .flat_map(|b| &b.statements)
+        .any(|s| {
+            matches!(
+                &s.kind,
+                StatementKind::Assign(_, Rvalue::FormattedInterpolate(..))
+            )
+        })
+    {
+        emitter
+            .output
+            .push_str("declare void @nova_format_padded(ptr, ptr, i64, i32, i32)\n");
+    }
     if mir.structs.values().any(|shape| shape.user_drop) {
         emitter.output.push_str(
             "declare void @nova_drop_enter(i32, i32, i32)\ndeclare void @nova_drop_exit()\n",
@@ -391,7 +407,7 @@ pub fn emit_ir(
         .chain(mir.bodies.iter().flat_map(|b| b.locals.iter().map(|l| l.ty)))
         .any(|ty| ty == Type::Char)
         || mir.bodies.iter().flat_map(|b| &b.blocks).flat_map(|b| &b.statements).any(|s| {
-            matches!(&s.kind, StatementKind::Assign(_, Rvalue::Interpolate(parts)) if parts.iter().any(|p| matches!(p, Operand::Constant(Constant::Char(_)))))
+            matches!(&s.kind, StatementKind::Assign(_, Rvalue::Interpolate(parts) | Rvalue::FormattedInterpolate(parts, _)) if parts.iter().any(|p| matches!(p, Operand::Constant(Constant::Char(_)))))
         });
     if char_used {
         emitter
@@ -402,7 +418,7 @@ pub fn emit_ir(
     let float_used = mir.callees.iter().flat_map(|c| c.parameters.iter().copied().chain([c.return_type]))
         .chain(mir.bodies.iter().flat_map(|b| b.locals.iter().map(|l| l.ty))).any(|ty| ty.float().is_some())
         || mir.bodies.iter().flat_map(|b| &b.blocks).flat_map(|b| &b.statements).any(|s| {
-            matches!(&s.kind, StatementKind::Assign(_, Rvalue::Interpolate(parts)) if parts.iter().any(|p| matches!(p, Operand::Constant(Constant::Float(_)))))
+            matches!(&s.kind, StatementKind::Assign(_, Rvalue::Interpolate(parts) | Rvalue::FormattedInterpolate(parts, _)) if parts.iter().any(|p| matches!(p, Operand::Constant(Constant::Float(_)))))
         });
     if float_used {
         emitter.output.push_str("declare void @nova_format_f32(ptr, i32, i32, i32, i32)\ndeclare void @nova_format_f64(ptr, i64, i32, i32, i32)\n");
@@ -2152,12 +2168,20 @@ impl Emitter<'_> {
                         self.line(format!("%map.value.{bb}.{s} = alloca {}", ty(value)));
                     }
                 }
-                if let StatementKind::Assign(_, Rvalue::Interpolate(parts)) = &statement.kind {
+                if let StatementKind::Assign(
+                    _,
+                    Rvalue::Interpolate(parts) | Rvalue::FormattedInterpolate(parts, _),
+                ) = &statement.kind
+                {
                     self.line(format!(
                         "%parts.{bb}.{s} = alloca [{} x %String]",
                         parts.len()
                     ));
                     for part in 0..parts.len() {
+                        if matches!(&statement.kind,StatementKind::Assign(_,Rvalue::FormattedInterpolate(_,widths)) if widths[part]!=0)
+                        {
+                            self.line(format!("%digits.{bb}.{s}.{part} = alloca [64 x i8]"));
+                        }
                         self.line(format!("%part.{bb}.{s}.{part} = getelementptr [{} x %String], ptr %parts.{bb}.{s}, i32 0, i32 {part}",parts.len()));
                     }
                 }
@@ -3576,10 +3600,28 @@ impl Emitter<'_> {
                         };
                         Some((body.locals[destination.0].ty, result))
                     }
-                    Rvalue::Interpolate(parts) => {
+                    Rvalue::Interpolate(parts) | Rvalue::FormattedInterpolate(parts, _) => {
                         for (part, value) in parts.iter().enumerate() {
                             let (type_, value) = self.operand(body, value);
                             let pointer = format!("%part.{bb}.{s}.{part}");
+                            if let Rvalue::FormattedInterpolate(_, widths) = rvalue {
+                                let width = widths[part];
+                                if width != 0 {
+                                    let kind = type_.integer().expect("validated integer format");
+                                    let signed = kind.signed();
+                                    let bits = if kind.bits() < 64 {
+                                        let op = if signed { "sext" } else { "zext" };
+                                        self.instruction(format!(
+                                            "{op} {} {value} to i64",
+                                            ty(type_)
+                                        ))
+                                    } else {
+                                        value
+                                    };
+                                    self.line(format!("call void @nova_format_padded(ptr {pointer}, ptr %digits.{bb}.{s}.{part}, i64 {bits}, i32 {}, i32 {width})",u32::from(signed)));
+                                    continue;
+                                }
+                            }
                             match type_ {
                                 type_ if type_.float().is_some() => {
                                     let width = type_.float().expect("float formatting").bits();

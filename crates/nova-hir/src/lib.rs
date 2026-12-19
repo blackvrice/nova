@@ -328,6 +328,7 @@ pub enum HirKind {
     },
     InterpolatedString,
     Interpolation,
+    FormattedInterpolation(u8),
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -2468,6 +2469,12 @@ pub fn lower(
             NodeKind::Cast { keyword } => HirKind::Cast { keyword },
             NodeKind::InterpolatedString => HirKind::InterpolatedString,
             NodeKind::Interpolation => HirKind::Interpolation,
+            NodeKind::FormattedInterpolation(width) => {
+                if !(1..=64).contains(&width) {
+                    return Err(LoweringError::MalformedAst);
+                }
+                HirKind::FormattedInterpolation(width)
+            }
         };
         let hir = HirId(module.nodes.len());
         if let NodeKind::Method {
@@ -3493,7 +3500,8 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
         | NodeKind::Change { .. }
         | NodeKind::Exists { .. }
         | NodeKind::NamedArgument { .. }
-        | NodeKind::Interpolation => kinds.len() == 1 && expr(kinds[0]),
+        | NodeKind::Interpolation
+        | NodeKind::FormattedInterpolation(_) => kinds.len() == 1 && expr(kinds[0]),
         NodeKind::Conditional => kinds.len() == 3 && kinds.iter().all(|k| expr(*k)),
         NodeKind::Coalesce | NodeKind::Binary(_) => {
             kinds.len() == 2 && kinds.iter().all(|k| expr(*k))
@@ -3509,7 +3517,10 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
         NodeKind::InterpolatedString => kinds.iter().all(|k| {
             matches!(
                 k,
-                NodeKind::StringText | NodeKind::Interpolation | NodeKind::Error
+                NodeKind::StringText
+                    | NodeKind::Interpolation
+                    | NodeKind::FormattedInterpolation(_)
+                    | NodeKind::Error
             )
         }),
         NodeKind::Error => true,

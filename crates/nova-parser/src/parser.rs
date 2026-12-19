@@ -2642,6 +2642,42 @@ impl<'a> Parser<'a> {
         self.close(TokenKind::RightParen);
         self.node(NodeKind::Call, start, children)
     }
+    // Called only after parsing the entire expression, including any ternary.
+    fn integer_format(&mut self) -> NodeKind {
+        let end = self.last_end;
+        let colon = self.bump();
+        let token = self.current();
+        if token.kind == TokenKind::Integer {
+            self.bump();
+            let raw = &self.text[token.span.start()..token.span.end()];
+            if colon.span.start() == end
+                && colon.span.end() == token.span.start()
+                && self.current().span.start() == token.span.end()
+                && self.kind() == TokenKind::InterpolationEnd
+                && matches!(
+                    raw.as_bytes(),
+                    [b'0', b'1'..=b'9'] | [b'0', b'1'..=b'9', b'0'..=b'9']
+                )
+            {
+                if let Ok(width @ 1..=64) = raw[1..].parse::<u8>() {
+                    return NodeKind::FormattedInterpolation(width);
+                }
+            }
+        }
+        self.report(
+            1101,
+            token.span,
+            "expected integer format :01 through :064 without spaces",
+        );
+        while !matches!(
+            self.kind(),
+            TokenKind::InterpolationEnd | TokenKind::StringEnd | TokenKind::Eof
+        ) {
+            self.bump();
+        }
+        NodeKind::Interpolation
+    }
+
     fn interpolated_string(&mut self) -> AstNodeId {
         let start = self.open(TokenKind::StringStart).span.start();
         let mut children = vec![];
@@ -2656,8 +2692,16 @@ impl<'a> Parser<'a> {
                 TokenKind::InterpolationStart => {
                     self.open(TokenKind::InterpolationStart);
                     let value = self.expression(0);
+                    let kind = if self.extended
+                        && self.text.as_bytes()[start] == b'$'
+                        && self.kind() == TokenKind::Colon
+                    {
+                        self.integer_format()
+                    } else {
+                        NodeKind::Interpolation
+                    };
                     self.close(TokenKind::InterpolationEnd);
-                    children.push(self.node(NodeKind::Interpolation, part_start, vec![value]));
+                    children.push(self.node(kind, part_start, vec![value]));
                 }
                 TokenKind::Error => {
                     self.bump();

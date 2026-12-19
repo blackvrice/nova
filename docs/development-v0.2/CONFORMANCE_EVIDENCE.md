@@ -67,3 +67,12 @@ explain_covers_diagnostic_registry_and_all_examples_compile에서 0.1 진단 목
 ## 명시적 문자열 보간
 
 explicit_interpolation_is_lossless_and_versioned에서 중첩, 이스케이프, 원문 보존 및 0.1 거부를 확인했다. Windows Clang 21.1.8 native_profiles 3건과 전체 Clippy 통과. generated_programs_preserve_observable_behavior_across_formatting_and_profiles에서 mark(8), mark(9) 출력 후 {9} 9와 {ok}를 확인한다.
+
+## LANG-005 및 TEST-001 · Windows x64
+
+0575402 이후 정수 포맷과 이관 변경을 함께 검증했다. cargo test --workspace --locked --offline --no-fail-fast 기본 922건, cargo clippy --workspace --locked --offline --all-targets -- -D warnings 통과. Clang 21.1.8에서 cargo test -p nova-cli --test native_profiles -- --ignored 4건과 cargo test -p nova-cli --test native foreign_c_ -- --ignored 2건 통과.
+
+- explicit_integer_format_follows_the_complete_expression은 삼항·이름 인수 콜론과 잘못된 폭 뒤 복구를, padded_interpolation_checks_edition_type_and_width는 판본·타입 오류와 raw 보존을 확인한다.
+- generated_programs_preserve_observable_behavior_across_formatting_and_profiles에서 int8 음수, uint8, int64 최솟값, uint64 최댓값, 64자리 0, 부작용 호출과 선택 분기를 비교했다. 할당 횟수의 실측은 별도다.
+- manifest_edition_cache_and_migration_preserve_program_output은 두 모듈의 구판 개행, 판본 변경 시 캐시 miss, 파일별 이관 두 번과 이관 전후 출력 일치, manifest 내 포맷을 확인한다. fix_previews_and_migrates_only_resolved_print_calls는 별도 함수 안의 동명 변수와 실제 호출 가로채기를 구별한다.
+- 로컬 bench-bf8d08b의 Nova 0.1.0 ABI 2로 int64 최솟값을 출력하는 IR을 만들고 Clang O0/O2 객체를 새 stage_a.rs와 연결했다. 두 번 모두 old -9223372036854775808 출력과 정상 종료를 확인했다. 역방향 링크나 모든 심벌, Linux까지 검증한 것은 아니다.

@@ -357,6 +357,7 @@ pub enum NodeKind {
     InterpolatedString,
     StringText,
     Interpolation,
+    FormattedInterpolation(u8),
 }
 
 #[derive(Debug, Eq, PartialEq)]

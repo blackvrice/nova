@@ -1591,6 +1591,7 @@ impl Checker<'_> {
                     | HirKind::TupleProjection { .. }
                     | HirKind::Exists { .. }
                     | HirKind::Interpolation
+                    | HirKind::FormattedInterpolation(_)
             ) {
                 self.mark_nested_read(node.children[0]);
             }
@@ -3013,6 +3014,35 @@ impl Checker<'_> {
                                 && (!self.has_named(id) || matches!(self.resolved.references[callee.0], Some(Resolution::Definition(def)) if matches!(self.resolved.definitions[def.0].kind, DefinitionKind::TypeAlias(_))))
                                 { node.span } else { self.module.nodes()[callee.0].span },
                             "expression is not callable",
+                            None,
+                        );
+                    }
+                    self.set(id, Type::Error);
+                }
+            }
+            HirKind::FormattedInterpolation(_) => {
+                let value = node.children[0];
+                let actual = self.ty(self.result.type_table[value.0]);
+                if !self
+                    .module
+                    .owner(id)
+                    .is_some_and(|i| self.module.units()[i].edition_02)
+                {
+                    self.report(
+                        2101,
+                        node.span,
+                        "integer formatting requires Nova 0.2",
+                        None,
+                    );
+                    self.set(id, Type::Error);
+                } else if actual.integer().is_some() {
+                    self.set(id, Type::String);
+                } else {
+                    if actual != Type::Error {
+                        self.report(
+                            2101,
+                            self.module.nodes()[value.0].span,
+                            "zero padding requires an integer",
                             None,
                         );
                     }
