@@ -199,7 +199,7 @@ pub(super) fn lift_static_lambdas(
         }
     }
     // Built-in forEach normally accepts a bare function pointer. Reuse the
-    // checked callback lifting path for scalar arrays. Only scalar captures
+    // checked callback lifting path for scalar arrays and spans. Only scalar captures
     // can be changed, so the visitor cannot resize its borrowed receiver.
     let mut traversals = BTreeMap::new();
     for (&literal, captures) in &resolved.captures {
@@ -238,8 +238,14 @@ pub(super) fn lift_static_lambdas(
             }
             let receiver = module.nodes()[head.0].children[0];
             use crate::Type;
-            let Some(Type::Array(item)) = checked.types.get(checked.type_table[receiver.0]) else {
-                continue;
+            use nova_hir::BuiltinType;
+            // Preserve the exact view type so the generated call borrows the
+            // original storage and the regular loan checks see its last use.
+            let (collection, item) = match checked.types.get(checked.type_table[receiver.0]) {
+                Some(Type::Array(item)) => (BuiltinType::Array, item),
+                Some(Type::Span(item)) => (BuiltinType::Span, item),
+                Some(Type::ReadOnlySpan(item)) => (BuiltinType::ReadOnlySpan, item),
+                _ => continue,
             };
             let Some(name) = checked
                 .types
@@ -248,13 +254,13 @@ pub(super) fn lift_static_lambdas(
             else {
                 continue;
             };
-            traversals.insert(call, name);
+            traversals.insert(call, (collection, name));
         }
     }
     if !traversals.is_empty() {
-        for (call, name) in traversals {
+        for (call, (collection, name)) in traversals {
             module
-                .lower_array_visitor(call, name)
+                .lower_indexed_visitor(call, collection, name)
                 .map_err(|_| crate::CheckError::InvalidResolution)?;
         }
         return Ok(true);

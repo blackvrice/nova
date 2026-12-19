@@ -577,6 +577,7 @@ fn productivity_examples_match_their_golden_output() {
             "todo_list",
             "list_visits",
             "captured_visits",
+            "span_visits",
             "student_management",
             "inventory_system",
             "vector_math",

@@ -1,0 +1,17 @@
+// nova: 0.2
+func main() {
+    var values: List<int> = [9, 2, 4, 6]
+    var total = 0
+    let add = lambda[change total](i: uint64, n: int) => {
+        total = total + n
+        println($"{i}:{n}")
+    }
+    let window = values.asReadOnlySpan().slice(1, 4)
+    window.forEach(visit: add)
+    values[1] = 5
+    let span = values.asSpan()
+    span.forEach(add)
+    values.push(7)
+    values.asReadOnlySpan().slice(0, 0).forEach(add)
+    println(total)
+}

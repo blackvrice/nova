@@ -59,3 +59,9 @@ Windows x64 재실행에서 cargo test --workspace --locked --offline --no-fail-
 13e5818 기반으로 스칼라 Array와 List의 직접 forEach를 타입이 지정된 순회 함수로 변환하고 기존 콜백 호출 검사를 적용했다. captured_array_visitors_check_callback_types_and_reject_receiver_changes에서 정상 호출과 잘못된 서명, 순회 대상 변경을 확인했다. captured_visits 예제는 외부 배수 읽기, 합계 변경, 반복 호출 및 빈 배열을 검증한다. Windows 별도 실행에서 12가지 원소 타입과 순회 대상 함수의 1회 평가를 확인했다.
 
 Windows x64에서 cargo test --workspace --offline --locked --no-fail-fast 933건, cargo fmt --all -- --check 및 cargo clippy --workspace --all-targets --offline --locked -- -D warnings 통과. Linux x64에서 cargo test --locked --offline -p nova-cli --test cli -- iterable_list_closures forwarded_visitor captured_array_visitors 및 cargo test -p nova-typecheck -p nova-hir --locked --offline 합계 284건 통과. 양쪽에서 Clang 21.1.8로 cargo test -p nova-cli --test native_profiles --offline --locked -- --ignored 5건씩 통과했다. Linux 전체와 성능 시험은 이번 실행에서 제외했다.
+
+## 0.2 통합 시험 8의 구간 방문자 실행과 이름 인자 빌림
+
+cb5c0c7 기반으로 스칼라 Span과 ReadOnlySpan의 직접 forEach에서 원래 구간 타입을 보존한다. 이름 인자의 변경 빌림을 기록해 마지막 호출 전 합계 읽기를 차단하고, 기존 captured_visits 예제에서도 중간 읽기를 제거했다. captured_span_visitors_keep_owner_and_named_capture_loans_live에서 위치·이름 인자 조합과 원본 변경 충돌을 검사한다. span_visits 예제는 부분 구간, 원본 변경 후 전체 순회와 빈 구간을 확인한다. Windows에서 두 구간 타입별로 12가지 스칼라 원소를 별도로 실행했다.
+
+Windows x64에서 cargo test --workspace --offline --locked --no-fail-fast 934건, cargo fmt --all -- --check 및 cargo clippy --workspace --all-targets --offline --locked -- -D warnings 통과. Linux x64에서 cargo test --locked --offline -p nova-cli --test cli -- iterable_list_closures forwarded_visitor captured_array_visitors captured_span_visitors lambda_capture_loans 및 cargo test -p nova-typecheck -p nova-hir --locked --offline 합계 286건 통과. 양쪽에서 Clang 21.1.8로 cargo test -p nova-cli --test native_profiles --offline --locked -- --ignored 5건씩 통과했다. Linux 전체 및 성능 시험은 이번 실행에서 제외했다.

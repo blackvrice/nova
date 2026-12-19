@@ -1,11 +1,12 @@
 use super::*;
 
 // Turn a built-in traversal into an ordinary typed callback site. The collection
-// is evaluated once and borrowed for the entire call, including empty arrays.
+// is evaluated once and borrowed for the entire call, including empty slices.
 impl Module {
-    pub fn lower_array_visitor(
+    pub fn lower_indexed_visitor(
         &mut self,
         call: HirId,
+        collection: BuiltinType,
         element: &'static str,
     ) -> Result<(), LoweringError> {
         let unit = self.owner(call).ok_or(LoweringError::MalformedAst)?;
@@ -24,8 +25,8 @@ impl Module {
         let length = self.append_symbol("length");
         let item = SpecializationType::Primitive(element);
         let index = SpecializationType::Primitive("uint64");
-        let array = self.append_specialization_type(
-            &SpecializationType::Builtin(BuiltinType::Array, vec![item.clone()]),
+        let collection_type = self.append_specialization_type(
+            &SpecializationType::Builtin(collection, vec![item.clone()]),
             span,
             origin,
         );
@@ -57,7 +58,7 @@ impl Module {
             take: None,
             change: None,
         };
-        let source = push(param(data), vec![array]);
+        let source = push(param(data), vec![collection_type]);
         let visitor = push(param(visit), vec![callback]);
         let result = push(HirKind::UnitType, vec![]);
         let zero = push(HirKind::Integer("0".into()), vec![]);

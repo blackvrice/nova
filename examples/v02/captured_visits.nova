@@ -5,7 +5,6 @@ func scale(values: List<int>, factor: int) {
         total = total + value * factor
     }
     values.forEach(accumulate)
-    println(total)
     values.forEach(visit: accumulate)
     println(total)
     values.forEach(lambda(i: uint64, value: int) => {

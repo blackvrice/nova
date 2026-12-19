@@ -7390,6 +7390,51 @@ fn module_migration_preflights_all_calls_and_leaves_dependencies_untouched() {
 }
 
 #[test]
+fn captured_span_visitors_keep_owner_and_named_capture_loans_live() {
+    let root = directory();
+    let path = root.join("span_visits.nova");
+    let check = |source: &str| {
+        std::fs::write(&path, source).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("check")
+            .arg(&path)
+            .output()
+            .unwrap()
+    };
+    let sample = include_str!("../../../examples/v02/span_visits.nova");
+    for source in [
+        sample.to_owned(),
+        sample.replace("forEach(add)", "forEach(visit: add)"),
+        sample.replace("visit: add", "add"),
+    ] {
+        let valid = check(&source);
+        assert!(valid.status.success(), "{valid:?}");
+        for (before, access, conflict) in [
+            ("window.forEach", "values.push(8)", "live span"),
+            ("span.forEach", "values[0] = 1", "live span"),
+            ("span.forEach", "println(total)", "live lambda capture"),
+        ] {
+            let bad = source.replace(before, &format!("{access};{before}"));
+            let result = check(&bad);
+            let errors = String::from_utf8_lossy(&result.stderr);
+            assert!(
+                !result.status.success() && errors.contains("N4201") && errors.contains(conflict),
+                "{bad}: {errors}"
+            );
+        }
+    }
+    let array = include_str!("../../../examples/v02/captured_visits.nova");
+    let result = check(&array.replace(
+        "values.forEach(visit:",
+        "println(total);values.forEach(visit:",
+    ));
+    assert!(
+        !result.status.success() && String::from_utf8_lossy(&result.stderr).contains("N4201"),
+        "{result:?}"
+    );
+}
+
+#[test]
 fn captured_array_visitors_check_callback_types_and_reject_receiver_changes() {
     let root = directory();
     let path = root.join("captures.nova");

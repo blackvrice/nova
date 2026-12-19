@@ -115,6 +115,11 @@ impl Module {
                         origin: caller_origin,
                         children: vec![argument],
                     });
+                    // MIR records a change borrow at the named argument, while
+                    // ordinary reads are recorded on the inner expression.
+                    if let Some(loan) = loan {
+                        self.capture_loans.insert(id, vec![loan]);
+                    }
                     id
                 } else {
                     argument
