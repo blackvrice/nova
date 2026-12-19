@@ -817,6 +817,12 @@ impl Checker<'_> {
         }
     }
 
+    pub(super) fn has_indexed_visitor(&self, bounds: &[Bound], variable: usize) -> bool {
+        bounds
+            .iter()
+            .any(|bound| bound.index == variable && self.indexed_visitor_contract(bound))
+    }
+
     fn indexed_visitor_contract(&self, bound: &Bound) -> bool {
         // Builtin collections provide just the indexed, synchronous Read visitor.
         // Never accept a same-named interface with a stronger contract.

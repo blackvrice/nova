@@ -464,12 +464,63 @@ impl Checker<'_> {
         }
     }
 
+    // A capturing callback can stop inference before specialization. Refine
+    // its diagnostic without inventing a type or enabling code generation.
+    fn check_forwarded_visitors(&mut self, call: &Call) {
+        let Some(mapping) = self.argument_mappings[call.id.0].as_ref() else {
+            return;
+        };
+        if !mapping.valid || !call.signature.valid {
+            return;
+        }
+        let args = &self.module.nodes()[call.id.0].children[1..];
+        let mut actuals = std::collections::BTreeMap::new();
+        for (&arg, &slot) in args.iter().zip(&mapping.parameters) {
+            let Some(at) = slot else { return };
+            let Some(param) = self.parameter(call.definition, at) else {
+                return;
+            };
+            actuals.insert(param, (at, self.argument_value(arg)));
+        }
+        for (&source, &(at, receiver)) in &actuals {
+            let Some(targets) = self.visitors.traversals.get(&source) else {
+                continue;
+            };
+            if self.module.nodes()[source.0].kind.passing_mode() != PassingMode::Read {
+                continue;
+            }
+            let Pattern::Variable(variable) = call.signature.parameters[at] else {
+                continue;
+            };
+            if !matches!(
+                self.ty(self.result.type_table[receiver.0]),
+                Type::Array(_) | Type::Map(..) | Type::Span(_) | Type::ReadOnlySpan(_)
+            ) || !self.has_indexed_visitor(&call.signature.bounds, variable)
+            {
+                continue;
+            }
+            let visitors = targets
+                .iter()
+                .filter_map(|param| actuals.get(param).copied())
+                .collect::<Vec<_>>();
+            for (slot, arg) in visitors {
+                if matches!(&call.signature.parameters[slot], Pattern::Function(modes, types) if modes.as_slice() == [PassingMode::Read; 2] && matches!(types.last(), Some(Pattern::Concrete(t)) if self.ty(*t) == Type::Unit))
+                {
+                    self.visitor_conflict(receiver, arg);
+                }
+            }
+        }
+    }
+
     pub(super) fn schedule_generic_argument(
         &mut self,
         mut call: Box<Call>,
         pending: &mut Vec<Work>,
     ) {
         let Some((argument, slot)) = call.arguments.next() else {
+            if !call.valid && !self.visitors.traversals.is_empty() {
+                self.check_forwarded_visitors(&call);
+            }
             if call.valid {
                 let mut budget = MAX_TYPE_ARGUMENT_NODES;
                 let types = call

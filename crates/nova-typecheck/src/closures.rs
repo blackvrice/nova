@@ -575,6 +575,7 @@ pub(super) struct VisitorLoans {
     pub(super) pending: BTreeMap<HirId, usize>,
     changes: BTreeMap<(HirId, usize), HirId>,
     origins: Vec<Option<HirId>>,
+    pub(super) traversals: BTreeMap<HirId, BTreeSet<HirId>>,
 }
 
 impl Checker<'_> {
@@ -597,6 +598,15 @@ impl Checker<'_> {
         let nodes = self.module.nodes();
         let mut origins = vec![None; nodes.len()];
         for (index, node) in nodes.iter().enumerate() {
+            if node.kind == HirKind::Call && self.module.is_template_node(HirId(index)) {
+                if let Some((source, visit)) = self.forwarded_visitor(&node.children) {
+                    self.visitors
+                        .traversals
+                        .entry(source)
+                        .or_default()
+                        .insert(visit);
+                }
+            }
             origins[index] = match node.kind {
                 HirKind::Lambda { .. } => Some(HirId(index)),
                 HirKind::Binding { mutable: false, .. }
@@ -617,6 +627,39 @@ impl Checker<'_> {
             };
         }
         self.visitors.origins = origins;
+    }
+
+    // Index candidate edges by declaration identity. The caller still has to
+    // prove the Iterable contract and the concrete built-in receiver type.
+    fn forwarded_visitor(&self, children: &[HirId]) -> Option<(HirId, HirId)> {
+        let &[head, arg] = children else { return None };
+        let head = self.module.node(head)?;
+        let HirKind::Projection { name, .. } = head.kind else {
+            return None;
+        };
+        if self.module.symbol(name) != Some("forEach") {
+            return None;
+        }
+        if let HirKind::NamedArgument { name, .. } = self.module.node(arg)?.kind {
+            if self.module.symbol(name) != Some("visit") {
+                return None;
+            }
+        }
+        let parameter = |value| {
+            let Resolution::Definition(def) =
+                self.resolved.references[self.module.ungroup(value).0]?
+            else {
+                return None;
+            };
+            match self.resolved.definitions[def.0].kind {
+                DefinitionKind::Parameter(id) => Some(id),
+                _ => None,
+            }
+        };
+        Some((
+            parameter(head.children[0])?,
+            parameter(self.argument_value(arg))?,
+        ))
     }
 
     // Called only after resolution identifies a built-in collection traversal.

@@ -7410,7 +7410,9 @@ fn iterable_list_closures_enforce_ownership_and_callback_boundaries() {
         ("data.forEach(visit: (cb))", "N4201"),
         ("let alias=cb;data.forEach(alias)", "N4201"),
         ("var other:List<int>=[3];other.forEach(cb)", "N1102"),
-        ("walk(data,cb)", "N1102"),
+        ("walk(data,cb)", "N4201"),
+        ("let alias=cb;walk(visit:alias,source:data)", "N4201"),
+        ("var other:List<int>=[3];walk(other,cb)", "N1102"),
     ] {
         let result=check(&format!("{contract}func main(){{var data:List<int>=[1,2];let cb=lambda[change data](i:uint64,n:int)=>{{data.push(n)}};{call}}}"));
         assert!(
@@ -7424,6 +7426,56 @@ fn iterable_list_closures_enforce_ownership_and_callback_boundaries() {
         } else {
             assert!(!errors.contains("N4201"), "{errors}");
         }
+    }
+}
+
+#[test]
+fn forwarded_visitor_requires_a_real_traversal_and_indexed_contract() {
+    let root = directory();
+    let path = root.join("forward.nova");
+    let contract = include_str!("../../../examples/v02/list_visits.nova")
+        .split_once("struct Entry")
+        .unwrap()
+        .0;
+    for (wrapper, expected) in [
+        (
+            contract
+                .replace("walk", "scan")
+                .replace("visit: visit", "visit"),
+            "N4201",
+        ),
+        (
+            contract
+                .replace("walk", "scan")
+                .replace("source.forEach(visit: visit)", ""),
+            "N1102",
+        ),
+        (
+            contract
+                .replace("walk", "scan")
+                .replace("Iterable", "Custom"),
+            "N1102",
+        ),
+    ] {
+        let source = format!(
+            "{wrapper}
+            func main() {{
+                var items:List<int>=[1,2]
+                scan(items,lambda[change items](i:uint64,n:int)=>{{items.push(n)}})
+            }}"
+        );
+        std::fs::write(&path, &source).unwrap();
+        let result = Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("check")
+            .arg(&path)
+            .output()
+            .unwrap();
+        let errors = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            !result.status.success() && errors.contains(expected),
+            "{source}: {errors}"
+        );
+        assert_eq!(errors.matches("error[").count(), 1, "{source}: {errors}");
     }
 }
 

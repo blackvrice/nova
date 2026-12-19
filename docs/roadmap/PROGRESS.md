@@ -39,3 +39,7 @@ a61650d에 [회귀 시험 3건](../development-v0.2/CONFORMANCE_EVIDENCE.md)과 
 ## 0.2 통합 시험 8의 순회 충돌 진단
 
 07eee00 기반으로 내장 forEach에서 같은 변수의 change 캡처를 추적하고 중복 타입 오류 없이 N4201을 표시한다. iterable_list_closures_enforce_ownership_and_callback_boundaries에 이름 인자, 불변 별칭, 다른 컬렉션과 제네릭 전달 대조군을 추가했다. Windows x64에서 cargo test --workspace --locked --offline --no-fail-fast 929건, cargo fmt --all -- --check 및 cargo clippy --workspace --all-targets --locked --offline -- -D warnings 통과. Linux x64에서 cargo test --locked --offline -p nova-cli --test cli iterable_list_closures 및 cargo test -p nova-typecheck --locked --offline 합계 224건 통과. Linux 전체 및 성능 시험은 실행하지 않았다.
+
+## 0.2 통합 시험 8의 제네릭 순회 충돌 진단
+
+d4875c3 기반으로 Iterable 제약을 확인하고 한 단계 전달되는 방문자와 수신자를 선언별로 연결했다. iterable_list_closures_enforce_ownership_and_callback_boundaries와 forwarded_visitor_requires_a_real_traversal_and_indexed_contract에서 순서가 바뀐 이름 인자, 별칭, 다른 컬렉션, 빈 본문과 별도 인터페이스를 검사했다. Windows x64에서 cargo test --workspace --locked --offline --no-fail-fast 930건, cargo fmt --all -- --check 및 cargo clippy --workspace --all-targets --locked --offline -- -D warnings 통과. Linux x64에서 cargo test --locked --offline -p nova-cli --test cli -- iterable_list_closures forwarded_visitor 및 cargo test -p nova-typecheck --locked --offline 합계 225건 통과. Linux 전체와 성능 시험은 실행하지 않았다.

@@ -27,7 +27,7 @@
 | 5 Generic 연산자|OOP-005|0.5|특수화 뒤 후보 유일성과 모호성 오류 |
 | 6 파생 equals와 Map 키|OOP-004|0.5|동일 키 갱신과 해시 충돌 시 다른 키 보존 |
 | 7 문자열 보간|LANG-004|0.2|native_profiles mark 출력 확인. 정수 폭과 경계값 확인. 사용자 변환은 별도 |
-| 8 List·Closure·Iterable|STD-003|0.4|List(Array 별칭)를 소유한 클로저로 2회 순회 후 역순 해제 확인. 내장 forEach 수신자와 change 캡처가 같으면 불변 콜백 별칭도 N4201. 제네릭 경유 및 안전한 캡처 허용은 남음 |
+| 8 List·Closure·Iterable|STD-003|0.4|List(Array 별칭)를 소유한 클로저로 2회 순회 후 역순 해제 확인. 내장 forEach 수신자와 change 캡처가 같으면 불변 콜백 별칭도 N4201. Iterable 제약을 둔 제네릭 함수 한 단계를 거쳐도 확인. 다단계 전달 및 안전한 캡처 허용은 남음 |
 | 9 Option 안전 접근·기본값|LANG-003|0.2|Copy 필드와 Option 기본값의 지연 평가 확인. 소유 필드와 메서드는 별도 |
 | 10 defer 조기 반환|LANG-006|0.3|정상·try·return에서 역순 한 번 |
 | 11 자동 import 충돌|STD-004|0.4|print·println 명시 import 실패 N2001, println 패키지 별칭과 지역 가림 확인. 전체 Prelude 충돌은 남음 |
