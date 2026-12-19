@@ -691,7 +691,6 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
         }
         checker.check_generic_declarations();
     }
-    checker.index_visitor_loans();
     checker.collect_aliases();
     checker.collect_structs();
     checker.collect_signatures();
@@ -701,6 +700,7 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
     checker.check_generic_member_uses();
     checker.verify_specialized_bounds();
     checker.collect_parameter_indices();
+    checker.index_visitor_loans();
     checker.check_overload_declarations();
     checker.check_globals();
     checker.check_defaults();

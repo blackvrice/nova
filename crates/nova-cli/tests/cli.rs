@@ -7480,6 +7480,53 @@ fn forwarded_visitor_requires_a_real_traversal_and_indexed_contract() {
 }
 
 #[test]
+fn forwarded_visitor_tracks_pairs_across_generic_calls_and_cycles() {
+    let root = directory();
+    let path = root.join("chain.nova");
+    let contract = include_str!("../../../examples/v02/list_visits.nova")
+        .split_once("struct Entry")
+        .unwrap()
+        .0;
+    for (body, expected) in [
+        ("relay(cb, left)", "N4201"),
+        ("relay(input:left, action:cb)", "N4201"),
+        ("chain(left,right,cb,other);relay(cb,left)", "N4201"),
+        ("chain(left,right,cb,other)", "N1102"),
+        ("relay(cb,right);relay(other,left)", "N1102"),
+        ("relay(input:left,input:cb)", "N1102"),
+    ] {
+        let source = format!(
+            r#"{contract}
+func relay<C,K,V>(action:func(K,V)->void,input:C) where C implements Iterable<K,V> {{
+    walk(visit:action, source:input)
+}}
+func chain<C,K,V>(left:C,right:C,cb:func(K,V)->void,other:func(K,V)->void) where C implements Iterable<K,V> {{
+    {body}
+}}
+func main() {{
+    var values:List<int>=[1,2]
+    var spare:List<int>=[3]
+    let changeValues=lambda[change values](i:uint64,n:int)=>{{values.push(n)}}
+    let show=lambda(i:uint64,n:int)=>{{println(n)}}
+    chain(values,spare,changeValues,show)
+}}"#
+        );
+        std::fs::write(&path, &source).unwrap();
+        let result = Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("check")
+            .arg(&path)
+            .output()
+            .unwrap();
+        let errors = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            !result.status.success() && errors.contains(expected),
+            "{body}: {errors}"
+        );
+        assert_eq!(errors.matches("error[").count(), 1, "{body}: {errors}");
+    }
+}
+
+#[test]
 fn edition_output_fallback_respects_package_aliases_and_failed_imports() {
     let root = directory();
     let app = root.join("app");

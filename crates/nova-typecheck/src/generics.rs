@@ -1,6 +1,7 @@
 use crate::*;
 use nova_hir::{BuiltinType, SpecializationType};
 use nova_types::{EnumId, LockKind, SumFamily, SumKey};
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
 const MAX_SPECIALIZATIONS: usize = 256;
@@ -464,6 +465,45 @@ impl Checker<'_> {
         }
     }
 
+    // Keep the same receiver and callback requirements at each forwarding hop.
+    pub(super) fn traversal_parameters(&self) -> (BTreeSet<HirId>, BTreeSet<HirId>) {
+        let mut sources = BTreeSet::new();
+        let mut visitors = BTreeSet::new();
+        for (&function, signature) in &self.generic_signatures {
+            if !signature.valid
+                || !matches!(
+                    self.module.nodes()[function.0].kind,
+                    HirKind::Function { .. }
+                )
+            {
+                continue;
+            }
+            for (&param, pattern) in self
+                .module
+                .function_parameters(function)
+                .iter()
+                .zip(&signature.parameters)
+            {
+                if self.module.nodes()[param.0].kind.passing_mode() != PassingMode::Read {
+                    continue;
+                }
+                match pattern {
+                    Pattern::Variable(i) if self.has_indexed_visitor(&signature.bounds, *i) => {
+                        sources.insert(param);
+                    }
+                    Pattern::Function(modes, types)
+                        if modes.as_slice() == [PassingMode::Read; 2]
+                            && matches!(types.last(), Some(Pattern::Concrete(t)) if self.ty(*t) == Type::Unit) =>
+                    {
+                        visitors.insert(param);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        (sources, visitors)
+    }
+
     // A capturing callback can stop inference before specialization. Refine
     // its diagnostic without inventing a type or enabling code generation.
     fn check_forwarded_visitors(&mut self, call: &Call) {
@@ -480,34 +520,24 @@ impl Checker<'_> {
             let Some(param) = self.parameter(call.definition, at) else {
                 return;
             };
-            actuals.insert(param, (at, self.argument_value(arg)));
+            actuals.insert(param, self.argument_value(arg));
         }
-        for (&source, &(at, receiver)) in &actuals {
+        for (&source, &receiver) in &actuals {
             let Some(targets) = self.visitors.traversals.get(&source) else {
-                continue;
-            };
-            if self.module.nodes()[source.0].kind.passing_mode() != PassingMode::Read {
-                continue;
-            }
-            let Pattern::Variable(variable) = call.signature.parameters[at] else {
                 continue;
             };
             if !matches!(
                 self.ty(self.result.type_table[receiver.0]),
                 Type::Array(_) | Type::Map(..) | Type::Span(_) | Type::ReadOnlySpan(_)
-            ) || !self.has_indexed_visitor(&call.signature.bounds, variable)
-            {
+            ) {
                 continue;
             }
             let visitors = targets
                 .iter()
                 .filter_map(|param| actuals.get(param).copied())
                 .collect::<Vec<_>>();
-            for (slot, arg) in visitors {
-                if matches!(&call.signature.parameters[slot], Pattern::Function(modes, types) if modes.as_slice() == [PassingMode::Read; 2] && matches!(types.last(), Some(Pattern::Concrete(t)) if self.ty(*t) == Type::Unit))
-                {
-                    self.visitor_conflict(receiver, arg);
-                }
+            for arg in visitors {
+                self.visitor_conflict(receiver, arg);
             }
         }
     }

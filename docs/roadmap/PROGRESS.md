@@ -43,3 +43,7 @@ a61650d에 [회귀 시험 3건](../development-v0.2/CONFORMANCE_EVIDENCE.md)과 
 ## 0.2 통합 시험 8의 제네릭 순회 충돌 진단
 
 d4875c3 기반으로 Iterable 제약을 확인하고 한 단계 전달되는 방문자와 수신자를 선언별로 연결했다. iterable_list_closures_enforce_ownership_and_callback_boundaries와 forwarded_visitor_requires_a_real_traversal_and_indexed_contract에서 순서가 바뀐 이름 인자, 별칭, 다른 컬렉션, 빈 본문과 별도 인터페이스를 검사했다. Windows x64에서 cargo test --workspace --locked --offline --no-fail-fast 930건, cargo fmt --all -- --check 및 cargo clippy --workspace --all-targets --locked --offline -- -D warnings 통과. Linux x64에서 cargo test --locked --offline -p nova-cli --test cli -- iterable_list_closures forwarded_visitor 및 cargo test -p nova-typecheck --locked --offline 합계 225건 통과. Linux 전체와 성능 시험은 실행하지 않았다.
+
+## 0.2 통합 시험 8의 다단계 전달
+
+5bf883e 기반으로 제네릭 함수 사이에서 같은 호출의 순회 대상과 방문자를 함께 추적한다. forwarded_visitor_tracks_pairs_across_generic_calls_and_cycles는 3단계 전달, 재귀, 호출 간 혼동과 중복 이름 인자를 검사한다. Windows x64에서 생성한 128단계 전달 사례도 nova check로 N4201 한 건을 확인했다. cargo test --workspace --locked --offline --no-fail-fast 931건, cargo fmt --all -- --check 및 cargo clippy --workspace --all-targets --locked --offline -- -D warnings 통과. Linux x64에서 cargo test --locked --offline -p nova-cli --test cli -- iterable_list_closures forwarded_visitor 및 cargo test -p nova-typecheck --locked --offline 합계 226건 통과. Linux 전체 및 성능 시험은 이번 실행에서 제외했다.

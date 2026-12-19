@@ -627,6 +627,7 @@ impl Checker<'_> {
             };
         }
         self.visitors.origins = origins;
+        self.propagate_visitors();
     }
 
     // Index candidate edges by declaration identity. The caller still has to
@@ -645,21 +646,120 @@ impl Checker<'_> {
                 return None;
             }
         }
-        let parameter = |value| {
-            let Resolution::Definition(def) =
-                self.resolved.references[self.module.ungroup(value).0]?
-            else {
-                return None;
-            };
-            match self.resolved.definitions[def.0].kind {
-                DefinitionKind::Parameter(id) => Some(id),
-                _ => None,
-            }
-        };
         Some((
-            parameter(head.children[0])?,
-            parameter(self.argument_value(arg))?,
+            self.forwarded_parameter(head.children[0])?,
+            self.forwarded_parameter(self.argument_value(arg))?,
         ))
+    }
+
+    fn forwarded_parameter(&self, value: HirId) -> Option<HirId> {
+        let Resolution::Definition(def) = self.resolved.references[self.module.ungroup(value).0]?
+        else {
+            return None;
+        };
+        match self.resolved.definitions[def.0].kind {
+            DefinitionKind::Parameter(id) => Some(id),
+            _ => None,
+        }
+    }
+
+    // Resolve only complete, unambiguous argument lists. This diagnostic pass
+    // must not emit speculative errors for uninstantiated generic bodies.
+    fn forwarding_arguments(&self, children: &[HirId]) -> Option<BTreeMap<HirId, HirId>> {
+        let (&head, args) = children.split_first()?;
+        let def = self.callee_definition(head)?;
+        let DefinitionKind::Function(function) = self.resolved.definitions[def.0].kind else {
+            return None;
+        };
+        if !self.generic_signatures.contains_key(&function) {
+            return None;
+        }
+        let params = self.module.function_parameters(function);
+        if params.len() != args.len() {
+            return None;
+        }
+        let mut named = false;
+        let mut seen = BTreeSet::new();
+        let mut mapped = BTreeMap::new();
+        for (index, &arg) in args.iter().enumerate() {
+            let slot = match self.module.nodes()[arg.0].kind {
+                HirKind::NamedArgument { name, .. } => {
+                    named = true;
+                    *self.parameter_indices.get(&def.0)?.get(&name)?
+                }
+                _ if named => return None,
+                _ => index,
+            };
+            let param = *params.get(slot)?;
+            if !seen.insert(param) {
+                return None;
+            }
+            if let Some(actual) = self.forwarded_parameter(self.argument_value(arg)) {
+                mapped.insert(param, actual);
+            }
+        }
+        Some(mapped)
+    }
+
+    fn propagate_visitors(&mut self) {
+        if self.visitors.traversals.is_empty() {
+            return;
+        }
+        let (sources, visitors) = self.traversal_parameters();
+        self.visitors.traversals.retain(|source, targets| {
+            targets.retain(|target| visitors.contains(target));
+            sources.contains(source) && !targets.is_empty()
+        });
+        if self.visitors.traversals.is_empty() {
+            return;
+        }
+        let mut calls = Vec::new();
+        let mut callers = BTreeMap::<HirId, Vec<usize>>::new();
+        for (index, node) in self.module.nodes().iter().enumerate() {
+            if node.kind != HirKind::Call || !self.module.is_template_node(HirId(index)) {
+                continue;
+            }
+            let Some(mapping) = self.forwarding_arguments(&node.children) else {
+                continue;
+            };
+            for (&param, actual) in &mapping {
+                if sources.contains(&param) && sources.contains(actual) {
+                    callers.entry(param).or_default().push(calls.len());
+                }
+            }
+            calls.push(mapping);
+        }
+        // Propagate pairs through the same call site only. Deduplication
+        // terminates cycles; cap fan-out on malformed or adversarial inputs.
+        let mut work = Vec::new();
+        for (&source, targets) in &self.visitors.traversals {
+            work.extend(targets.iter().map(|&target| (source, target)));
+        }
+        const MAX_VISITOR_EDGES: usize = 262_144;
+        let mut budget = MAX_VISITOR_EDGES;
+        while let Some((source, target)) = work.pop() {
+            for &index in callers.get(&source).into_iter().flatten() {
+                if budget == 0 {
+                    return;
+                }
+                budget -= 1;
+                let mapping = &calls[index];
+                let Some(&visit) = mapping.get(&target) else {
+                    continue;
+                };
+                let receiver = mapping[&source];
+                if visitors.contains(&visit)
+                    && self
+                        .visitors
+                        .traversals
+                        .entry(receiver)
+                        .or_default()
+                        .insert(visit)
+                {
+                    work.push((receiver, visit));
+                }
+            }
+        }
     }
 
     // Called only after resolution identifies a built-in collection traversal.
