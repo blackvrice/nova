@@ -596,7 +596,7 @@ impl Checker<'_> {
             return;
         }
         let nodes = self.module.nodes();
-        let mut origins = vec![None; nodes.len()];
+        self.visitors.origins = vec![None; nodes.len()];
         for (index, node) in nodes.iter().enumerate() {
             if node.kind == HirKind::Call && self.module.is_template_node(HirId(index)) {
                 if let Some((source, visit)) = self.forwarded_visitor(&node.children) {
@@ -607,17 +607,27 @@ impl Checker<'_> {
                         .insert(visit);
                 }
             }
-            origins[index] = match node.kind {
+            self.visitors.origins[index] = match node.kind {
                 HirKind::Lambda { .. } => Some(HirId(index)),
                 HirKind::Binding { mutable: false, .. }
                 | HirKind::Group
-                | HirKind::NamedArgument { .. } => {
-                    node.children.last().and_then(|id| origins[id.0])
-                }
+                | HirKind::NamedArgument { .. } => node
+                    .children
+                    .last()
+                    .and_then(|id| self.visitors.origins[id.0]),
                 HirKind::Name(_) => match self.resolved.references[index] {
                     Some(Resolution::Definition(def)) => {
                         match self.resolved.definitions[def.0].kind {
-                            DefinitionKind::Local(binding) => origins[binding.0],
+                            DefinitionKind::Local(binding) => self.visitors.origins[binding.0],
+                            // Only function parameters carry visitor identity through
+                            // let bindings. A local collection may be a separate value.
+                            DefinitionKind::Parameter(param)
+                                if nodes[param.0].children.first().is_some_and(|ty| {
+                                    matches!(nodes[ty.0].kind, HirKind::FunctionType)
+                                }) =>
+                            {
+                                Some(param)
+                            }
                             _ => None,
                         }
                     }
@@ -626,7 +636,6 @@ impl Checker<'_> {
                 _ => None,
             };
         }
-        self.visitors.origins = origins;
         self.propagate_visitors();
     }
 
@@ -659,11 +668,13 @@ impl Checker<'_> {
         };
         match self.resolved.definitions[def.0].kind {
             DefinitionKind::Parameter(id) => Some(id),
+            DefinitionKind::Local(binding) => self.visitors.origins[binding.0]
+                .filter(|id| matches!(self.module.nodes()[id.0].kind, HirKind::Parameter { .. })),
             _ => None,
         }
     }
 
-    // Resolve only complete, unambiguous argument lists. This diagnostic pass
+    // Resolve only unambiguous calls with all required arguments. This diagnostic pass
     // must not emit speculative errors for uninstantiated generic bodies.
     fn forwarding_arguments(&self, children: &[HirId]) -> Option<BTreeMap<HirId, HirId>> {
         let (&head, args) = children.split_first()?;
@@ -675,7 +686,7 @@ impl Checker<'_> {
             return None;
         }
         let params = self.module.function_parameters(function);
-        if params.len() != args.len() {
+        if args.len() > params.len() {
             return None;
         }
         let mut named = false;
@@ -697,6 +708,13 @@ impl Checker<'_> {
             if let Some(actual) = self.forwarded_parameter(self.argument_value(arg)) {
                 mapped.insert(param, actual);
             }
+        }
+        if args.len() < params.len()
+            && params.iter().any(|param| {
+                !seen.contains(param) && self.module.nodes()[param.0].children.len() != 2
+            })
+        {
+            return None;
         }
         Some(mapped)
     }

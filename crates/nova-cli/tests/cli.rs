@@ -287,15 +287,22 @@ fn p07_integer_diagnostics_gate_tools_and_outputs() {
     assert!(!directory.join("target").exists());
 }
 fn directory() -> PathBuf {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target/cli-tests")
-        .join(format!(
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/cli-tests");
+    std::fs::create_dir_all(&root).unwrap();
+    // A later test process can reuse a PID while its old outputs still exist.
+    // Claim a fresh directory atomically and leave earlier runs untouched.
+    loop {
+        let path = root.join(format!(
             "{}-{}",
             std::process::id(),
             SEQUENCE.fetch_add(1, Ordering::Relaxed)
         ));
-    std::fs::create_dir_all(&path).unwrap();
-    path.canonicalize().unwrap()
+        match std::fs::create_dir(&path) {
+            Ok(()) => return path.canonicalize().unwrap(),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => panic!("cannot create {}: {error}", path.display()),
+        }
+    }
 }
 fn run(args: &[&str]) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_nova"))
@@ -7518,6 +7525,66 @@ func main() {{
             .output()
             .unwrap();
         let errors = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            !result.status.success() && errors.contains(expected),
+            "{body}: {errors}"
+        );
+        assert_eq!(errors.matches("error[").count(), 1, "{body}: {errors}");
+    }
+}
+
+#[test]
+fn forwarded_visitor_follows_immutable_aliases_and_optional_arguments() {
+    let root = directory();
+    let path = root.join("aliases.nova");
+    let contract = include_str!("../../../examples/v02/list_visits.nova")
+        .split_once("struct Entry")
+        .unwrap()
+        .0
+        .replace(
+            "source.forEach(visit: visit)",
+            "let finalVisit=(visit);source.forEach(visit: finalVisit)",
+        )
+        .replace("-> void) where", "-> void, step:int=1) where");
+    for (body, expected) in [
+        ("let a=cb;let b=(a);walk(input,b)", "N4201"),
+        ("let a=cb;let b=(a);walk(input,b)", "ok"),
+        ("let a=cb;walk(visit:a,source:input)", "N4201"),
+        ("let a=cb;walk(input,a,2)", "N4201"),
+        ("let a=other;walk(input,a)", "N1102"),
+        ("var a=cb;a=other;walk(input,a)", "N1102"),
+        ("let a=cb;walk(visit:a)", "N1102"),
+    ] {
+        let source = format!(
+            r#"{contract}
+func relay<C,K,V>(input:C,cb:func(K,V)->void,other:func(K,V)->void) where C implements Iterable<K,V> {{
+    {body}
+}}
+func main() {{
+    var data:List<int>=[1,2]
+    let changeData=lambda[change data](i:uint64,n:int)=>{{data.push(n)}}
+    let show=lambda(i:uint64,n:int)=>{{println(n)}}
+    relay(data,changeData,show)
+}}"#
+        );
+        let source = if expected == "ok" {
+            source
+                .replace("lambda[change data]", "lambda")
+                .replace("data.push(n)", "println(n)")
+        } else {
+            source
+        };
+        std::fs::write(&path, &source).unwrap();
+        let result = Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("check")
+            .arg(&path)
+            .output()
+            .unwrap();
+        let errors = String::from_utf8_lossy(&result.stderr);
+        if expected == "ok" {
+            assert!(result.status.success(), "{body}: {errors}");
+            continue;
+        }
         assert!(
             !result.status.success() && errors.contains(expected),
             "{body}: {errors}"

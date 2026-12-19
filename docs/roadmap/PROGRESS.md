@@ -47,3 +47,9 @@ d4875c3 기반으로 Iterable 제약을 확인하고 한 단계 전달되는 방
 ## 0.2 통합 시험 8의 다단계 전달
 
 5bf883e 기반으로 제네릭 함수 사이에서 같은 호출의 순회 대상과 방문자를 함께 추적한다. forwarded_visitor_tracks_pairs_across_generic_calls_and_cycles는 3단계 전달, 재귀, 호출 간 혼동과 중복 이름 인자를 검사한다. Windows x64에서 생성한 128단계 전달 사례도 nova check로 N4201 한 건을 확인했다. cargo test --workspace --locked --offline --no-fail-fast 931건, cargo fmt --all -- --check 및 cargo clippy --workspace --all-targets --locked --offline -- -D warnings 통과. Linux x64에서 cargo test --locked --offline -p nova-cli --test cli -- iterable_list_closures forwarded_visitor 및 cargo test -p nova-typecheck --locked --offline 합계 226건 통과. Linux 전체 및 성능 시험은 이번 실행에서 제외했다.
+
+## 0.2 통합 시험 8의 중간 콜백 별칭
+
+19e1730 기반으로 forwarded_visitor_follows_immutable_aliases_and_optional_arguments에서 기존 N1102를 재현하고 불변 방문자 별칭 및 선택 인자 생략 시 N4201을 확인했다. 캡처 없는 정상 사례는 Windows에서 별도로 실행해 1과 2의 순차 출력을 확인했다. 첫 전체 실행에서 재사용된 프로세스 번호 때문에 기존 출력과 충돌한 CLI 시험 2건은 새 폴더를 원자적으로 생성하도록 수정했다.
+
+Windows x64 재실행에서 cargo test --workspace --locked --offline --no-fail-fast 932건, cargo fmt --all -- --check 및 cargo clippy --workspace --all-targets --locked --offline -- -D warnings 통과. Linux x64에서 cargo test --locked --offline -p nova-cli --test cli -- iterable_list_closures forwarded_visitor clean_does_not_resolve emit_ir_executable 및 cargo test -p nova-typecheck --locked --offline 합계 229건 통과. Linux 전체 및 성능 시험은 이번 실행에서 제외했다.
