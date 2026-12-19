@@ -152,7 +152,7 @@ fn cases(seed: u32) -> (String, String) {
     println("{lazy} {selected} {text}")
     var numbers = [6,7]
     let old = numbers[mark(1)]++
-    let current = --numbers[1]
+    let current = --numbers[mark(1)]
     var count = 1
     let before = count--
     ++count
@@ -187,7 +187,7 @@ fn cases(seed: u32) -> (String, String) {
 "#,
     );
     let mut expected = String::from(
-        "arg 8\narg 9\n{9} 9\n{ok}\n🙂 -007 255 -09223372036854775808 18446744073709551615 0000000000000000000000000000000000000000000000000000000000000000\narg 3\narg 4\n003 0004 true\n11 42\narg 20\narg 24\n20 20 24\narg 13\n3 13 chosen\narg 1\n7 7 1 1\n512 81 -4 true 1\narg 0\narg 4\n9 1\nC:\\nova\\{file}\n255 -2 64 0 -2 18 8\n",
+        "arg 8\narg 9\n{9} 9\n{ok}\n🙂 -007 255 -09223372036854775808 18446744073709551615 0000000000000000000000000000000000000000000000000000000000000000\narg 3\narg 4\n003 0004 true\n11 42\narg 20\narg 24\n20 20 24\narg 13\n3 13 chosen\narg 1\narg 1\n7 7 1 1\n512 81 -4 true 1\narg 0\narg 4\n9 1\nC:\\nova\\{file}\n255 -2 64 0 -2 18 8\n",
     );
     source.push_str(
         r##"    println(r#"{"id": 3}
@@ -299,13 +299,44 @@ fn generated_programs_preserve_observable_behavior_across_formatting_and_profile
                 "{expr}: {message}"
             );
         }
+        for (expr, site, index, reason) in [
+            (
+                "nums[mark(1)]++",
+                "nums[mark(1)]",
+                1,
+                "Array index out of bounds",
+            ),
+            (
+                "--nums[mark(-1)]",
+                "nums[mark(-1)]",
+                -1,
+                "Array index out of bounds",
+            ),
+            ("++nums[mark(0)]", "++nums[mark(0)]", 0, "Int32 overflow"),
+        ] {
+            let source=format!("// nova: 0.2\nfunc mark(i:int)->int{{println(i);return i}}\nfunc main(){{var nums=[2147483647];let result={expr};println(result)}}");
+            let start = source.find(site).unwrap();
+            let end = start + site.len();
+            std::fs::write(root.join("update.nova"), source).unwrap();
+            let run = Command::new(env!("CARGO_BIN_EXE_nova"))
+                .current_dir(&root)
+                .args(["run", "update.nova", "--profile", profile])
+                .output()
+                .unwrap();
+            assert!(!run.status.success(), "{expr}");
+            assert_eq!(run.stdout, format!("{index}\n").as_bytes(), "{expr}");
+            let message = String::from_utf8_lossy(&run.stderr);
+            assert!(
+                message.contains(&format!("{reason} at file#0:{start}..{end}")),
+                "{expr}: {message}"
+            );
+        }
         for expr in ["1 << count", "1 >> count"] {
             for count in [-1, 32] {
-                std::fs::write(
-                    root.join("invalid.nova"),
-                    format!("func main(){{let count = {count}; print(\"{{{expr}}}\")}}"),
-                )
-                .unwrap();
+                let source = format!("func main(){{let count = {count}; print(\"{{{expr}}}\")}}");
+                let start = source.find(expr).unwrap();
+                let end = start + expr.len();
+                std::fs::write(root.join("invalid.nova"), source).unwrap();
                 let run = Command::new(env!("CARGO_BIN_EXE_nova"))
                     .current_dir(&root)
                     .args(["run", "invalid.nova", "--profile", profile])
@@ -314,7 +345,9 @@ fn generated_programs_preserve_observable_behavior_across_formatting_and_profile
                 assert!(!run.status.success());
                 let message = String::from_utf8_lossy(&run.stderr);
                 assert!(
-                    message.contains("shift count outside integer width"),
+                    message.contains(&format!(
+                        "shift count outside integer width at file#0:{start}..{end}"
+                    )),
                     "{message}"
                 );
             }

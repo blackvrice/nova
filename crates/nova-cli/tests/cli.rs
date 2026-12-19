@@ -7245,3 +7245,25 @@ fn padded_interpolation_checks_edition_type_and_width() {
         assert!(err.contains(expected), "{expr}: {err}");
     }
 }
+
+#[test]
+fn only_line_output_accepts_no_argument_in_edition_02() {
+    let source = directory().join("blank.nova");
+    for (call, pass) in [
+        ("print()", false),
+        ("eprint()", false),
+        ("println()", true),
+        ("eprintln()", true),
+    ] {
+        std::fs::write(&source, format!("// nova: 0.2\nfunc main(){{{call}}}")).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("check")
+            .arg(&source)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.success(), pass, "{call}: {out:?}");
+        if !pass {
+            assert!(String::from_utf8_lossy(&out.stderr).contains("N2201"));
+        }
+    }
+}

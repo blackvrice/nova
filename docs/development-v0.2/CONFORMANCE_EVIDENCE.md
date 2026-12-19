@@ -76,3 +76,9 @@ explicit_interpolation_is_lossless_and_versioned에서 중첩, 이스케이프, 
 - generated_programs_preserve_observable_behavior_across_formatting_and_profiles에서 int8 음수, uint8, int64 최솟값, uint64 최댓값, 64자리 0, 부작용 호출과 선택 분기를 비교했다. 할당 횟수의 실측은 별도다.
 - manifest_edition_cache_and_migration_preserve_program_output은 두 모듈의 구판 개행, 판본 변경 시 캐시 miss, 파일별 이관 두 번과 이관 전후 출력 일치, manifest 내 포맷을 확인한다. fix_previews_and_migrates_only_resolved_print_calls는 별도 함수 안의 동명 변수와 실제 호출 가로채기를 구별한다.
 - 로컬 bench-bf8d08b의 Nova 0.1.0 ABI 2로 int64 최솟값을 출력하는 IR을 만들고 Clang O0/O2 객체를 새 stage_a.rs와 연결했다. 두 번 모두 old -9223372036854775808 출력과 정상 종료를 확인했다. 역방향 링크나 모든 심벌, Linux까지 검증한 것은 아니다.
+
+## 5fc3f26 이후 · 판본별 회귀 조건
+
+Windows x64, Clang 21.1.8에서 cargo test -p nova-cli --test native_profiles -- --ignored 4건을 다시 통과했다. generated_programs_preserve_observable_behavior_across_formatting_and_profiles의 debug/release 실행에서 배열 전후위 인덱스 함수별 출력 1회, 이전 값 및 갱신 값, 음수와 배열 길이 인덱스의 접근 범위, 최대 int 증감의 오버플로 위치를 확인했다. 시프트 양방향에 대해 -1 및 32의 오류 span을 검사했다. Option 기본값과 ??=의 부작용 출력도 같은 시험에서 비교한다.
+
+cargo test -p nova-cli --test cli only_line_output 신규 1건에서 빈 print/eprint의 N2201과 println/eprintln 성공을 확인했다. 전체 Clippy 통과. 앞선 기본 회귀에 포함된 update_edition_preserves_legacy_unary_and_rejects_invalid_places, quick_fix_is_versioned_range_scoped_and_requires_selection, dependency_cli_validates_before_writing_and_keeps_pins_and_comments에서 불변 갱신 거부·버전 있는 편집·실패 시 manifest 보존을 각각 확인했다. 체크리스트의 체크는 해당 한정 조건만 나타낸다.
