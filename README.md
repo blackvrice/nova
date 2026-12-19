@@ -1,5 +1,7 @@
 # Nova 0.1 compiler
 
+[Nova 1.0 기술 로드맵](docs/roadmap/README.md)에서 현재 구현 근거, 0.2 진행 상태와 이후 버전별 개발 제안을 확인할 수 있습니다.
+
 [0.1.0 후보 릴리스 노트](docs/development-v0.1/RELEASE_NOTES.md)에서 주요 변경, 설치 확인 명령과 이전 후보에서 전환하는 방법을 확인할 수 있습니다.
 
 개발 전에 읽을 [전체 개발 문서 보완팩](docs/development-v0.1/README.md)을 작성했습니다.
