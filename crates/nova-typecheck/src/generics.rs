@@ -1104,20 +1104,8 @@ impl Checker<'_> {
         *budget -= 1;
         let primitive = match ty {
             Type::Unit => "void",
-            Type::Bool => "bool",
-            Type::Char => "char",
             Type::String => "string",
             Type::File => return Some(SpecializationType::Builtin(BuiltinType::File, vec![])),
-            Type::Int8 => "int8",
-            Type::Int16 => "int16",
-            Type::Int32 => "int32",
-            Type::Int64 => "int64",
-            Type::UInt8 => "uint8",
-            Type::UInt16 => "uint16",
-            Type::UInt32 => "uint32",
-            Type::UInt64 => "uint64",
-            Type::Float32 => "float32",
-            Type::Float64 => "float64",
             Type::Enum(nova_types::BOUNDARY_ERROR) => {
                 return Some(SpecializationType::Builtin(
                     BuiltinType::BoundaryError,
@@ -1293,8 +1281,26 @@ impl Checker<'_> {
                     Box::new(result),
                 ));
             }
-            Type::Function | Type::Error => return None,
+            other => scalar_name(other)?,
         };
         Some(SpecializationType::Primitive(primitive))
     }
+}
+
+pub(super) fn scalar_name(ty: Type) -> Option<&'static str> {
+    Some(match ty {
+        Type::Bool => "bool",
+        Type::Char => "char",
+        Type::Int8 => "int8",
+        Type::Int16 => "int16",
+        Type::Int32 => "int32",
+        Type::Int64 => "int64",
+        Type::UInt8 => "uint8",
+        Type::UInt16 => "uint16",
+        Type::UInt32 => "uint32",
+        Type::UInt64 => "uint64",
+        Type::Float32 => "float32",
+        Type::Float64 => "float64",
+        _ => return None,
+    })
 }

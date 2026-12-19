@@ -198,6 +198,67 @@ pub(super) fn lift_static_lambdas(
             uses.entry(def.0).or_default().push(HirId(i));
         }
     }
+    // Built-in forEach normally accepts a bare function pointer. Reuse the
+    // checked callback lifting path for scalar arrays. Only scalar captures
+    // can be changed, so the visitor cannot resize its borrowed receiver.
+    let mut traversals = BTreeMap::new();
+    for (&literal, captures) in &resolved.captures {
+        if captures.is_empty()
+            || module.is_template_node(literal)
+            || captures.iter().any(|c| {
+                c.consumed
+                    || match c.mode {
+                        PassingMode::Read => false,
+                        PassingMode::Change => checked
+                            .types
+                            .get(checked.definition_types[c.definition.0])
+                            .and_then(crate::generics::scalar_name)
+                            .is_none(),
+                        PassingMode::Take => true,
+                    }
+            })
+        {
+            continue;
+        }
+        let references = match bindings.get(&literal) {
+            Some((_, def)) => uses.get(&def.0).map_or(&[][..], Vec::as_slice),
+            None => std::slice::from_ref(&literal),
+        };
+        for reference in references {
+            let Some(&(call, 0, arg)) = arguments.get(reference) else {
+                continue;
+            };
+            let &[head, _] = module.nodes()[call.0].children.as_slice() else {
+                continue;
+            };
+            if checked.array_methods[head.0] != Some(crate::ArrayMethod::ForEach)
+                || matches!(module.nodes()[arg.0].kind,HirKind::NamedArgument{name,..} if module.symbol(name)!=Some("visit"))
+            {
+                continue;
+            }
+            let receiver = module.nodes()[head.0].children[0];
+            use crate::Type;
+            let Some(Type::Array(item)) = checked.types.get(checked.type_table[receiver.0]) else {
+                continue;
+            };
+            let Some(name) = checked
+                .types
+                .get(item)
+                .and_then(crate::generics::scalar_name)
+            else {
+                continue;
+            };
+            traversals.insert(call, name);
+        }
+    }
+    if !traversals.is_empty() {
+        for (call, name) in traversals {
+            module
+                .lower_array_visitor(call, name)
+                .map_err(|_| crate::CheckError::InvalidResolution)?;
+        }
+        return Ok(true);
+    }
     let mut static_choices = BTreeSet::new();
     choices.retain(|(factory, _, literals)| {
         let capture_free = literals

@@ -7390,6 +7390,29 @@ fn module_migration_preflights_all_calls_and_leaves_dependencies_untouched() {
 }
 
 #[test]
+fn captured_array_visitors_check_callback_types_and_reject_receiver_changes() {
+    let root = directory();
+    let path = root.join("captures.nova");
+    let sample = include_str!("../../../examples/v02/captured_visits.nova");
+    for (source, expected) in [
+        (sample.to_owned(), None),
+        (sample.replace("i: uint64", "i: int"), Some("N2101")),
+        (sample.replace("total = total + value * factor", "return total + value * factor"), Some("N2101")),
+        (sample.replace("visit: accumulate", "bad: accumulate"), Some("N1102")),
+        ("// nova: 0.2\nfunc main(){var data:List<int>=[1];var x=0;let cb=lambda[change data,change x](i:uint64,n:int)=>{data.push(n);x=x+n};data.forEach(cb)}".to_owned(), Some("N4201")),
+    ] {
+        std::fs::write(&path, &source).unwrap();
+        let result = Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("check").arg(&path).output().unwrap();
+        let errors = String::from_utf8_lossy(&result.stderr);
+        assert_eq!(result.status.success(), expected.is_none(), "{source}: {errors}");
+        if let Some(code) = expected {
+            assert!(errors.contains(code), "{source}: {errors}");
+        }
+    }
+}
+
+#[test]
 fn iterable_list_closures_enforce_ownership_and_callback_boundaries() {
     let root = directory();
     let path = root.join("visits.nova");

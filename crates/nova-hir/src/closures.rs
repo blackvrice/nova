@@ -1,6 +1,7 @@
 use super::*;
 mod callback;
 mod choice;
+mod visitor;
 pub use callback::{CallbackRoute, CallbackSite};
 pub use choice::LambdaChoices;
 

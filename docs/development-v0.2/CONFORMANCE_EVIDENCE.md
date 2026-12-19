@@ -93,13 +93,14 @@ Windows x64 전체 오프라인 테스트 926건, Clippy, Clang 21.1.8 native_pr
 
 ## 실용 예제와 출력 호환 · a579a21 후속
 
-Windows x64 MSVC와 네트워크를 차단한 Linux x64 GNU 컨테이너에서 Clang 21.1.8로 cargo test --locked --offline -p nova-cli --test native_profiles -- --ignored 5건을 각각 통과했다. productivity_examples_match_their_golden_output은 [실용 예제 13개](../../examples/v02/README.md)를 debug/release에서 실행한다. C 연동은 각 호스트의 C 런타임, 패키지는 임시 복사본의 실제 manifest를 사용한다. 파일 처리기는 여러 번 읽어야 하는 UTF-8 입력의 바이트 수를 비교한다.
+Windows x64 MSVC와 네트워크를 차단한 Linux x64 GNU 컨테이너에서 Clang 21.1.8로 cargo test --locked --offline -p nova-cli --test native_profiles -- --ignored 5건을 각각 통과했다. productivity_examples_match_their_golden_output은 [실용 예제 14개](../../examples/v02/README.md)를 debug/release에서 실행한다. C 연동은 각 호스트의 C 런타임, 패키지는 임시 복사본의 실제 manifest를 사용한다. 파일 처리기는 여러 번 읽어야 하는 UTF-8 입력의 바이트 수를 비교한다.
 
 게임 시뮬레이션에서 Component 제약과 strength 특수화, Inventory로의 배열 소유권 이동, Entity 변경과 종료 상태를 대조했다. 객체 연산자·상속·Property는 지원 근거로 삼지 않는다. [성능 비교](PERFORMANCE.md)와 실행 파일 크기 재연결 시험을 별도 기록했다.
 
 ## 통합 시험 8·11·14
 
-- iterable_list_closures_enforce_ownership_and_callback_boundaries는 이동한 List 재사용(N4101)과 비캡처 방문자를 검사한다. 내장 forEach가 순회하는 변수와 방문자가 change로 캡처한 변수의 선언이 같으면 N4201 한 건으로 순회 위치와 빌림 시작 위치를 표시한다. visit 이름 인자, 괄호와 불변 콜백 별칭을 추적한다. 제네릭 walk가 인자로 받은 컬렉션과 방문자를 직접 forEach에 전달할 때도 호출부 인자를 선언에 맞춰 검사한다. 다른 컬렉션을 캡처하면 N4201을 내지 않으며, 캡처 콜백 자체는 여전히 N1102로 거부된다.
+- iterable_list_closures_enforce_ownership_and_callback_boundaries는 이동한 List 재사용(N4101)과 비캡처 방문자를 검사한다. 내장 forEach가 순회하는 변수와 방문자가 change로 캡처한 변수의 선언이 같으면 N4201 한 건으로 순회 위치와 빌림 시작 위치를 표시한다. visit 이름 인자, 괄호와 불변 콜백 별칭을 추적한다. 제네릭 walk가 인자로 받은 컬렉션과 방문자를 직접 forEach에 전달할 때도 호출부 인자를 선언에 맞춰 검사한다. 다른 컬렉션을 change로 캡처하면 N4201을 내지 않으며 해당 변경 캡처는 N1102로 거부된다.
+- captured_array_visitors_check_callback_types_and_reject_receiver_changes와 [실행 예제](../../examples/v02/captured_visits.nova)는 스칼라 원소의 Array와 List에 직접 호출하는 forEach를 다룬다. 일반 클로저 호출로 변환해 컬렉션을 한 번만 평가하고 순회 동안 빌린다. 외부 값 읽기와 별도 스칼라 변수의 change를 지원한다. 잘못된 키 타입과 반환형은 N2101, 순회 대상의 change는 N4201이다. 빈 배열은 방문자를 호출하지 않는다. 이 경로는 take 캡처, Map, Span, 제네릭 함수를 거쳐 전달하는 캡처 콜백은 지원하지 않는다.
 - forwarded_visitor_requires_a_real_traversal_and_indexed_contract는 함수 이름을 scan으로 바꿔도 같은 충돌을 찾는지 확인한다. 본문에 순회가 없거나 별도 Custom 인터페이스를 사용하면 충돌로 분류하지 않는다. 이 검사는 타입 추론 실패 시 진단만 구체화한다.
 - forwarded_visitor_tracks_pairs_across_generic_calls_and_cycles는 chain → relay → walk → forEach 경로를 검사한다. 각 제네릭 함수가 Iterable 제약을 가진 읽기 매개변수와 방문자 매개변수를 직접 전달하면, 인자 순서가 달라도 같은 호출의 두 인자만 연결한다. 재귀 경로에서 이미 방문한 쌍은 건너뛴다. 서로 다른 호출의 인자를 결합하거나 중복 이름 인자를 유효한 전달로 해석하지 않는다. 전달 관계 탐색은 262,144회까지 수행하며 한도에 도달하면 미확인 경로에는 기존 오류가 남는다.
 - forwarded_visitor_follows_immutable_aliases_and_optional_arguments는 중간 함수와 forEach 호출부에서 방문자를 let에 담아 전달하는 경우를 검사한다. 괄호와 연속된 불변 별칭은 원래 방문자 매개변수까지 추적한다. 기본값이 있는 인자는 생략할 수 있다. 필수 인자 누락, 다른 방문자 전달, 재할당 가능한 var는 같은 충돌로 분류하지 않는다. 캡처가 없는 정상 호출도 확인한다. 컬렉션을 지역 변수에 복사하면 원래 컬렉션과 같다고 가정하지 않는다.

@@ -53,3 +53,9 @@ d4875c3 기반으로 Iterable 제약을 확인하고 한 단계 전달되는 방
 19e1730 기반으로 forwarded_visitor_follows_immutable_aliases_and_optional_arguments에서 기존 N1102를 재현하고 불변 방문자 별칭 및 선택 인자 생략 시 N4201을 확인했다. 캡처 없는 정상 사례는 Windows에서 별도로 실행해 1과 2의 순차 출력을 확인했다. 첫 전체 실행에서 재사용된 프로세스 번호 때문에 기존 출력과 충돌한 CLI 시험 2건은 새 폴더를 원자적으로 생성하도록 수정했다.
 
 Windows x64 재실행에서 cargo test --workspace --locked --offline --no-fail-fast 932건, cargo fmt --all -- --check 및 cargo clippy --workspace --all-targets --locked --offline -- -D warnings 통과. Linux x64에서 cargo test --locked --offline -p nova-cli --test cli -- iterable_list_closures forwarded_visitor clean_does_not_resolve emit_ir_executable 및 cargo test -p nova-typecheck --locked --offline 합계 229건 통과. Linux 전체 및 성능 시험은 이번 실행에서 제외했다.
+
+## 0.2 통합 시험 8의 캡처 방문자 실행
+
+13e5818 기반으로 스칼라 Array와 List의 직접 forEach를 타입이 지정된 순회 함수로 변환하고 기존 콜백 호출 검사를 적용했다. captured_array_visitors_check_callback_types_and_reject_receiver_changes에서 정상 호출과 잘못된 서명, 순회 대상 변경을 확인했다. captured_visits 예제는 외부 배수 읽기, 합계 변경, 반복 호출 및 빈 배열을 검증한다. Windows 별도 실행에서 12가지 원소 타입과 순회 대상 함수의 1회 평가를 확인했다.
+
+Windows x64에서 cargo test --workspace --offline --locked --no-fail-fast 933건, cargo fmt --all -- --check 및 cargo clippy --workspace --all-targets --offline --locked -- -D warnings 통과. Linux x64에서 cargo test --locked --offline -p nova-cli --test cli -- iterable_list_closures forwarded_visitor captured_array_visitors 및 cargo test -p nova-typecheck -p nova-hir --locked --offline 합계 284건 통과. 양쪽에서 Clang 21.1.8로 cargo test -p nova-cli --test native_profiles --offline --locked -- --ignored 5건씩 통과했다. Linux 전체와 성능 시험은 이번 실행에서 제외했다.
