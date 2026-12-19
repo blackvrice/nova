@@ -1590,10 +1590,12 @@ impl Validator<'_> {
                 }
                 Some(Type::UInt64)
             }
-            Rvalue::ForEach(map, callback) => {
+            Rvalue::ForEach(map, callback, fields) => {
                 let pair = match self.operand_type(body, map) {
                     Some(Type::Map(k, v)) => self.module.map_types(k, v),
-                    Some(Type::Array(v) | Type::Span(v) | Type::ReadOnlySpan(v)) => {
+                    Some(Type::Array(v) | Type::Span(v) | Type::ReadOnlySpan(v))
+                        if fields.is_empty() =>
+                    {
                         self.module.array_element(v).map(|t| (Type::UInt64, t))
                     }
                     _ => None,
@@ -1602,9 +1604,33 @@ impl Validator<'_> {
                     Some(Type::FunctionPointer(sig)) => pair
                         .zip(self.module.pointer_signature(sig))
                         .is_some_and(|((key, value), signature)| {
-                            signature.parameters == [key, value]
+                            signature.parameters.get(fields.len()..) == Some(&[key, value][..])
                                 && signature.take_parameters.is_empty()
-                                && signature.change_parameters.is_empty()
+                                && signature
+                                    .change_parameters
+                                    .iter()
+                                    .all(|i| *i < fields.len())
+                                // Generated adapters receive (map, fields..., visitor).
+                                // The environment cannot alias an unrelated local.
+                                && (fields.is_empty() || (body.parameters.len() == fields.len()+2
+                                    && body.parameters[1..=fields.len()] == fields[..]))
+                                && fields.iter().enumerate().all(|(i, field)| {
+                                    let at = i+1;
+                                    let Some(owner) = self.module.callees.get(body.callee.0) else {
+                                        return false;
+                                    };
+                                    let ty = signature.parameters[i];
+                                    (ty.integer().is_some()
+                                        || ty.float().is_some()
+                                        || matches!(ty, Type::Bool | Type::Char))
+                                        && body
+                                            .locals
+                                            .get(field.0)
+                                            .is_some_and(|local| local.ty == ty)
+                                        && !owner.take_parameters.contains(&at)
+                                        && owner.change_parameters.contains(&at)
+                                            == signature.change_parameters.contains(&i)
+                                })
                                 && signature.return_type == Type::Unit
                         }),
                     _ => false,
@@ -2629,7 +2655,7 @@ impl Validator<'_> {
             | Rvalue::SpanGet(Operand::Place(place), _, _)
             | Rvalue::EnumPayload(Operand::Place(place), _, _)
             | Rvalue::Project(Operand::Place(place), _)
-            | Rvalue::ForEach(Operand::Place(place), _)
+            | Rvalue::ForEach(Operand::Place(place), _, _)
             | Rvalue::MapLength(Operand::Place(place))
             | Rvalue::ArrayLength(Operand::Place(place))
             | Rvalue::RandomFillSecure(Operand::Place(place), _)
@@ -2762,7 +2788,7 @@ impl Validator<'_> {
                 let read = match value {
                     Rvalue::Use(Operand::Place(place))
                     | Rvalue::CheckedIndex(Operand::Place(place), _)
-                    | Rvalue::ForEach(Operand::Place(place), _)
+                    | Rvalue::ForEach(Operand::Place(place), _, _)
                     | Rvalue::MapLength(Operand::Place(place))
                     | Rvalue::ArrayLength(Operand::Place(place))
                     | Rvalue::ArrayCapacity(Operand::Place(place))
@@ -3015,8 +3041,14 @@ impl Validator<'_> {
                     Rvalue::TakePayload(root, _) => {
                         read(self, &state, &Operand::Place(*root), before)
                     }
+                    Rvalue::ForEach(left, right, fields) => {
+                        read(self, &state, left, before);
+                        read(self, &state, right, before);
+                        for &field in fields {
+                            read(self, &state, &Operand::Place(Place(field)), before);
+                        }
+                    }
                     Rvalue::IntegerChecked(_, left, right, _)
-                    | Rvalue::ForEach(left, right)
                     | Rvalue::IntegerWrapping(_, left, right)
                     | Rvalue::StringScalarAt(left, right, _)
                     | Rvalue::Binary(_, left, right)

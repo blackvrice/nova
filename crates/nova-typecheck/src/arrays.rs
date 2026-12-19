@@ -112,13 +112,18 @@ impl Checker<'_> {
             _ => return Type::Error,
         };
         let result = self.result.types.intern(Type::Unit);
-        self.intern_function_pointer(
-            id,
-            crate::FunctionPointerSignature {
-                parameters: vec![(PassingMode::Read, key), (PassingMode::Read, value)],
-                result,
-            },
-        )
+        let mut parameters = Vec::new();
+        for &field in self.module.visitor_fields(id).unwrap_or_default() {
+            let Some(def) = self.resolved.declaration_ids[field.0] else {
+                return Type::Error;
+            };
+            parameters.push((
+                self.module.nodes()[field.0].kind.passing_mode(),
+                self.result.definition_types[def.0],
+            ));
+        }
+        parameters.extend([(PassingMode::Read, key), (PassingMode::Read, value)]);
+        self.intern_function_pointer(id, crate::FunctionPointerSignature { parameters, result })
     }
 
     pub(super) fn finish_array_method(&mut self, id: HirId) {

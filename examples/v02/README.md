@@ -16,6 +16,7 @@ nova run --manifest-path examples/v02/package/nova.toml --offline
 | 학생 관리 | [student_management](student_management.nova) | 점수별 합격 여부, 평균, 학생 번호 폭 지정 |
 | 재고 | [inventory_system](inventory_system.nova) | 정상 주문을 차감하고 재고를 초과한 주문은 거절 |
 | 벡터 | [vector_math](vector_math.nova) | 행렬 회전 및 내적 |
+| Map 순회 | [map_visits](map_visits.nova) | 항목 삭제와 교체 뒤 배수를 적용해 합계를 구하고 문자열 키와 값을 출력 |
 | 구간 순회 | [span_visits](span_visits.nova) | ReadOnlySpan 부분 구간과 Span 전체를 같은 방문자로 순회하고 빈 구간과 원본 변경 시점을 확인 |
 | 캡처 방문자 | [captured_visits](captured_visits.nova) | 외부 배수를 읽고 합계를 변경하며 빈 List와 반복 호출을 확인 |
 | 반복과 소유권 | [list_visits](list_visits.nova) | List를 소유한 클로저가 두 번 순회한 뒤 원소를 역순으로 한 번씩 해제 |

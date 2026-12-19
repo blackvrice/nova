@@ -2398,7 +2398,7 @@ impl Emitter<'_> {
                         };
                         Some((*dest, result))
                     }
-                    Rvalue::ForEach(collection, callback) => {
+                    Rvalue::ForEach(collection, callback, fields) => {
                         let (receiver, handle) = self.operand(body, collection);
                         let (_, function) = self.operand(body, callback);
                         let id = format!("{bb}.{s}");
@@ -2453,7 +2453,20 @@ impl Emitter<'_> {
                             _ => unreachable!(),
                         };
                         let value = self.visitor_argument(value, slot);
-                        self.line(format!("call fastcc void {function}({key}, {value})"));
+                        let mut arguments = Vec::with_capacity(fields.len() + 2);
+                        for &field in fields {
+                            let ptr = format!("%p{}", field.0);
+                            arguments.push(if change_parameters.contains_key(&field) {
+                                format!("ptr {ptr}")
+                            } else {
+                                self.visitor_argument(body.locals[field.0].ty, ptr)
+                            });
+                        }
+                        arguments.extend([key, value]);
+                        self.line(format!(
+                            "call fastcc void {function}({})",
+                            arguments.join(", ")
+                        ));
                         self.line(format!("br label %visit.next.{id}"));
                         let _ = writeln!(self.output, "visit.done.{id}:");
                         Some((Type::Unit, "zeroinitializer".into()))

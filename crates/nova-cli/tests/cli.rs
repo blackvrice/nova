@@ -7390,6 +7390,25 @@ fn module_migration_preflights_all_calls_and_leaves_dependencies_untouched() {
 }
 
 #[test]
+fn captured_map_visitors_check_types_and_loans() {
+    let path = directory().join("map.nova");
+    let sample = include_str!("../../../examples/v02/map_visits.nova");
+    for (source,expected) in [
+        (sample.to_owned(),None),
+        (sample.replace("key: int, value: int", "key: bool, value: int")
+            .replace("total + key + value", "total + value"),Some("N2101")),
+        (sample.replace("items.forEach(add)", "println(total);items.forEach(add)"),Some("N4201")),
+        ("// nova: 0.2\nfunc main(){var data:Map<int,int>=Map::new();data.forEach(lambda[change data](k:int,v:int)=>{data.insert(k,v)})}".to_owned(),Some("N4201")),
+    ] {
+        std::fs::write(&path,&source).unwrap();
+        let result=Command::new(env!("CARGO_BIN_EXE_nova")).arg("check").arg(&path).output().unwrap();
+        let errors=String::from_utf8_lossy(&result.stderr);
+        assert_eq!(result.status.success(),expected.is_none(),"{source}: {errors}");
+        if let Some(code)=expected {assert!(errors.contains(code),"{source}: {errors}");}
+    }
+}
+
+#[test]
 fn captured_span_visitors_keep_owner_and_named_capture_loans_live() {
     let root = directory();
     let path = root.join("span_visits.nova");

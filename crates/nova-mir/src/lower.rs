@@ -3201,6 +3201,19 @@ impl Builder<'_> {
                                 ArrayMethod::ForEach => Rvalue::ForEach(
                                     self.value(receiver)?,
                                     self.value(node.children[1])?,
+                                    self.hir
+                                        .visitor_fields(id)
+                                        .unwrap_or_default()
+                                        .iter()
+                                        .map(|field| {
+                                            let def = self.resolved.declaration_ids[field.0]
+                                                .ok_or(LoweringError::InvalidAnalysis)?;
+                                            self.declarations
+                                                .get(&def.0)
+                                                .copied()
+                                                .ok_or(LoweringError::InvalidAnalysis)
+                                        })
+                                        .collect::<Result<Vec<_>, _>>()?,
                                 ),
                                 ArrayMethod::MapLength => Rvalue::MapLength(self.value(receiver)?),
                                 ArrayMethod::Length => Rvalue::ArrayLength(self.value(receiver)?),

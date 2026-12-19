@@ -221,7 +221,8 @@ pub enum Rvalue {
     SpanSplit(Operand, Operand, StructId),
     SpanAt(Operand, Operand, bool),
     SpanGet(Operand, Operand, nova_types::EnumId),
-    ForEach(Operand, Operand),
+    /// Collection, callback and borrowed adapter parameters preceding key/value.
+    ForEach(Operand, Operand, Vec<LocalId>),
     MapLength(Operand),
     MapUpdate(Place, Operand, Option<Operand>, nova_types::EnumId),
     ArrayLength(Operand),

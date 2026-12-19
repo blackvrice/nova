@@ -199,7 +199,7 @@ pub(super) fn lift_static_lambdas(
         }
     }
     // Built-in forEach normally accepts a bare function pointer. Reuse the
-    // checked callback lifting path for scalar arrays and spans. Only scalar captures
+    // checked callback lifting path for scalar collections. Only scalar captures
     // can be changed, so the visitor cannot resize its borrowed receiver.
     let mut traversals = BTreeMap::new();
     for (&literal, captures) in &resolved.captures {
@@ -241,26 +241,47 @@ pub(super) fn lift_static_lambdas(
             use nova_hir::BuiltinType;
             // Preserve the exact view type so the generated call borrows the
             // original storage and the regular loan checks see its last use.
-            let (collection, item) = match checked.types.get(checked.type_table[receiver.0]) {
-                Some(Type::Array(item)) => (BuiltinType::Array, item),
-                Some(Type::Span(item)) => (BuiltinType::Span, item),
-                Some(Type::ReadOnlySpan(item)) => (BuiltinType::ReadOnlySpan, item),
+            let map_element = |ty| match ty {
+                Type::String => Some("string"),
+                other => crate::generics::scalar_name(other),
+            };
+            let (collection, key, item) = match checked.types.get(checked.type_table[receiver.0]) {
+                Some(Type::Map(k, v)) => {
+                    if captures.iter().any(|c| {
+                        checked
+                            .types
+                            .get(checked.definition_types[c.definition.0])
+                            .and_then(crate::generics::scalar_name)
+                            .is_none()
+                    }) {
+                        continue;
+                    }
+                    let Some(key) = checked.types.get(k).and_then(map_element) else {
+                        continue;
+                    };
+                    (BuiltinType::Map, Some(key), v)
+                }
+                Some(Type::Array(item)) => (BuiltinType::Array, None, item),
+                Some(Type::Span(item)) => (BuiltinType::Span, None, item),
+                Some(Type::ReadOnlySpan(item)) => (BuiltinType::ReadOnlySpan, None, item),
                 _ => continue,
             };
-            let Some(name) = checked
-                .types
-                .get(item)
-                .and_then(crate::generics::scalar_name)
-            else {
+            let Some(name) = checked.types.get(item).and_then(|ty| {
+                if key.is_some() {
+                    map_element(ty)
+                } else {
+                    crate::generics::scalar_name(ty)
+                }
+            }) else {
                 continue;
             };
-            traversals.insert(call, (collection, name));
+            traversals.insert(call, (collection, key, name));
         }
     }
     if !traversals.is_empty() {
-        for (call, (collection, name)) in traversals {
+        for (call, (collection, key, name)) in traversals {
             module
-                .lower_indexed_visitor(call, collection, name)
+                .lower_collection_visitor(call, collection, key, name)
                 .map_err(|_| crate::CheckError::InvalidResolution)?;
         }
         return Ok(true);
@@ -586,11 +607,18 @@ impl CallbackAnalysis<'_> {
             }
             pending.extend_from_slice(&item.children);
         }
+        let mut traversals = Vec::new();
         let mut invocations = Vec::new();
         let mut forwards = Vec::new();
         for &id in references {
             if let Some(&target) = self.heads.get(&id) {
                 invocations.push(target);
+            } else if let Some(&(call, _, _)) = self
+                .arguments
+                .get(&id)
+                .filter(|(call, _, _)| module.visitor_fields(*call).is_some())
+            {
+                traversals.push(call);
             } else {
                 forwards.push(self.route(id, depth + 1)?);
             }
@@ -602,6 +630,7 @@ impl CallbackAnalysis<'_> {
             argument,
             index,
             invocations,
+            traversals,
             forwards,
         })
     }

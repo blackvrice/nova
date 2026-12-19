@@ -3726,6 +3726,41 @@ fn p26_discard_has_no_local_and_unit_call_is_preserved() {
 }
 
 #[test]
+fn map_iteration_rejects_reordered_capture_parameters() {
+    let source = "func sum(m:Map<int,int>,n:int){var x=0;let cb=lambda[change x,n](k:int,v:int)=>{x=x+n+v};m.forEach(cb)}";
+    let mut sources = SourceDatabase::default();
+    let file = sources.add("visitor.nova", source.into()).unwrap();
+    let lexed = lex(&sources, file).unwrap();
+    let parsed = parse(&sources, file, &normalize_ends(&lexed.tokens)).unwrap();
+    let hir = nova_hir::lower(&sources, &parsed.arena, parsed.root).unwrap();
+    let analysis = nova_typecheck::specialize(hir).unwrap();
+    let mut mir = lower(
+        &analysis.module,
+        &analysis.resolved,
+        &analysis.checked,
+        false,
+    )
+    .unwrap();
+    assert!(validate(&mir).is_empty());
+    let fields = mir
+        .bodies
+        .iter_mut()
+        .flat_map(|body| &mut body.blocks)
+        .flat_map(|block| &mut block.statements)
+        .find_map(|stmt| match &mut stmt.kind {
+            StatementKind::Assign(_, Rvalue::ForEach(_, _, fields)) if fields.len() == 2 => {
+                Some(fields)
+            }
+            _ => None,
+        })
+        .unwrap();
+    fields.swap(0, 1);
+    assert!(validate(&mir)
+        .iter()
+        .any(|error| error.violation == Violation::InvalidType));
+}
+
+#[test]
 fn map_iteration_checks_callback_signature_after_lowering() {
     let mut module=pass("func a(k:int,v:bool){} func b(k:int,v:int){} func main(){let x:Map<int,bool>=Map::new();let y:Map<int,int>=Map::new();x.forEach(a);y.forEach(b)}");
     let mut visitors = module
@@ -3734,7 +3769,7 @@ fn map_iteration_checks_callback_signature_after_lowering() {
         .flat_map(|body| &mut body.blocks)
         .flat_map(|block| &mut block.statements)
         .filter_map(|statement| match &mut statement.kind {
-            StatementKind::Assign(_, Rvalue::ForEach(_, visitor)) => Some(visitor),
+            StatementKind::Assign(_, Rvalue::ForEach(_, visitor, _)) => Some(visitor),
             _ => None,
         });
     let first = visitors.next().unwrap().clone();

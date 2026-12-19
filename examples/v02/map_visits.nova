@@ -1,0 +1,28 @@
+// nova: 0.2
+func sum(items: Map<int, int>, scale: int) {
+    var total = 0
+    let add = lambda[change total, scale](key: int, value: int) => {
+        total = total + key + value * scale
+    }
+    items.forEach(visit: add)
+    items.forEach(add)
+    println(total)
+}
+func main() {
+    var items: Map<int, int> = Map::new()
+    sum(items, 2)
+    items.insert(3, 4)
+    items.insert(7, 5)
+    items.insert(2, 20)
+    items.remove(2)
+    items.insert(3, 6)
+    sum(items, 2)
+    var labels: Map<string, string> = Map::new()
+    let key = "item"
+    let name = "tea"
+    labels.insert(take key, take name)
+    let price = 12
+    labels.forEach(lambda(k: string, v: string) => {
+        println($"{k}: {v} {price}")
+    })
+}

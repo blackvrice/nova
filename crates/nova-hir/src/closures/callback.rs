@@ -9,6 +9,7 @@ pub struct CallbackRoute {
     pub argument: HirId,
     pub index: usize,
     pub invocations: Vec<HirId>,
+    pub traversals: Vec<HirId>,
     pub forwards: Vec<CallbackRoute>,
 }
 
@@ -51,6 +52,7 @@ impl Module {
                 argument: original,
                 index,
                 invocations,
+                traversals,
                 forwards,
                 ..
             } = route;
@@ -145,6 +147,12 @@ impl Module {
                 self.nodes[callback_type.0]
                     .children
                     .insert(offset, parameter);
+                // Traversals borrow the enclosing adapter's parameters on
+                // every iteration; they do not store or own the captures.
+                for traversal in &traversals {
+                    let target = *copies.get(traversal).ok_or(LoweringError::MalformedAst)?;
+                    self.visitor_fields.entry(target).or_default().push(field);
+                }
                 for invocation in &invocations {
                     let target = *copies.get(invocation).ok_or(LoweringError::MalformedAst)?;
                     let at = self.nodes[target.0].span;
