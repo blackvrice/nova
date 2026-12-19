@@ -242,6 +242,17 @@ fn commit_batch(files: &mut [Prepared<'_>]) -> Result<(), Failure> {
     Ok(())
 }
 
+pub(super) fn replace_batch(files: &[(&Path, &str, &str)]) -> Result<(), Failure> {
+    let mut prepared = files
+        .iter()
+        .map(|&(path, input, output)| {
+            Prepared::new(path, input, output, true)
+                .map_err(|e| (3, format!("{}: {e}", path.display())))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    commit_batch(&mut prepared)
+}
+
 pub(super) fn replace(path: &Path, original: &str, output: &str) -> std::io::Result<()> {
     stage_file(path, output)?.publish(path, original, output)
 }

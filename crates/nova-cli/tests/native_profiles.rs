@@ -501,5 +501,36 @@ fn manifest_edition_cache_and_migration_preserve_program_output() {
     assert_eq!(run().stdout, baseline.stdout);
     fs::write(&main, r#"func main(){println($"value {7:04}")}"#).unwrap();
     assert_eq!(run().stdout, b"value 0007\n");
+
+    // A package-level migration preserves legacy unary operators and newlines.
+    set_edition("0.1");
+    let original = "use helper::show\nfunc main(){show();let x=7;print(\"{++x} {--x}\")}\n";
+    let library = "public func show(){print(\"legacy\")}\n";
+    fs::write(&main, original).unwrap();
+    fs::write(&helper, library).unwrap();
+    let expected = run().stdout;
+    assert_eq!(expected, b"legacy\n7 7\n");
+    let args = [
+        "fix",
+        "--manifest-path",
+        "nova.toml",
+        "--offline",
+        "--migrate",
+        "--include-modules",
+    ];
+    nova(&args);
+    let migrated = (fs::read(&main).unwrap(), fs::read(&helper).unwrap());
+    nova(&args);
+    assert_eq!(
+        migrated,
+        (fs::read(&main).unwrap(), fs::read(&helper).unwrap())
+    );
+    set_edition("0.2");
+    assert_eq!(run().stdout, expected);
+    // Simulate restoring the previous source snapshot and manifest.
+    fs::write(&main, original).unwrap();
+    fs::write(&helper, library).unwrap();
+    set_edition("0.1");
+    assert_eq!(run().stdout, expected);
     fs::remove_dir_all(root).unwrap();
 }

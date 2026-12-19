@@ -36,7 +36,7 @@ const COMMAND_USAGE: [(&str, &str); 25] = [("explain","nova explain <code>"),("w
 ("remove","nova remove <alias> [--manifest-path <nova.toml>] [--offline]"),
 ("update","nova update [--manifest-path <nova.toml>] [--offline]"),
 ("tree","nova tree [--manifest-path <nova.toml>] [--offline]"),
-("fix","nova fix <file.nova> [--dry-run] [--migrate]"),("new","nova new <path> [--name <name>] [--template console|library|package|c-abi|test]"),("init","nova init [--name <name>] [--template console|library|package|c-abi|test]"),
+("fix","nova fix <file.nova> [--dry-run] [--migrate] | nova fix --manifest-path nova.toml --migrate [--include-modules] [--dry-run]"),("new","nova new <path> [--name <name>] [--template console|library|package|c-abi|test]"),("init","nova init [--name <name>] [--template console|library|package|c-abi|test]"),
     ("lint", "nova lint <file.nova> [--allow <rule>] [--warn <rule>] [--deny <rule>] [--fix]"),
     ("lsp", "nova lsp"),
     ("test", "nova test <file.nova>... [--check] [--profile debug|release] [--timeout-ms <n>] [--jobs <n>]"),
@@ -209,6 +209,7 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
     let mut lint_fix = fixing;
     let mut dry_run = false;
     let mut migrate = false;
+    let mut include_modules = false;
     let mut mir_function = None;
     let mut diagnostic_format = None;
     let mut optimization = OptimizationLevel::None;
@@ -267,6 +268,7 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
             (_, "--offline") if package => Some(&mut offline),
             ("test", "--check") => Some(&mut check_tests),
             ("lint", "--dry-run") if fixing => Some(&mut dry_run),
+            ("lint", "--include-modules") if fixing && package => Some(&mut include_modules),
             ("lint", "--migrate") if fixing => Some(&mut migrate),
             ("lint", "--fix") => Some(&mut lint_fix),
             ("build" | "run" | "test", "--no-cache") if package => Some(&mut no_cache),
@@ -419,6 +421,9 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
         }
         mir_format = Some(MirFormat::PanicRisks);
     }
+    if include_modules && !migrate {
+        return Err(usage_error("--include-modules requires --migrate".into()));
+    }
     let mut package_graph = None;
     let mut target_name = String::new();
     if package {
@@ -490,6 +495,7 @@ fn execute(args: Vec<OsString>) -> Result<u8, Failure> {
         let fix = lint_fix.then_some(lint::Fix {
             dry_run,
             migrate,
+            include_modules,
             fixing,
             source: &source,
             source_root: source_root.as_deref(),

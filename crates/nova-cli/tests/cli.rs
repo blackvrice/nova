@@ -7298,3 +7298,86 @@ fn integer_interpolation_reuses_only_non_overlapping_digit_slots() {
         );
     }
 }
+
+#[test]
+fn module_migration_preflights_all_calls_and_leaves_dependencies_untouched() {
+    use std::fs;
+    let root = directory();
+    fs::create_dir_all(root.join("app/src")).unwrap();
+    fs::create_dir_all(root.join("arithmetic/src")).unwrap();
+    let manifest = include_str!("../../../examples/packages/app/nova.toml");
+    fs::write(root.join("app/nova.toml"), manifest).unwrap();
+    fs::write(
+        root.join("arithmetic/nova.toml"),
+        include_str!("../../../examples/packages/arithmetic/nova.toml")
+            .split("[dependencies]")
+            .next()
+            .unwrap(),
+    )
+    .unwrap();
+    let dep = root.join("arithmetic/src/lib.nova");
+    let external = r#"public func answer(){print("dep")}"#;
+    fs::write(&dep, external).unwrap();
+    let main = root.join("app/src/main.nova");
+    let helper = root.join("app/src/helper.nova");
+    let spare = root.join("app/src/spare.nova");
+    let original =
+        "use math::answer\nuse helper::show\nfunc main(){answer();show();let x=1;print(\"{++x}\")}";
+    fs::write(&main, original).unwrap();
+    fs::write(&spare, "func spare(){}").unwrap();
+    let conflict = "func println(x:string){};public func show(){print(\"risk\")}";
+    fs::write(&helper, conflict).unwrap();
+    let run = |flags: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .current_dir(&root)
+            .args([
+                "fix",
+                "--manifest-path",
+                "app/nova.toml",
+                "--offline",
+                "--include-modules",
+            ])
+            .args(flags)
+            .output()
+            .unwrap()
+    };
+    assert_eq!(run(&[]).status.code(), Some(2));
+    let failed = run(&["--migrate"]);
+    assert!(
+        String::from_utf8_lossy(&failed.stderr).contains("println is already bound"),
+        "{failed:?}"
+    );
+    assert_eq!(fs::read_to_string(&main).unwrap(), original);
+    assert_eq!(fs::read_to_string(&helper).unwrap(), conflict);
+    let ok = "\u{feff}public func show(){print(\"한글\")}\r\n";
+    fs::write(&helper, ok).unwrap();
+    let preview = run(&["--migrate", "--dry-run"]);
+    assert!(preview.status.success(), "{preview:?}");
+    let text = String::from_utf8(preview.stdout).unwrap();
+    assert!(
+        text.contains("helper.nova") && text.contains("main.nova") && !text.contains("lib.nova"),
+        "{text}"
+    );
+    assert_eq!(fs::read_to_string(&main).unwrap(), original);
+    assert_eq!(fs::read_to_string(&helper).unwrap(), ok);
+    let applied = run(&["--migrate"]);
+    assert!(applied.status.success(), "{applied:?}");
+    assert_eq!(
+        fs::read_to_string(&helper).unwrap(),
+        "\u{feff}// nova: 0.2\r\npublic func show(){println(\"한글\")}\r\n"
+    );
+    assert!(fs::read_to_string(&main)
+        .unwrap()
+        .contains("println(\"{+ +x}\")"));
+    let second = run(&["--migrate", "--dry-run"]);
+    assert!(
+        second.status.success() && second.stdout.is_empty(),
+        "{second:?}"
+    );
+    assert_eq!(fs::read_to_string(&dep).unwrap(), external);
+    assert_eq!(fs::read_to_string(&spare).unwrap(), "func spare(){}");
+    assert_eq!(
+        fs::read_to_string(root.join("app/nova.toml")).unwrap(),
+        manifest
+    );
+}

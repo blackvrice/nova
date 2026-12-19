@@ -86,3 +86,7 @@ cargo test -p nova-cli --test cli only_line_output 신규 1건에서 빈 print/e
 ## LANG-004 · 중첩 보간과 할당 검증
 
 Windows x64에서 cargo test --workspace --locked --offline --no-fail-fast 925건, 전체 Clippy, cargo test -p nova-cli --test native_profiles --locked --offline -- --ignored 4건 통과. explicit_interpolation_has_bounded_nesting_with_widths는 3단계 정상, 2,000단계 제한 진단과 span을 확인한다. generated_programs_preserve_observable_behavior_across_formatting_and_profiles는 중첩 보간에서 mark(5), mark(6), mark(7) 순서 및 한글, 이모지, CRLF와 LF, 줄 끝 공백과 따옴표가 섞인 raw 출력 바이트를 포맷 전후와 debug/release에서 대조한다. 한 식에 정수 18개와 폭 지정을 섞어 예산 초과 경로도 실행한다. integer_interpolation_reuses_only_non_overlapping_digit_slots는 0.2에서 5회 변환에 2칸 재사용, 구판에서 기존 호출 유지를 검사한다. [측정 결과](PERFORMANCE.md)를 참고한다.
+
+## TEST-001 · 87557f3 이후 모듈 이관
+
+Windows x64 전체 오프라인 테스트 926건, Clippy, Clang 21.1.8 native_profiles 4건 통과. module_migration_preflights_all_calls_and_leaves_dependencies_untouched는 충돌 시 두 파일 모두 유지, BOM·CRLF, 미리보기, 재적용, 미사용 모듈과 외부 의존 보존을 검사한다. manifest_edition_cache_and_migration_preserve_program_output에서 ++x와 --x의 구판 단항식, print의 LF가 유지되고 두 번 적용한 소스가 일치한다. 0.2 실행 뒤 기존 소스 및 manifest 스냅샷을 복원해 구판 결과도 대조했다. batch_recovers_earlier_files_and_preserves_external_edits는 저장 도중 실패 복구를 검사한다. 임의의 다른 타깃이나 모든 하위 의존 패키지의 자동 이관은 지원 범위에 포함하지 않는다.

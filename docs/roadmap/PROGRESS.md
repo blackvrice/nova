@@ -23,3 +23,7 @@
 ## dd74a91 이후 · LANG-004
 
 [중첩 및 raw 증거](../development-v0.2/CONFORMANCE_EVIDENCE.md)와 [할당 비교](../development-v0.2/PERFORMANCE.md)를 기록했다. 0.2 일반 정수 보간에서 임시 공간을 재사용한다. TEST-001에서 기존 연속 부호와 개행을 포함한 복귀 시험을 이어 간다.
+
+## 87557f3 후속 · TEST-001
+
+선택한 타깃에 --include-modules 이관과 미리보기를 추가했다. [호환 검증](../development-v0.2/CONFORMANCE_EVIDENCE.md) 결과는 대상 파일 재적용 및 출력 보존에 한정한다. 남은 출시는 플랫폼별 성능 검토, 통합 15건의 미완료 항목 및 이관 결정, 공통 승인 조건에 달려 있다.

@@ -282,21 +282,28 @@ fn collect(hir: &Module, policy: &Policy) -> Result<Vec<Diagnostic>, Failure> {
 pub(super) struct Fix<'a> {
     pub dry_run: bool,
     pub migrate: bool,
+    pub include_modules: bool,
     pub fixing: bool,
     pub source: &'a Path,
     pub source_root: Option<&'a Path>,
     pub graph: Option<&'a nova_driver::package::Graph>,
 }
 
+struct EditPlan {
+    replacement: String,
+    migrated_calls: BTreeSet<usize>,
+}
+
 impl Fix<'_> {
-    fn apply(
+    fn plan(
         &self,
         sources: &SourceDatabase,
         hir: &Module,
         diagnostics: &[Diagnostic],
-        format: RenderFormat,
-    ) -> Result<Option<(SourceDatabase, Module)>, Failure> {
-        let entry = nova_source::FileId::from_raw(0);
+        unit: &nova_hir::ModuleUnit,
+        print_sites: &[Span],
+    ) -> Result<Option<EditPlan>, Failure> {
+        let entry = unit.file;
         let original = sources
             .file(entry)
             .map_err(|e| (101, e.to_string()))?
@@ -310,9 +317,7 @@ impl Fix<'_> {
             .map(|s| (s.span.start(), s.span.end(), s.replacement.clone()))
             .collect();
         if self.migrate {
-            changes.clear();
-            if !hir.units()[0].edition_02 {
-                let resolved = nova_resolve::resolve(hir);
+            if !unit.edition_02 {
                 let tokens = nova_lexer::lex_v02(sources, entry)
                     .map_err(|e| (1, e.to_string()))?
                     .tokens;
@@ -329,19 +334,11 @@ impl Fix<'_> {
                         changes.push((at, at, " ".into()));
                     }
                 }
-                for (i, node) in hir.nodes().iter().enumerate() {
-                    if node.span.file() != entry || !matches!(node.kind, HirKind::Name(_)) {
-                        continue;
-                    }
-                    if let Some(Resolution::Definition(def)) = resolved.references[i] {
-                        if matches!(
-                            resolved.definitions[def.0].kind,
-                            DefinitionKind::BuiltinPrint
-                        ) {
-                            changes.push((node.span.start(), node.span.end(), "println".into()));
-                        }
-                    }
-                }
+                changes.extend(
+                    print_sites
+                        .iter()
+                        .map(|span| (span.start(), span.end(), "println".into())),
+                );
                 let at = original.len() - original.trim_start_matches('\u{feff}').len();
                 let newline = if original.contains("\r\n") {
                     "\r\n"
@@ -416,8 +413,67 @@ impl Fix<'_> {
             cursor = end;
         }
         replacement.push_str(&original[cursor..]);
+        Ok(Some(EditPlan {
+            replacement,
+            migrated_calls,
+        }))
+    }
+
+    fn apply(
+        &self,
+        sources: &SourceDatabase,
+        hir: &Module,
+        diagnostics: &[Diagnostic],
+        format: RenderFormat,
+    ) -> Result<Option<(SourceDatabase, Module)>, Failure> {
         let absolute = self.source.canonicalize().map_err(|e| (3, e.to_string()))?;
-        let overlays = BTreeMap::from([(absolute.clone(), replacement.as_str())]);
+        // Resolve the graph once, even when migrating many source files.
+        let mut sites = BTreeMap::new();
+        if self.migrate {
+            let resolved = nova_resolve::resolve(hir);
+            for (i, node) in hir.nodes().iter().enumerate() {
+                if !matches!(node.kind, HirKind::Name(_)) {
+                    continue;
+                }
+                if let Some(Resolution::Definition(def)) = resolved.references[i] {
+                    if resolved.definitions[def.0].kind == DefinitionKind::BuiltinPrint {
+                        sites
+                            .entry(node.span.file())
+                            .or_insert_with(Vec::new)
+                            .push(node.span);
+                    }
+                }
+            }
+        }
+        let mut edits = BTreeMap::new();
+        for (index, unit) in hir.units().iter().enumerate() {
+            if index != 0 && (!self.include_modules || unit.package != hir.units()[0].package) {
+                continue;
+            }
+            let file = sources.file(unit.file).map_err(|e| (101, e.to_string()))?;
+            let path = if index == 0 {
+                absolute.as_path()
+            } else {
+                file.path()
+            };
+            if let Some(graph) = self.graph {
+                if !path.starts_with(&graph.packages[&graph.root].root) {
+                    return Err((1, "refusing to edit outside the root package".into()));
+                }
+            }
+            let calls = sites.get(&unit.file).map_or(&[][..], Vec::as_slice);
+            let suggestions = if self.migrate { &[][..] } else { diagnostics };
+            if let Some(plan) = self.plan(sources, hir, suggestions, unit, calls)? {
+                edits.insert(path.to_owned(), (file.text(), plan));
+            }
+        }
+        if edits.is_empty() {
+            return Ok(None);
+        }
+        let overlays = edits
+            .iter()
+            .map(|(path, (_, plan))| (path.clone(), plan.replacement.as_str()))
+            .collect();
         let loaded = match self.graph {
             Some(graph) => nova_driver::load_package_document(
                 &absolute,
@@ -430,24 +486,33 @@ impl Fix<'_> {
         let Some(module) = loaded.module else {
             return Err((1, render(&loaded.sources, &loaded.diagnostics, format)?));
         };
-        // Check each edited site in the new edition, not unrelated bindings
-        // or output builtins in already migrated dependencies.
-        if !migrated_calls.is_empty() {
+        // Match by source path: file IDs can change during graph discovery.
+        if edits
+            .values()
+            .any(|(_, plan)| !plan.migrated_calls.is_empty())
+        {
             let resolved = nova_resolve::resolve(&module);
             for (i, node) in module.nodes().iter().enumerate() {
-                if node.span.file() != module.units()[0].file
-                    || !matches!(node.kind, HirKind::Name(_))
-                {
+                if !matches!(node.kind, HirKind::Name(_)) {
                     continue;
                 }
                 if let Some(Resolution::Definition(def)) = resolved.references[i] {
                     let target = &resolved.definitions[def.0];
                     if target.kind == DefinitionKind::BuiltinOutput && target.name == "println" {
-                        migrated_calls.remove(&node.span.start());
+                        let file = loaded
+                            .sources
+                            .file(node.span.file())
+                            .map_err(|e| (101, e.to_string()))?;
+                        if let Some((_, plan)) = edits.get_mut(file.path()) {
+                            plan.migrated_calls.remove(&node.span.start());
+                        }
                     }
                 }
             }
-            if !migrated_calls.is_empty() {
+            if edits
+                .values()
+                .any(|(_, plan)| !plan.migrated_calls.is_empty())
+            {
                 return Err((
                     1,
                     "cannot migrate print safely because println is already bound".into(),
@@ -456,11 +521,28 @@ impl Fix<'_> {
         }
         frontend(&loaded.sources, module.clone(), false, format)?;
         if self.dry_run {
-            crate::write_stdout(&replacement, "fix preview")?;
+            for (path, (_, plan)) in &edits {
+                if self.include_modules {
+                    crate::write_stdout(&format!("--- {}\n", path.display()), "module path")?;
+                }
+                crate::write_stdout(&plan.replacement, "fix preview")?;
+                if self.include_modules && !plan.replacement.ends_with('\n') {
+                    crate::write_stdout("\n", "preview separator")?;
+                }
+            }
             return Ok(None);
         }
-        crate::format::replace(self.source, original, &replacement)
-            .map_err(|e| (3, e.to_string()))?;
+        if self.include_modules {
+            let files = edits
+                .iter()
+                .map(|(path, (input, plan))| (path.as_path(), *input, plan.replacement.as_str()))
+                .collect::<Vec<_>>();
+            crate::format::replace_batch(&files)?;
+        } else {
+            let (original, plan) = &edits[&absolute];
+            crate::format::replace(self.source, original, &plan.replacement)
+                .map_err(|e| (3, e.to_string()))?;
+        }
         Ok(Some((loaded.sources, module)))
     }
 }
