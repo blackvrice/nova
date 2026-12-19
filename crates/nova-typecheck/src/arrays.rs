@@ -157,6 +157,8 @@ impl Checker<'_> {
                     None,
                 );
                 false
+            } else if self.visitor_conflict(receiver, arg) {
+                false
             } else if self.ty(self.result.type_table[arg.0]) != callback {
                 self.report(
                     2101,

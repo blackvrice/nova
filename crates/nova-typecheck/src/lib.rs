@@ -270,6 +270,7 @@ impl fmt::Display for CheckError {
 impl std::error::Error for CheckError {}
 
 struct Checker<'a> {
+    visitors: closures::VisitorLoans,
     foreign_modules: std::collections::BTreeSet<(usize, nova_hir::SymbolId)>,
     foreign_functions: std::collections::BTreeMap<
         (usize, nova_hir::SymbolId, nova_hir::SymbolId),
@@ -572,6 +573,7 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
                 flags
             });
     let mut checker = Checker {
+        visitors: Default::default(),
         foreign_modules: Default::default(),
         foreign_functions: Default::default(),
         guard_read_only: Default::default(),
@@ -665,6 +667,10 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
                     }
                 }
                 if !missing {
+                    checker
+                        .visitors
+                        .pending
+                        .insert(lambda, checker.result.diagnostics.len());
                     checker.report(
                         1102,
                         keyword,
@@ -685,6 +691,7 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
         }
         checker.check_generic_declarations();
     }
+    checker.index_visitor_loans();
     checker.collect_aliases();
     checker.collect_structs();
     checker.collect_signatures();

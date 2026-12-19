@@ -99,6 +99,6 @@ Windows x64 MSVC와 네트워크를 차단한 Linux x64 GNU 컨테이너에서 C
 
 ## 통합 시험 8·11·14
 
-- iterable_list_closures_enforce_ownership_and_callback_boundaries는 이동한 List 재사용(N4101)과 비캡처 방문자를 검사한다. 직접 호출과 제네릭 경유 호출에서 재할당을 시도하는 캡처 콜백은 N1102로 거부된다. 안전한 캡처와 위험한 변경을 구분하는 검사는 남아 있다.
+- iterable_list_closures_enforce_ownership_and_callback_boundaries는 이동한 List 재사용(N4101)과 비캡처 방문자를 검사한다. 내장 forEach가 순회하는 변수와 방문자가 change로 캡처한 변수의 선언이 같으면 N4201 한 건으로 순회 위치와 빌림 시작 위치를 표시한다. visit 이름 인자, 괄호와 불변 콜백 별칭을 추적한다. 다른 컬렉션을 캡처하거나 제네릭 walk를 거치면 N4201을 내지 않는다. 이 경우 캡처 콜백 자체는 여전히 N1102로 거부된다.
 - edition_output_fallback_respects_package_aliases_and_failed_imports는 0.2 패키지의 명시 import 우선순위, 별칭, 지역 가림(N2101), 실패한 import(N2001)를 검사한다. 자동 제공 범위는 print와 println이다.
 - runtime_preserves_v01_exports_and_only_declared_additions는 v0.1.0(bf8d08b)의 crates/nova-cli/runtime/stage_a.rs를 rustc --edition=2021 --crate-type=lib --emit=llvm-ir -Cpanic=abort -Copt-level=0 으로 컴파일한 nova_* 함수 정의 97개의 반환형과 인자형을 기준으로 삼는다. 추가 허용 함수는 nova_output과 nova_format_padded다. 포인터가 가리키는 데이터의 배치와 호출 동작은 이 비교로 확인할 수 없다.

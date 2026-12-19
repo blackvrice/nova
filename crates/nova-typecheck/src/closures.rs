@@ -570,7 +570,80 @@ fn factory_calls(
     Some(FactoryCalls { calls, storage })
 }
 
+#[derive(Default)]
+pub(super) struct VisitorLoans {
+    pub(super) pending: BTreeMap<HirId, usize>,
+    changes: BTreeMap<(HirId, usize), HirId>,
+    origins: Vec<Option<HirId>>,
+}
+
 impl Checker<'_> {
+    // Follow immutable aliases once, using binding identities rather than names.
+    pub(super) fn index_visitor_loans(&mut self) {
+        if self.visitors.pending.is_empty() {
+            return;
+        }
+        let changes = &mut self.visitors.changes;
+        for lambda in self.visitors.pending.keys() {
+            for capture in &self.resolved.captures[lambda] {
+                if capture.mode == PassingMode::Change {
+                    changes.insert((*lambda, capture.definition.0), capture.source);
+                }
+            }
+        }
+        if changes.is_empty() {
+            return;
+        }
+        let nodes = self.module.nodes();
+        let mut origins = vec![None; nodes.len()];
+        for (index, node) in nodes.iter().enumerate() {
+            origins[index] = match node.kind {
+                HirKind::Lambda { .. } => Some(HirId(index)),
+                HirKind::Binding { mutable: false, .. }
+                | HirKind::Group
+                | HirKind::NamedArgument { .. } => {
+                    node.children.last().and_then(|id| origins[id.0])
+                }
+                HirKind::Name(_) => match self.resolved.references[index] {
+                    Some(Resolution::Definition(def)) => {
+                        match self.resolved.definitions[def.0].kind {
+                            DefinitionKind::Local(binding) => origins[binding.0],
+                            _ => None,
+                        }
+                    }
+                    _ => None,
+                },
+                _ => None,
+            };
+        }
+        self.visitors.origins = origins;
+    }
+
+    // Called only after resolution identifies a built-in collection traversal.
+    pub(super) fn visitor_conflict(&mut self, receiver: HirId, arg: HirId) -> bool {
+        let receiver = self.module.ungroup(receiver);
+        let (Some(Resolution::Definition(owner)), Some(&Some(lambda))) = (
+            self.resolved.references[receiver.0],
+            self.visitors.origins.get(arg.0),
+        ) else {
+            return false;
+        };
+        let Some(&source) = self.visitors.changes.get(&(lambda, owner.0)) else {
+            return false;
+        };
+        if let Some(slot) = self.visitors.pending.remove(&lambda) {
+            self.report(
+                4201,
+                self.module.nodes()[receiver.0].span,
+                "cannot iterate a collection borrowed for change by its visitor",
+                Some(self.module.nodes()[source.0].span),
+            );
+            // Replace the fallback in place, preserving diagnostic order.
+            self.result.diagnostics.swap_remove(slot);
+        }
+        true
+    }
+
     pub(super) fn collect_lambda_captures(&mut self) {
         for (&literal, captures) in &self.resolved.captures {
             if captures.is_empty() || self.module.is_template_node(literal) {

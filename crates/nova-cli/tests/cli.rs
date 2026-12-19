@@ -7405,12 +7405,25 @@ fn iterable_list_closures_enforce_ownership_and_callback_boundaries() {
     );
     let ok=check(&format!("{contract}func main(){{var data:List<int>=[1,2];let cb=lambda(i:uint64,n:int)=>{{println(n)}};walk(data,cb);data.push(3);walk(data,cb)}}"));
     assert!(ok.status.success(), "{ok:?}");
-    for call in ["data.forEach(cb)", "walk(data,cb)"] {
+    for (call, code) in [
+        ("data.forEach(cb)", "N4201"),
+        ("data.forEach(visit: (cb))", "N4201"),
+        ("let alias=cb;data.forEach(alias)", "N4201"),
+        ("var other:List<int>=[3];other.forEach(cb)", "N1102"),
+        ("walk(data,cb)", "N1102"),
+    ] {
         let result=check(&format!("{contract}func main(){{var data:List<int>=[1,2];let cb=lambda[change data](i:uint64,n:int)=>{{data.push(n)}};{call}}}"));
         assert!(
-            !result.status.success() && String::from_utf8_lossy(&result.stderr).contains("N1102"),
+            !result.status.success() && String::from_utf8_lossy(&result.stderr).contains(code),
             "{call}: {result:?}"
         );
+        let errors = String::from_utf8_lossy(&result.stderr);
+        if code == "N4201" {
+            assert!(errors.contains("borrow starts here"), "{errors}");
+            assert_eq!(errors.matches("error[").count(), 1, "{errors}");
+        } else {
+            assert!(!errors.contains("N4201"), "{errors}");
+        }
     }
 }
 
