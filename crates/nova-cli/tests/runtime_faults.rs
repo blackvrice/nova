@@ -68,6 +68,14 @@ fn runtime_aborts_without_cleanup_on_oom_overflow_and_recursive_reporting() {
             .output()
             .unwrap();
         assert!(build.status.success(), "{build:?}");
+        let counts = Command::new(&binary)
+            .arg("interpolation-allocations")
+            .output()
+            .unwrap();
+        assert!(counts.status.success(), "{counts:?}");
+        // Normal parts each own a byte buffer and an owner. With borrowed
+        // digits only the final buffer and owner remain.
+        assert_eq!(counts.stdout, b"6 2\n", "O{level}: {counts:?}");
         for (case, reason) in [
             ("array", "Array allocation failed"),
             ("grow", "Array allocation failed"),

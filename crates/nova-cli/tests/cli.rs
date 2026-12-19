@@ -7267,3 +7267,34 @@ fn only_line_output_accepts_no_argument_in_edition_02() {
         }
     }
 }
+
+#[test]
+fn integer_interpolation_reuses_only_non_overlapping_digit_slots() {
+    let source = directory().join("digits.nova");
+    for modern in [false, true] {
+        let header = if modern { "// nova: 0.2\n" } else { "" };
+        let body = r#"func main(){let a=123;let b=456;print("{a}-{b}");print("{b}");print("{a} {true} {b}")}"#;
+        std::fs::write(&source, format!("{header}{body}")).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("emit-ir")
+            .arg(&source)
+            .arg("--executable")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        let ir = String::from_utf8(out.stdout).unwrap();
+        let count = ir
+            .lines()
+            .filter(|l| l.contains("%digits.") && l.contains(" = alloca "))
+            .count();
+        assert_eq!(count, if modern { 2 } else { 0 });
+        assert_eq!(
+            ir.matches("call void @nova_format_padded(").count(),
+            if modern { 5 } else { 0 }
+        );
+        assert_eq!(
+            ir.matches("call void @nova_format_int(").count(),
+            if modern { 0 } else { 5 }
+        );
+    }
+}

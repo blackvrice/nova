@@ -19,3 +19,7 @@
 ## 5fc3f26 후속 · 통합 2번과 오류 위치
 
 인덱스 단일 평가와 실패 위치, 시프트 위치 및 출력 인수 검사를 보강했다. [증거](../development-v0.2/CONFORMANCE_EVIDENCE.md)와 [출시표](versions/v0.2.0/RELEASE_CHECKLIST.md)를 연결했다. TEST-001은 패키지 전체 자동 이관 및 원안의 이관 승인으로 확대 해석하지 않는다. 다음 검증은 LANG-004의 raw 바이트와 중첩식, 성능·플랫폼 비교다.
+
+## dd74a91 이후 · LANG-004
+
+[중첩 및 raw 증거](../development-v0.2/CONFORMANCE_EVIDENCE.md)와 [할당 비교](../development-v0.2/PERFORMANCE.md)를 기록했다. 0.2 일반 정수 보간에서 임시 공간을 재사용한다. TEST-001에서 기존 연속 부호와 개행을 포함한 복귀 시험을 이어 간다.

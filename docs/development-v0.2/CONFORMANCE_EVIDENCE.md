@@ -82,3 +82,7 @@ explicit_interpolation_is_lossless_and_versioned에서 중첩, 이스케이프, 
 Windows x64, Clang 21.1.8에서 cargo test -p nova-cli --test native_profiles -- --ignored 4건을 다시 통과했다. generated_programs_preserve_observable_behavior_across_formatting_and_profiles의 debug/release 실행에서 배열 전후위 인덱스 함수별 출력 1회, 이전 값 및 갱신 값, 음수와 배열 길이 인덱스의 접근 범위, 최대 int 증감의 오버플로 위치를 확인했다. 시프트 양방향에 대해 -1 및 32의 오류 span을 검사했다. Option 기본값과 ??=의 부작용 출력도 같은 시험에서 비교한다.
 
 cargo test -p nova-cli --test cli only_line_output 신규 1건에서 빈 print/eprint의 N2201과 println/eprintln 성공을 확인했다. 전체 Clippy 통과. 앞선 기본 회귀에 포함된 update_edition_preserves_legacy_unary_and_rejects_invalid_places, quick_fix_is_versioned_range_scoped_and_requires_selection, dependency_cli_validates_before_writing_and_keeps_pins_and_comments에서 불변 갱신 거부·버전 있는 편집·실패 시 manifest 보존을 각각 확인했다. 체크리스트의 체크는 해당 한정 조건만 나타낸다.
+
+## LANG-004 · 중첩 보간과 할당 검증
+
+Windows x64에서 cargo test --workspace --locked --offline --no-fail-fast 925건, 전체 Clippy, cargo test -p nova-cli --test native_profiles --locked --offline -- --ignored 4건 통과. explicit_interpolation_has_bounded_nesting_with_widths는 3단계 정상, 2,000단계 제한 진단과 span을 확인한다. generated_programs_preserve_observable_behavior_across_formatting_and_profiles는 중첩 보간에서 mark(5), mark(6), mark(7) 순서 및 한글, 이모지, CRLF와 LF, 줄 끝 공백과 따옴표가 섞인 raw 출력 바이트를 포맷 전후와 debug/release에서 대조한다. 한 식에 정수 18개와 폭 지정을 섞어 예산 초과 경로도 실행한다. integer_interpolation_reuses_only_non_overlapping_digit_slots는 0.2에서 5회 변환에 2칸 재사용, 구판에서 기존 호출 유지를 검사한다. [측정 결과](PERFORMANCE.md)를 참고한다.

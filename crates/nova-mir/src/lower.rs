@@ -2747,15 +2747,54 @@ impl Builder<'_> {
                                 .iter()
                                 .map(|&c| self.value(c))
                                 .collect::<Result<_, _>>()?;
-                            let width = |c: &HirId| match self.hir.nodes()[c.0].kind {
-                                HirKind::FormattedInterpolation(w) => w,
-                                _ => 0,
+                            let modern = self
+                                .hir
+                                .owner(id)
+                                .is_some_and(|unit| self.hir.units()[unit].edition_02);
+                            // Width one never pads a decimal integer, including zero.
+                            // Reuse the borrowed digits path without changing legacy IR.
+                            let width = |c: &HirId| {
+                                let part = &self.hir.nodes()[c.0];
+                                match part.kind {
+                                    HirKind::FormattedInterpolation(w) => w,
+                                    HirKind::Interpolation
+                                        if modern
+                                            && self
+                                                .checked
+                                                .types
+                                                .get(self.checked.type_table[part.children[0].0])
+                                                .and_then(Type::integer)
+                                                .is_some() =>
+                                    {
+                                        1
+                                    }
+                                    _ => 0,
+                                }
                             };
                             if node.children.iter().any(|c| width(c) != 0) {
-                                Rvalue::FormattedInterpolate(
-                                    parts,
-                                    node.children.iter().map(width).collect(),
-                                )
+                                // Bound extra frame storage for unannotated integers to
+                                // 1 KiB. Explicit widths still require their own slots.
+                                let mut automatic_slots = 1024 / 64;
+                                let widths = node
+                                    .children
+                                    .iter()
+                                    .map(|c| {
+                                        let w = width(c);
+                                        if w == 1
+                                            && matches!(
+                                                self.hir.nodes()[c.0].kind,
+                                                HirKind::Interpolation
+                                            )
+                                        {
+                                            if automatic_slots == 0 {
+                                                return 0;
+                                            }
+                                            automatic_slots -= 1;
+                                        }
+                                        w
+                                    })
+                                    .collect();
+                                Rvalue::FormattedInterpolate(parts, widths)
                             } else {
                                 Rvalue::Interpolate(parts)
                             }

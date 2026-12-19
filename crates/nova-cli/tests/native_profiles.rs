@@ -195,6 +195,23 @@ second"#)
 "##,
     );
     expected.push_str("{\"id\": 3}\r\nsecond\n");
+    let literal = "🙂 한글 {ignored}  \r\n  \"quoted\"# \nend\\n";
+    source.push_str("    let rawText = r##\"");
+    source.push_str("__MIXED_RAW_LITERAL__");
+    source.push_str("\"##\n");
+    source.push_str(
+        r#"    println($"outer {mark(5)} {$"inner {mark(6):03} {rawText}"} {mark(7):02}")
+"#,
+    );
+    expected.push_str("arg 5\narg 6\narg 7\nouter 5 inner 006 ");
+    expected.push_str(literal);
+    expected.push_str(" 07\n");
+    // More implicit operands than the scratch budget, followed by a forced width.
+    source.push_str("    println($\"");
+    source.push_str(&"{small}".repeat(18));
+    source.push_str("{small:05}\")\n");
+    expected.push_str(&"-7".repeat(18));
+    expected.push_str("-0007\n");
     let mut state = seed;
     let mut operand = || {
         state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
@@ -228,7 +245,10 @@ second"#)
         }
     }
     source.push_str("}\n");
-    (source.replace('\n', "\r\n"), expected)
+    let source = source
+        .replace('\n', "\r\n")
+        .replace("__MIXED_RAW_LITERAL__", literal);
+    (source, expected)
 }
 
 #[test]

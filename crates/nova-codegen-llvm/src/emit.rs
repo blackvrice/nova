@@ -2118,6 +2118,9 @@ impl Emitter<'_> {
                 }
             }
         }
+        // nova_concat copies all borrowed parts before the next statement,
+        // so only simultaneously formatted integers need separate storage.
+        let mut digit_slots = 0;
         for (bb, block) in body.blocks.iter().enumerate() {
             for (s, statement) in block.statements.iter().enumerate() {
                 let payload = match &statement.kind {
@@ -2177,11 +2180,16 @@ impl Emitter<'_> {
                         "%parts.{bb}.{s} = alloca [{} x %String]",
                         parts.len()
                     ));
-                    for part in 0..parts.len() {
-                        if matches!(&statement.kind,StatementKind::Assign(_,Rvalue::FormattedInterpolate(_,widths)) if widths[part]!=0)
-                        {
-                            self.line(format!("%digits.{bb}.{s}.{part} = alloca [64 x i8]"));
+                    if let StatementKind::Assign(_, Rvalue::FormattedInterpolate(_, widths)) =
+                        &statement.kind
+                    {
+                        let needed = widths.iter().filter(|&&width| width != 0).count();
+                        while digit_slots < needed {
+                            self.line(format!("%digits.{digit_slots} = alloca [64 x i8]"));
+                            digit_slots += 1;
                         }
+                    }
+                    for part in 0..parts.len() {
                         self.line(format!("%part.{bb}.{s}.{part} = getelementptr [{} x %String], ptr %parts.{bb}.{s}, i32 0, i32 {part}",parts.len()));
                     }
                 }
@@ -3601,6 +3609,7 @@ impl Emitter<'_> {
                         Some((body.locals[destination.0].ty, result))
                     }
                     Rvalue::Interpolate(parts) | Rvalue::FormattedInterpolate(parts, _) => {
+                        let mut slot = 0;
                         for (part, value) in parts.iter().enumerate() {
                             let (type_, value) = self.operand(body, value);
                             let pointer = format!("%part.{bb}.{s}.{part}");
@@ -3618,7 +3627,8 @@ impl Emitter<'_> {
                                     } else {
                                         value
                                     };
-                                    self.line(format!("call void @nova_format_padded(ptr {pointer}, ptr %digits.{bb}.{s}.{part}, i64 {bits}, i32 {}, i32 {width})",u32::from(signed)));
+                                    self.line(format!("call void @nova_format_padded(ptr {pointer}, ptr %digits.{slot}, i64 {bits}, i32 {}, i32 {width})",u32::from(signed)));
+                                    slot += 1;
                                     continue;
                                 }
                             }

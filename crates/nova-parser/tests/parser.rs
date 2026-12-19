@@ -2496,3 +2496,28 @@ fn explicit_integer_format_follows_the_complete_expression() {
         assert_spans(&sources, &parsed);
     }
 }
+
+#[test]
+fn explicit_interpolation_has_bounded_nesting_with_widths() {
+    for depth in [3, 2000] {
+        let mut db = SourceDatabase::default();
+        let source = format!(
+            "// nova: 0.2\nfunc main(){{let s={}1:04{}}}",
+            "$\"{".repeat(depth),
+            "}\"".repeat(depth)
+        );
+        let file = db.add("nested.nova", source).unwrap();
+        let tokens = nova_lexer::lex_v02(&db, file).unwrap();
+        let parsed =
+            nova_parser::parse_v02(&db, file, &nova_lexer::normalize_ends(&tokens.tokens)).unwrap();
+        if depth == 3 {
+            assert!(!parsed.has_errors(), "{:?}", parsed.diagnostics);
+        } else {
+            assert!(parsed
+                .diagnostics
+                .iter()
+                .any(|d| d.message.contains("nesting limit")));
+        }
+        assert_spans(&db, &parsed);
+    }
+}

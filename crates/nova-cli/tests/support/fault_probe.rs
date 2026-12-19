@@ -71,9 +71,45 @@ impl std::fmt::Display for RecursiveFailure {
     }
 }
 
+// Measure only formatting and concatenation. The allocator is private to this
+// single-threaded child, and no output or assertions run while it is armed.
+fn interpolation_allocations(padded: bool) -> usize {
+    use runtime::*;
+    let mut scratch = [[0u8; 64]; 2];
+    let mut parts = [std::mem::MaybeUninit::<NovaString>::uninit(); 2];
+    let mut result = std::mem::MaybeUninit::<NovaString>::uninit();
+    COUNTDOWN.store(usize::MAX, Ordering::Relaxed);
+    for (i, value) in [-123, 456].into_iter().enumerate() {
+        unsafe {
+            if padded {
+                nova_format_padded(
+                    parts[i].as_mut_ptr(),
+                    scratch[i].as_mut_ptr(),
+                    value as u64,
+                    1,
+                    1,
+                );
+            } else {
+                nova_format_int(parts[i].as_mut_ptr(), value, 0, 0, 0);
+            }
+        }
+    }
+    // Each formatter initialized its slot. Scratch stays live until concat returns.
+    unsafe { nova_concat(result.as_mut_ptr(), parts.as_ptr().cast(), 2, 0, 0, 0) };
+    let count = usize::MAX - COUNTDOWN.swap(0, Ordering::Relaxed);
+    unsafe { nova_string_element_release(result.as_mut_ptr().cast()) };
+    count
+}
+
 fn main() {
     use runtime::*;
     let case = std::env::args_os().nth(1).unwrap().into_string().unwrap();
+    if case == "interpolation-allocations" {
+        let plain = interpolation_allocations(false);
+        let padded = interpolation_allocations(true);
+        println!("{plain} {padded}");
+        return;
+    }
     let _sentinel = Sentinel;
     let mut out = std::mem::MaybeUninit::<NovaString>::uninit();
     let fail_next = || COUNTDOWN.store(1, Ordering::Relaxed);
