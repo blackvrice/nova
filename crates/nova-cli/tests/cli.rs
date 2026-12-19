@@ -7381,3 +7381,89 @@ fn module_migration_preflights_all_calls_and_leaves_dependencies_untouched() {
         manifest
     );
 }
+
+#[test]
+fn iterable_list_closures_enforce_ownership_and_callback_boundaries() {
+    let root = directory();
+    let path = root.join("visits.nova");
+    let example = include_str!("../../../examples/v02/list_visits.nova");
+    let contract = example.split_once("struct Entry").unwrap().0;
+    let check = |source: &str| {
+        std::fs::write(&path, source).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("check")
+            .arg(&path)
+            .output()
+            .unwrap()
+    };
+    let moved = example.replace("println(\"done\")", "println(values.length())");
+    assert_ne!(moved, example);
+    let failure = check(&moved);
+    assert!(
+        !failure.status.success() && String::from_utf8_lossy(&failure.stderr).contains("N4101"),
+        "{failure:?}"
+    );
+    let ok=check(&format!("{contract}func main(){{var data:List<int>=[1,2];let cb=lambda(i:uint64,n:int)=>{{println(n)}};walk(data,cb);data.push(3);walk(data,cb)}}"));
+    assert!(ok.status.success(), "{ok:?}");
+    for call in ["data.forEach(cb)", "walk(data,cb)"] {
+        let result=check(&format!("{contract}func main(){{var data:List<int>=[1,2];let cb=lambda[change data](i:uint64,n:int)=>{{data.push(n)}};{call}}}"));
+        assert!(
+            !result.status.success() && String::from_utf8_lossy(&result.stderr).contains("N1102"),
+            "{call}: {result:?}"
+        );
+    }
+}
+
+#[test]
+fn edition_output_fallback_respects_package_aliases_and_failed_imports() {
+    let root = directory();
+    let app = root.join("app");
+    let dependency = root.join("arithmetic");
+    for dir in [&app, &dependency] {
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+    }
+    let manifest = include_str!("../../../examples/packages/app/nova.toml")
+        .replace("edition = \"0.1\"", "edition = \"0.2\"")
+        .replace("math =", "println =");
+    std::fs::write(app.join("nova.toml"), manifest).unwrap();
+    std::fs::write(
+        dependency.join("nova.toml"),
+        include_str!("../../../examples/packages/arithmetic/nova.toml")
+            .split("[dependencies]")
+            .next()
+            .unwrap(),
+    )
+    .unwrap();
+    std::fs::write(
+        dependency.join("src/lib.nova"),
+        "public func println(n:int)->int{return n+1}",
+    )
+    .unwrap();
+    for (imports, body, code) in [
+        ("use println::println", "let n:int=println(4);print(n)", ""),
+        ("use println::println as next", "println(next(4))", ""),
+        ("use println::println", "let println=1;println(4)", "N2101"),
+        ("use println::missing as println", "println(4)", "N2001"),
+        ("use println::missing as print", "print(4)", "N2001"),
+    ] {
+        std::fs::write(
+            app.join("src/main.nova"),
+            format!("{imports}\nfunc main(){{{body}}}"),
+        )
+        .unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_nova"))
+            .current_dir(&app)
+            .args(["check", "--manifest-path", "nova.toml", "--offline"])
+            .output()
+            .unwrap();
+        assert_eq!(
+            output.status.code(),
+            Some(i32::from(!code.is_empty())),
+            "{imports}: {output:?}"
+        );
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(code),
+            "{imports}: {output:?}"
+        );
+    }
+}

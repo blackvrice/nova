@@ -31,3 +31,7 @@
 ## a579a21 이후 · 실용 예제와 성능
 
 [12개 실용 예제](../../examples/v02/README.md)를 Windows와 Linux에서 실행하고 [플랫폼별 비교](../../tools/tests/baselines/a579a21/README.md)를 기록했다. 0.1 표준 출력 전용 경로를 복원해 관측된 실행 파일 크기 증가의 주원인을 줄였다. 재검토되지 않은 시간 지표 및 Windows의 잔여 크기 차이, 기존 통합 시험 15건 중 미구현 조합은 계속 열려 있다.
+
+## 0.2 통합 시험 8·11·14
+
+a61650d에 [회귀 시험 3건](../development-v0.2/CONFORMANCE_EVIDENCE.md)과 list_visits 예제를 추가했다. Windows x64에서 cargo test --workspace --offline --locked --no-fail-fast 929건 통과, cargo fmt --all -- --check 및 cargo clippy --workspace --offline --locked --all-targets -- -D warnings 통과. Linux x64에서는 nova-cli의 runtime_abi runtime_preserves와 cli의 iterable_list_closures, edition_output_fallback을 선택 실행해 모두 통과했다. 양쪽에서 Clang 21.1.8로 cargo test --locked --offline -p nova-cli --test native_profiles -- --ignored 5건씩 통과했다. Linux 전체 테스트와 성능 재측정은 이번 실행에서 제외했다.

@@ -93,6 +93,12 @@ Windows x64 전체 오프라인 테스트 926건, Clippy, Clang 21.1.8 native_pr
 
 ## 실용 예제와 출력 호환 · a579a21 후속
 
-Windows x64 MSVC와 네트워크를 차단한 Linux x64 GNU 컨테이너에서 Clang 21.1.8로 cargo test --locked --offline -p nova-cli --test native_profiles -- --ignored 5건을 각각 통과했다. productivity_examples_match_their_golden_output은 [실용 예제 12개](../../examples/v02/README.md)를 debug/release에서 실행한다. C 연동은 각 호스트의 C 런타임, 패키지는 임시 복사본의 실제 manifest를 사용한다. 파일 처리기는 여러 번 읽어야 하는 UTF-8 입력의 바이트 수를 비교한다.
+Windows x64 MSVC와 네트워크를 차단한 Linux x64 GNU 컨테이너에서 Clang 21.1.8로 cargo test --locked --offline -p nova-cli --test native_profiles -- --ignored 5건을 각각 통과했다. productivity_examples_match_their_golden_output은 [실용 예제 13개](../../examples/v02/README.md)를 debug/release에서 실행한다. C 연동은 각 호스트의 C 런타임, 패키지는 임시 복사본의 실제 manifest를 사용한다. 파일 처리기는 여러 번 읽어야 하는 UTF-8 입력의 바이트 수를 비교한다.
 
 게임 시뮬레이션에서 Component 제약과 strength 특수화, Inventory로의 배열 소유권 이동, Entity 변경과 종료 상태를 대조했다. 객체 연산자·상속·Property는 지원 근거로 삼지 않는다. [성능 비교](PERFORMANCE.md)와 실행 파일 크기 재연결 시험을 별도 기록했다.
+
+## 통합 시험 8·11·14
+
+- iterable_list_closures_enforce_ownership_and_callback_boundaries는 이동한 List 재사용(N4101)과 비캡처 방문자를 검사한다. 직접 호출과 제네릭 경유 호출에서 재할당을 시도하는 캡처 콜백은 N1102로 거부된다. 안전한 캡처와 위험한 변경을 구분하는 검사는 남아 있다.
+- edition_output_fallback_respects_package_aliases_and_failed_imports는 0.2 패키지의 명시 import 우선순위, 별칭, 지역 가림(N2101), 실패한 import(N2001)를 검사한다. 자동 제공 범위는 print와 println이다.
+- runtime_preserves_v01_exports_and_only_declared_additions는 v0.1.0(bf8d08b)의 crates/nova-cli/runtime/stage_a.rs를 rustc --edition=2021 --crate-type=lib --emit=llvm-ir -Cpanic=abort -Copt-level=0 으로 컴파일한 nova_* 함수 정의 97개의 반환형과 인자형을 기준으로 삼는다. 추가 허용 함수는 nova_output과 nova_format_padded다. 포인터가 가리키는 데이터의 배치와 호출 동작은 이 비교로 확인할 수 없다.

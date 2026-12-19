@@ -120,3 +120,77 @@ fn runtime_abi_cross_links_only_supported_directions() {
         }
     }
 }
+
+// Compare actual lowered C entry points, not their Rust parameter names.
+// The baseline was emitted from bf8d08b with the same flags at opt-level 0.
+fn runtime_exports(ir: &str) -> Vec<String> {
+    let mut exports = Vec::new();
+    for line in ir.lines().filter(|s| s.starts_with("define ")) {
+        let Some((prefix, tail)) = line.split_once(" @nova_") else {
+            continue;
+        };
+        let (name, tail) = tail.split_once('(').unwrap();
+        let (args, _) = tail.split_once(')').unwrap();
+        let ret = prefix
+            .trim_start_matches("define ")
+            .trim_start_matches("dso_local ");
+        assert!(
+            matches!(ret, "void" | "ptr" | "i32" | "i64"),
+            "unexpected runtime ABI: {line}"
+        );
+        let args = args
+            .split(',')
+            .filter(|arg| !arg.is_empty())
+            .map(|arg| {
+                let ty = arg.split_whitespace().next().unwrap();
+                assert!(
+                    matches!(ty, "ptr" | "i32" | "i64"),
+                    "unexpected argument: {line}"
+                );
+                assert!(
+                    !arg.split_whitespace()
+                        .any(|s| matches!(s, "signext" | "zeroext" | "inreg")
+                            || s.starts_with("byval")
+                            || s.starts_with("sret")),
+                    "ABI attribute: {line}"
+                );
+                ty
+            })
+            .collect::<Vec<_>>();
+        exports.push(format!("{ret} @nova_{name}({})", args.join(", ")));
+    }
+    exports.sort();
+    exports
+}
+
+#[test]
+fn runtime_preserves_v01_exports_and_only_declared_additions() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let ir = success(
+        Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()))
+            .args([
+                "--edition=2021",
+                "--crate-type=lib",
+                "--emit=llvm-ir",
+                "-Cpanic=abort",
+                "-Copt-level=0",
+                "-Awarnings",
+            ])
+            .arg(root.join("runtime/stage_a.rs"))
+            .args(["-o", "-"])
+            .output()
+            .unwrap(),
+    );
+    let actual = runtime_exports(std::str::from_utf8(&ir.stdout).unwrap());
+    let mut expected = include_str!("support/abi-v0.1.0.txt")
+        .lines()
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    assert_eq!(expected.len(), 97);
+    expected.extend([
+        "void @nova_format_padded(ptr, ptr, i64, i32, i32)".to_owned(),
+        "void @nova_output(ptr, i64, i32, i32, i32, i32)".to_owned(),
+    ]);
+    expected.sort();
+    assert_eq!(actual, expected);
+}

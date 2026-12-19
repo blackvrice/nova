@@ -16,6 +16,7 @@ nova run --manifest-path examples/v02/package/nova.toml --offline
 | 학생 관리 | [student_management](student_management.nova) | 점수별 합격 여부, 평균, 학생 번호 폭 지정 |
 | 재고 | [inventory_system](inventory_system.nova) | 정상 주문을 차감하고 재고를 초과한 주문은 거절 |
 | 벡터 | [vector_math](vector_math.nova) | 행렬 회전 및 내적 |
+| 반복과 소유권 | [list_visits](list_visits.nova) | List를 소유한 클로저가 두 번 순회한 뒤 원소를 역순으로 한 번씩 해제 |
 | 컬렉션 | [collections](collections.nova) | 주사위 빈도를 Map에 집계하고 없는 키는 0으로 출력 |
 | 파일 처리 | [file_processor](file_processor.nova) | 첫 인수 경로를 읽기 전용으로 열어 8바이트씩 읽고 전체 바이트 수 출력 |
 | 게임 시뮬레이션 | [game_simulation](game_simulation.nova) | 세 번의 이동과 전투에서 위치와 체력 확인 |

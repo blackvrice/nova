@@ -1,0 +1,25 @@
+// nova: 0.2
+interface Iterable<K, V> {
+    func forEach(self, visit: func(K, V) -> void)
+}
+func walk<C, K, V>(source: C, visit: func(K, V) -> void) where C implements Iterable<K, V> {
+    source.forEach(visit: visit)
+}
+struct Entry {
+    let n: int
+    drop {
+        println($"drop {self.n}")
+    }
+}
+func show(i: uint64, v: Entry) {
+    println($"{i:02}:{v.n}")
+}
+func main() {
+    let values: List<Entry> = [Entry(2), Entry(4), Entry(6)]
+    let report = lambda[take values]() => {
+        walk(values, show)
+    }
+    report()
+    report()
+    println("done")
+}
