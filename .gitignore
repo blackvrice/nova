@@ -1,4 +1,5 @@
 /target/
 **/target/nova-build-v1/
+**/target/nova-stage-a/
 .nova-cache/
 /*.zip

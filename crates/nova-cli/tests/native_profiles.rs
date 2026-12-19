@@ -571,7 +571,7 @@ fn productivity_examples_match_their_golden_output() {
             out.stdout
         };
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_nova"));
-        cmd.current_dir(&root).arg("test");
+        cmd.current_dir(&temp).arg("test");
         for name in [
             "calculator",
             "todo_list",
@@ -590,7 +590,7 @@ fn productivity_examples_match_their_golden_output() {
             },
         ] {
             assert!(root.join(format!("{name}.stdout.txt")).is_file());
-            cmd.arg(format!("{name}.nova"));
+            cmd.arg(root.join(format!("{name}.nova")));
         }
         let out = cmd
             .args(["--profile", profile, "--timeout-ms", "45000", "--jobs", "2"])
