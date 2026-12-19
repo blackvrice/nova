@@ -1,0 +1,16 @@
+// nova: 0.2
+struct Task {
+    let name: string;
+    var done: bool
+}
+func show(position: uint64, task: Task) {
+    let status = task.done ? "x" : " "
+    println($"{position+1:02} [{status}] {task.name}")
+}
+func main() {
+    var tasks = [Task("build", false), Task("review", false)]
+    tasks[0].done = true
+    let next = Task("publish", false)
+    tasks.push(take next)
+    tasks.forEach(show)
+}

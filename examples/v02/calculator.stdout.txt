@@ -1,0 +1,2 @@
+area=25 share=05
+division by zero

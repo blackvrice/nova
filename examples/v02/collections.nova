@@ -1,0 +1,14 @@
+// nova: 0.2
+func main() {
+    var histogram: Map<int, int> = Map::new()
+    let rolls = [2, 4, 2, 2, 4]
+    for i in 0 until 5 {
+        let face = rolls[i]
+        let before = histogram.remove(face) ?? 0
+        let previous = histogram.insert(face, before + 1)
+    }
+    for face in 1 through 4 {
+        let count = histogram.remove(face) ?? 0
+        println($"{face}: {count}")
+    }
+}

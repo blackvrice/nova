@@ -1,0 +1,18 @@
+// nova: 0.2
+struct Stock {
+    var units: int;
+    let price: int
+    func sell(change self, n: int) -> int? {
+        if n <= 0 || n > self.units {
+            return none
+        }
+        self.units -= n
+        return Option::Some(n * self.price)
+    }
+}
+func main() {
+    var item = Stock(5, 30)
+    let paid = item.sell(3) ?? 0
+    let rejected = item.sell(4) ?? 0
+    println($"paid={paid} rejected={rejected} left={item.units}")
+}

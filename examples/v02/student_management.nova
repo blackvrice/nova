@@ -1,0 +1,20 @@
+// nova: 0.2
+struct Student {
+    let id: int;
+    let score: int
+}
+func main() {
+    let roster = [Student(7, 91), Student(12, 62), Student(28, 84)]
+    var total = 0
+    var passed = 0
+    for i in 0 until 3 {
+        let s = roster[i]
+        let grade = s.score >= 70 ? "pass" : "retry"
+        if s.score >= 70 {
+            passed++
+        }
+        total += s.score
+        println($"#{s.id:03} {grade}")
+    }
+    println($"average={total/3} passed={passed}")
+}

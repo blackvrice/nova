@@ -1,0 +1,78 @@
+// nova: 0.2
+struct Vector2 {
+    let x: int;
+    let y: int
+}
+struct Vector3 {
+    let x: int;
+    let y: int;
+    let z: int
+}
+struct Matrix {
+    let a: int;
+    let b: int;
+    let c: int;
+    let d: int
+}
+struct Transform {
+    var position: Vector3
+    func step(change self, m: Matrix, velocity: Vector2) {
+        let p = self.position
+        self.position = Vector3(p.x + m.a * velocity.x + m.b * velocity.y, p.y + m.c * velocity.x +
+            m.d * velocity.y, p.z)
+    }
+}
+interface Component {
+    func power(self) -> int
+}
+struct Player implements Component {
+    let base: int
+    func power(self) -> int {
+        return self.base
+    }
+}
+struct Enemy implements Component {
+    let armor: int
+    func power(self) -> int {
+        return self.armor
+    }
+}
+struct Entity {
+    let id: int;
+    var hp: int;
+    var transform: Transform
+}
+struct Inventory {
+    let buffs: Array<int>
+}
+struct DamageSystem {
+    let minimum: int
+    func apply(self, change target: Entity, amount: int) {
+        let damage = amount < self.minimum ? self.minimum : amount
+        target.hp = damage >= target.hp ? 0 : target.hp - damage
+    }
+}
+func strength<T>(c: T) -> int where T implements Component {
+    return c.power()
+}
+func spawn(take items: Array<int>) -> Inventory {
+    return Inventory(take items)
+}
+func main() {
+    let drops = [2, 3, 5]
+    let bag = spawn(take drops)
+    let player = Player(8)
+    let enemy = Enemy(3)
+    var boss = Entity(42, 22, Transform(Vector3(1, 0, 4)))
+    let system = DamageSystem(1)
+    let turn = Matrix(0, -1, 1, 0)
+    for tick in 0 until 3 {
+        boss.transform.step(turn, Vector2(1, 0))
+        let damage = strength(player) + bag.buffs[tick] - strength(enemy)
+        system.apply(change boss, damage)
+        println($"tick {tick:02} entity={boss.id} y={boss.transform.position.y} hp={boss.hp}")
+        if boss.hp == 0 {
+            break
+        }
+    }
+}

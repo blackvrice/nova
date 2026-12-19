@@ -1,0 +1,21 @@
+// nova: 0.2
+class Account {
+    var balance: int
+    init(opening: int) {
+        self.balance = opening
+    }
+    func deposit(change self, n: int) {
+        if n > 0 {
+            self.balance += n
+        }
+    }
+    func read(self) -> int {
+        return self.balance
+    }
+}
+func main() {
+    var account = Account(100)
+    account.deposit(25)
+    account.deposit(-50)
+    println($"balance={account.read()}")
+}

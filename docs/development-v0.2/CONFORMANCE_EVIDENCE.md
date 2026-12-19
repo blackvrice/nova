@@ -90,3 +90,9 @@ Windows x64에서 cargo test --workspace --locked --offline --no-fail-fast 925�
 ## TEST-001 · 87557f3 이후 모듈 이관
 
 Windows x64 전체 오프라인 테스트 926건, Clippy, Clang 21.1.8 native_profiles 4건 통과. module_migration_preflights_all_calls_and_leaves_dependencies_untouched는 충돌 시 두 파일 모두 유지, BOM·CRLF, 미리보기, 재적용, 미사용 모듈과 외부 의존 보존을 검사한다. manifest_edition_cache_and_migration_preserve_program_output에서 ++x와 --x의 구판 단항식, print의 LF가 유지되고 두 번 적용한 소스가 일치한다. 0.2 실행 뒤 기존 소스 및 manifest 스냅샷을 복원해 구판 결과도 대조했다. batch_recovers_earlier_files_and_preserves_external_edits는 저장 도중 실패 복구를 검사한다. 임의의 다른 타깃이나 모든 하위 의존 패키지의 자동 이관은 지원 범위에 포함하지 않는다.
+
+## 실용 예제와 출력 호환 · a579a21 후속
+
+Windows x64 MSVC와 네트워크를 차단한 Linux x64 GNU 컨테이너에서 Clang 21.1.8로 cargo test --locked --offline -p nova-cli --test native_profiles -- --ignored 5건을 각각 통과했다. productivity_examples_match_their_golden_output은 [실용 예제 12개](../../examples/v02/README.md)를 debug/release에서 실행한다. C 연동은 각 호스트의 C 런타임, 패키지는 임시 복사본의 실제 manifest를 사용한다. 파일 처리기는 여러 번 읽어야 하는 UTF-8 입력의 바이트 수를 비교한다.
+
+게임 시뮬레이션에서 Component 제약과 strength 특수화, Inventory로의 배열 소유권 이동, Entity 변경과 종료 상태를 대조했다. 객체 연산자·상속·Property는 지원 근거로 삼지 않는다. [성능 비교](PERFORMANCE.md)와 실행 파일 크기 재연결 시험을 별도 기록했다.

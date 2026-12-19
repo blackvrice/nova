@@ -1916,7 +1916,29 @@ pub extern "C" fn nova_stream_flush(stderr: u32) -> u64 {
 
 #[no_mangle]
 pub unsafe extern "C" fn nova_print(ptr: *const u8, len: u64, file: u32, start: u32, end: u32) {
-    unsafe { nova_output(ptr, len, 1, file, start, end) }
+    // Preserve the stdout-only path for legacy callers. Forwarding to
+    // nova_output would pull in stderr and dynamic writer dispatch at O0.
+    let value = unsafe {
+        bytes(
+            NovaString {
+                ptr,
+                len,
+                owner: std::ptr::null_mut(),
+            },
+            file,
+            start,
+            end,
+        )
+    };
+    let mut output = io::stdout().lock();
+    if output
+        .write_all(value)
+        .and_then(|_| output.write_all(b"\n"))
+        .and_then(|_| output.flush())
+        .is_err()
+    {
+        fatal("stdout write failed", file, start, end)
+    }
 }
 
 // Bit 0 appends LF. Bit 1 selects stderr. Keep a single lock per call.

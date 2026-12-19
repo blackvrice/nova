@@ -1,0 +1,20 @@
+// nova: 0.2
+interface Scored {
+    func score(self) -> int
+}
+struct Run implements Scored {
+    let wins: int;
+    let draws: int
+    func score(self) -> int {
+        return self.wins * 3 + self.draws
+    }
+}
+func wins<T>(left: T, right: T) -> bool where T implements Scored {
+    return left.score() > right.score()
+}
+func main() {
+    let home = Run(3, 0)
+    let away = Run(2, 2)
+    let winner = wins(home, away) ? "home" : "away"
+    println($"{winner} {home.score()}-{away.score()}")
+}

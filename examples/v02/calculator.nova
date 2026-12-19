@@ -1,0 +1,20 @@
+// nova: 0.2
+func quotient(a: int, b: int) -> int? {
+    if b == 0 {
+        return none
+    }
+    return Option::Some(a / b)
+}
+func main() {
+    let area = 3 ** 2 + 4 ** 2
+    let share = quotient(area, 5) ?? 0
+    println($"area={area} share={share:02}")
+    match quotient(area, 0) {
+        none => {
+            println("division by zero")
+        }
+        Option::Some(n) => {
+            println(n)
+        }
+    }
+}

@@ -1,0 +1,11 @@
+schema-version = 1
+
+[package]
+name = "checkout"
+version = "0.1.0"
+edition = "0.2"
+
+[[target]]
+name = "checkout"
+kind = "bin"
+path = "src/main.nova"

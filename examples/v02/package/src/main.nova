@@ -1,0 +1,6 @@
+// nova: 0.2
+use pricing::discount
+func main() {
+    let price = discount(125, 20)
+    println($"total={price:04}")
+}

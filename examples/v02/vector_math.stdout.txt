@@ -1,0 +1,1 @@
+rotated=(-4,3) dot=8

@@ -1,0 +1,28 @@
+// nova: 0.2
+struct Vector2 {
+    let x: int;
+    let y: int
+}
+struct Vector3 {
+    let x: int;
+    let y: int;
+    let z: int
+}
+struct Matrix {
+    let a: int;
+    let b: int;
+    let c: int;
+    let d: int
+}
+func rotate(m: Matrix, p: Vector2) -> Vector2 {
+    return Vector2(m.a * p.x + m.b * p.y, m.c * p.x + m.d * p.y)
+}
+func dot(a: Vector3, b: Vector3) -> int {
+    return a.x * b.x + a.y * b.y + a.z * b.z
+}
+func main() {
+    let quarter = Matrix(0, -1, 1, 0)
+    let v = rotate(quarter, Vector2(3, 4))
+    let projected = dot(Vector3(v.x, v.y, 2), Vector3(1, 2, 3))
+    println($"rotated=({v.x},{v.y}) dot={projected}")
+}

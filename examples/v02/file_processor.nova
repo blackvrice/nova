@@ -1,0 +1,31 @@
+// nova: 0.2
+func count(path: string) -> Result<uint64, IoError> {
+    let file = try File::open(path, FileMode::Read)
+    var data: Array<uint8> = [0, 0, 0, 0, 0, 0, 0, 0]
+    var total: uint64 = 0
+    while true {
+        let chunk = data.asSpan()
+        let n = try file.read(chunk)
+        if n == 0 {
+            break
+        }
+        total += n
+    }
+    try File::close(take file)
+    return Result::Success(total)
+}
+func main() {
+    let paths = args()
+    if paths.length() == 0 {
+        println("provide a path");
+        return
+    }
+    match count(paths[0]) {
+        Result::Success(n) => {
+            println($"bytes={n}")
+        }
+        Result::Error(_) => {
+            eprintln("read failed")
+        }
+    }
+}

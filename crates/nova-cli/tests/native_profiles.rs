@@ -534,3 +534,92 @@ fn manifest_edition_cache_and_migration_preserve_program_output() {
     assert_eq!(run().stdout, expected);
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+#[ignore = "requires Clang 21.1.8 and a supported native linker"]
+fn productivity_examples_match_their_golden_output() {
+    use std::fs;
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/v02")
+        .canonicalize()
+        .unwrap();
+    let temp = std::env::temp_dir().join(format!(
+        "nova-v02-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir(&temp).unwrap();
+    let input = temp.join("input.txt");
+    let data = "Nova\r\n한글🙂\nsecond chunk";
+    fs::write(&input, data).unwrap();
+    let main = temp.join("src");
+    fs::create_dir(&main).unwrap();
+    for file in ["nova.toml", "src/main.nova", "src/pricing.nova"] {
+        fs::copy(root.join("package").join(file), temp.join(file)).unwrap();
+    }
+    for profile in ["debug", "release"] {
+        let run = |args: &[&str]| {
+            let out = Command::new(env!("CARGO_BIN_EXE_nova"))
+                .current_dir(&temp)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{args:?}: {out:?}");
+            out.stdout
+        };
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_nova"));
+        cmd.current_dir(&root).arg("test");
+        for name in [
+            "calculator",
+            "todo_list",
+            "student_management",
+            "inventory_system",
+            "vector_math",
+            "collections",
+            "object_oriented",
+            "generic_library",
+            "game_simulation",
+            "file_processor",
+            if cfg!(windows) {
+                "c_interop/windows"
+            } else {
+                "c_interop/linux"
+            },
+        ] {
+            assert!(root.join(format!("{name}.stdout.txt")).is_file());
+            cmd.arg(format!("{name}.nova"));
+        }
+        let out = cmd
+            .args(["--profile", profile, "--timeout-ms", "45000", "--jobs", "2"])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{profile}: {out:?}");
+        assert_eq!(
+            run(&[
+                "run",
+                "--manifest-path",
+                "nova.toml",
+                "--offline",
+                "--profile",
+                profile
+            ]),
+            fs::read(root.join("package/src/main.stdout.txt")).unwrap()
+        );
+        let file = root.join("file_processor.nova");
+        assert_eq!(
+            run(&[
+                "run",
+                file.to_str().unwrap(),
+                "--profile",
+                profile,
+                "--",
+                "input.txt"
+            ]),
+            format!("bytes={}\n", data.len()).as_bytes()
+        );
+    }
+    fs::remove_dir_all(temp).unwrap();
+}

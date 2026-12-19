@@ -1,0 +1,15 @@
+// nova: 0.2
+foreign c Host {
+    library "ucrt"
+    @symbol("abs")
+    func magnitude(n: int32) -> int32
+}
+func distance(a: int16, b: int16) -> int32 {
+    let delta: int32 = (a as int32) - (b as int32)
+    unsafe {
+        return Host::magnitude(delta)
+    }
+}
+func main() {
+    println($"distance={distance(-32768,32767)}")
+}

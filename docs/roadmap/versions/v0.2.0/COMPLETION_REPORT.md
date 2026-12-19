@@ -9,7 +9,7 @@
 | OOP-001/002|이전부터 struct, 단일 소유 class, 명시 init, public/private 및 일부 internal, 메서드 오버로드가 있다. 일반 protected와 상속은 확인되지 않는다. |
 | TYPE-003/OOP-007|인터페이스 제약과 구현 검사는 있다. 기본 구현 충돌·확장 메서드는 별도 설계다. |
 | OOP-003~006|자동 Getter/Setter, 사용자 연산자, 파생 toString/equals/hashCode, 임의 객체의 값 동등성·동일성 계약은 미확인. 기본형 비교나 Map 키 지원으로 대체 판정하지 않는다. |
-| STD-001~004|Array와 Map·Span은 기존 기능이다. 별도 FixedArray·List와 포괄적 Core 자동 import는 확인되지 않는다. print/println 및 stderr는 판본별 내장이다. |
+| STD-001~004|Array와 Map·Span은 기존 기능이다. [List와 Array 호환 예](../../../../examples/array_new.nova)가 있다. 별개 저장 구조의 List, FixedArray 및 포괄적 Core 자동 import는 확인되지 않는다. print/println 및 stderr는 판본별 내장이다. |
 | PKG-002/TOOL-002|기존 도구에 더해 템플릿, 이관·미리보기, 의존성 편집, watch, explain, 심벌 검색과 빠른 수정을 추가했다. 전체 §14.5 구현은 아니다. |
 
 차단 요소는 범위 이관 미승인, 판본·문법 불일치, 남은 통합 15건의 개별 증거와 플랫폼·성능·배포 증거 부족이다. [기존 검증](../../../development-v0.2/CONFORMANCE_EVIDENCE.md)을 보존한다. 권장 이관은 §3~7 객체 계약을 0.5, §9 컬렉션을 0.4, §11~12 수명·정리를 0.3, §14 편집 확장을 0.8로 보내는 것이다. §17~20 중 현재 범위의 테스트·문서·배포는 0.2에 남긴다. 승인 전 원안의 미완료 항목을 지우지 않는다.
