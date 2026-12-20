@@ -24,7 +24,18 @@
 | 메모리·오류·양 호스트 | Windows MSVC 941건, Linux GNU 946건이 전체 시험에서 통과했다. 별도로 각 호스트에서 native_profiles 5건을 실행했다. [후보 CI](https://github.com/blackvrice/nova/actions/runs/50573533873)에서 Miri, TSan, 소유권 sanitizer 통과를 확인했다. |
 | 패키지·빌드·호환성 | Linux에서 v0.1.0과 후보로 compatibility.sh를 실행했다. 11개 입력의 debug와 release, 진단 JSON, 오프라인 잠금 파일, 캐시 미적중·적중과 정리를 확인했다. |
 | C ABI·실사용 | [C 소비자와 서명 대조](../../../development-v0.2/CONFORMANCE_EVIDENCE.md) 및 examples/packages/app의 result42 출력 확인. 새 디버거 기능은 0.2 P0에 포함되지 않는다. |
-| 문서·배포 | README, 로드맵, 0.2 문서의 로컬 링크를 검사했다. 깨끗한 환경의 압축 파일 설치·제거 검증은 별도 수동 CI 대상으로 둔다. |
+| 문서·배포 | README, 로드맵, 0.2 문서의 로컬 링크를 검사했다. 아래 4ba18c0의 별도 검증에서 깨끗한 환경의 설치·실행·제거 시험을 통과했다. |
 | 성능 | [측정 자료](../../../../tools/tests/baselines/3b82c4c/README.md)에서 Windows 6건, Linux 8건의 예외 심사가 필요하다. |
 
 승인된 범위 이관은 [시험별 표](TEST_PLAN.md)에 한정한다. 태그와 공개 배포는 별도로 결정한다.
+
+## REL-001 · 검증된 배포 후보
+
+4ba18c0de850a438bfe3afc56b134588caf64a05의 [일반 CI](https://github.com/blackvrice/nova/actions/runs/50574133325)와 [후보 검증 10개 작업](https://github.com/blackvrice/nova/actions/runs/50574133418)이 모두 통과했다. 성능 측정본 3b82c4c와 컴파일러 입력은 동일하고, 판본 정보 검증 도구와 문서·측정 자료가 바뀌었다. [검증 로그](https://github.com/blackvrice/nova/actions/runs/50574133418/job/156057648564)의 SHA-256은 해당 실행에서 시험한 압축 파일에만 적용한다.
+
+| 파일 | SHA-256 |
+|---|---|
+| nova-linux-x64-gnu.tar.gz | `c5ab8232247d798a1daccae8a6891d1e9a5e3d2d857a3755d0d4fac4c139c4de` |
+| nova-windows-x64-msvc.zip | `c5c90a3102bb2d09bdeaa1e875847d66c17e457458eb014c729887b0f4b3e42f` |
+
+남은 결정은 성능 기준 초과 14건의 수용 여부다. Linux 단계 분리 실험은 최초 결과를 대체하지 않는다.
