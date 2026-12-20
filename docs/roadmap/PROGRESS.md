@@ -99,3 +99,7 @@ Windows x64에서 cargo test --workspace --offline --locked --no-fail-fast 941�
 ## Nova 0.3 개발 시작
 
 MEM-002의 뷰 자료 흐름과 분기 재초기화, STD-005-A의 Result 태그 조회를 [진행 기록](../development-v0.3/PROGRESS.md)에 연결했다. PERF-020에는 0.2 예외를 적용하지 않는다.
+
+## 0.3 중첩 추론과 자원 정리
+
+V3-TYPE-005-B와 V3-ERR-002-A/B의 [검증 기록](../development-v0.3/PROGRESS.md)을 추가했다. 다음 V3-LANG-006-A는 기존 Drop 경로와 판본 호환성에 의존한다.

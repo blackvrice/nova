@@ -15,9 +15,15 @@ func total<T>(items: Array<T>) -> int where T implements Scored {
     }
     return sum
 }
+func rowCount<T>(left: Array<T>, right: Array<T>) -> uint64 {
+    return left.length() + right.length()
+}
 func main() {
     let rounds = [Round(3), Round(7), Round(2)]
     let empty: Array<Round> = []
     println(total(rounds))
     println(total(empty))
+    let rows = [[], [3, 7], Array::new()]
+    println(rows[1][0])
+    println(rowCount([[]], [[2], [4]]))
 }

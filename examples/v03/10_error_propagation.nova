@@ -9,6 +9,42 @@ func adjust(n: int) -> Result<int, string> {
     let quotient = try divide(n)
     return Result::Success(quotient + 1)
 }
+struct Ticket {
+    let id: int
+    drop { println($"drop {self.id}") }
+}
+struct Pair {
+    let first: Ticket;
+    let second: Ticket
+}
+func acquire(fail: bool) -> Result<Ticket, int> {
+    if fail {
+        return Result::Error(42)
+    }
+    return Result::Success(Ticket(3))
+}
+func build(fail: bool) -> Result<int, int> {
+    let outer = Ticket(1)
+    let pair = Pair(Ticket(2), try acquire(fail))
+    return Result::Success(pair.first.id + pair.second.id)
+}
+func finish(take ticket: Ticket) {
+    println($"finish {ticket.id}")
+}
+func cleanup() {
+    for i in 0 until 4 {
+        let first = Ticket(10 + i)
+        let second = Ticket(20 + i)
+        if i == 0 {
+            continue
+        }
+        if i == 1 {
+            finish(take first)
+            continue
+        }
+        break
+    }
+}
 func main() {
     println(adjust(0).isErr())
     match adjust(3) {
@@ -19,4 +55,21 @@ func main() {
             println(message)
         }
     }
+    match build(true) {
+        Result::Error(code) => {
+            println($"error {code}")
+        }
+        Result::Success(n) => {
+            println(n)
+        }
+    }
+    match build(false) {
+        Result::Success(n) => {
+            println($"sum {n}")
+        }
+        Result::Error(code) => {
+            println(code)
+        }
+    }
+    cleanup()
 }

@@ -3345,6 +3345,68 @@ fn explicit_initializers_preserve_import_aliases_and_visibility() {
 }
 
 #[test]
+fn nested_array_inference_uses_typed_peers_without_guessing_or_narrowing() {
+    let root = directory();
+    let path = root.join("nested.nova");
+    let check = |body: &str| {
+        std::fs::write(&path, format!(
+            "func pair<T>(a:Array<T>,b:Array<T>)->int{{return 1}}func missing<T>(x:T)->Option<T>{{return none}}func identity<T>(x:T)->T{{return x}}func main(){{{body}}}"
+        )).unwrap();
+        run(&["check", path.to_str().unwrap()])
+    };
+    for body in [
+        "let n=pair([[]],[[1]])",
+        "let n=pair([[1]],[[]])",
+        "let n=pair(b:[(Array::new())],a:[[1]])",
+        "let n=pair([none],[Option::Some(1)])",
+        "let rows=[[[]],[[1]]];let options=[none,Option::Some(2)]",
+        "let rows=[Array::new(),[2],[]]",
+        "let xs:Array<int8>=[1];let n=pair([127],xs)",
+        "let a:Option<Array<Array<int>>>=missing([[],[]])",
+    ] {
+        let out = check(body);
+        assert!(out.status.success(), "{body}: {out:?}");
+    }
+    for (body, code, text) in [
+        ("let n=pair([[]],[[]])", "N2103", "empty Array"),
+        ("let rows=[[],[]]", "N2103", "empty Array"),
+        (
+            "let a:Array<Array<int>>=identity([[],[]])",
+            "N4202",
+            "borrowed value",
+        ),
+        (
+            "let xs:Array<int8>=[1];let n=pair([128],xs)",
+            "N2102",
+            "outside",
+        ),
+        (
+            "let a=[[true]];let b:Option<Array<Array<int>>>=missing(a)",
+            "N2101",
+            "expected Array<Array<int32>>, found Array<Array<bool>>",
+        ),
+        (
+            "let a=[1];let b=[true];let n=pair(a,b)",
+            "N2101",
+            "expected int32, found bool",
+        ),
+        (
+            "let a:Array<int64>=[1];let b:Array<int8>=[1];let n=pair(a,b)",
+            "N2101",
+            "expected int64, found int8",
+        ),
+    ] {
+        let out = check(body);
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(1), "{body}: {error}");
+        assert!(
+            error.contains(code) && error.contains(text) && !error.contains("TypeId("),
+            "{body}: {error}"
+        );
+    }
+}
+
+#[test]
 fn generic_functions_infer_concrete_types_and_reuse_specializations() {
     let root = directory();
     let path = root.join("generics.nova");
@@ -3388,6 +3450,35 @@ fn generic_functions_infer_concrete_types_and_reuse_specializations() {
         let diagnostic = String::from_utf8_lossy(&result.stderr);
         assert!(diagnostic.contains(code) && diagnostic.contains(message), "{source}: {diagnostic}");
     }
+}
+
+#[test]
+fn imported_generic_signature_contextualizes_empty_rows_after_named_binding() {
+    let root = directory();
+    let main = root.join("main.nova");
+    std::fs::write(root.join("library.nova"),
+        "public func count<T>(left:Array<T>,right:Array<T>)->uint64{return left.length()+right.length()}").unwrap();
+    let check = |args: &str| {
+        std::fs::write(
+            &main,
+            format!("use library::count as rows;func main(){{let n=rows({args})}}"),
+        )
+        .unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("check")
+            .arg(&main)
+            .arg("--source-root")
+            .arg(&root)
+            .output()
+            .unwrap()
+    };
+    for args in ["right:[[]],left:[[1]]", "left:[[1]],right:[[]]"] {
+        let result = check(args);
+        assert!(result.status.success(), "{result:?}");
+    }
+    let result = check("right:[[]],left:[[]]");
+    assert_eq!(result.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&result.stderr).contains("N2103"));
 }
 
 #[test]

@@ -1,14 +1,16 @@
-// Compare two release builds on identical loop-carried span or closure loans.
+// Compare two release builds on identical span, capture or nested-array inputs.
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir, cpus } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 
-const binaries = process.argv.slice(2);
-const captures = binaries[2] === "--captures";
-if (captures) binaries.splice(2, 1);
-if (binaries.length !== 2) throw Error("expected baseline and candidate executables [--captures]");
+const binaries = process.argv.slice(2, 4);
+const workload = process.argv[4] ?? "--spans";
+if (binaries.length !== 2 || process.argv.length > 5 ||
+    !["--spans", "--captures", "--arrays"].includes(workload)) {
+    throw Error("expected baseline and candidate executables [--spans|--captures|--arrays]");
+}
 const dir = mkdtempSync(join(tmpdir(), "nova-loans-"));
 const file = join(dir, "views.nova");
 const functions = 256;
@@ -22,13 +24,19 @@ function run(binary, ...args) {
 }
 
 try {
+    const bodies = {
+        "--captures": "var n=0;let step=lambda[change n]()=>{n=n+1};" +
+            "var i=0;while i<4{if flag{step()}else{step();return 0};i=i+1};step();return n}",
+        "--spans": "var a=[1,2];let s=a.asReadOnlySpan();let t=s.slice(0,2);" +
+            "var n=0;while n<5{if flag{n=n+t[0]}else{n=n+s[1]}};a=[n];return a[0]}",
+        "--arrays": "let data=[[1,2],[3,4]];let count=rows(data,[[]]);return count}",
+    };
     const source = Array.from({ length: functions }, (_, i) =>
-        "func sample" + i + "(flag:bool)->int{" +
-        (captures ?
-            "var n=0;let step=lambda[change n]()=>{n=n+1};" +
-            "var i=0;while i<4{if flag{step()}else{step();return 0};i=i+1};step();return n}" :
-            "var a=[1,2];let s=a.asReadOnlySpan();let t=s.slice(0,2);" +
-            "var n=0;while n<5{if flag{n=n+t[0]}else{n=n+s[1]}};a=[n];return a[0]}"));
+        "func sample" + i + "(flag:bool)->int{" + bodies[workload]);
+    if (workload === "--arrays") {
+        // Use a form both builds accept so timings exclude error recovery.
+        source.unshift("func rows<T>(a:Array<T>,b:Array<T>)->int{return 1}");
+    }
     writeFileSync(file, source.join("\n") + "\nfunc main(){print(sample0(true).toString())}\n");
     const builds = binaries.map(binary => JSON.parse(run(binary, "version", "--format", "json")).compiler_build);
     for (const binary of binaries) run(binary, "check", file);
@@ -47,7 +55,7 @@ try {
     const baselineMax = Math.max(...medians[0]);
     const candidateMedian = [...medians[1]].sort((a, b) => a - b)[1];
     console.log(JSON.stringify({ platform: process.platform, arch: process.arch, cpu: cpus()[0].model,
-        workload: captures ? "captures" : "spans", functions, builds, samples_ms: samples, medians_ms: medians, baselineMax, candidateMedian,
+        workload: workload.slice(2), functions, builds, samples_ms: samples, medians_ms: medians, baselineMax, candidateMedian,
         review: candidateMedian > baselineMax }, null, 2));
 } finally {
     rmSync(dir, { recursive: true, force: true });

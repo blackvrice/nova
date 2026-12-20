@@ -44,3 +44,22 @@ crates/nova-typecheck/src/generics.rs와 interfaces.rs의 추론과 제약을 �
 - A가 I<B>, B가 I<A>를 요구할 때 양쪽 구현이 있으면 통과한다. B의 구현만 없으면 N2101에 B → A → B 경로와 원래 제약 위치를 남긴다.
 - 기본 타입 인수는 치환 후 표시한다. I<bool>이 필요하고 실제 구현이 I<int>라면 표준 이름 I<int32>를 보여 준다. 기존 구현 예시는 최대 세 개다. 중첩 타입의 전체 텍스트 출력은 남아 있다.
 - [CLI 시험](../../crates/nova-cli/tests/cli.rs)의 interfaces_prove_explicit_implementations_and_constrained_calls는 중첩 Option, 자기 참조, 상호 참조, 무관한 순환과 복수 구현을 확인한다. [제네릭 컬렉션 예제](../../examples/v03/18_generic_collection.nova)는 빈 배열과 길이 3의 배열을 같은 함수로 처리한다.
+
+## V3-TYPE-005-B · 중첩 배열과 제네릭 호출
+
+이전 컴파일러는 같은 Array<T>를 요구하는 두 인수에서 [[1]], [[]]를 허용했지만 순서를 바꾸면 첫 빈 배열에 N2103을 보고했다. [호출 검사](../../crates/nova-typecheck/src/generics.rs)는 이제 타입이 정해진 식, 기본 타입을 선택할 수 있는 숫자 리터럴, 문맥이 필요한 식 순으로 타입을 결정한다. 원소가 빈 배열, Array::new() 또는 none뿐인 배열도 문맥이 필요하다. 매개변수 슬롯은 이름 인수를 먼저 연결한 결과를 사용한다.
+
+[배열 검사](../../crates/nova-typecheck/src/lib.rs)는 명시적 원소 타입이 없을 때 스스로 타입을 제공할 수 있는 형제 원소를 먼저 검사한다. 대기 중인 원소에 그 타입과 근거 위치를 전달한다. 분석 순서만 바뀌며 소스와 MIR의 원소 순서를 바꾸지 않는다. 노드별 우선순위는 정수·실수 리터럴과 함께 자식부터 한 번 계산한다. 시간은 노드와 자식 간선 수에 비례하며 노드당 u8 하나를 추가로 저장한다.
+
+| 입력 | 판정 |
+|---|---|
+| [[], [2], Array::new()] | Array<Array<int32>> |
+| [none, Option::Some(1)] | Array<Option<int32>> |
+| [[], []]에 외부 타입 정보 없음 | N2103 |
+| Array<int8> 인수와 [127] 또는 [128] | 127 허용, 128은 N2102 |
+| 반환 문맥 Array<Array<int32>>와 인수 Array<Array<bool>> | N2101에 두 타입과 수정 단서 표시 |
+| 빌린 배열을 그대로 소유 반환 | N4202 유지 |
+
+충돌한 타입 변수의 표시에는 기존 특수화 표현을 최대 64개 노드까지 사용한다. 한도를 넘으면 생략 표시를 사용한다. 이 제한은 오류 메시지에만 적용된다. 모든 이름 타입의 구체 인수를 표시하는 작업은 남아 있다.
+
+[CLI 시험](../../crates/nova-cli/tests/cli.rs)의 nested_array_inference_uses_typed_peers_without_guessing_or_narrowing과 imported_generic_signature_contextualizes_empty_rows_after_named_binding에서 판정과 공개 모듈 별칭을 확인한다. [타입 검사 시험](../../crates/nova-typecheck/tests/frontend.rs)은 Bytes 별칭에서 추론된 원소가 실제 uint8인지 확인한다. [예제 18](../../examples/v03/18_generic_collection.nova)은 중첩 배열 인덱스와 두 인수의 길이 합계를 출력한다.

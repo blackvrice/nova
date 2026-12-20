@@ -456,16 +456,12 @@ impl Checker<'_> {
         let id = self.module.ungroup(self.argument_value(id));
         let node = &self.module.nodes()[id.0];
         match node.kind {
-            HirKind::None => 2,
-            HirKind::Array if node.children.is_empty() => 2,
-            HirKind::Call if node.children.len() == 1 && self.static_primitive_method(node.children[0]) == Some(crate::PrimitiveMethod::ArrayNew) => 2,
             HirKind::VariantPath { owner, .. } if self.module.symbol(owner) == Some("Result") || self.nominal_template(id, owner).is_some() => 2,
             HirKind::Call if matches!(self.module.nodes()[node.children[0].0].kind, HirKind::VariantPath { owner, .. } if self.module.symbol(owner) == Some("Result") || node.children.len() == 1 && self.nominal_template(node.children[0], owner).is_some()) => 2,
             HirKind::Call if node.children.len() == 1 && self.callee_definition(node.children[0]).is_some_and(|id| {
                 matches!(self.resolved.definitions[id.0].kind, DefinitionKind::Function(declaration) if self.module.generic_parameters(declaration).is_some())
             }) => 2,
-            _ if self.literal_only[id.0] || self.float_literal_only[id.0] => 1,
-            _ => 0,
+            _ => self.array_priorities[id.0],
         }
     }
 
@@ -736,21 +732,90 @@ impl Checker<'_> {
             call.valid = false;
             return;
         }
+        let mut conflict = None;
         if call.signature.valid
-            && !self.unify_generic(
+            && !self.unify_with_conflict(
                 &call.signature.parameters[at],
                 actual,
                 &mut call.variables,
                 true,
+                &mut conflict,
             )
         {
+            let mut message =
+                String::from("incompatible type argument inferred from this argument");
+            if let Some((expected, found)) = conflict {
+                message.push_str(&format!(
+                    ": expected {}, found {}. Check the other arguments and the result annotation",
+                    self.inferred_name(expected),
+                    self.inferred_name(found)
+                ));
+            }
             self.report(
                 2101,
                 self.module.nodes()[argument.0].span,
-                "incompatible type argument inferred from this argument",
+                &message,
                 self.argument_expected_span(call.definition, at, false),
             );
             call.valid = false;
+        }
+    }
+
+    pub(super) fn inferred_name(&self, id: TypeId) -> String {
+        // Reuse canonical specialization types with a small diagnostic budget.
+        self.specialization_type(self.ty(id), 0, &mut 64)
+            .map(|ty| self.argument_name(&ty))
+            .unwrap_or_else(|| "...".into())
+    }
+
+    fn argument_name(&self, ty: &SpecializationType) -> String {
+        let list = |args: &[SpecializationType]| {
+            args.iter()
+                .map(|t| self.argument_name(t))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        match ty {
+            SpecializationType::Primitive(name) => (*name).into(),
+            SpecializationType::Tuple(fields) => format!("({})", list(fields)),
+            SpecializationType::Nominal(id) => self
+                .resolved
+                .declaration_ids
+                .get(id.0)
+                .copied()
+                .flatten()
+                .map(|def| {
+                    self.resolved.definitions[def.0]
+                        .name
+                        .split("$mono")
+                        .next()
+                        .unwrap_or_default()
+                        .to_owned()
+                })
+                .unwrap_or_else(|| "...".into()),
+            SpecializationType::Builtin(BuiltinType::Pointer { mutable }, args) => {
+                format!("*{}{}", if *mutable { "change " } else { "" }, list(args))
+            }
+            SpecializationType::Builtin(kind, args) if args.is_empty() => format!("{kind:?}"),
+            SpecializationType::Builtin(kind, args) => format!("{kind:?}<{}>", list(args)),
+            SpecializationType::FunctionPointer(args, result) => {
+                let parameters = args
+                    .iter()
+                    .map(|(mode, ty)| {
+                        let prefix = match mode {
+                            PassingMode::Read => "",
+                            PassingMode::Take => "take ",
+                            PassingMode::Change => "change ",
+                        };
+                        format!("{prefix}{}", self.argument_name(ty))
+                    })
+                    .collect::<Vec<_>>();
+                format!(
+                    "func({}) -> {}",
+                    parameters.join(", "),
+                    self.argument_name(result)
+                )
+            }
         }
     }
 
@@ -866,10 +931,26 @@ impl Checker<'_> {
         variables: &mut [Option<TypeId>],
         allow_widening: bool,
     ) -> bool {
+        self.unify_with_conflict(pattern, actual, variables, allow_widening, &mut None)
+    }
+
+    fn unify_with_conflict(
+        &mut self,
+        pattern: &Pattern,
+        actual: TypeId,
+        variables: &mut [Option<TypeId>],
+        allow_widening: bool,
+        conflict: &mut Option<(TypeId, TypeId)>,
+    ) -> bool {
         let ty = self.ty(actual);
         let (patterns, types) = match pattern {
             Pattern::Variable(index) => {
-                return actual == *variables[*index].get_or_insert(actual);
+                let expected = *variables[*index].get_or_insert(actual);
+                if expected != actual {
+                    *conflict = Some((expected, actual));
+                    return false;
+                }
+                return true;
             }
             Pattern::Concrete(expected) => {
                 return *expected == actual || allow_widening && ty.widens_to(self.ty(*expected))
@@ -889,10 +970,9 @@ impl Checker<'_> {
                     .chain([sig.result])
                     .collect::<Vec<_>>();
                 // Function pointer ABI requires exact parameter and return types.
-                return children
-                    .iter()
-                    .zip(actuals)
-                    .all(|(child, actual)| self.unify_generic(child, actual, variables, false));
+                return children.iter().zip(actuals).all(|(child, actual)| {
+                    self.unify_with_conflict(child, actual, variables, false, conflict)
+                });
             }
             Pattern::Tuple(fields) => {
                 let Type::Tuple(id) = ty else { return false };
@@ -934,14 +1014,20 @@ impl Checker<'_> {
                     .expect("concrete nominal type");
                 return arguments.len() == children.len()
                     && children.iter().zip(arguments).all(|(child, arg)| {
-                        self.unify_generic(child, self.result.type_table[arg.0], variables, false)
+                        self.unify_with_conflict(
+                            child,
+                            self.result.type_table[arg.0],
+                            variables,
+                            false,
+                            conflict,
+                        )
                     });
             }
         };
         patterns.len() == types.len()
             && patterns.iter().zip(types).all(|(child, ty)| {
                 let id = self.result.types.intern(ty);
-                self.unify_generic(child, id, variables, allow_widening)
+                self.unify_with_conflict(child, id, variables, allow_widening, conflict)
             })
     }
 

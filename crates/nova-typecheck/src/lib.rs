@@ -306,6 +306,7 @@ struct Checker<'a> {
     lambda_returns: Option<Vec<HirId>>,
     flow: Vec<Flow>,
     nested_read_indices: std::collections::BTreeSet<usize>,
+    array_priorities: Vec<u8>,
     literal_only: Vec<bool>,
     float_literal_only: Vec<bool>,
 }
@@ -327,6 +328,7 @@ struct Context {
     in_unsafe: bool,
 }
 enum Work {
+    ArrayPeer(HirId, HirId, Context),
     GenericArgument(Box<generics::Call>),
     GenericArgumentResult(Box<generics::Call>, HirId, usize),
     RangeBody(HirId, Context),
@@ -551,27 +553,6 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
         implementation_activations: vec![],
         upstream_errors: module.has_errors(),
     };
-    let float_literal_only =
-        module
-            .nodes()
-            .iter()
-            .fold(Vec::with_capacity(size), |mut flags, node| {
-                let allowed = matches!(
-                    node.kind,
-                    HirKind::Float(_)
-                        | HirKind::Group
-                        | HirKind::Prefix(Symbol::Plus | Symbol::Minus)
-                        | HirKind::Binary(
-                            Symbol::Plus
-                                | Symbol::Minus
-                                | Symbol::Power
-                                | Symbol::Star
-                                | Symbol::Slash
-                        )
-                );
-                flags.push(allowed && node.children.iter().all(|child| flags[child.0]));
-                flags
-            });
     let mut checker = Checker {
         visitors: Default::default(),
         foreign_modules: Default::default(),
@@ -609,34 +590,11 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
         lambda_returns: None,
         flow: vec![Flow::Fallthrough; size],
         nested_read_indices: Default::default(),
-        float_literal_only,
-        literal_only: module
-            .nodes()
-            .iter()
-            .fold(Vec::with_capacity(size), |mut flags, node| {
-                let allowed = matches!(
-                    node.kind,
-                    HirKind::Integer(_)
-                        | HirKind::Group
-                        | HirKind::Prefix(Symbol::BitNot | Symbol::Plus | Symbol::Minus)
-                        | HirKind::Binary(
-                            Symbol::Plus
-                                | Symbol::Minus
-                                | Symbol::Power
-                                | Symbol::Star
-                                | Symbol::Slash
-                                | Symbol::ShiftLeft
-                                | Symbol::ShiftRight
-                                | Symbol::BitAnd
-                                | Symbol::BitXor
-                                | Symbol::BitOr
-                                | Symbol::Percent
-                        )
-                );
-                flags.push(allowed && node.children.iter().all(|child| flags[child.0]));
-                flags
-            }),
+        float_literal_only: Vec::with_capacity(size),
+        literal_only: Vec::with_capacity(size),
+        array_priorities: Vec::with_capacity(size),
     };
+    checker.classify_literals();
     if !resolved.captures.is_empty() {
         if !checker.result.upstream_errors && checker.result.diagnostics.is_empty() {
             checker.check_closure_escapes();
@@ -786,6 +744,63 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
 }
 
 impl Checker<'_> {
+    // HIR children precede parents. Classify numeric expressions and array
+    // context in the same pass, without revisiting subtrees at each call.
+    fn classify_literals(&mut self) {
+        for node in self.module.nodes() {
+            let (integer, floating) = match node.kind {
+                HirKind::Integer(_) => (true, false),
+                HirKind::Float(_) => (false, true),
+                HirKind::Group
+                | HirKind::Prefix(Symbol::Plus | Symbol::Minus)
+                | HirKind::Binary(
+                    Symbol::Plus | Symbol::Minus | Symbol::Power | Symbol::Star | Symbol::Slash,
+                ) => (
+                    node.children.iter().all(|child| self.literal_only[child.0]),
+                    node.children
+                        .iter()
+                        .all(|child| self.float_literal_only[child.0]),
+                ),
+                HirKind::Prefix(Symbol::BitNot)
+                | HirKind::Binary(
+                    Symbol::ShiftLeft
+                    | Symbol::ShiftRight
+                    | Symbol::BitAnd
+                    | Symbol::BitXor
+                    | Symbol::BitOr
+                    | Symbol::Percent,
+                ) => (
+                    node.children.iter().all(|child| self.literal_only[child.0]),
+                    false,
+                ),
+                _ => (false, false),
+            };
+            // An array with only empty rows or none must wait for a peer.
+            // Numeric literals can default but prefer a typed peer.
+            let priority = match node.kind {
+                HirKind::Array | HirKind::Group => node
+                    .children
+                    .iter()
+                    .map(|child| self.array_priorities[child.0])
+                    .min()
+                    .unwrap_or(2),
+                HirKind::None => 2,
+                HirKind::Call
+                    if node.children.len() == 1
+                        && self.static_primitive_method(node.children[0])
+                            == Some(PrimitiveMethod::ArrayNew) =>
+                {
+                    2
+                }
+                _ if integer || floating => 1,
+                _ => 0,
+            };
+            self.literal_only.push(integer);
+            self.float_literal_only.push(floating);
+            self.array_priorities.push(priority);
+        }
+    }
+
     fn ty(&self, id: TypeId) -> Type {
         self.result
             .types
@@ -1142,6 +1157,7 @@ impl Checker<'_> {
     }
     fn diagnostic_type(&self, id: TypeId) -> String {
         match self.ty(id) {
+            Type::Array(_) | Type::Map(..) => self.inferred_name(id),
             Type::RawPointer { pointee, mutable } => {
                 let mode = if mutable { "change " } else { "" };
                 let name = match self.ty(pointee) {
@@ -1209,6 +1225,18 @@ impl Checker<'_> {
         let mut pending = vec![Work::Enter(root, context)];
         while let Some(work) = pending.pop() {
             let (id, context, exit) = match work {
+                Work::ArrayPeer(child, peer, context) => {
+                    pending.push(Work::Enter(
+                        child,
+                        Context {
+                            expected: Some(self.result.type_table[peer.0]),
+                            expected_span: Some(self.module.nodes()[peer.0].span),
+                            direct_callee: false,
+                            ..context
+                        },
+                    ));
+                    continue;
+                }
                 Work::GenericArgument(call) => {
                     self.schedule_generic_argument(call, &mut pending);
                     continue;
@@ -2139,16 +2167,39 @@ impl Checker<'_> {
                 }
                 HirKind::Array => {
                     let expected = self.array_element(context.expected);
-                    pending.extend(node.children.iter().rev().map(|&child| {
-                        Work::Enter(
-                            child,
-                            Context {
-                                expected,
-                                direct_callee: false,
-                                ..context
-                            },
-                        )
-                    }));
+                    // Defer only expressions that cannot supply their own type.
+                    // The HIR children and MIR evaluation order stay unchanged.
+                    let peer = if expected.is_none() && node.children.len() > 1 {
+                        node.children
+                            .iter()
+                            .copied()
+                            .find(|&child| self.array_priorities[child.0] < 2)
+                    } else {
+                        None
+                    };
+                    if let Some(peer) = peer {
+                        for &child in node.children.iter().rev() {
+                            if self.array_priorities[child.0] == 2 {
+                                pending.push(Work::ArrayPeer(child, peer, context));
+                            }
+                        }
+                    }
+                    pending.extend(
+                        node.children
+                            .iter()
+                            .rev()
+                            .filter(|&&child| peer.is_none() || self.array_priorities[child.0] < 2)
+                            .map(|&child| {
+                                Work::Enter(
+                                    child,
+                                    Context {
+                                        expected,
+                                        direct_callee: false,
+                                        ..context
+                                    },
+                                )
+                            }),
+                    );
                 }
                 HirKind::Group | HirKind::NamedArgument { .. } => {
                     pending.push(Work::Enter(node.children[0], context));

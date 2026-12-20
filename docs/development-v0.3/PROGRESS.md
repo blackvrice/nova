@@ -34,3 +34,12 @@ V3-MEM-002-B와 V3-TYPE-005-A 완료. crates/nova-mir/src/captures.rs의 전파 
 - PASS · 위와 같은 전체 시험 명령으로 Windows 942건, Linux 947건. 별도 native_profiles는 각각 5건이며 0.3 예제 9개의 debug와 release 출력을 포함한다. 최종 실패 0건.
 - NOT RUN · 신규 설치 패키지, 두 플랫폼 전체 성능 비교, 구판 전체 바이너리 대조, 나머지 ignored 시험. 배포 판본은 유지한다.
 - 다음 V3-TYPE-005-B. 중첩 타입 추론과 공개 서명 안정화 후 ERR-002의 부분 생성 실패·try 정리와 LANG-006을 진행한다.
+
+## Step 4~5 · e7c6cb2 이후
+
+V3-TYPE-005-B, V3-ERR-002-A, V3-ERR-002-B의 이번 시험 범위를 완료했다. [타입 추론](TYPE_SYSTEM.md)은 crates/nova-typecheck/src/lib.rs와 generics.rs에 구현했다. crates/nova-cli/tests/cli.rs, crates/nova-typecheck/tests/frontend.rs, examples/v03의 10·18번 소스와 기대 출력을 보강했다. 자원 정리는 [기존 구현과 신규 예제](RESOURCE_MANAGEMENT.md)로 검증했으며 ABI를 변경하지 않았다. tools/tests/bench-view-loans.mjs의 --arrays와 [측정 기록](PERFORMANCE.md)을 추가했다.
+
+- PASS · Windows workspace 944건, Linux workspace 949건. 각 호스트 native_profiles 5건과 [구판 출력 표본](COMPATIBILITY.md), 명시적 init과 오류 전파 예제의 debug·release 실행 통과. Windows fmt, check, Clippy와 release 빌드도 통과했다.
+- 중간 실패 · 빌린 배열을 소유 반환한 시험이 N4202로 거부됐다. 거부 사례로 고정하고 정상 문맥 추론은 Option 반환으로 분리했다. Linux 첫 실행은 Docker 연결 종료, 두 번째는 링커 신호 11로 끝났다. 네트워크를 끈 동일 이미지에서 빌드와 테스트 병렬 수를 각각 2로 제한해 처음부터 재실행했다. 최종 실패 0건.
+- NOT RUN · PERF-020 전체 14건의 해소 여부, 전체 구판 바이너리 대조, 설치 배포 검증, 나머지 ignored 시험. 새 배열 측정은 별도 순회에서 초과했고 통합 순회에서 기준 이내였다. 성능 개선은 확정하지 않았다.
+- 다음 V3-LANG-006-A. defer와 using은 미구현이다. 표준 라이브러리, 통합 예제, 성능과 설치 검증 등 [릴리스 조건](RELEASE_CHECKLIST.md)이 남아 있다.

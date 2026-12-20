@@ -37,3 +37,11 @@ V3-MEM-002-A · P0 · V2-TEST-001 이후. validate.rs에서 Module을 빌려 오
 - V3-TYPE-005-A · PASS. [구현이 누락된 제약의 순환 경로](TYPE_SYSTEM.md), 복수 구현과 기본 타입 인수의 불일치를 진단한다.
 - V3-EX-A · 18 추가. 현재 9개 예제 검증, 11개와 추가 통합 프로젝트 4개가 남았다.
 - V3-TYPE-005-B · 다음 P0. generics.rs의 infer_generic_argument와 unify_generic에서 인수와 반환 문맥이 서로 다른 중첩 타입을 요구할 때 충돌 위치와 두 타입을 확인한다. 빈 컬렉션과 리터럴의 유일한 추론은 통과시키고 모호한 호출과 축소 변환은 거부한다. 기존 CLI와 타입 검사 시험에 정상·실패 쌍을 고정한다.
+
+## e7c6cb2 이후
+
+- V3-TYPE-005-B · PASS. [문맥 추론 계약](TYPE_SYSTEM.md)과 공개 모듈 시험에 정상·실패 사례를 추가했다. 컴파일 비용은 [Windows 표본](PERFORMANCE.md)에 기록했다.
+- V3-ERR-002-A · P0. [예제 10](../../examples/v03/10_error_propagation.nova)의 필드 인수 평가 중 try 실패, 성공 후 return, continue, break와 take 이동의 출력 순서를 고정했다. 런타임 ABI 변경은 없다.
+- V3-ERR-002-B · PASS. 명시적 init에서 가능한 오류 경로를 crates/nova-typecheck/src 및 crates/nova-mir/src/lower.rs에서 확인한다. 성공한 필드만 역순으로 한 번 해제하는지, 미완성 self가 탈출하는지 검사한다. 지원하지 않는 초기화 형태는 컴파일 실패와 위치를 검증한다.
+
+- V3-LANG-006-A · 다음 작업. nova-syntax의 기존 using 예약어와 구판에서 식별자로 쓰이는 defer를 구분한다. 구판 소스를 유지하는 판본별 파싱, 등록 위치와 스코프를 보존하는 HIR, 정상·조기 이탈 시 MIR 정리 순서와 빌림 검사까지 연결한다. 등록되지 않은 경로와 중복 정리는 [자원 계약](RESOURCE_MANAGEMENT.md)에 따라 검사한다.

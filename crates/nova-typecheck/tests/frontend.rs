@@ -882,6 +882,9 @@ fn array_types_contextualize_elements_and_check_read_indices() {
             let typed:Bytes=[1,255]
             let inferred=[n,2]
             let nested:Array<Bytes>=[[],typed]
+            let fromRight=[[],typed]
+            let fromLeft=[typed,Array::new()]
+            let grouped=[([]),typed,[]]
             let value=first([7])
             let index=typed[0 as uint64]
             let floats=[s,u,real]
@@ -911,6 +914,9 @@ fn array_types_contextualize_elements_and_check_read_indices() {
         panic!("nested array")
     };
     assert_eq!(checked.types.get(nested), Some(Type::Array(byte)));
+    for name in ["fromRight", "fromLeft", "grouped"] {
+        assert_eq!(definition_type(name), Type::Array(nested), "{name}");
+    }
     assert_eq!(definition_type("value"), Type::UInt8);
     assert_eq!(definition_type("index"), Type::UInt8);
     let Type::Array(float) = definition_type("floats") else {

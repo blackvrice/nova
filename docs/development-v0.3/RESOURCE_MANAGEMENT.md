@@ -85,3 +85,27 @@ Result<T, E>
 실제 지원 범위를 확인한 후 구현한다.
 
 noPanic 계약을 위반하는 호출은 정확히 진단한다.
+
+## V3-ERR-002-A · 생성 도중 오류와 루프 이탈
+
+[예제 10](../../examples/v03/10_error_propagation.nova)과 [기대 출력](../../examples/v03/10_error_propagation.stdout.txt)은 기존 [MIR 정리 경로](../../crates/nova-mir/src/lower.rs)의 관측 결과를 고정한다. Ticket의 식별자는 생성 순서를 보여 준다.
+
+| 경로 | 관측 순서 |
+|---|---|
+| Pair의 두 번째 인수에서 try 실패 | 생성한 2, 바깥 1을 해제한 뒤 오류 42를 받는다. 3은 생성되지 않는다. |
+| 생성 성공 후 return | 3, 2, 1을 해제한 뒤 합계 5를 받는다. |
+| 첫 회차 continue | 20, 10을 해제한다. |
+| 두 번째 회차에 11을 finish로 이동 | finish에서 11을 해제하고 호출자는 21만 해제한다. |
+| 세 번째 회차 break | 22, 12를 해제하고 네 번째 회차를 시작하지 않는다. |
+
+두 번째 인수 평가 실패와 명시적 init 내부에서의 부분 초기화 실패는 별개다. 이 시험은 전자만 다룬다. defer와 using의 등록·실행 순서는 아직 구현하지 않았다.
+
+## V3-ERR-002-B · 명시적 초기화 실패
+
+[기존 생성자 시험](../../tools/tests/fixtures/stage-c/initializers.nova)과 [기대 출력](../../tools/tests/fixtures/stage-c/initializers.stdout.txt)을 Windows와 Linux에서 debug, release로 실행했다. 첫 필드보다 둘째 필드를 먼저 대입하는 코드다.
+
+- 명시적 오류 반환과 첫 try 실패에서는 둘째 필드만 해제한다.
+- 마지막 try 실패에서는 둘째, 첫째 순으로 해제한다. 미완성 Package의 drop은 실행하지 않는다.
+- 성공하면 Package.drop 이후 last, second, first 순으로 해제한다.
+
+필드의 정리는 [0.1의 명시적 생성자 계약](../development-v0.1/ROADMAP.md)에 따라 선언의 역순이다. 지역 자원의 생성 역순과 구분한다. [기존 CLI 시험](../../crates/nova-cli/tests/cli.rs)의 explicit_initializers_check_field_initialization_and_self_escapes는 초기화 전 읽기, let 재대입과 self 탈출을 각각 N4101, N3004, N4202로 거부한다.
