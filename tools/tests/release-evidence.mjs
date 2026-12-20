@@ -10,7 +10,7 @@ const platforms = {
     windows: ["x86_64-pc-windows-msvc", "nova-windows-x64-msvc.zip"],
 };
 const pins = {
-    compiler_version: "0.2.0", language_version: "0.2", minimum_rust_version: "1.80",
+    compiler_version: "0.2.0", language_version: "0.2", default_edition: "0.1", minimum_rust_version: "1.80",
     llvm_version: "21.1.8", runtime_abi: 2,
 };
 const shared = [...Object.keys(pins), "source_digest"];
@@ -46,6 +46,10 @@ function validate(platform, commit, record) {
         !Array.isArray(record.native_targets) || record.native_targets.length !== 2 ||
         !Object.values(platforms).every(([target]) => record.native_targets.includes(target))) {
         throw new Error("Invalid release evidence for " + platform);
+    }
+    if (!Array.isArray(record.supported_editions) || record.supported_editions.length !== 2 ||
+        !["0.1", "0.2"].every(edition => record.supported_editions.includes(edition))) {
+        throw new Error("Unexpected release supported_editions");
     }
     for (const [field, expected] of Object.entries(pins)) {
         if (record[field] !== expected) throw new Error("Unexpected release " + field);

@@ -89,3 +89,9 @@ Windows x64에서 cargo test --workspace --offline --locked --no-fail-fast 939�
 d29233f 기반으로 전달 경로에 있는 구체화 함수와 방문자 매개변수의 선언을 추적한다. mutual_visitor_cycle_reuses_each_lifted_function은 세 함수의 MIR 순환을, mutual_visitors_require_a_real_use_and_preserve_capture_loans는 사용 없는 전달 순환과 빌림·서명 위반을 검사한다. mutual_visits 예제에서 서로 다른 매개변수 순서와 이름 인자를 사용해 양쪽에서 시작한 두 순회의 합계 216을 확인했다. Windows에서 별도로 101단계 사례를 실행해 합계 1,836을 확인했다.
 
 Windows x64에서 cargo test --workspace --offline --locked --no-fail-fast 941건, cargo fmt --all -- --check 및 cargo clippy --workspace --all-targets --offline --locked -- -D warnings 통과. Linux x64에서 cargo test --locked --offline -p nova-cli --test cli -- iterable_list_closures forwarded_visitor captured_array_visitors captured_span_visitors lambda_capture_loans captured_map_visitors captured_generic_visitors recursive_visitors lambda_calls_infer_returns mutual_visitors 및 cargo test -p nova-typecheck -p nova-hir -p nova-mir --locked --offline 합계 431건 통과. Clang 21.1.8로 cargo test -p nova-cli --test native_profiles --offline --locked -- --ignored 양쪽 5건씩 통과했다. Linux는 --test-threads=1로 실행했다. Linux 전체와 성능 재측정은 실행하지 않았다.
+
+## 3b82c4c · 0.2.0 후보 검증
+
+- LANG-003은 [CLI 시험](../../crates/nova-cli/tests/cli.rs)의 safe_field_requires_visible_copy_payload_and_option과 option_defaulting_protects_owned_payloads_and_checks_mutability, [네이티브 시험](../../crates/nova-cli/tests/native_profiles.rs)의 full?.x ?? mark(998)로 Copy 필드와 지연 평가를 확인했다. 메서드와 소유 필드 이동은 포함하지 않는다.
+- PKG-002는 dependency_cli_validates_before_writing_and_keeps_pins_and_comments에서 자기 참조와 없는 경로를 거부할 때 원문 보존, 정상 추가와 삭제를 확인했다. 두 호스트에서 전체 시험과 native_profiles를 실행했다.
+- [통합 시험 이관](versions/v0.2.0/TEST_PLAN.md)과 [후보 판정](versions/v0.2.0/COMPLETION_REPORT.md)을 연결했다.

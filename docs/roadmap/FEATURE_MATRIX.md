@@ -25,11 +25,11 @@ VERIFIED 구현과 해당 증거 확인, IMPLEMENTED 코드 확인·독립 검�
 | FFI-001|C ABI|PARTIAL|0.1.0|P0|COMP-003|FFI-002|상/L/상|ABI·산출물|관리 객체 직접 노출 → ABI 검사 거부 |
 | LANG-001|비트·거듭제곱|VERIFIED|0.2.0|P0|COMP-003|LANG-002|중/M/중|소스·의미|폭 이상의 이동 → 위치 포함 panic |
 | LANG-002|증감·복합대입|VERIFIED|0.2.0|P0|LANG-001|TEST-001|중/M/중|소스·의미|let에 ++ → 불변 쓰기 거부 |
-| LANG-003|삼항·안전접근·기본값|PARTIAL|0.2.0|P0|ERR-001|TEST-001|중/M/중|소스·의미|소유 필드 이동 → 대체식 중복 실행 없음 |
+| LANG-003|삼항·Copy 필드 안전접근·기본값|VERIFIED|0.2.0|P0|ERR-001|TEST-001|중/M/중|소스·의미|소유 필드 이동 → 대체식 중복 실행 없음 |
 | LANG-004|명시적 보간·raw|VERIFIED|0.2.0|P0|RT-001|LANG-005|중/M/중|소스·의미|미종결 raw → 호출 순서와 원문 바이트 일치 |
 | STD-002|출력·edition|VERIFIED|0.2.0|P0|RT-001|TEST-001|하/S/중|소스·의미|print() → 빈 print 거부 |
 | TOOL-002|LSP·빠른수정|VERIFIED|0.2.0|P0|TOOL-001|TEST-001, TOOL-003|중/M/중|편집·출력|오래된 버전 편집 → 최신 버전만 제시 |
-| PKG-002|CLI·의존성 편집|IMPLEMENTED|0.2.0|P0|PKG-001|TEST-001, PKG-003|중/M/중|lock·캐시|순환 추가 → 실패 시 manifest 보존 |
+| PKG-002|CLI·의존성 편집|VERIFIED|0.2.0|P0|PKG-001|TEST-001, PKG-003|중/M/중|lock·캐시|순환 추가 → 실패 시 manifest 보존 |
 | LANG-005|정수 포맷|VERIFIED|0.2.0|P0|LANG-004|TEST-001|중/M/중|소스·의미|{n:00} → 부호 포함 폭과 범위 진단 |
 | TEST-001|판본 전환|VERIFIED|0.2.0|P0|LANG-002, LANG-003, LANG-005, STD-002, TOOL-002, PKG-002|MEM-002|상/L/상|소스·의미|판본 충돌 → 기존 출력과 같고 재적용 차이 없음 |
 | MEM-002|수명·탈출 분석|PLANNED|0.3.0|P0|TEST-001, MEM-001|TYPE-005, ERR-002, OOP-003, ASYNC-002, FFI-002|상/XL/상|소스·의미|뷰 사용 전 재할당 → 탈출과 무효화 차단 |

@@ -1,6 +1,6 @@
-# 0.2.0 중간 결산
+# 0.2.0 후보 검증 보고
 
-**미완료, 출시 보류.** [원안](../../../development-v0.2/REQUIREMENTS.md)은 생산성, 객체 모델, 메모리, 도구와 배포를 15단계로 묶었다. [기존 진행표](../../../development-v0.2/ROADMAP.md)와 [현재 증거](../../CURRENT_STATUS.md)를 기준으로 구분한다.
+**핵심 9개 항목 검증 완료, 릴리스 심사 중.** [원안](../../../development-v0.2/REQUIREMENTS.md)은 생산성, 객체 모델, 메모리, 도구와 배포를 15단계로 묶었다. [기존 진행표](../../../development-v0.2/ROADMAP.md)와 [현재 증거](../../CURRENT_STATUS.md)를 기준으로 구분한다.
 
 | 범위|관측과 남은 작업 |
 | ---|--- |
@@ -15,3 +15,16 @@
 [이관표](TEST_PLAN.md)에 따라 9건의 이관을 승인받았다. 나머지 6건은 [기존 검증](../../../development-v0.2/CONFORMANCE_EVIDENCE.md)과 플랫폼 시험으로 관리한다. 이 결정은 성능이나 배포 승인을 포함하지 않는다.
 
 통합 시험 8·11·14의 [추가 증거](../../../development-v0.2/CONFORMANCE_EVIDENCE.md)를 기록했다. List 소유권과 순회, 출력 함수 이름 충돌, 구판 런타임 서명을 검사한다. 내장 forEach는 불변 콜백 별칭을 추적해 같은 컬렉션의 변경 빌림과 충돌하면 N4201을 표시한다. Iterable 제약을 가진 여러 제네릭 함수가 두 매개변수를 직접 전달하는 경우에도 호출부에서 이 충돌을 표시한다. 중간 함수의 불변 방문자 별칭을 추적하고 기본값이 있는 인자를 생략한 호출도 검사한다. 스칼라 원소의 Array, List, Span, ReadOnlySpan에 직접 forEach를 호출하면 읽기 캡처와 별도 스칼라 변수 변경을 실행할 수 있다. 스칼라 또는 문자열 키와 값의 Map도 직접 호출에서 스칼라 읽기와 변경 캡처를 지원한다. Iterable 제약을 가진 제네릭 함수를 거쳐 스칼라 캡처를 전달하는 실행 예제도 추가했다. 같은 함수의 같은 매개변수로 다시 전달하는 직접 재귀에서는 현재 호출의 스칼라 캡처를 다시 빌린다. 상호 재귀에서도 이미 방문한 함수의 같은 매개변수로 돌아오면 기존 본문을 재사용한다. 재할당 가능한 별칭 추적과 전체 Prelude 검증은 남아 있다.
+
+## 공통 기준 적용 · 3b82c4c
+
+| 항목 | 검증 근거와 남은 결정 |
+|---|---|
+| 언어·타입·표준 API·도구 | [기능별 시험](TEST_PLAN.md)과 [원장](../../FEATURE_MATRIX.md)의 0.2 P0 9건. 안전 접근은 Copy 필드로 한정한다. |
+| 메모리·오류·양 호스트 | Windows MSVC 941건, Linux GNU 946건이 전체 시험에서 통과했다. 별도로 각 호스트에서 native_profiles 5건을 실행했다. [후보 CI](https://github.com/blackvrice/nova/actions/runs/50573533873)에서 Miri, TSan, 소유권 sanitizer 통과를 확인했다. |
+| 패키지·빌드·호환성 | Linux에서 v0.1.0과 후보로 compatibility.sh를 실행했다. 11개 입력의 debug와 release, 진단 JSON, 오프라인 잠금 파일, 캐시 미적중·적중과 정리를 확인했다. |
+| C ABI·실사용 | [C 소비자와 서명 대조](../../../development-v0.2/CONFORMANCE_EVIDENCE.md) 및 examples/packages/app의 result42 출력 확인. 새 디버거 기능은 0.2 P0에 포함되지 않는다. |
+| 문서·배포 | README, 로드맵, 0.2 문서의 로컬 링크를 검사했다. 깨끗한 환경의 압축 파일 설치·제거 검증은 별도 수동 CI 대상으로 둔다. |
+| 성능 | [측정 자료](../../../../tools/tests/baselines/3b82c4c/README.md)에서 Windows 6건, Linux 8건의 예외 심사가 필요하다. |
+
+승인된 범위 이관은 [시험별 표](TEST_PLAN.md)에 한정한다. 태그와 공개 배포는 별도로 결정한다.

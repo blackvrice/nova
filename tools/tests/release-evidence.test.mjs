@@ -10,6 +10,7 @@ const baseline = "b".repeat(40);
 const summary = (revision, linux, windows) => renderSummary(revision, linux, windows, baseline);
 const linux = {
     source_digest: sourceDigest(),
+    default_edition: "0.1", supported_editions: ["0.1", "0.2"],
     commit, compiler_version: "0.2.0", language_version: "0.2", llvm_version: "21.1.8",
     minimum_rust_version: "1.80", runtime_abi: 2, compiler_build: "b".repeat(64),
     native_host: "x86_64-unknown-linux-gnu",
@@ -61,7 +62,8 @@ test("reject stale sources and version drift even when both hosts agree", () => 
     assert.throws(() => summary(commit, { ...linux, source_digest: stale },
         { ...windows, source_digest: stale }), /differs from checkout/);
     for (const patch of [{ runtime_abi: 3 }, { compiler_version: "0.2.1" },
-        { language_version: "0.1" }, { minimum_rust_version: "1.82" }, { llvm_version: "21.1.9" }]) {
+        { default_edition: "0.2" }, { supported_editions: ["0.2"] },
+        { supported_editions: ["0.1", "0.1"] }, { language_version: "0.1" }, { minimum_rust_version: "1.82" }, { llvm_version: "21.1.9" }]) {
         assert.throws(() => summary(commit, { ...linux, ...patch }, { ...windows, ...patch }),
             /Unexpected release/);
     }
@@ -71,6 +73,7 @@ test("reject mixed commits, hosts, malformed hashes and incompatible versions", 
     for (const patch of [
         { commit: "e".repeat(40) }, { native_host: linux.native_host }, { native_targets: [] },
         { sha256: "invalid" }, { compiler_build: "" }, { runtime_abi: 3 }, { compiler_version: "0.2.1" },
-        { language_version: "0.1" }, { minimum_rust_version: "1.82" }, { llvm_version: "21.1.9" },
+        { default_edition: "0.2" }, { supported_editions: ["0.2"] },
+        { supported_editions: ["0.1", "0.1"] }, { language_version: "0.1" }, { minimum_rust_version: "1.82" }, { llvm_version: "21.1.9" },
     ]) assert.throws(() => summary(commit, linux, { ...windows, ...patch }));
 });
