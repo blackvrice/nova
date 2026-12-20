@@ -4,7 +4,7 @@
 
 ## 1. 버전 개요
 
-생산성 수렴 · 핵심 기능 검증, 후보 심사 중
+생산성 수렴 · [v0.2.0 정식 릴리스](https://github.com/blackvrice/nova/releases/tag/v0.2.0)
 
 ## 2. 개발 목표
 

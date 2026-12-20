@@ -29,3 +29,12 @@
 - 대상 `crates/nova-parser/src/parser.rs`, `crates/nova-mir/src/lower.rs`
 - 어휘 범위 정리. 정상 사례는 `파일 닫기 등록`, 경계 사례는 `등록 뒤 소유권 이동`로 고정한다. 판본 위험인 ‘과도한 거부’에 주의한다. 기존 golden 완화 금지.
 - `cargo test --locked --offline -p nova-parser` 실행 후 [통합 시험](TEST_PLAN.md)을 수행한다. 중복 정리 거부 및 기존 검사 통과가 종료 조건이다.
+
+## PERF-020
+
+[0.2.0 성능 표](../../../../tools/tests/baselines/3b82c4c/README.md)의 Windows 6건과 Linux 8건을 최적화한다. 예외 승인은 v0.2.0에서 만료된다.
+
+1. Linux large_source의 HIR, 타입 검사, MIR 생성과 검증, IR 출력 비용을 분리하고 반복 순회와 할당을 줄인다.
+2. Windows large_source의 512 B 증가를 링크 지도에서 추적한다. generic_ownership 객체 생성과 containers의 MIR·타입 검사 비용도 비교한다.
+3. 두 호스트의 어휘 분석과 Linux generic_ownership 정규화·IR 출력 경로를 측정해 중복 작업을 줄인다.
+4. 같은 입력·출력 해시로 14개 행을 모두 재검사하고 전체 49개 지표를 호스트별로 비교한다. 기존 0.1 기준과 0.2 원자료를 함께 보존한다. 기준 3회 최대보다 후보 3회 중앙값이 크면 다시 심사한다.

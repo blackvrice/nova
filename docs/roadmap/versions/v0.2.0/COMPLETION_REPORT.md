@@ -1,6 +1,6 @@
-# 0.2.0 후보 검증 보고
+# 0.2.0 릴리스 검증 보고
 
-**핵심 9개 항목 검증 완료, 릴리스 심사 중.** [원안](../../../development-v0.2/REQUIREMENTS.md)은 생산성, 객체 모델, 메모리, 도구와 배포를 15단계로 묶었다. [기존 진행표](../../../development-v0.2/ROADMAP.md)와 [현재 증거](../../CURRENT_STATUS.md)를 기준으로 구분한다.
+**핵심 9개 항목 검증 완료, 릴리스 승인.** [원안](../../../development-v0.2/REQUIREMENTS.md)은 생산성, 객체 모델, 메모리, 도구와 배포를 15단계로 묶었다. [기존 진행표](../../../development-v0.2/ROADMAP.md)와 [현재 증거](../../CURRENT_STATUS.md)를 기준으로 구분한다.
 
 | 범위|관측과 남은 작업 |
 | ---|--- |
@@ -25,7 +25,7 @@
 | 패키지·빌드·호환성 | Linux에서 v0.1.0과 후보로 compatibility.sh를 실행했다. 11개 입력의 debug와 release, 진단 JSON, 오프라인 잠금 파일, 캐시 미적중·적중과 정리를 확인했다. |
 | C ABI·실사용 | [C 소비자와 서명 대조](../../../development-v0.2/CONFORMANCE_EVIDENCE.md) 및 examples/packages/app의 result42 출력 확인. 새 디버거 기능은 0.2 P0에 포함되지 않는다. |
 | 문서·배포 | README, 로드맵, 0.2 문서의 로컬 링크를 검사했다. 아래 4ba18c0의 별도 검증에서 깨끗한 환경의 설치·실행·제거 시험을 통과했다. |
-| 성능 | [측정 자료](../../../../tools/tests/baselines/3b82c4c/README.md)에서 Windows 6건, Linux 8건의 예외 심사가 필요하다. |
+| 성능 | [측정 자료](../../../../tools/tests/baselines/3b82c4c/README.md)에서 Windows 6건, Linux 8건을 0.2.0에 한해 승인했다. |
 
 승인된 범위 이관은 [시험별 표](TEST_PLAN.md)에 한정한다. 태그와 공개 배포는 별도로 결정한다.
 
@@ -38,4 +38,4 @@
 | nova-linux-x64-gnu.tar.gz | `c5ab8232247d798a1daccae8a6891d1e9a5e3d2d857a3755d0d4fac4c139c4de` |
 | nova-windows-x64-msvc.zip | `c5c90a3102bb2d09bdeaa1e875847d66c17e457458eb014c729887b0f4b3e42f` |
 
-남은 결정은 성능 기준 초과 14건의 수용 여부다. Linux 단계 분리 실험은 최초 결과를 대체하지 않는다.
+프로젝트 소유자가 v0.2.0에 한해 성능 기준 초과 14건을 승인했다. 기준은 유지하며 [0.3 최적화 작업](../v0.3.0/TASKS.md#perf-020)으로 추적한다. Linux 단계 분리 실험은 최초 결과를 대체하지 않는다.

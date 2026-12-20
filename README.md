@@ -1,4 +1,4 @@
-# Nova 0.2.0 개발 후보
+# Nova 0.2.0
 
 [0.2.0 변경 사항과 호환성](docs/development-v0.2/RELEASE_NOTES.md)에서 판본 선택과 이관 범위를 확인할 수 있습니다.
 
