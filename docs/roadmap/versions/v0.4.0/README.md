@@ -89,3 +89,7 @@ Array 의미 변경 → 기존 Array 유지 및 명시 변환
 ## 21. 다음 버전으로 이관할 기능
 
 OOP-003 Property·getter/setter, OOP-004 자동 생성·값 비교, OOP-005 연산자 오버로딩, OOP-006 단일 상속·동일성, OOP-007 기본 구현·확장
+
+## 0.3 선행 적용
+
+STD-005-A의 Result.isOk와 isErr는 기존 태그 판정으로 구현할 수 있어 [0.3 API 표](../../../development-v0.3/STDLIB_API_MATRIX.md)로 옮겼다. 0.4의 STD-005에서는 두 조회 함수를 다시 구현하지 않고 표준 API 호환성 시험에 포함한다.

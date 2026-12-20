@@ -1,0 +1,27 @@
+# 진행 기록
+
+Step 1 · 2ff285a에서 cargo test --workspace --locked --offline --no-fail-fast 실행. Windows 941 PASS, 실패 0. Step 2 · 요구사항과 단계별 계획 등록. 다음 V3-MEM-002-A.
+
+## Step 3 · V3-MEM-002-A 완료, B 진행 중
+
+- crates/nova-mir/src/validate.rs와 lib.rs에서 뷰 분석의 역방향 방문, 종료 집합 재계산과 통계 API를 구현했다. 기존 스칼라 함수 생략 경로는 유지했다. crates/nova-mir/tests/mir.rs의 수치와 crates/nova-cli/tests/cli.rs의 분기·루프 판정은 [메모리 기록](MEMORY_SAFETY.md)에 있다.
+- [성능 측정](PERFORMANCE.md) 도구는 tools/tests/bench-view-loans.mjs다. 기준 0.2.0과 후보의 Windows 단일 입력만 대조했다.
+- STD-005-A 완료. crates/nova-typecheck/src/primitives.rs에서 Result 판별을 확장했다. 기존 MIR과 런타임 태그를 재사용하며 신규 ABI와 외부 의존성이 없다.
+- V3-EX-A의 [예제 8개](../../examples/v03/README.md)를 crates/nova-cli/tests/native_profiles.rs에서 debug와 release로 실행했다. 정식 판본 변경은 없다.
+
+## 최종 검증
+
+| 대상 | 결과 | 명령 또는 환경 |
+|---|---|---|
+| Windows x64 MSVC | PASS 942 | cargo test --workspace --locked --offline --no-fail-fast |
+| Linux x64 GNU | PASS 947 | 같은 명령, 네트워크를 끈 nova-verify:llvm-21.1.8 컨테이너 |
+| 두 호스트 네이티브 | PASS 각 5 | cargo test -p nova-cli --test native_profiles --offline --locked -- --ignored, Linux는 --test-threads=1 추가 |
+| Windows 형식·빌드·정적 검사 | PASS | cargo fmt --all -- --check, cargo check --workspace --locked --offline, cargo clippy --workspace --all-targets --locked --offline -- -D warnings |
+| 변경된 예제·구판 판본별 출력·패키지 이관 | PASS | native_profiles에서 검증한 범위 |
+| 구판 바이너리 전체 비교·설치·나머지 ignored 시험·PERF-020 전체 | NOT RUN | 기존 릴리스 결과를 재사용하지 않는다 |
+
+중간 실패는 예제의 예약어 view, 측정 입력의 0.1 print 정수 인수, 수정 중의 BasicBlock 타입명 오류였다. 각각 window, 명시적 toString(), BasicBlockData로 수정 후 재실행했다. Windows 증분 캐시의 하드 링크 경고는 파일 복사로 대체됐으며 최종 시험 실패는 0건이다.
+
+## 다음 시작점
+
+V3-MEM-002-B에서 crates/nova-mir/src/captures.rs와 validate.rs의 캡처·탈출 및 부분 초기화 경계를 대조한다. 다음으로 TYPE-005 제약 순환, ERR-002 정리 순서, LANG-006 defer와 using을 진행한다. [미완료 목록](RELEASE_CHECKLIST.md)은 별도 승인 없이 줄이지 않는다.

@@ -17,7 +17,7 @@ use nova_types::{
     StructRegistry, Type,
 };
 use std::fmt::Write;
-pub use validate::{validate, ValidationError, Violation};
+pub use validate::{validate, validate_with_stats, LoanStats, ValidationError, Violation};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub struct BlockId(pub usize);

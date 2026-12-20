@@ -1,0 +1,7 @@
+// nova: 0.2
+func main() {
+    let prefix = "Nova"
+    let line = prefix.concat(" compiler")
+    println(line)
+    println(line.byteLength())
+}

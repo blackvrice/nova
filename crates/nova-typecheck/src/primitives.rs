@@ -317,8 +317,8 @@ impl Checker<'_> {
                     return Some(PrimitiveMethod::Atomic(operation, kind));
                 }
                 let index = match (self.result.sums.get(&enumeration)?.family, name) {
-                    (SumFamily::Option, "isSome") | (SumFamily::Result, "isSuccess") => 0,
-                    (SumFamily::Option, "isNone") | (SumFamily::Result, "isError") => 1,
+                    (SumFamily::Option, "isSome") | (SumFamily::Result, "isSuccess" | "isOk") => 0,
+                    (SumFamily::Option, "isNone") | (SumFamily::Result, "isError" | "isErr") => 1,
                     _ => return None,
                 };
                 return Some(PrimitiveMethod::SumIsVariant(VariantId {

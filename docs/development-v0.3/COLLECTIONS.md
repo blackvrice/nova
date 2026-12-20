@@ -1,0 +1,123 @@
+# COLLECTIONS
+
+기존 List와 Array의 별칭을 유지한다. 재할당 가능 연산은 활성 Span과 충돌한다.
+
+## 목표 범위
+
+11. Phase 7 — Collections
+
+기존 Array 구현과 이전 판본의 호환성을 먼저 분석한다.
+
+목표 설계
+
+FixedArray<T, N>
+- 컴파일 타임 고정 길이
+- 인라인 저장이 가능한 값 타입
+- 크기 변경 불가능
+
+Array<T>
+- 런타임에서 길이를 결정할 수 있는 고정 길이 배열 후보
+- 생성 이후 길이 변경 불가능
+
+List<T>
+- 동적 크기
+- 용량 관리
+- 자동 확장
+
+Span<T>
+- 비소유 연속 메모리 뷰
+
+ReadOnlySpan<T>
+- 읽기 전용 비소유 뷰
+
+주의사항
+
+기존 Array는 동적 배열로 사용되고 있으므로
+기존 프로그램의 의미를 조용히 변경하지 않는다.
+
+새 구조가 기존 구현과 충돌한다면 다음 대안을 비교한다.
+
+A. 판본별 Array 의미 분리
+B. 기존 동적 Array와 List의 구현 공유
+C. 고정 길이 소유 배열에 별도 타입 도입
+
+호환성, ABI, 구현 복잡도 및 개발 생산성을 평가하고
+가장 안전한 방식을 채택한다.
+
+고정 길이와 실제 Stack 저장을 동일한 개념으로 취급하지 않는다.
+객체의 탈출 여부와 크기에 따라 컴파일러가 저장 위치를
+최적화할 수 있도록 한다.
+
+11.1 공통 API
+
+- length
+- isEmpty
+- get
+- set
+- first
+- last
+- contains
+- indexOf
+- lastIndexOf
+- fill
+- slice
+- reverse
+- sort
+- binarySearch
+- copyTo
+- clone
+- iter
+
+11.2 동적 컬렉션 API
+
+- capacity
+- add 또는 push
+- addRange 또는 extend
+- insert
+- insertRange
+- remove
+- removeAt
+- removeRange
+- pop
+- clear
+- reserve
+- resize
+- shrinkToFit
+- retain
+- swap
+- swapRemove
+
+동일한 의미의 메서드를 불필요하게 중복하지 않는다.
+
+11.3 함수형 컬렉션 API
+
+- map
+- filter
+- reduce
+- fold
+- find
+- findLast
+- any
+- all
+- count
+- take
+- skip
+- enumerate
+- zip
+
+즉시 평가와 지연 평가를 구분한다.
+각 함수의 소유권과 할당 여부를 문서화한다.
+
+11.4 추가 컬렉션 P2
+
+- Map<K, V>
+- Set<T>
+- Queue<T>
+- Deque<T>
+- Stack<T>
+- PriorityQueue<T>
+
+Map과 Set은 동등성 및 해시 계약이 확보된 타입부터 지원한다.
+
+사용자 정의 객체의 동등성 계약이 확정되지 않았다면
+해당 타입 지원은 0.5 이후로 이관한다.

@@ -36,7 +36,22 @@ pub struct ValidationError {
 /// Independent verification for both lowering output and future MIR transformations.
 /// Invariant failures are compiler/API errors, not additional user diagnostics.
 pub fn validate(module: &Module) -> Vec<ValidationError> {
+    validate_with_stats(module).0
+}
+
+/// Span dataflow work across all bodies in one validation.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct LoanStats {
+    /// Reachable blocks processed, including fixed-point revisits.
+    pub block_visits: usize,
+    /// Maximum simultaneously live span-bearing MIR locals at a program point.
+    pub peak_live_views: usize,
+}
+
+/// Run the same checks as validate and return per-invocation loan analysis costs.
+pub fn validate_with_stats(module: &Module) -> (Vec<ValidationError>, LoanStats) {
     let mut validator = Validator {
+        stats: LoanStats::default(),
         module,
         errors: vec![],
         body: None,
@@ -47,7 +62,7 @@ pub fn validate(module: &Module) -> Vec<ValidationError> {
     // so the two phases do not share one large stack frame in debug builds.
     let definitions = validate_declarations(module, &mut validator);
     validate_bodies(module, &mut validator, definitions);
-    validator.errors
+    (validator.errors, validator.stats)
 }
 
 fn validate_declarations(module: &Module, validator: &mut Validator<'_>) -> BTreeSet<usize> {
@@ -515,6 +530,7 @@ fn try_statement(module: &Module, body: &Body, statement: &Statement) -> bool {
         })
 }
 struct Validator<'a> {
+    stats: LoanStats,
     module: &'a Module,
     errors: Vec<ValidationError>,
     body: Option<usize>,
@@ -2696,14 +2712,9 @@ impl Validator<'_> {
         };
         let count = body.blocks.len();
         let mut live_in = vec![BTreeSet::new(); count];
-        let mut live_out = vec![BTreeSet::new(); count];
-        let mut queue = (0..count)
-            .filter(|&at| reachable[at])
-            .collect::<VecDeque<_>>();
-        let mut queued = reachable.to_vec();
-        while let Some(at) = queue.pop_front() {
-            queued[at] = false;
-            let block = &body.blocks[at];
+        // Derive exits from successor entries. Keeping a second set per block
+        // would clone every live view on each fixed-point revisit.
+        let successor_views = |block: &BasicBlockData, live_in: &[BTreeSet<LocalId>]| {
             let mut live = BTreeSet::new();
             if let Some(term) = &block.terminator {
                 for next in term.kind.successors() {
@@ -2712,7 +2723,18 @@ impl Validator<'_> {
                     }
                 }
             }
-            live_out[at] = live.clone();
+            live
+        };
+        let mut queue = (0..count)
+            .rev()
+            .filter(|&at| reachable[at])
+            .collect::<VecDeque<_>>();
+        let mut queued = reachable.to_vec();
+        while let Some(at) = queue.pop_front() {
+            queued[at] = false;
+            self.stats.block_visits += 1;
+            let block = &body.blocks[at];
+            let mut live = successor_views(block, &live_in);
             if let Some(term) = &block.terminator {
                 if let TerminatorKind::Call { destination, .. } = &term.kind {
                     live.remove(&destination.0);
@@ -2739,7 +2761,8 @@ impl Validator<'_> {
                 continue;
             }
             self.block = Some(BlockId(at));
-            let mut live = live_out[at].clone();
+            let mut live = successor_views(block, &live_in);
+            self.stats.peak_live_views = self.stats.peak_live_views.max(live.len());
             if let Some(term) = &block.terminator {
                 let operands = match &term.kind {
                     TerminatorKind::Call { arguments, .. } => arguments.as_slice(),
@@ -2759,6 +2782,7 @@ impl Validator<'_> {
                 }
                 let spans = span_arguments(term);
                 live.extend(&spans);
+                self.stats.peak_live_views = self.stats.peak_live_views.max(live.len());
                 if let Some(origin) = live.iter().find_map(|local| {
                     let &(owner, origin, exclusive) = origins.get(local)?;
                     let reads_owner =
@@ -2827,6 +2851,7 @@ impl Validator<'_> {
                 }
                 live.remove(&destination.0);
                 live.extend(reads_view(value));
+                self.stats.peak_live_views = self.stats.peak_live_views.max(live.len());
                 if let Some(accesses) = self.module.capture_accesses.get(&body.callee.0) {
                     for (root, write, source) in accesses.starts_at(BlockId(at), before) {
                         if let Some(origin) = live.iter().find_map(|local| {

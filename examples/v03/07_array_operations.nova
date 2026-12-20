@@ -1,0 +1,7 @@
+// nova: 0.2
+func main() {
+    var values = [1, 2]
+    values.push(3)
+    values[1] += values[0]
+    println(values[1] + values[2])
+}

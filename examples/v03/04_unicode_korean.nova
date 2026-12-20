@@ -1,0 +1,14 @@
+// nova: 0.2
+func main() {
+    let text = "A한글🙂"
+    println(text.byteLength())
+    match text.scalarAt(1) {
+        Option::Some(c) => {
+            println(c)
+        }
+        none => {
+            println("missing")
+        }
+    }
+    println(text.scalarAt(4).isNone())
+}

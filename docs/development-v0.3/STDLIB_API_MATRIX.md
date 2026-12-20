@@ -1,0 +1,32 @@
+# 표준 API 근거
+
+|기능|상태|구현 경로|시험 경로와 근거|
+|---|---|---|---|
+|Array.asReadOnlySpan|Implemented|crates/nova-mir/src/validate.rs|crates/nova-cli/tests/cli.rs의 read_only_spans_track_last_use_across_control_flow 통과|
+|Option 기본값|Implemented|crates/nova-typecheck/src/sums.rs|crates/nova-cli/tests/cli.rs의 option_defaulting_protects_owned_payloads_and_checks_mutability 통과|
+|print, println|Implemented|crates/nova-cli/runtime/stage_a.rs|crates/nova-cli/tests/native_profiles.rs에서 판본별 출력 시험 통과|
+|사용자 동등성|Deferred|crates/nova-typecheck/src|crates/nova-cli/tests/cli.rs에서 0.5 계약 후 검증|
+
+그 외 후보는 [요구사항](REQUIREMENTS.md) 7~16절에 있으며 공개 여부 미판정이다.
+
+## STD-005-A · Result 상태 조회
+
+| 수신 타입 | 호출 | 기존 이름 | 반환 |
+|---|---|---|---|
+| Result<T,E> | isOk() | isSuccess() | bool |
+| Result<T,E> | isErr() | isError() | bool |
+
+crates/nova-typecheck/src/primitives.rs에서 같은 SumIsVariant로 해석한다. 읽기 전용이며 payload 이동과 할당이 없다. 시간 O(1). Option 수신자는 N2101, 인수 전달은 N2201이다. crates/nova-cli/tests/cli.rs의 sum_queries_require_a_supported_family_and_zero_arguments 및 examples/v03/09_option_result.nova에서 검사한다.
+
+## 기존 구현에서 재사용할 경로
+
+다음은 crates/nova-typecheck/src/primitives.rs에서 확인한 기존 처리다. 시험 이름은 별도 표기 외에는 crates/nova-cli/tests/cli.rs 기준이다. 함수군 전체의 검증 상태와 개별 사례를 구분한다.
+
+| 범위 | 상태 | 기존 제공 기능과 확인 근거 | 남은 대조 |
+|---|---|---|---|
+| STD-005 문자열 | Partially Implemented | byteLength, scalarLength, graphemeLength, scalarAt, sliceBytes, bytes, concat. utf8_string_methods_use_unsigned_indices_and_direct_read_calls와 tests/graphemes.rs | 검색·분할·결합, Builder 계약 |
+| V3-NUM | Partially Implemented | 정수 checkedAdd/Sub/Mul과 wrappingAdd/Sub/Mul, 실수 isNaN, isInfinite, abs. examples/primitives.nova 및 p09_float_failures_precede_tools_and_preserve_existing_output | 진법별 파싱, 최소 정수의 절댓값, 타입별 경계 |
+| STD-003 | Partially Implemented | crates/nova-typecheck/src/arrays.rs의 동적 배열과 List. examples/v03/07_array_operations.nova와 08_dynamic_list.nova | 고정 길이 타입과 재할당 정책 |
+| V3-IO | Partially Implemented | File.read, write, close와 표준 스트림. file_handles_transfer_ownership_and_report_io_effects | EOF·디렉터리·경로별 오류 |
+| V3-TIME | Partially Implemented | Random.next와 시계 구분. seeded_random_preserves_nominal_state_and_is_pure 및 clock_types_separate_wall_time_from_elapsed_time | 편향 없는 구간 분포, 시간대 범위 |
+| STD-004 | Partially Implemented | crates/nova-cli/src/main.rs와 edition_output_fallback_respects_package_aliases_and_failed_imports | math 패키지 이름 충돌과 전체 Prelude 검증 |

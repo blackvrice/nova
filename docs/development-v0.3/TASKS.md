@@ -1,0 +1,32 @@
+# 작업 목록
+
+V3-MEM-002-A · P0 · V2-TEST-001 이후. validate.rs에서 Module을 빌려 오류 목록과 생존 통계를 반환한다. 지역 뷰 탈출 또는 소유자 무효화는 실패다. 역방향 고정점에서 방문당 문장 수와 생존 집합 크기에 비례하는 집합 연산을 수행한다. 뷰가 없으면 생존 집합을 할당하지 않는다. 마지막 사용, 분기, 루프, 반환 거부와 중첩 뷰 수를 검사한다. 원자료와 회귀 결과는 PROGRESS에 남긴다.
+
+- V3-MEM-002 · 5. Phase 1 — 메모리 안전성 강화 · [요구사항](REQUIREMENTS.md)
+- V3-TYPE-005 · 6. Phase 2 — 타입 시스템과 제네릭 안정화 · [요구사항](REQUIREMENTS.md)
+- V3-ERR-002 / V3-LANG-006 · 7. Phase 3 — 자원 관리와 오류 처리 · [요구사항](REQUIREMENTS.md)
+- STD-004 · 8. Phase 4 — 표준 라이브러리 아키텍처 · [요구사항](REQUIREMENTS.md)
+- STD-005 · 9. Phase 5 — 문자열 및 Unicode · [요구사항](REQUIREMENTS.md)
+- V3-NUM · 10. Phase 6 — Numeric 및 Convert · [요구사항](REQUIREMENTS.md)
+- STD-003 · 11. Phase 7 — Collections · [요구사항](REQUIREMENTS.md)
+- V3-MATH · 12. Phase 8 — Math · [요구사항](REQUIREMENTS.md)
+- V3-IO · 13. Phase 9 — Console, IO, File System · [요구사항](REQUIREMENTS.md)
+- V3-TIME · 14. Phase 10 — Time, DateTime, Random · [요구사항](REQUIREMENTS.md)
+- V3-TOOLS · 15. Phase 11 — 추가 개발 생산성 기능 · [요구사항](REQUIREMENTS.md)
+- V3-TEST · 16. Phase 12 — Testing 및 Debug · [요구사항](REQUIREMENTS.md)
+- PERF-020 · 17. Phase 13 — 성능 최적화 · [요구사항](REQUIREMENTS.md)
+- V3-EX · 18. Phase 14 — 통합 예제 프로젝트 · [요구사항](REQUIREMENTS.md)
+
+## 독립 작업
+
+- V3-MEM-002-B · P0 · A 이후. crates/nova-mir/src/validate.rs와 captures.rs에서 분기별 재초기화, 조기 반환과 캡처 수명을 대조한다. 미초기화 경로는 거부하고 모든 생존 경로에서 재초기화한 값은 허용한다.
+- STD-005-A · P1 · 기존 Result 판별에 의존한다. [호출 계약](STDLIB_API_MATRIX.md)과 기존 이름의 출력이 양쪽 프로필에서 같고 잘못된 호출을 거부하면 완료한다.
+- V3-EX-A · P1 · [실행 예제](../../examples/v03/README.md). 표준 출력을 바이트 단위로 비교한다. 메모리 예제의 실패 경로는 CLI에서 N4201로 확인한다.
+
+## 상태
+
+- V3-MEM-002-A · PASS. [측정 자료](MEMORY_SAFETY.md)와 [벤치마크](PERFORMANCE.md)를 확인한다.
+- V3-MEM-002-B · 분기·루프 재초기화 PASS. 다음 작업은 클로저 캡처가 조기 반환 경로에 걸친 경우와 부분 이동 검사다.
+- V3-TYPE-005 · 공개 시그니처와 복수 제약의 순환 거부 진단을 고정한 후 중첩 제네릭 추론을 검증한다.
+- STD-005-A · PASS. 두 호스트에서 성공·실패와 기존 이름의 동치, 잘못된 인수·수신자 거부를 확인했다.
+- V3-EX-A · 01, 03, 04, 07, 08, 09, 10, 19 PASS. 나머지 12개와 통합 프로젝트 4개는 미완료다.

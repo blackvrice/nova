@@ -1,0 +1,22 @@
+// nova: 0.2
+func divide(n: int) -> Result<int, string> {
+    if n == 0 {
+        return Result::Error("zero")
+    }
+    return Result::Success(12 / n)
+}
+func adjust(n: int) -> Result<int, string> {
+    let quotient = try divide(n)
+    return Result::Success(quotient + 1)
+}
+func main() {
+    println(adjust(0).isErr())
+    match adjust(3) {
+        Result::Success(value) => {
+            println(value)
+        }
+        Result::Error(message) => {
+            println(message)
+        }
+    }
+}

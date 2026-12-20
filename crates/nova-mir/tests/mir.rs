@@ -5607,3 +5607,22 @@ fn p41_float_pattern_one_scrutinee_snapshot_and_raw_negative_zero_constant() {
     assert_eq!(literals, [0x8000000000000000]);
     assert!(validate(&m).is_empty());
 }
+
+#[test]
+fn loan_dataflow_tracks_overlaps_without_charging_scalar_bodies() {
+    let scalar = pass("func f(x:int)->int{return x+1}");
+    assert_eq!(validate_with_stats(&scalar).1, LoanStats::default());
+    for (name, source, peak) in [
+        ("sequential", "func f(){var a=[1];let s=a.asReadOnlySpan();let n=s[0];a=[2];let t=a.asReadOnlySpan();let m=t[0]}",1),
+        ("overlap", "func f(){var a=[1];let s=a.asReadOnlySpan();let t=a.asReadOnlySpan();let n=s[0]+t[0];a=[2]}",2),
+        ("loop", "func f(){var a=[1];let s=a.asReadOnlySpan();var i=0;while i<3{i=i+s[0]};a=[2]}",1),
+    ] {
+        let module=pass(source);
+        let (errors,stats)=validate_with_stats(&module);
+        assert!(errors.is_empty(),"{errors:?}");
+        assert!(stats.block_visits>0);
+        assert_eq!(stats.peak_live_views,peak,"{name}");
+        assert_eq!(validate_with_stats(&module).1,stats);
+        eprintln!("{name} {stats:?}");
+    }
+}

@@ -1,0 +1,21 @@
+// nova: 0.2
+pure func accepted(r: Result<int, string>) -> bool {
+    return r.isOk() && !r.isErr()
+}
+func main() {
+    let missing: Option<int> = none
+    let good: Result<int, string> = Result::Success(missing ?? 7)
+    let bad: Result<int, string> = Result::Error("invalid")
+    println(accepted(good))
+    println(accepted(bad))
+    println(bad.isErr() && bad.isError())
+    println(good.isOk() && good.isSuccess())
+    match bad {
+        Result::Success(n) => {
+            println(n)
+        }
+        Result::Error(message) => {
+            println(message)
+        }
+    }
+}

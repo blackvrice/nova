@@ -1,0 +1,4 @@
+// nova: 0.2
+func main() {
+    println("Hello, Nova!")
+}

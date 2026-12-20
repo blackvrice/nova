@@ -701,6 +701,13 @@ fn sum_queries_require_a_supported_family_and_zero_arguments() {
     for (source, code) in [
         ("func f(x:Option<int>)->bool{return x.isSome(1)}", "N2201"),
         ("func f(x:Option<int>)->bool{return x.isError()}", "N2101"),
+        ("func f(x:Option<int>)->bool{return x.isOk()}", "N2101"),
+        ("func f(x:Option<int>)->bool{return x.isErr()}", "N2101"),
+        (
+            "func f(x:Result<int,int>)->bool{return x.isErr(0)}",
+            "N2201",
+        ),
+        ("func f(x:Result<int,int>)->bool{return x.isOk(1)}", "N2201"),
         (
             "func f(x:Result<int,int>)->bool{return x.isNone()}",
             "N2101",
@@ -2259,6 +2266,14 @@ fn owned_moves_reject_reads_after_moves_and_allow_reinitialization() {
         r#"func f(flag:bool)->string{var a="a";var b="b";if flag{b=a;a="new"};a=a;return (a)}"#,
     );
     assert!(good.status.success(), "{good:?}");
+    for source in [
+        "func f(flag:bool){var a=[1];let old=take a;if flag{a=[2]}else{a=[3]};let n=a[0]}",
+        "func f(flag:bool){var a=[1];let old=take a;if flag{return}else{a=[3]};let n=a[0]}",
+        "func f(flag:bool){var a=[1];while flag{let old=take a;a=[old[0]]};let n=a[0]}",
+    ] {
+        let result = check(source);
+        assert!(result.status.success(), "{source}: {result:?}");
+    }
     for range in ["0 until 1", "1 through 1"] {
         let source =
             format!(r#"func f(){{var a="a";let saved=a;for i in {range}{{a="new"}};print(a)}}"#);
@@ -2280,6 +2295,8 @@ fn owned_moves_reject_reads_after_moves_and_allow_reinitialization() {
         "func f(){let a=[1];let b=take ((a));let c=a[0]}",
         "func f(flag:bool){var a=[1];if flag{let b=take a};let c=a.length()}",
         "func f(flag:bool){var a=[1];while flag{let b=take a}}",
+        "func f(flag:bool){var a=[1];let old=take a;if flag{a=[2]};let n=a[0]}",
+        "func f(flag:bool){var a=[1];while flag{let old=take a;if flag{continue};a=[2]}}",
         "func f(){var a=[1];let b=take a;a.push(2)}",
         r#"func f(end:int){var a="a";let saved=a;for i in 0 until end{a="new"};print(a)}"#,
         r#"func f(){var a="a";let saved=a;for i in 0 until 0{a="new"};print(a)}"#,
@@ -3117,6 +3134,7 @@ fn read_only_spans_track_last_use_across_control_flow() {
     };
     for source in [
         "func f(){var a=[1];let s=a.asReadOnlySpan();let n=s[0];a.push(2)}",
+        "func f(flag:bool){var a=[1];let s=a.asReadOnlySpan();while flag{let n=s[0];a=[2];break}}",
         "func f(){var a=[1,2];let full=a.asReadOnlySpan();let end=full.length();let s=full.slice(1,end);let n=s[0];a[1]=3}",
         "func f(flag:bool){var a=[1];let s=a.asReadOnlySpan();if flag{let n=s.length()}else{a[0]=2}}",
         "func f(){var a=[1];let s1=a.asReadOnlySpan();let s2=a.asReadOnlySpan();let n=s1[0]+s2[0];a=[2]}",
@@ -3130,6 +3148,7 @@ fn read_only_spans_track_last_use_across_control_flow() {
         ("func f(){let a=[1];let s=a.asReadOnlySpan();let moved=take a;let n=s.length()}", "N4201"),
         ("func f(flag:bool){var a=[1];let s=a.asReadOnlySpan();if flag{a=[2]};let n=s[0]}", "N4201"),
         ("func f(flag:bool){var a=[1];let s=a.asReadOnlySpan();while flag{let n=s[0];a.reserve(2)}}", "N4201"),
+        ("func f(flag:bool){var a=[1];let s=a.asReadOnlySpan();while flag{let n=s[0];a=[2];continue}}", "N4201"),
         ("func f(){var a=[1];let s=a.asReadOnlySpan();let popped=a.pop();let n=s[0]}", "N4201"),
         ("func f(){let a=[1];let s=a.asReadOnlySpan();let escaped=[s]}", "N4202"),
         ("func f(){let s=[1].asReadOnlySpan()}", "N4202"),

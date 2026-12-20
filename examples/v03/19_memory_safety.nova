@@ -1,0 +1,11 @@
+// nova: 0.2
+func main() {
+    var samples = [2, 3, 5]
+    let window = samples.asReadOnlySpan()
+    var sum = 0
+    for i in 0 until 3 {
+        sum += window[i]
+    }
+    samples = [sum]
+    println(samples[0])
+}

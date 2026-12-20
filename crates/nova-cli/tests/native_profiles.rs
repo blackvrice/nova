@@ -573,6 +573,14 @@ fn productivity_examples_match_their_golden_output() {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_nova"));
         cmd.current_dir(&temp).arg("test");
         for name in [
+            "../v03/01_hello_world",
+            "../v03/07_array_operations",
+            "../v03/08_dynamic_list",
+            "../v03/03_string_processing",
+            "../v03/04_unicode_korean",
+            "../v03/09_option_result",
+            "../v03/10_error_propagation",
+            "../v03/19_memory_safety",
             "calculator",
             "todo_list",
             "list_visits",

@@ -1,5 +1,7 @@
 # Nova v0.3.0
 
+[구현 진행 기록](../../../development-v0.3/PROGRESS.md) · [개발 작업 목록](../../../development-v0.3/TASKS.md)
+
 [세부 사양](SPECIFICATION.md) · [원장](../../FEATURE_MATRIX.md) · [기능별 예시](../../FEATURE_CONTRACTS.md)
 
 ## 1. 버전 개요

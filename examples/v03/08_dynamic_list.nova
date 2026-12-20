@@ -1,0 +1,9 @@
+// nova: 0.2
+func main() {
+    var values: List<int> = []
+    for i in 0 until 4 {
+        values.push(i * i)
+    }
+    println(values.pop() ?? 0)
+    println(values.length())
+}

@@ -95,3 +95,7 @@ Windows x64에서 cargo test --workspace --offline --locked --no-fail-fast 941�
 - LANG-003은 [CLI 시험](../../crates/nova-cli/tests/cli.rs)의 safe_field_requires_visible_copy_payload_and_option과 option_defaulting_protects_owned_payloads_and_checks_mutability, [네이티브 시험](../../crates/nova-cli/tests/native_profiles.rs)의 full?.x ?? mark(998)로 Copy 필드와 지연 평가를 확인했다. 메서드와 소유 필드 이동은 포함하지 않는다.
 - PKG-002는 dependency_cli_validates_before_writing_and_keeps_pins_and_comments에서 자기 참조와 없는 경로를 거부할 때 원문 보존, 정상 추가와 삭제를 확인했다. 두 호스트에서 전체 시험과 native_profiles를 실행했다.
 - [통합 시험 이관](versions/v0.2.0/TEST_PLAN.md)과 [후보 판정](versions/v0.2.0/COMPLETION_REPORT.md)을 연결했다.
+
+## Nova 0.3 개발 시작
+
+MEM-002의 뷰 자료 흐름과 분기 재초기화, STD-005-A의 Result 태그 조회를 [진행 기록](../development-v0.3/PROGRESS.md)에 연결했다. PERF-020에는 0.2 예외를 적용하지 않는다.
