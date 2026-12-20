@@ -580,6 +580,7 @@ fn productivity_examples_match_their_golden_output() {
             "../v03/04_unicode_korean",
             "../v03/09_option_result",
             "../v03/10_error_propagation",
+            "../v03/18_generic_collection",
             "../v03/19_memory_safety",
             "calculator",
             "todo_list",

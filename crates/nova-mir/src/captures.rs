@@ -77,22 +77,32 @@ impl Accesses {
         predecessors: &[Vec<BlockId>],
     ) -> Vec<(BlockId, SourceInfo, SourceInfo)> {
         let mut live_out = vec![BTreeSet::new(); reachable.len()];
-        let mut queue: VecDeque<_> = (0..reachable.len()).filter(|&at| reachable[at]).collect();
-        let mut queued = reachable.to_vec();
-        // A call generates its loan, and closure creation kills it going backwards.
-        // Propagate only new loans. This also handles a fresh binding per iteration.
-        while let Some(at) = queue.pop_front() {
-            queued[at] = false;
-            let mut live = live_out[at].clone();
-            for access in self.blocks.get(&BlockId(at)).into_iter().flatten().rev() {
-                access.transfer(&mut live);
+        // Scan each reachable event list once. A use before the first local
+        // definition needs a loan on entry. A definition cuts off propagation
+        // from successors, including a back edge to a fresh loop binding.
+        let mut definitions = BTreeSet::new();
+        let mut queue = VecDeque::new();
+        for (&block, accesses) in &self.blocks {
+            if reachable.get(block.0) != Some(&true) {
+                continue;
             }
-            for &BlockId(pred) in &predecessors[at] {
-                let old = live_out[pred].len();
-                live_out[pred].extend(&live);
-                if live_out[pred].len() != old && !queued[pred] {
-                    queued[pred] = true;
-                    queue.push_back(pred);
+            let mut incoming = BTreeSet::new();
+            for access in accesses {
+                let Some(loan) = access.loan else { continue };
+                if access.source.hir == loan {
+                    definitions.insert((block, loan));
+                } else if !definitions.contains(&(block, loan)) {
+                    incoming.insert(loan);
+                }
+            }
+            queue.extend(incoming.into_iter().map(|loan| (block, loan)));
+        }
+        // Each (predecessor, loan) exit fact is inserted at most once.
+        // Unrelated loans never trigger a rescan of the block's events.
+        while let Some((block, loan)) = queue.pop_front() {
+            for &pred in &predecessors[block.0] {
+                if live_out[pred.0].insert(loan) && !definitions.contains(&(pred, loan)) {
+                    queue.push_back((pred, loan));
                 }
             }
         }

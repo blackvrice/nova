@@ -568,6 +568,7 @@ impl Checker<'_> {
                         HirKind::Struct { .. }
                     ) || self.check_interface_arguments(
                         call.id,
+                        call.template,
                         &call.signature.bounds,
                         &types,
                         &call.variables,

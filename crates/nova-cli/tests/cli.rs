@@ -2649,6 +2649,8 @@ func run(){let a=[1];var b=Fields(values:a,optional:none,id:3);b.values=[4];b.va
             "N4103",
         ),
         ("func f(){let a=Fields(1,[2],none);let b=a.values}", "N4103"),
+        ("func f(flag:bool){var a=Fields(1,[2],none);if flag{let b=take a;a.values=[3]};let n=a.id}", "N4101"),
+        ("func f(){var a=Fields(1,[2],none);let g=lambda()=>a.values[0];let b=take a.values;let n=g()}", "N4103"),
         ("func f(){let a=(1,[2]);let (_,b)=a}", "N4103"),
         ("func f(a:Fields){match a.optional{Option::Some(xs)=>{let n=xs[0]},Option::None=>{}}}", "N4103"),
         ("struct Fallible{let value:Result<Array<int>,int>}func f(a:Fallible)->Result<int,int>{let items=try a.value;return Result::Success(items[0])}", "N4103"),
@@ -3432,6 +3434,26 @@ fn interfaces_prove_explicit_implementations_and_constrained_calls() {
     assert_eq!(dump.matches("name: \"decode$mono").count(), 2);
     assert_eq!(dump.matches("name: \"tagged$mono").count(), 2);
     assert_eq!(dump.matches("name: \"preserve$mono").count(), 1);
+    let mutual = "interface I<T>{}struct S implements I<B>{}struct B implements I<S>{}func f<A,B>(x:A,y:B) where A implements I<B>,B implements I<A> {}func main(){f(S(),B())}";
+    let proven = invoke(mutual, "check");
+    assert!(proven.status.success(), "{proven:?}");
+    let unrelated = invoke(
+        "interface I<T>{}interface J<T>{}struct S implements I<S>{}func f<A,B>(x:A,y:B) where A implements I<A> + J<B> {}func main(){f(S(),true)}",
+        "check",
+    );
+    let diagnostic = String::from_utf8_lossy(&unrelated.stderr);
+    assert_eq!(unrelated.status.code(), Some(1));
+    assert!(
+        diagnostic.contains("does not implement J<bool>"),
+        "{diagnostic}"
+    );
+    assert!(!diagnostic.contains("Constraint cycle"), "{diagnostic}");
+    let missing = invoke(&mutual.replace("B implements I<S>", "B"), "check");
+    assert_eq!(missing.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&missing.stderr).contains("Constraint cycle: B -> A -> B"),
+        "{missing:?}"
+    );
     for (source, code, message) in [
         ("interface I{func value(self)->int}struct S implements I{}", "N2101", "implementation is missing method value"),
         ("interface I{func value(change self)->int}struct S implements I{func value(self)->int{return 1}}", "N2101", "interface receiver mode does not match"),
@@ -3458,6 +3480,10 @@ fn interfaces_prove_explicit_implementations_and_constrained_calls() {
         ("interface I<T>{}type Tag=(int,bool);func f<S>(x:S) where S implements I<Tag> + I<(int,bool)> {}", "N2002", "duplicate interface constraint"),
         ("interface I<T>{}struct S implements I<int>{}func f<S,T>(x:S,v:T) where S implements I<T> {}func main(){f(S(),true)}", "N2101", "S does not implement I"),
         ("interface I<T>{func value(self)->T}struct S implements I<int>{func value(self)->int{return 1}}func f<S,T>(x:S)->T where S implements I<T>{return x.value()}func main(){let n=f(S())}", "N2101", "cannot infer type argument T"),
+        ("interface I<T>{}struct S implements I<int>{}func f<S,T>(x:S,v:T) where S implements I<T> {}func main(){f(S(),true)}", "N2101", "I<bool>. Implementations include I<int32>"),
+        ("interface I<T>{}struct S implements I<bool>,I<int>{}func f<A>(x:A) where A implements I<string> {}func main(){f(S())}", "N2101", "I<string>. Implementations include I<bool>, I<int32>"),
+        ("interface I<T>{}struct S{}func f<A>(x:A) where A implements I<A> {}func main(){f(S())}", "N2101", "Constraint cycle: A -> A"),
+        ("interface I<T>{}struct S{}func f<A,B>(x:A,y:B) where A implements I<Option<B>>,B implements I<A> {}func main(){f(S(),S())}", "N2101", "Constraint cycle: A -> B -> A"),
         ("interface I<T>{}enum E implements I<int>,I<int>{A}", "N2002", "duplicate interface implementation"),
         ("interface I<T>{}enum E implements I<int>{A}func f<S>(x:S) where S implements I<bool> {}func main(){f(E::A())}", "N2101", "E does not implement I"),
         ("interface I{func value(self)->int}enum E implements I{A}", "N2101", "implementation is missing method value"),
@@ -4230,6 +4256,10 @@ fn lambda_capture_loans_follow_branches_loops_and_reborrows() {
         "func f(){var x=0;let a=lambda()=>x;let b=lambda()=>x;let n=a()+b();x=2}",
         "func f(cond:bool){var x=0;while cond{let g=lambda[change x]()=>{x=2};g();x=0}}",
         "func f(){var x=0;(lambda[change x]()=>{x=2})();let n=x}",
+        "func f(flag:bool){var x=0;let g=lambda[change x]()=>{x=2};if flag{x=3;return};g()}",
+        "struct S{var a:Array<int>}func f(flag:bool){var x=S([1]);let g=lambda()=>x.a[0];if flag{let y=take x;return};let z=g()}",
+        "func f(flag:bool){var x=0;let g=lambda[change x]()=>{x=2};while flag{g();x=3;break}}",
+        "func f(flag:bool){var x=0;while flag{x=1;let g=lambda[change x]()=>{x=2};if flag{g();continue};g()}}",
     ] {
         let result = invoke(source);
         assert!(result.status.success(), "{source}: {result:?}");
@@ -4238,6 +4268,9 @@ fn lambda_capture_loans_follow_branches_loops_and_reborrows() {
         "func f(){var x=0;let g=lambda[change x]()=>{x=2};let n=x;g()}",
         "func f(){var x=0;let g=lambda[change x]()=>{x=2};let h=lambda[change x]()=>{x=3};g();h()}",
         "func f(){var x=0;let g=lambda()=>x;x=3;let n=g()}",
+        "func f(flag:bool){var x=0;let g=lambda[change x]()=>{x=2};while flag{g();x=3;continue}}",
+        "func f(flag:bool){var x=0;let g=lambda[change x]()=>{x=2};if flag{x=3;g();return};g()}",
+        "func f(flag:bool){var x=[1];let s=x.asReadOnlySpan();let g=lambda[change x]()=>{x.push(2)};if flag{g()};let n=s[0]}",
         "func f(cond:bool){var x=0;let g=lambda[change x]()=>{x=2};while cond{g();x=0}}",
         "func f(){var x=[1];let s=x.asSpan();let g=lambda[change x]()=>{x[0]=2};s[0]=3;g()}",
         "func f(){var x=[1];let g=lambda[change x]()=>{x[0]=2};let s=x.asSpan();s[0]=3;g()}",

@@ -1,7 +1,7 @@
 # Nova v0.3.0 · 타입·수명
 
 - [ ] MEM-002 탈출과 무효화 차단
-- [ ] TYPE-005 순환 경로 진단
+- [x] TYPE-005 [구현이 누락된 호출의 제약 순환 경로 진단](../../../development-v0.3/TYPE_SYSTEM.md)
 - [ ] ERR-002 각 생존 자원 역순 한 번
 - [x] [분기 재초기화 통과 및 거부 사례](../../../development-v0.3/MEMORY_SAFETY.md) 고정
 - [ ] CFG 반복 수와 최대 생존 뷰 비교 및 검토 서명

@@ -56,3 +56,11 @@ validate_with_stats의 block_visits는 고정점 큐에서 꺼낸 횟수다. pea
 | 반복문 | 5 | 1 |
 
 crates/nova-cli/tests/cli.rs에서 read_only_spans_track_last_use_across_control_flow는 교체 후 break를 허용하고 다음 읽기로 이어지는 continue는 N4201로 거부한다. owned_moves_reject_reads_after_moves_and_allow_reinitialization은 모든 생존 경로의 재초기화를 요구한다. 부분 필드 이동을 새로 허용하는 변경은 없다.
+
+## V3-MEM-002-B · 캡처와 부분 이동
+
+[캡처 검사](../../crates/nova-mir/src/captures.rs)는 블록 안에서 처음 등록하기 전에 사용하는 캡처만 진입 시점에 필요하다고 본다. 선행 블록의 종료 집합에 새로 추가된 빌림만 전파하며 등록 지점에서 멈춘다. 반복문 안에서 매번 생성되는 캡처와 루프 밖에서 만들어 다음 회차에도 필요한 캡처를 구분한다. 진단은 기존처럼 역순으로 이벤트를 읽고 선언 위치와 충돌 위치를 연결한다.
+
+[CLI 회귀 시험](../../crates/nova-cli/tests/cli.rs)의 lambda_capture_loans_follow_branches_loops_and_reborrows는 캡처를 사용하지 않고 조기 반환하는 경로의 쓰기와 전체 소유자 이동을 허용한다. 변경 후 continue로 다음 회차에서 다시 읽으면 N4201이다. array_fields_move_with_their_owner_and_reject_partial_moves는 전체를 이동한 뒤 한 필드만 쓰는 경우 N4101, 캡처한 구조체의 배열 필드만 꺼내는 경우 N4103을 확인한다. 부분 이동 자체는 계속 금지한다.
+
+Windows release 실행 파일로 캡처 선언 위치 2종, 분기 안의 쓰기·읽기·호출 3종, break·continue·return 3종, 추가 호출 유무 2종을 조합했다. 동일 경로에서 검사한 36건 모두 기존 종료 코드와 JSON 진단이 같았다. 허용 30건, N4201 거부 6건이다.

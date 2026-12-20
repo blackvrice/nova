@@ -25,3 +25,12 @@ Step 1 · 2ff285a에서 cargo test --workspace --locked --offline --no-fail-fast
 ## 다음 시작점
 
 V3-MEM-002-B에서 crates/nova-mir/src/captures.rs와 validate.rs의 캡처·탈출 및 부분 초기화 경계를 대조한다. 다음으로 TYPE-005 제약 순환, ERR-002 정리 순서, LANG-006 defer와 using을 진행한다. [미완료 목록](RELEASE_CHECKLIST.md)은 별도 승인 없이 줄이지 않는다.
+
+## Step 3~4 · 282a541 이후
+
+V3-MEM-002-B와 V3-TYPE-005-A 완료. crates/nova-mir/src/captures.rs의 전파 방식을 변경하고 crates/nova-typecheck/src/generics.rs와 interfaces.rs에 제약 진단을 추가했다. [메모리](MEMORY_SAFETY.md)와 [타입](TYPE_SYSTEM.md) 문서에 시험 범위를 기록했다. crates/nova-cli/tests/cli.rs와 native_profiles.rs에 회귀 시험과 [18번 예제](../../examples/v03/18_generic_collection.nova)를 연결했다. tools/tests/bench-view-loans.mjs로 [Windows 측정](PERFORMANCE.md)을 수행했다.
+
+- PASS · cargo fmt --all -- --check, cargo check --workspace --locked --offline, cargo clippy --workspace --all-targets --offline --locked -- -D warnings, Windows release 빌드.
+- PASS · 위와 같은 전체 시험 명령으로 Windows 942건, Linux 947건. 별도 native_profiles는 각각 5건이며 0.3 예제 9개의 debug와 release 출력을 포함한다. 최종 실패 0건.
+- NOT RUN · 신규 설치 패키지, 두 플랫폼 전체 성능 비교, 구판 전체 바이너리 대조, 나머지 ignored 시험. 배포 판본은 유지한다.
+- 다음 V3-TYPE-005-B. 중첩 타입 추론과 공개 서명 안정화 후 ERR-002의 부분 생성 실패·try 정리와 LANG-006을 진행한다.

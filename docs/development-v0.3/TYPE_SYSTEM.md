@@ -36,3 +36,11 @@ crates/nova-typecheck/src/generics.rs와 interfaces.rs의 추론과 제약을 �
 - 충돌 위치
 - 제약 조건
 - 가능한 수정 방법
+
+## V3-TYPE-005-A · 구현 증거와 제약 순환
+
+[인터페이스 검사](../../crates/nova-typecheck/src/interfaces.rs)는 선언된 구현이 확인되면 자기 참조와 상호 참조도 허용한다. 구현이 없는 호출에서는 실패한 제약의 타입 인수부터 참조하는 매개변수를 따라 너비 우선으로 탐색한다. 튜플, 함수, 내장·명목 타입 내부의 매개변수도 포함한다. 실패와 무관한 다른 조건의 순환은 표시하지 않는다.
+
+- A가 I<B>, B가 I<A>를 요구할 때 양쪽 구현이 있으면 통과한다. B의 구현만 없으면 N2101에 B → A → B 경로와 원래 제약 위치를 남긴다.
+- 기본 타입 인수는 치환 후 표시한다. I<bool>이 필요하고 실제 구현이 I<int>라면 표준 이름 I<int32>를 보여 준다. 기존 구현 예시는 최대 세 개다. 중첩 타입의 전체 텍스트 출력은 남아 있다.
+- [CLI 시험](../../crates/nova-cli/tests/cli.rs)의 interfaces_prove_explicit_implementations_and_constrained_calls는 중첩 Option, 자기 참조, 상호 참조, 무관한 순환과 복수 구현을 확인한다. [제네릭 컬렉션 예제](../../examples/v03/18_generic_collection.nova)는 빈 배열과 길이 3의 배열을 같은 함수로 처리한다.

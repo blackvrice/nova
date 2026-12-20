@@ -30,6 +30,61 @@ pub(super) struct Bound {
     span: Span,
 }
 
+impl Bound {
+    fn dependencies(&self) -> Vec<usize> {
+        let mut result = Vec::new();
+        let mut stack = self.arguments.iter().rev().collect::<Vec<_>>();
+        while let Some(arg) = stack.pop() {
+            match arg {
+                Argument::Variable(i) => result.push(*i),
+                Argument::Concrete(_) => {}
+                Argument::Tuple(args)
+                | Argument::Function(_, args)
+                | Argument::Builtin(_, args)
+                | Argument::Nominal(_, args) => stack.extend(args.iter().rev()),
+            }
+        }
+        result
+    }
+
+    // A cycle is context for a missing witness, never an error by itself.
+    // Only the failing constraint may supply the first edge of the path.
+    fn cycle_path(&self, bounds: &[Self], count: usize) -> Option<Vec<usize>> {
+        let first = self.dependencies();
+        if first.is_empty() {
+            return None;
+        }
+        let mut edges = vec![Vec::new(); count];
+        edges[self.index] = first;
+        for other in bounds {
+            if other.index != self.index {
+                edges[other.index].extend(other.dependencies());
+            }
+        }
+        let mut parent = vec![None; count];
+        let mut queue = std::collections::VecDeque::from([self.index]);
+        while let Some(at) = queue.pop_front() {
+            for &next in &edges[at] {
+                if next == self.index {
+                    let mut path = vec![next, at];
+                    let mut cursor = at;
+                    while let Some(prev) = parent[cursor] {
+                        path.push(prev);
+                        cursor = prev;
+                    }
+                    path.reverse();
+                    return Some(path);
+                }
+                if parent[next].is_none() {
+                    parent[next] = Some(at);
+                    queue.push_back(next);
+                }
+            }
+        }
+        None
+    }
+}
+
 /// Canonical interface arguments retain references to generic function parameters.
 #[derive(Clone, Eq, Ord, PartialEq, PartialOrd)]
 enum Argument {
@@ -934,11 +989,11 @@ impl Checker<'_> {
         key.matches(self.module, k, variables) && value.matches(self.module, v, variables)
     }
 
-    fn interface_witness(
+    fn interface_contracts(
         &self,
         bound: &Bound,
         variables: &[SpecializationType],
-    ) -> Option<&Witness> {
+    ) -> Option<&Contracts> {
         let SpecializationType::Nominal(declaration) = variables[bound.index] else {
             return None;
         };
@@ -948,10 +1003,17 @@ impl Checker<'_> {
             .get(declaration.0)
             .copied()
             .flatten()?;
-        let contracts = self
-            .result
+        self.result
             .interface_implementations
-            .get(&(owner.0, bound.interface.0))?;
+            .get(&(owner.0, bound.interface.0))
+    }
+
+    fn interface_witness(
+        &self,
+        bound: &Bound,
+        variables: &[SpecializationType],
+    ) -> Option<&Witness> {
+        let contracts = self.interface_contracts(bound, variables)?;
         if bound.arguments.is_empty() {
             return contracts.get(&Vec::new());
         }
@@ -963,6 +1025,7 @@ impl Checker<'_> {
     pub(super) fn check_interface_arguments(
         &mut self,
         call: HirId,
+        template: HirId,
         bounds: &[Bound],
         types: &[SpecializationType],
         variables: &[Option<TypeId>],
@@ -984,10 +1047,67 @@ impl Checker<'_> {
                 }
                 _ => format!("{ty:?}"),
             };
+            let mut message = format!("{actual} does not implement {name}");
+            if !bound.arguments.is_empty() {
+                // Use canonical primitive names after substitution. Never expose
+                // internal HIR indices or imply that the first overload is unique.
+                let signature = |args: Vec<&str>| format!("{name}<{}>", args.join(", "));
+                let required = bound
+                    .arguments
+                    .iter()
+                    .map(|arg| {
+                        let ty = match arg {
+                            Argument::Variable(i) => types.get(*i)?,
+                            Argument::Concrete(ty) => ty,
+                            _ => return None,
+                        };
+                        match ty {
+                            SpecializationType::Primitive(name) => Some(*name),
+                            _ => None,
+                        }
+                    })
+                    .collect::<Option<Vec<_>>>();
+                if let Some(args) = required {
+                    message = format!("{actual} does not implement {}", signature(args));
+                } else {
+                    message.push_str(" with the required type arguments");
+                }
+                if let Some(contracts) = self.interface_contracts(bound, types) {
+                    let available = contracts
+                        .keys()
+                        .filter_map(|args| {
+                            args.iter()
+                                .map(|ty| match ty {
+                                    SpecializationType::Primitive(name) => Some(*name),
+                                    _ => None,
+                                })
+                                .collect::<Option<Vec<_>>>()
+                                .map(signature)
+                        })
+                        .take(3)
+                        .collect::<Vec<_>>();
+                    if !available.is_empty() {
+                        message.push_str(&format!(
+                            ". Implementations include {}",
+                            available.join(", ")
+                        ));
+                    }
+                }
+                if let Some(parameters) = self.module.generic_parameters(template) {
+                    if let Some(path) = bound.cycle_path(bounds, parameters.len()) {
+                        let names = path
+                            .iter()
+                            .map(|&i| self.module.symbol(parameters[i].0).unwrap_or("?"))
+                            .collect::<Vec<_>>();
+                        message.push_str(&format!(". Constraint cycle: {}", names.join(" -> ")));
+                    }
+                }
+                message.push_str(". Check the type arguments against the where clause");
+            }
             self.report(
                 2101,
                 self.module.nodes()[call.0].span,
-                &format!("{actual} does not implement {name}"),
+                &message,
                 Some(bound.span),
             );
             valid = false;

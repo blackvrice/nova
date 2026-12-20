@@ -9,4 +9,5 @@
 - [08_dynamic_list.nova](08_dynamic_list.nova)
 - [09_option_result.nova](09_option_result.nova)
 - [10_error_propagation.nova](10_error_propagation.nova)
+- [18_generic_collection.nova](18_generic_collection.nova)
 - [19_memory_safety.nova](19_memory_safety.nova)

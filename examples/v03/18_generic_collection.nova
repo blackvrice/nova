@@ -1,0 +1,23 @@
+// nova: 0.2
+interface Scored {
+    func score(self) -> int
+}
+struct Round implements Scored {
+    let points: int
+    func score(self) -> int {
+        return self.points
+    }
+}
+func total<T>(items: Array<T>) -> int where T implements Scored {
+    var sum = 0
+    for i in 0 until items.length() {
+        sum += items[i].score()
+    }
+    return sum
+}
+func main() {
+    let rounds = [Round(3), Round(7), Round(2)]
+    let empty: Array<Round> = []
+    println(total(rounds))
+    println(total(empty))
+}
