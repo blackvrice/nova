@@ -9,8 +9,8 @@ pub struct CallbackRoute {
     pub argument: HirId,
     pub index: usize,
     pub invocations: Vec<HirId>,
-    /// Recursive call and the argument forwarding this same parameter.
-    pub self_calls: Vec<(HirId, HirId)>,
+    /// Recursive call, forwarding argument and the destination parameter.
+    pub recursive_calls: Vec<(HirId, HirId, HirId)>,
     pub traversals: Vec<HirId>,
     pub forwards: Vec<CallbackRoute>,
 }
@@ -21,6 +21,10 @@ pub struct CallbackSite<'a> {
     pub lifted: LiftedLambda,
 }
 
+// Each active callback parameter identifies one lifted body and the
+// generated parameter labels expected by named recursive calls.
+type ActiveCallbacks = HashMap<HirId, (HirId, Vec<SymbolId>)>;
+
 impl Module {
     /// Pass the environment beside a typed function pointer. The original
     /// function remains available for other callbacks with different layouts.
@@ -28,7 +32,17 @@ impl Module {
         &mut self,
         call: HirId,
         function: HirId,
+        sites: Vec<CallbackSite<'_>>,
+    ) -> Result<(), LoweringError> {
+        self.lift_callback_chain(call, function, sites, &mut ActiveCallbacks::new())
+    }
+
+    fn lift_callback_chain(
+        &mut self,
+        call: HirId,
+        function: HirId,
         mut sites: Vec<CallbackSite<'_>>,
+        active: &mut ActiveCallbacks,
     ) -> Result<(), LoweringError> {
         let start = self.nodes.len();
         let instance = self.instantiate_template(function, &[])?;
@@ -44,6 +58,7 @@ impl Module {
         // Insert from right to left so all original argument indices stay valid.
         let mut forwarded = std::collections::BTreeMap::<_, Vec<_>>::new();
         sites.sort_unstable_by_key(|site| std::cmp::Reverse(site.route.index));
+        let mut registered = Vec::new();
         for CallbackSite {
             route,
             captures,
@@ -55,12 +70,13 @@ impl Module {
                 argument: original,
                 index,
                 invocations,
-                self_calls,
+                recursive_calls,
                 traversals,
                 forwards,
                 ..
             } = route;
             let mut fields = Vec::with_capacity(captures.len());
+            let mut labels = Vec::with_capacity(captures.len());
             let callback = self.nodes[instance.0].children[index];
             let source_index = self.nodes[call.0]
                 .children
@@ -101,6 +117,7 @@ impl Module {
                     children: vec![ty],
                 });
                 fields.push((field, None));
+                labels.push(name);
                 self.nodes[instance.0]
                     .children
                     .insert(index + offset, field);
@@ -160,14 +177,19 @@ impl Module {
                 return Err(LoweringError::MalformedAst);
             };
             *parameters += captures.len();
-            // Close a recursive edge on this copy instead of expanding a new
-            // function. Reborrow the current frame's fields in declaration order.
-            for (target, arg) in self_calls {
+            let parameter = self.nodes[function.0].children[index];
+            active.insert(parameter, (instance, labels));
+            registered.push(parameter);
+            // Reborrow the current frame's fields under the destination's labels.
+            for (target, arg, destination) in recursive_calls {
+                let (callee, names) = active
+                    .get(&destination)
+                    .ok_or(LoweringError::MalformedAst)?;
                 let target = *copies.get(&target).ok_or(LoweringError::MalformedAst)?;
                 let arg = *copies.get(&arg).ok_or(LoweringError::MalformedAst)?;
                 let head = self.nodes[target.0].children[0];
                 self.clear_specialization_target(head);
-                self.captured_locals.insert(self.ungroup(head), instance);
+                self.captured_locals.insert(self.ungroup(head), *callee);
                 let at = self.nodes[target.0]
                     .children
                     .iter()
@@ -178,9 +200,7 @@ impl Module {
                 for (offset, (capture, &(field, _))) in captures.iter().zip(&fields).enumerate() {
                     let value = self.callback_argument(capture, field, false, span, origin);
                     let value = if named {
-                        let HirKind::Parameter { name, .. } = self.nodes[field.0].kind else {
-                            return Err(LoweringError::MalformedAst);
-                        };
+                        let name = *names.get(offset).ok_or(LoweringError::MalformedAst)?;
                         self.named_callback_argument(name, value, span, origin)
                     } else {
                         value
@@ -210,7 +230,10 @@ impl Module {
             }
         }
         for ((call, function), sites) in forwarded {
-            self.lift_callbacks(call, function, sites)?;
+            self.lift_callback_chain(call, function, sites, active)?;
+        }
+        for parameter in registered {
+            active.remove(&parameter);
         }
         Ok(())
     }

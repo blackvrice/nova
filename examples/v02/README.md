@@ -16,6 +16,7 @@ nova run --manifest-path examples/v02/package/nova.toml --offline
 | 학생 관리 | [student_management](student_management.nova) | 점수별 합격 여부, 평균, 학생 번호 폭 지정 |
 | 재고 | [inventory_system](inventory_system.nova) | 정상 주문을 차감하고 재고를 초과한 주문은 거절 |
 | 벡터 | [vector_math](vector_math.nova) | 행렬 회전 및 내적 |
+| 상호 재귀 순회 | [mutual_visits](mutual_visits.nova) | 두 함수 사이에서 방문자의 인자 위치를 바꾸고 같은 합계에 누적해 216을 출력 |
 | 재귀 순회 | [recursive_visits](recursive_visits.nova) | 횟수가 0이면 즉시 반환하고 같은 콜백으로 세 번 순회해 합계 108을 출력 |
 | 제네릭 순회 | [generic_visits](generic_visits.nova) | walk와 relay에 캡처 방문자를 넘겨 List, 부분 구간, 전체 구간과 Map의 합계를 계산 |
 | Map 순회 | [map_visits](map_visits.nova) | 항목 삭제와 교체 뒤 배수를 적용해 합계를 구하고 문자열 키와 값을 출력 |

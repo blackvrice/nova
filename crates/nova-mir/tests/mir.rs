@@ -3743,6 +3743,19 @@ fn specialize_visitor(source: &str) -> Module {
     mir
 }
 
+fn direct_calls(body: &Body) -> Vec<CalleeId> {
+    body.blocks
+        .iter()
+        .filter_map(|block| match block.terminator.as_ref()?.kind {
+            TerminatorKind::Call {
+                callee: CallTarget::Direct(callee),
+                ..
+            } => Some(callee),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+}
+
 #[test]
 fn recursive_visitor_calls_its_own_lifted_body() {
     let mir = specialize_visitor(
@@ -3756,19 +3769,7 @@ fn recursive_visitor_calls_its_own_lifted_body() {
             apply(100, add)
         }",
     );
-    let calls = |body: &Body| {
-        body.blocks
-            .iter()
-            .filter_map(|block| match block.terminator.as_ref()?.kind {
-                TerminatorKind::Call {
-                    callee: CallTarget::Direct(callee),
-                    ..
-                } => Some(callee),
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-    };
-    let entry_calls = calls(body_named(&mir, "main"));
+    let entry_calls = direct_calls(body_named(&mir, "main"));
     let [target] = entry_calls.as_slice() else {
         panic!("unexpected calls: {entry_calls:?}")
     };
@@ -3777,7 +3778,36 @@ fn recursive_visitor_calls_its_own_lifted_body() {
         .iter()
         .find(|body| body.callee == *target)
         .unwrap();
-    assert_eq!(calls(lifted), [*target]);
+    assert_eq!(direct_calls(lifted), [*target]);
+}
+
+#[test]
+fn mutual_visitor_cycle_reuses_each_lifted_function() {
+    let mir = specialize_visitor(
+        "
+        func a(n:int, op:func(int)->void) { if n>0 {op(n); b(op,n-1)} }
+        func b(next:func(int)->void,n:int) { if n>0 {c(n-1,next)} }
+        func c(n:int,cb:func(int)->void) {a(op:cb,n:n)}
+        func main() {
+            var total=0
+            let add=lambda[change total](x:int)=>{total=total+x}
+            a(100, add)
+        }",
+    );
+    let mut body = body_named(&mir, "main");
+    let mut chain = Vec::new();
+    for _ in 0..4 {
+        let calls = direct_calls(body);
+        let [target] = calls.as_slice() else {
+            panic!("unexpected calls: {calls:?}")
+        };
+        chain.push(*target);
+        body = mir.bodies.iter().find(|b| b.callee == *target).unwrap();
+    }
+    assert_ne!(chain[0], chain[1]);
+    assert_ne!(chain[1], chain[2]);
+    assert_ne!(chain[0], chain[2]);
+    assert_eq!(chain[0], chain[3]);
 }
 
 #[test]

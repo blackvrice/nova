@@ -27,7 +27,7 @@
 | 5 Generic 연산자|OOP-005|0.5|특수화 뒤 후보 유일성과 모호성 오류 |
 | 6 파생 equals와 Map 키|OOP-004|0.5|동일 키 갱신과 해시 충돌 시 다른 키 보존 |
 | 7 문자열 보간|LANG-004|0.2|native_profiles mark 출력 확인. 정수 폭과 경계값 확인. 사용자 변환은 별도 |
-| 8 List·Closure·Iterable|STD-003|0.4|List(Array 별칭)를 소유한 클로저로 2회 순회 후 역순 해제 확인. 내장 forEach 수신자와 change 캡처가 같으면 불변 콜백 별칭도 N4201. Iterable 제약이 있는 제네릭 함수 3단계와 재귀 경로 확인. 중간 let 방문자 별칭과 선택 인자 생략 확인. 스칼라 배열·Span·ReadOnlySpan의 직접 호출은 읽기 캡처와 스칼라 change 실행 및 이름 인자 빌림 검사 확인. Map은 빈 순회, 삭제·교체 후 집계, 문자열 키·값 및 캡처 순서 검증. Iterable 제약 함수의 스칼라 캡처 실행과 2단계 전달 확인. 같은 매개변수로 전달하는 직접 재귀의 실행·빌림·MIR 호출 대상 확인. 상호 재귀는 미지원 |
+| 8 List·Closure·Iterable|STD-003|0.4|List(Array 별칭)를 소유한 클로저로 2회 순회 후 역순 해제 확인. 내장 forEach 수신자와 change 캡처가 같으면 불변 콜백 별칭도 N4201. Iterable 제약이 있는 제네릭 함수 3단계와 재귀 경로 확인. 중간 let 방문자 별칭과 선택 인자 생략 확인. 스칼라 배열·Span·ReadOnlySpan의 직접 호출은 읽기 캡처와 스칼라 change 실행 및 이름 인자 빌림 검사 확인. Map은 빈 순회, 삭제·교체 후 집계, 문자열 키·값 및 캡처 순서 검증. Iterable 제약 함수의 스칼라 캡처 실행과 2단계 전달 확인. 같은 매개변수로 전달하는 직접 재귀의 실행·빌림·MIR 호출 대상 확인. 상호 재귀는 두 함수의 실행과 세 함수의 MIR 순환 확인 |
 | 9 Option 안전 접근·기본값|LANG-003|0.2|Copy 필드와 Option 기본값의 지연 평가 확인. 소유 필드와 메서드는 별도 |
 | 10 defer 조기 반환|LANG-006|0.3|정상·try·return에서 역순 한 번 |
 | 11 자동 import 충돌|STD-004|0.4|print·println 명시 import 실패 N2001, println 패키지 별칭과 지역 가림 확인. 전체 Prelude 충돌은 남음 |

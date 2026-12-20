@@ -369,7 +369,8 @@ pub(super) fn lift_static_lambdas(
                     checked,
                     scalar,
                 };
-                let Some(route) = analysis.route(reference, 0) else {
+                let Some(route) = analysis.route(reference, &mut Vec::new(), &mut BTreeSet::new())
+                else {
                     break;
                 };
                 passed.push(route);
@@ -551,9 +552,14 @@ struct CallbackAnalysis<'a> {
     scalar: bool,
 }
 impl CallbackAnalysis<'_> {
-    fn route(&mut self, reference: HirId, depth: usize) -> Option<nova_hir::CallbackRoute> {
-        // Same-slot self calls reuse the current instance. Bound other forwarding chains.
-        if depth >= 32 {
+    fn route(
+        &mut self,
+        reference: HirId,
+        path: &mut Vec<(HirId, HirId)>,
+        cycles: &mut BTreeSet<HirId>,
+    ) -> Option<nova_hir::CallbackRoute> {
+        // Only new bodies count towards the forwarding depth limit.
+        if path.len() >= 32 {
             return None;
         }
         let (module, resolved) = (self.module, self.resolved);
@@ -617,7 +623,8 @@ impl CallbackAnalysis<'_> {
             }
             pending.extend_from_slice(&item.children);
         }
-        let mut self_calls = Vec::new();
+        path.push((function, parameter));
+        let mut recursive_calls = Vec::new();
         let mut traversals = Vec::new();
         let mut invocations = Vec::new();
         let mut forwards = Vec::new();
@@ -631,30 +638,37 @@ impl CallbackAnalysis<'_> {
                         && self.checked.array_methods[head.0] == Some(crate::ArrayMethod::ForEach))
             }) {
                 traversals.push(call);
-            } else if let Some(&(target, _, argument)) =
-                self.arguments.get(&id).filter(|(target, slot, _)| {
-                    if !self.scalar || *slot != index {
-                        return false;
-                    }
-                    let head = module.nodes()[target.0].children[0];
-                    let callee = module.specialization_target(head).or_else(|| {
-                        let def = self.checked.calls[target.0]?;
-                        match resolved.definitions[def.0].kind {
-                            DefinitionKind::Function(id) => Some(id),
-                            _ => None,
-                        }
-                    });
-                    callee == Some(function)
-                })
-            {
-                self_calls.push((target, argument));
             } else {
-                forwards.push(self.route(id, depth + 1)?);
+                let &(target, slot, argument) = self.arguments.get(&id)?;
+                let head = module.nodes()[target.0].children[0];
+                let callee = module.specialization_target(head).or_else(|| {
+                    let def = self.checked.calls[target.0]?;
+                    match resolved.definitions[def.0].kind {
+                        DefinitionKind::Function(id) => Some(id),
+                        _ => None,
+                    }
+                });
+                if let Some(callee) = callee {
+                    if let Some(&(_, destination)) = path.iter().find(|(f, _)| *f == callee) {
+                        // A recursive edge must return the same environment to
+                        // its original parameter, regardless of intervening slots.
+                        if !self.scalar
+                            || module.function_parameters(callee).get(slot) != Some(&destination)
+                        {
+                            return None;
+                        }
+                        cycles.insert(destination);
+                        recursive_calls.push((target, argument, destination));
+                        continue;
+                    }
+                }
+                forwards.push(self.route(id, path, cycles)?);
             }
         }
+        path.pop();
         // A cycle that only passes the closure around has no proven use.
         // Preserve the unsupported-callback diagnostic for that case.
-        if !self_calls.is_empty()
+        if cycles.remove(&parameter)
             && invocations.is_empty()
             && traversals.is_empty()
             && !forwards.iter().any(has_callback_use)
@@ -668,7 +682,7 @@ impl CallbackAnalysis<'_> {
             argument,
             index,
             invocations,
-            self_calls,
+            recursive_calls,
             traversals,
             forwards,
         })

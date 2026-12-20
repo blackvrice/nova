@@ -7390,6 +7390,31 @@ fn module_migration_preflights_all_calls_and_leaves_dependencies_untouched() {
 }
 
 #[test]
+fn mutual_visitors_require_a_real_use_and_preserve_capture_loans() {
+    let path = directory().join("mutual.nova");
+    let sample = include_str!("../../../examples/v02/mutual_visits.nova");
+    let compile = |source: &str| {
+        std::fs::write(&path, source).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("mir")
+            .arg(&path)
+            .output()
+            .unwrap()
+    };
+    let valid = compile(sample);
+    assert!(valid.status.success(), "{valid:?}");
+    for (source, expected) in [
+        ("func a(cb:func()->int){b(cb)} func b(cb:func()->int){a(cb)} func f(x:int){a(lambda()=>x)}".to_owned(), "N1102"),
+        (sample.replace("second(6, values, add)", "println(total);second(6, values, add)"), "N4201"),
+        (sample.replace("let values:", "var values:").replace("change total, factor", "change values").replace("total = total + v * factor", "values.push(v)"), "N4201"),
+        (sample.replace("i: uint64", "i: int"), "N2101"),
+    ] {
+        let result = compile(&source);
+        assert!(!result.status.success() && String::from_utf8_lossy(&result.stderr).contains(expected), "{source}: {result:?}");
+    }
+}
+
+#[test]
 fn recursive_visitors_reuse_the_lifted_callback_and_preserve_loans() {
     let path = directory().join("rounds.nova");
     let sample = include_str!("../../../examples/v02/recursive_visits.nova");

@@ -1,0 +1,26 @@
+// nova: 0.2
+interface Iterable<K, V> {
+    func forEach(self, visit: func(K, V) -> void)
+}
+func first<C, K, V>(xs: C, cb: func(K, V) -> void, n: int) where C implements Iterable<K, V> {
+    if n > 0 {
+        xs.forEach(cb)
+        second(n - 1, xs, cb)
+    }
+}
+func second<C, K, V>(n: int, ys: C, fnc: func(K, V) -> void) where C implements Iterable<K, V> {
+    if n > 0 {
+        first(cb: fnc, n: n - 1, xs: ys)
+    }
+}
+func main() {
+    let values: List<int> = [2, 4, 6]
+    var total = 0
+    let factor = 3
+    let add = lambda[change total, factor](i: uint64, v: int) => {
+        total = total + v * factor
+    }
+    first(values, add, 5)
+    second(6, values, add)
+    println(total)
+}
