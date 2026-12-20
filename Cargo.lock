@@ -16,7 +16,7 @@ checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
 name = "nova-ast"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "nova-source",
  "nova-syntax",
@@ -24,7 +24,7 @@ dependencies = [
 
 [[package]]
 name = "nova-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "nova-ast",
  "nova-codegen",
@@ -44,7 +44,7 @@ dependencies = [
 
 [[package]]
 name = "nova-codegen"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "nova-hir",
  "nova-lexer",
@@ -58,7 +58,7 @@ dependencies = [
 
 [[package]]
 name = "nova-codegen-llvm"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "nova-codegen",
  "nova-hir",
@@ -74,18 +74,18 @@ dependencies = [
 
 [[package]]
 name = "nova-core-ids"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "nova-diagnostics"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "nova-source",
 ]
 
 [[package]]
 name = "nova-driver"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "nova-ast",
  "nova-codegen",
@@ -101,7 +101,7 @@ dependencies = [
 
 [[package]]
 name = "nova-hir"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "nova-ast",
  "nova-lexer",
@@ -113,7 +113,7 @@ dependencies = [
 
 [[package]]
 name = "nova-lexer"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "nova-diagnostics",
  "nova-source",
@@ -123,7 +123,7 @@ dependencies = [
 
 [[package]]
 name = "nova-mir"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "nova-hir",
  "nova-lexer",
@@ -137,7 +137,7 @@ dependencies = [
 
 [[package]]
 name = "nova-parser"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "nova-ast",
  "nova-diagnostics",
@@ -148,7 +148,7 @@ dependencies = [
 
 [[package]]
 name = "nova-resolve"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "nova-diagnostics",
  "nova-hir",
@@ -157,25 +157,25 @@ dependencies = [
 
 [[package]]
 name = "nova-runtime"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "nova-source"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "nova-core-ids",
 ]
 
 [[package]]
 name = "nova-syntax"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "nova-source",
 ]
 
 [[package]]
 name = "nova-typecheck"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "nova-diagnostics",
  "nova-hir",
@@ -189,7 +189,7 @@ dependencies = [
 
 [[package]]
 name = "nova-types"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "proc-macro2"

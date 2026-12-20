@@ -1433,7 +1433,12 @@ fn usage_options_and_version_are_deterministic() {
     assert!(build
         .bytes()
         .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)));
-    assert_eq!(version["language_version"], "0.1");
+    assert_eq!(version["language_version"], "0.2");
+    assert_eq!(version["default_edition"], "0.1");
+    assert_eq!(
+        version["supported_editions"],
+        serde_json::json!(["0.1", "0.2"])
+    );
     assert_eq!(version["llvm_version"], "21.1.8");
     assert_eq!(version["runtime_abi"], 2);
     assert_eq!(version["minimum_rust_version"], "1.80");

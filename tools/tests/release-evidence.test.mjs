@@ -10,7 +10,7 @@ const baseline = "b".repeat(40);
 const summary = (revision, linux, windows) => renderSummary(revision, linux, windows, baseline);
 const linux = {
     source_digest: sourceDigest(),
-    commit, compiler_version: "0.1.0", language_version: "0.1", llvm_version: "21.1.8",
+    commit, compiler_version: "0.2.0", language_version: "0.2", llvm_version: "21.1.8",
     minimum_rust_version: "1.80", runtime_abi: 2, compiler_build: "b".repeat(64),
     native_host: "x86_64-unknown-linux-gnu",
     native_targets: ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"],
@@ -60,8 +60,8 @@ test("reject stale sources and version drift even when both hosts agree", () => 
     assert.throws(() => summary(commit, linux, { ...windows, source_digest: stale }), /Host mismatch/);
     assert.throws(() => summary(commit, { ...linux, source_digest: stale },
         { ...windows, source_digest: stale }), /differs from checkout/);
-    for (const patch of [{ runtime_abi: 3 }, { compiler_version: "0.1.1" },
-        { language_version: "0.2" }, { minimum_rust_version: "1.82" }, { llvm_version: "21.1.9" }]) {
+    for (const patch of [{ runtime_abi: 3 }, { compiler_version: "0.2.1" },
+        { language_version: "0.1" }, { minimum_rust_version: "1.82" }, { llvm_version: "21.1.9" }]) {
         assert.throws(() => summary(commit, { ...linux, ...patch }, { ...windows, ...patch }),
             /Unexpected release/);
     }
@@ -70,7 +70,7 @@ test("reject stale sources and version drift even when both hosts agree", () => 
 test("reject mixed commits, hosts, malformed hashes and incompatible versions", () => {
     for (const patch of [
         { commit: "e".repeat(40) }, { native_host: linux.native_host }, { native_targets: [] },
-        { sha256: "invalid" }, { compiler_build: "" }, { runtime_abi: 3 }, { compiler_version: "0.1.1" },
-        { language_version: "0.2" }, { minimum_rust_version: "1.82" }, { llvm_version: "21.1.9" },
+        { sha256: "invalid" }, { compiler_build: "" }, { runtime_abi: 3 }, { compiler_version: "0.2.1" },
+        { language_version: "0.1" }, { minimum_rust_version: "1.82" }, { llvm_version: "21.1.9" },
     ]) assert.throws(() => summary(commit, linux, { ...windows, ...patch }));
 });

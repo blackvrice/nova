@@ -42,7 +42,9 @@ pub(super) fn execute(args: &[OsString]) -> Result<u8, Failure> {
                 "compiler_version": compiler,
                 "compiler_build": COMPILER_BUILD,
                 "source_digest": env!("NOVA_SOURCE_DIGEST"),
-                "language_version": "0.1",
+                "language_version": "0.2",
+                "default_edition": "0.1",
+                "supported_editions": ["0.1", "0.2"],
                 "runtime_abi": RUNTIME_ABI,
                 "llvm_version": llvm,
                 "minimum_rust_version": minimum_rust,
@@ -56,7 +58,9 @@ pub(super) fn execute(args: &[OsString]) -> Result<u8, Failure> {
         _ if args.is_empty()
             || matches!(args, [flag, format] if flag == "--format" && format == "plain") =>
         {
-            let mut plain = format!("Nova {compiler} (language 0.1, runtime ABI {RUNTIME_ABI})\n");
+            let mut plain = format!(
+                "Nova {compiler} (language 0.2, default edition 0.1, runtime ABI {RUNTIME_ABI})\n"
+            );
             writeln!(plain, "LLVM {llvm}, Rust {minimum_rust}+").unwrap();
             writeln!(plain, "Native host {}", host.unwrap_or("unsupported")).unwrap();
             writeln!(plain, "Native targets {}", supported.join(", ")).unwrap();

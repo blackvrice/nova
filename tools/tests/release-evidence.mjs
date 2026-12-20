@@ -10,7 +10,7 @@ const platforms = {
     windows: ["x86_64-pc-windows-msvc", "nova-windows-x64-msvc.zip"],
 };
 const pins = {
-    compiler_version: "0.1.0", language_version: "0.1", minimum_rust_version: "1.80",
+    compiler_version: "0.2.0", language_version: "0.2", minimum_rust_version: "1.80",
     llvm_version: "21.1.8", runtime_abi: 2,
 };
 const shared = [...Object.keys(pins), "source_digest"];

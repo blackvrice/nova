@@ -21,7 +21,12 @@ for field in language_version llvm_version; do
     old=$(sed -n "s/.*\"$field\":\([^,}]*\).*/\1/p" old.version.json)
     new=$(sed -n "s/.*\"$field\":\([^,}]*\).*/\1/p" new.version.json)
     test -n "$old"
-    test "$old" = "$new"
+    if [ "$field" = language_version ] && [ "$old" = '"0.1"' ] && [ "$new" = '"0.2"' ]; then
+        grep -Fq '"default_edition":"0.1"' new.version.json
+        grep -Fq '"supported_editions":["0.1","0.2"]' new.version.json
+    else
+        test "$old" = "$new"
+    fi
 done
 
 # These fixtures run on the pinned baseline in CI, including ownership traces.
