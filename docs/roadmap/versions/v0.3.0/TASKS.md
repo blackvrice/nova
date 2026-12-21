@@ -38,3 +38,5 @@
 2. Windows large_source의 512 B 증가를 링크 지도에서 추적한다. generic_ownership 객체 생성과 containers의 MIR·타입 검사 비용도 비교한다.
 3. 두 호스트의 어휘 분석과 Linux generic_ownership 정규화·IR 출력 경로를 측정해 중복 작업을 줄인다.
 4. 같은 입력·출력 해시로 14개 행을 모두 재검사하고 전체 49개 지표를 호스트별로 비교한다. 기존 0.1 기준과 0.2 원자료를 함께 보존한다. 기준 3회 최대보다 후보 3회 중앙값이 크면 다시 심사한다.
+
+- [언어 설계 검토안](../../language/LANGUAGE_VERSION_PLAN.md) · NX-01·03·22·26 · 기존 수명·오류·D07을 먼저 고정하고 STD-004의 core 이름을 조사한다. guard는 실험 심사다.

@@ -15,3 +15,5 @@
 - 대상 `crates/nova-runtime/src/lib.rs`
 - 부모 종료 전 join. 정상 사례는 `자식 정상 종료`, 경계 사례는 `취소된 대기`로 고정한다. 판본 위험인 ‘교착과 취소 누락’에 주의한다. 기존 golden 완화 금지.
 - `cargo test --locked --offline -p nova-runtime` 실행 후 [통합 시험](TEST_PLAN.md)을 수행한다. 자원과 작업자 잔류 없음 및 기존 검사 통과가 종료 조건이다.
+
+- [언어 설계 검토안](../../language/LANGUAGE_VERSION_PLAN.md) · NX-02·04·19·27 · 전송과 join을 먼저 검증한다. 값 분기와 파이프는 비용 재심만 한다.

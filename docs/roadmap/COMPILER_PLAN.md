@@ -10,3 +10,5 @@ COMP-003의 [LLVM IR](../../crates/nova-codegen-llvm/src/emit.rs), [객체 검�
 - 인라이닝과 devirtualization은 실제 수신자와 효과가 유일해야 한다. tail call은 남은 정리가 없고 호출 규약이 맞을 때만 검토한다.
 - 루프 변환과 bounds check 제거는 모든 경로에서 길이 불변과 인덱스 범위를 증명해야 한다. SIMD와 자동 벡터화는 별칭·첫 실패 위치·부동소수점 순서를 보존해야 한다.
 - escape 분석과 할당 합치기는 주소 관측 및 해제 순서가 바뀌면 중단한다. LTO와 PGO는 별도 프로필에서만 시작하고 학습 입력과 검증 입력을 분리한다. 각 변환을 끄고 동일 소스의 출력·상태·위치·정리 로그를 비교한다.
+
+[토큰과 구문 복구 경계](language/GRAMMAR_CONFLICT_ANALYSIS.md) 참조. 기존 승인 범위는 유지한다.

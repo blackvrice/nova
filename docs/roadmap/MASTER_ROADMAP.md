@@ -23,3 +23,5 @@ flowchart LR
 | [1.0.0 안정 계약](versions/v1.0.0/README.md)|지원 표와 공개 문서의 결과를 동일하게 유지|RC 이후 변경 유입 |
 
 [기존 단계](../00_IMPLEMENTATION_ROADMAP.md)의 AST·HIR·MIR·LLVM은 보강 대상으로 유지한다. 초기 검토안의 타입/메모리는 합류와 특수화에서 함께 검사한다. 표준 기반과 객체 파생은 분리하고 0.7에 기존 두 타깃과 C 검증을 통합한다. 패키지와 편집기는 프로젝트 그래프를 공유한다. 0.9에서 실사용을 독립 심사한다. 신규 OS와 전면 재작성은 [후속](POST_1_0_ROADMAP.md)이다.
+
+[언어 기능의 판본별 검토 순서](language/LANGUAGE_VERSION_PLAN.md) 참조. 기존 승인 범위는 유지한다.

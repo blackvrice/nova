@@ -29,3 +29,5 @@
 - 대상 `crates/nova-codegen-llvm/src/toolchain.rs`
 - COFF와 ELF 계약. 정상 사례는 `동일 타깃 링크`, 경계 사례는 `타깃 혼용`로 고정한다. 판본 위험인 ‘잘못된 캐시 적중’에 주의한다. 기존 golden 완화 금지.
 - `cargo test --locked --offline -p nova-codegen-llvm` 실행 후 [통합 시험](TEST_PLAN.md)을 수행한다. 링크 전 오류 및 기존 검사 통과가 종료 조건이다.
+
+- [언어 설계 검토안](../../language/LANGUAGE_VERSION_PLAN.md) · NX-20·21·23·24 · 대상별 ABI와 할당 출처, 상수 평가 한도, 효과 요약을 검토한다.

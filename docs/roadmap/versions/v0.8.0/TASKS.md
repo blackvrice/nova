@@ -15,3 +15,5 @@
 - 대상 `crates/nova-cli/src/lsp.rs`
 - 시그니처, import, 인레이, 중단점. 정상 사례는 `유효 호출`, 경계 사례는 `모호한 후보 자동 선택`로 고정한다. 판본 위험인 ‘오래된 인덱스’에 주의한다. 기존 golden 완화 금지.
 - `cargo test --locked --offline -p nova-cli` 실행 후 [통합 시험](TEST_PLAN.md)을 수행한다. 선택 강제 없이 후보 표시 및 기존 검사 통과가 종료 조건이다.
+
+- [언어 설계 검토안](../../language/LANGUAGE_VERSION_PLAN.md) · NX-28·29 · 시험 발견, 판본별 도구 및 오프라인 패키지 검증을 연결한다.

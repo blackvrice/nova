@@ -62,3 +62,5 @@ VERIFIED 구현과 해당 증거 확인, IMPLEMENTED 코드 확인·독립 검�
 | PKG-004|공개 레지스트리|DEFERRED|1.0 이후|P3|PKG-003|—|상/XL/상|lock·캐시|변조된 패키지 → 설치 거부 |
 
 난도는 변경 경계 수, 위험은 오류가 전파되는 범위의 보수적 추정이다. XS 문서 단독, S 단일 경로, M 같은 계층의 복수 경로, L 계층 간, XL 런타임·호스트 또는 부트스트랩까지의 변경이다. [개별 계약](FEATURE_CONTRACTS.md)과 함께 사용한다.
+
+[NX 계약과 현행 구현의 대응표](language/LANGUAGE_FEATURE_MATRIX.md) 참조. 기존 승인 범위는 유지한다.

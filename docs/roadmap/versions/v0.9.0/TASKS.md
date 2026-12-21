@@ -15,3 +15,5 @@
 - 대상 `crates/nova-cli/tests/native_profiles.rs`
 - 설치와 복구. 정상 사례는 `깨끗한 호스트`, 경계 사례는 `손상된 산출물`로 고정한다. 판본 위험인 ‘개발자 캐시 의존’에 주의한다. 기존 golden 완화 금지.
 - `cargo test --locked --offline -p nova-cli` 실행 후 [통합 시험](TEST_PLAN.md)을 수행한다. 배포 중단과 복구 및 기존 검사 통과가 종료 조건이다.
+
+- [언어 설계 검토안](../../language/LANGUAGE_VERSION_PLAN.md) · 공개 후보 · 공개 문법·EBNF, 진단, 표준 API, 지원 ABI와 호환 정책을 동결한다.

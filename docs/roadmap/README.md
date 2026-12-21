@@ -1,6 +1,6 @@
 # Nova 기술 로드맵
 
-[전체 순서](MASTER_ROADMAP.md) → [현재 증거](CURRENT_STATUS.md) → [기능 상태 원장](FEATURE_MATRIX.md) → [다음 작업](versions/v0.2.0/TASKS.md). 0.2 이관과 이후 계획은 제안이다. [기존 문서](../README.md)는 역사적 근거로 유지한다.
+[전체 순서](MASTER_ROADMAP.md) → [현재 증거](CURRENT_STATUS.md) → [기능 상태 원장](FEATURE_MATRIX.md) → [0.2 출시 기록](../development-v0.2/RELEASE_NOTES.md) → [0.3 개발 작업](../development-v0.3/TASKS.md). 이후 언어 확장은 검토안이다. [기존 문서](../README.md)는 역사적 근거로 유지한다.
 
 ## 영역별 문서
 
@@ -43,3 +43,5 @@
 ## 판본별 결산
 
 [0.1.0](versions/v0.1.0/COMPLETION_REPORT.md) · [0.2.0](versions/v0.2.0/COMPLETION_REPORT.md). 이후 각 버전의 README에서 사양, 작업 카드와 승인표로 이동한다.
+
+[1.0까지의 언어 확장 검토안](language/README.md) 참조. 기존 승인 범위는 유지한다.

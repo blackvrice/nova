@@ -15,3 +15,5 @@ ERR-001/002는 Option을 부재, Result를 복구 가능 실패에 쓴다. try�
 LANG-003의 소유 안전 접근은 MEM-002 뒤 0.5에서 소비 여부가 명시된 경우만 검토한다. 기존 named/default, range, for 순회와 배열 리터럴을 유지한다. 별도 foreach는 제외한다. LANG-006은 defer로 정리하고 using은 별도 문법 대신 라이브러리 조합으로 평가한다. pipeline, comprehension, 전면 표현식화는 순서·진단 비용으로 연기한다. TOOL-001 문서 주석과 테스트 수집을 재사용한다. 독자 테스트 문법은 제외한다.
 
 기존 const_eval과 Generic 특수화를 유지한다. TYPE-005에서 예산 있는 상수 assertion과 순환 경로를 검토한다. 조건 컴파일은 COMP-004에서 타깃 키가 정착된 후 실험한다. Attribute는 생성 요청에 한정한다. const 함수, 런타임·컴파일 타임 reflection, macro와 범용 source generator는 증분 재현성 검증 후로 보류한다.
+
+[상수 매개변수와 명목 타입 제안](language/ADVANCED_TYPE_SYSTEM.md) 참조. 기존 승인 범위는 유지한다.

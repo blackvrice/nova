@@ -40,3 +40,5 @@ STD-003에서 FixedArray는 타입 길이, Array는 현 소유 동적 배열, Li
 | ffi 경계|Handle|release / valid|memory|0.7|해제 / 래퍼|중복 해제 |
 
 목표는 최초 도입보다 공개 계약 점검 시점이다. STD-005의 필수 경로는 core·memory → string·io → path·fs → testing이다. 후속 및 선택 행은 배포 필수에서 뺀다. HTTP, JSON, XML, regex, 압축, 달력과 로깅은 독립 버전의 공식 패키지 후보로 둔다. ASYNC-002와 FFI-002가 각 경계의 소유권을 책임진다.
+
+[기존 Array 보존과 고정 저장 실험](language/ARRAYS_AND_COLLECTIONS.md) 참조. 기존 승인 범위는 유지한다.

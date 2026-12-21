@@ -36,3 +36,5 @@
 - 대상 `crates/nova-typecheck/src/interfaces.rs`
 - 명시적 충돌 해소. 정상 사례는 `고유 기본 구현`, 경계 사례는 `기본 구현 둘`로 고정한다. 판본 위험인 ‘재귀 파생과 중복 호출’에 주의한다. 기존 golden 완화 금지.
 - `cargo test --locked --offline -p nova-typecheck` 실행 후 [통합 시험](TEST_PLAN.md)을 수행한다. 구현 요구 진단 및 기존 검사 통과가 종료 조건이다.
+
+- [언어 설계 검토안](../../language/LANGUAGE_VERSION_PLAN.md) · NX-10~15 · 초기화·프로퍼티부터 검증하고 인덱서·파생·위임을 검토한다. 클래스 상속은 승인 전 격리한다.

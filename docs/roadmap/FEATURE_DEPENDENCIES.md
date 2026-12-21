@@ -141,3 +141,5 @@ flowchart TD
 ```
 
 MEM-002와 독립인 편집기 UI 및 ABI 시험 자료는 병행 수집할 수 있다. STD-003 저장소 교체, OOP-003 쓰기, ASYNC-002 전송은 같은 빌림 무효화 규칙을 사용한다. SELF-001은 배포 선행 간선이 없다.
+
+[언어 확장 선행 간선과 후속 역조회](language/LANGUAGE_FEATURE_MATRIX.md) 참조. 기존 승인 범위는 유지한다.

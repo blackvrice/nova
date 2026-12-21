@@ -2,7 +2,9 @@
 
 [0.2.0 변경 사항과 호환성](docs/development-v0.2/RELEASE_NOTES.md)에서 판본 선택과 이관 범위를 확인할 수 있습니다.
 
-[Nova 1.0 기술 로드맵](docs/roadmap/README.md)에서 현재 구현 근거, 0.2 진행 상태와 이후 버전별 개발 제안을 확인할 수 있습니다.
+[Nova 1.0 기술 로드맵](docs/roadmap/README.md)에서 현재 구현 근거, 0.2 출시 이력과 이후 버전별 개발 제안을 확인할 수 있습니다.
+
+[언어 확장 설계](docs/roadmap/language/README.md)는 0.3 개발 트리와 1.0 후보 문법을 구분합니다.
 
 [0.1.0 후보 릴리스 노트](docs/development-v0.1/RELEASE_NOTES.md)에서 주요 변경, 설치 확인 명령과 이전 후보에서 전환하는 방법을 확인할 수 있습니다.
 

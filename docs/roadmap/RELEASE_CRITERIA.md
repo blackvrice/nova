@@ -24,3 +24,5 @@
 | 호환|이전 후보 공개 서명 diff와 migration 적용 전후 결과 승인 |
 
 REL-001은 위 증거와 후보 SHA를 연결한다. 자동 태그 생성이나 공개는 이 계획에 포함하지 않는다.
+
+[판본 전환·회귀 인수 조건](language/LANGUAGE_ACCEPTANCE_TESTS.md) 참조. 기존 승인 범위는 유지한다.
