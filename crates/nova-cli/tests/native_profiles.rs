@@ -634,9 +634,10 @@ fn productivity_examples_match_their_golden_output() {
                 "--profile",
                 profile,
                 "--",
-                "input.txt"
+                "input.txt",
+                "scratch.txt"
             ]),
-            b"1\nleaving\nfalse\n1\nleaving\nfalse\ntrue\n"
+            b"1\nleaving\nfalse\n1\nleaving\nfalse\ntrue\nleaving\ntrue\n"
         );
         let file = root.join("file_processor.nova");
         assert_eq!(

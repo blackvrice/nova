@@ -521,6 +521,9 @@ impl Checker<'_> {
         else {
             return false;
         };
+        if self.check_deferred_read(place) {
+            return true;
+        }
         if self.guard_read_only.contains(&owner.0) {
             self.report(
                 4201,

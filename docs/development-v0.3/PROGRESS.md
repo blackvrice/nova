@@ -52,3 +52,11 @@ V3-TYPE-005-B, V3-ERR-002-A, V3-ERR-002-B의 이번 시험 범위를 완료했�
 - 중간 실패 · 기본 판본 시험에서 println을 제거했다. Windows 경로 권한 및 링크 오류는 일반 Windows 환경에서 재검증했다. 격리된 예제 시험에서 입력 파일을 찾지 못한 문제는 파일 경로를 인수로 전달하는 별도 실행으로 수정했다.
 - FAIL 0건, BLOCKED 없음. NOT RUN · Linux, 나머지 ignored 시험, 성능 회귀와 설치 검증.
 - 다음 V3-LANG-006-B · 빌림 캡처 수명과 등록 뒤 읽기 실패 경로. 전체 0.3.0 릴리스 조건은 아직 충족하지 않았다.
+
+## V3-LANG-006-B · 4c36447 이후
+
+nova-typecheck의 블록별 빌림 검사와 nova-mir의 원본 위치 전달을 연결했다. [자원 관리](RESOURCE_MANAGEMENT.md)에 지역 구조체 한 개의 읽기 빌림과 예제 12의 임시 파일 조건을 명시했다. 언어 판본과 ABI는 유지했다.
+
+- PASS · Windows workspace 945건, native_profiles의 productivity_examples debug·release, fmt, Clippy, diff 검사. 전체 시험 시작 뒤 추가한 중첩 읽기, 필드 변경, 이미 이동한 값 관련 검사는 lexical_cleanup 시험을 별도 재실행해 통과했다.
+- FAIL 0건, BLOCKED 없음. NOT RUN · Linux, 나머지 ignored 시험, 성능 및 설치 검증.
+- 다음 V3-ERR-002-C · primitives.rs에 Option과 Result 판별 메서드가 있다. 7.4의 값 추출과 기본값 API를 점검한다.

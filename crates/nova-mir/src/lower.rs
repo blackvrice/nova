@@ -2211,7 +2211,9 @@ impl Builder<'_> {
                                 id,
                                 false,
                             );
-                            if self.taken_definitions.contains(&def.0) {
+                            // A deferred read uses the original slot until the lexical cleanup.
+                            if self.defer_site.is_none() && self.taken_definitions.contains(&def.0)
+                            {
                                 let snapshot = Place(self.local(id, None)?);
                                 self.assign(snapshot, Rvalue::Use(Operand::Place(place)), id)?;
                                 place = snapshot;

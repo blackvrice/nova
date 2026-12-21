@@ -5,6 +5,7 @@ false
 1
 drop 2
 last
+inspect 1
 drop 1
 first
 true
@@ -18,4 +19,8 @@ registered
 finish 20
 drop 20
 last
+borrowed
+inspect 30
+finish 30
+drop 30
 done

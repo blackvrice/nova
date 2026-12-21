@@ -8022,6 +8022,40 @@ fn lexical_cleanup_preserves_identifiers_and_rejects_invalid_captures() {
         }
     }
     let example = include_str!("../../../examples/v03/11_defer_cleanup.nova");
+    let prefix = example
+        .split_once("    if true {")
+        .unwrap()
+        .0
+        .replace("let id:", "var id:")
+        .replace("let sharedTicket", "var sharedTicket");
+    for (body, expected) in [
+        ("defer inspect(sharedTicket)\nif true { defer inspect(sharedTicket) }", None),
+        ("defer inspect(sharedTicket)\nif true { defer inspect(sharedTicket) }\nfinish(take sharedTicket)", Some("N4201")),
+        ("defer inspect(sharedTicket)\nsharedTicket.id = 4", Some("N4201")),
+        ("finish(take sharedTicket)\ndefer inspect(sharedTicket)", Some("N4101")),
+    ] {
+        let result = check(&format!("{prefix}{body}\n}}\n"));
+        let message=String::from_utf8_lossy(&result.stderr);
+        assert_eq!(result.status.success(), expected.is_none(), "{body} {message}");
+        if let Some(code)=expected {assert!(message.contains(code),"{body} {message}");}
+    }
+    for misuse in [
+        "finish(take owner)",
+        "let other = owner",
+        "owner = Ticket(42)",
+        "edit(change owner)",
+        "defer finish(take owner)",
+        "if true { finish(take owner) }",
+    ] {
+        let source=example.replace("func main()", "func edit(change t: Ticket) { t = Ticket(99) }\nfunc main()").replace("let sharedTicket = Ticket(30)",&format!("var owner = Ticket(40)\ndefer inspect(owner)\n{misuse}\nlet sharedTicket = Ticket(30)"));
+        let result = check(&source);
+        let message = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            !result.status.success()
+                && message.contains("cannot move or modify a resource borrowed by defer"),
+            "{misuse} {message}"
+        );
+    }
     for (statement, code) in [
         ("using n = 1 { println(n) }", "N2101"),
         ("defer fail()", "N2101"),

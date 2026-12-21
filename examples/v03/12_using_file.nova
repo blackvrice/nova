@@ -12,6 +12,16 @@ func read(path: string, close: bool) -> Result<(), IoError> {
     }
     return Result::Success(())
 }
+// Only run this probe when given a separate scratch path.
+func readWriteOnly(path: string) -> Result<(), IoError> {
+    using file = try File::open(path, FileMode::Append) {
+        defer done()
+        var data: Array<uint8> = [0]
+        let n = try file.read(data.asSpan())
+        println(n)
+    }
+    return Result::Success(())
+}
 func main() {
     let paths = args()
     if paths.length() == 0 {
@@ -21,4 +31,7 @@ func main() {
     println(read(paths[0], false).isErr())
     println(read(paths[0], true).isErr())
     println(read($"{paths[0]}.missing", false).isErr())
+    if paths.length() > 1 {
+        println(readWriteOnly(paths[1]).isErr())
+    }
 }

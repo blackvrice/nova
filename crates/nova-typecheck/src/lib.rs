@@ -277,6 +277,7 @@ struct Checker<'a> {
         ForeignFunction,
     >,
     guard_read_only: std::collections::BTreeSet<usize>,
+    deferred_reads: Vec<(usize, Span)>,
     invalid_nested_matches: std::collections::BTreeSet<usize>,
     method_heads: std::collections::BTreeSet<usize>,
     parameter_indices:
@@ -558,6 +559,7 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
         foreign_modules: Default::default(),
         foreign_functions: Default::default(),
         guard_read_only: Default::default(),
+        deferred_reads: vec![],
         invalid_nested_matches: Default::default(),
         method_heads: module
             .nodes()
@@ -1221,8 +1223,32 @@ impl Checker<'_> {
             self.set(id, Type::Error);
         }
     }
+    fn check_deferred_read(&mut self, place: HirId) -> bool {
+        if self.deferred_reads.is_empty() {
+            return false;
+        }
+        let Some(owner) = self.loan_place(place) else {
+            return false;
+        };
+        if let Some(&(_, span)) = self
+            .deferred_reads
+            .iter()
+            .rev()
+            .find(|(def, _)| *def == owner.root.0)
+        {
+            self.report(
+                4201,
+                self.module.nodes()[place.0].span,
+                "cannot move or modify a resource borrowed by defer",
+                Some(span),
+            );
+            return true;
+        }
+        false
+    }
     fn walk(&mut self, root: HirId, context: Context) {
         let mut pending = vec![Work::Enter(root, context)];
+        let mut loan_bases = Vec::new();
         while let Some(work) = pending.pop() {
             let (id, context, exit) = match work {
                 Work::ArrayPeer(child, peer, context) => {
@@ -1529,11 +1555,32 @@ impl Checker<'_> {
                     self.prepare_named_call(id);
                 }
                 self.finish(id, context);
+                let node = &self.module.nodes()[id.0];
+                if matches!(node.kind, HirKind::Block) {
+                    self.deferred_reads
+                        .truncate(loan_bases.pop().expect("entered block"));
+                } else if !self.deferred_reads.is_empty() {
+                    let target = match node.kind {
+                        HirKind::Assignment
+                        | HirKind::CompoundAssignment(_)
+                        | HirKind::FillNone => Some(node.children[0]),
+                        HirKind::Change { .. } | HirKind::Step { .. } | HirKind::Call => {
+                            self.ownership_write_place(id)
+                        }
+                        _ => None,
+                    };
+                    if let Some(place) = target {
+                        self.check_deferred_read(place);
+                    }
+                }
                 self.result.always_returns[id.0] = self.flow[id.0] == Flow::Return;
                 self.apply_expected(id, context);
                 continue;
             }
             let node = &self.module.nodes()[id.0];
+            if matches!(node.kind, HirKind::Block) {
+                loan_bases.push(self.deferred_reads.len());
+            }
             if matches!(node.kind, HirKind::Lambda { .. }) {
                 // The next specialization round checks the lifted body's own return context.
                 if let Some(expected) = context
@@ -2835,11 +2882,31 @@ impl Checker<'_> {
             HirKind::Defer => {
                 let call = node.children[0];
                 let expr = &self.module.nodes()[call.0];
+                // Borrow a single local directly. Mixed move/read captures are not supported.
+                let borrowed = match expr.children.as_slice() {
+                    [_, arg]
+                        if matches!(self.module.nodes()[arg.0].kind, HirKind::Name(_))
+                            && matches!(
+                                self.ty(self.result.type_table[arg.0]),
+                                Type::Struct(_)
+                            )
+                            && self.needs_drop(self.ty(self.result.type_table[arg.0])) =>
+                    {
+                        self.loan_place(*arg).filter(|p| {
+                            matches!(
+                                self.resolved.definitions[p.root.0].kind,
+                                DefinitionKind::Local(_)
+                            )
+                        })
+                    }
+                    _ => None,
+                };
                 if !matches!(expr.kind, HirKind::Call)
-                    || expr.children[1..].iter().any(|arg| {
-                        !matches!(self.module.nodes()[arg.0].kind, HirKind::Take { .. })
-                            || !self.needs_drop(self.ty(self.result.type_table[arg.0]))
-                    })
+                    || borrowed.is_none()
+                        && expr.children[1..].iter().any(|arg| {
+                            !matches!(self.module.nodes()[arg.0].kind, HirKind::Take { .. })
+                                || !self.needs_drop(self.ty(self.result.type_table[arg.0]))
+                        })
                     || self.result.named_calls[call.0].is_some()
                     || self.ty(self.result.type_table[call.0]) != Type::Unit
                     || !matches!(
@@ -2851,9 +2918,11 @@ impl Checker<'_> {
                     self.report(
                         2101,
                         node.span,
-                        "defer requires a direct unit function with only explicit owned take arguments",
+                        "defer requires a direct unit function with one borrowed local resource or explicit owned take arguments",
                         None,
                     );
+                } else if let Some(owner) = borrowed {
+                    self.deferred_reads.push((owner.root.0, node.span));
                 }
                 self.set(id, Type::Unit);
             }
