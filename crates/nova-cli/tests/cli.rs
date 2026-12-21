@@ -8328,3 +8328,45 @@ fn sum_conversions_check_predicates_arity_and_ownership() {
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn core_prelude_import_priority_and_errors() {
+    let root = directory();
+    let source = root.join("main.nova");
+    std::fs::write(
+        root.join("math.nova"),
+        "public func sqrt(x:int)->int{return x}\nprivate func hidden(){}",
+    )
+    .unwrap();
+    for (program, expected) in [
+        (
+            "use math::sqrt\nfunc main(){let n:int=sqrt(4);println(n)}",
+            None,
+        ),
+        (
+            "use math::sqrt as println\nfunc main(){let n:int=println(4);print(n)}",
+            None,
+        ),
+        (
+            "use math::missing as println\nfunc main(){println(4)}",
+            Some("N2001"),
+        ),
+        (
+            "use math::hidden as args\nfunc main(){args()}",
+            Some("N2004"),
+        ),
+    ] {
+        std::fs::write(&source, format!("// nova: 0.2\n{program}")).unwrap();
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("check")
+            .arg(&source)
+            .current_dir(&root)
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.success(), expected.is_none(), "{program} {err}");
+        if let Some(code) = expected {
+            assert!(err.contains(code), "{err}");
+        }
+    }
+}

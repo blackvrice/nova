@@ -74,3 +74,18 @@ Nova가 지원하는 모든 고정 폭 정수 및 실수 타입에 대해
 
 parse와 tryParse의 역할이 중복된다면
 Result 또는 Option 기반의 일관된 API로 통합한다.
+
+## 8.1 Core Prelude (STD-004-A)
+
+지역 선언을 먼저 찾고 명시적인 use를 확인한 뒤 기본 이름을 찾는다. 예를 들어 use math::sqrt as println이 있으면 println(4)는 가져온 함수를 호출한다. 블록에서 같은 이름을 선언하면 그 블록에서는 지역 선언이 우선한다. 가져오지 못한 이름은 오류로 남긴다.
+
+|이름|처리 위치와 범위|
+|---|---|
+|정수, 실수, bool, char, string|기존 nova-types와 타입 검사기의 기본 타입 규칙을 유지한다.|
+|Option, Result|nova-typecheck/src/sums.rs에서 기존 합 타입을 판별한다.|
+|Array, List|nova-typecheck의 arrays.rs와 aggregates.rs에 있는 타입별 지원 범위를 유지한다.|
+|print, args|nova-resolve의 CorePrelude에서 공통 이름을 관리한다. 기존 print 예약 규칙을 유지한다.|
+|println, eprint, eprintln 및 확장 print|호출이 있는 소스 파일의 0.2 판본 표시를 확인한다. 같은 컴파일 안에서 같은 출력 정의를 재사용한다.|
+|FixedArray, assert, panic|후보로 남긴다. 이번 단계에서 새 기본 이름을 등록하지 않는다.|
+
+현재 use math::sqrt는 프로젝트 모듈에서 항목을 가져온다. 모듈 자체를 가져오는 use math와 math::sqrt 한정 호출은 STD-004-B에서 다룬다.

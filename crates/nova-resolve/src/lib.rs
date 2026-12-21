@@ -177,18 +177,9 @@ pub fn resolve(module: &Module) -> Resolved {
         references: vec![None; size],
         diagnostics: vec![],
     };
-    result.definitions.push(Definition {
-        name: "print".into(),
-        kind: DefinitionKind::BuiltinPrint,
-        span: None,
-        scope: ScopeId(0),
-        visible_after: None,
-        mutable: false,
-        constant: false,
-    });
-    result.scopes[0]
-        .definitions
-        .insert("print".into(), DefId(0));
+    // Keep the historical first DefId even in modules that never print.
+    let print = CorePrelude::define(&mut result, "print", DefinitionKind::BuiltinPrint);
+    result.scopes[0].definitions.insert("print".into(), print);
     let scopes = module
         .units()
         .iter()
@@ -602,14 +593,20 @@ pub fn resolve(module: &Module) -> Resolved {
             .insert(name.into(), binding_span);
         if let Some(failure) = failure {
             result.diagnostics.push(failure);
-            result.scopes[scope.0].failed_imports.insert(name.into());
+            let bindings = &mut result.scopes[scope.0];
+            bindings.failed_imports.insert(name.into());
+            // An unresolved target has no known namespace. Do not silently
+            // substitute a builtin type for a missing explicit alias.
+            if definition.is_none() && !bindings.types.contains_key(name) {
+                bindings.failed_types.insert(name.into());
+            }
         } else {
             result.scopes[scope.0]
                 .definitions
                 .insert(name.into(), definition.expect("valid import"));
         }
     }
-    let mut output_builtins = BTreeMap::new();
+    let mut prelude = CorePrelude::default();
     let constructor_heads = module
         .nodes()
         .iter()
@@ -838,64 +835,36 @@ pub fn resolve(module: &Module) -> Resolved {
                     let spelling = module.symbol(name).expect("reference symbol exists");
                     let mut current = Some(scope);
                     let mut found = None;
-                    while let Some(scope) = current {
-                        if let Some(def) = result.scopes[scope.0].definitions.get(spelling) {
-                            found = Some(*def);
+                    // Scope zero is the shared prelude, never a lexical or explicit binding.
+                    while let Some(at) = current {
+                        if at == ScopeId(0) {
+                            current = None;
                             break;
                         }
-                        if result.scopes[scope.0].failed_imports.contains(spelling) {
+                        let bindings = &result.scopes[at.0];
+                        if let Some(&def) = bindings.definitions.get(spelling) {
+                            found = Some(def);
                             break;
                         }
-                        current = result.scopes[scope.0].parent;
+                        if bindings.failed_imports.contains(spelling) {
+                            break;
+                        }
+                        current = bindings.parent;
                     }
-                    let prelude_args = current == Some(ScopeId(0)) && spelling == "args";
-                    if (current.is_none() || prelude_args) && constructor_heads.contains(&id.0) {
+                    if current.is_none() {
                         let root = &result.scopes[root_scope.0];
                         if root.failed_types.contains(spelling) {
                             current = Some(root_scope);
-                            found = None;
-                        } else if let Some(&ty) = root.types.get(spelling) {
-                            found = Some(ty);
+                        } else if constructor_heads.contains(&id.0) && spelling != "print" {
+                            // Preserve P02 print's established value binding.
+                            found = root.types.get(spelling).copied();
                         }
-                    }
-                    // Edition-specific fallback never leaks into a 0.1 dependency.
-                    if module.units()[module.owner(item).expect("file ownership")].edition_02
-                        && ((spelling == "print" && found == Some(DefId(0)))
-                            || (matches!(spelling, "println" | "eprint" | "eprintln")
-                                && found.is_none()
-                                && current.is_none()))
-                    {
-                        found = Some(*output_builtins.entry(spelling.to_owned()).or_insert_with(
-                            || {
-                                let def = DefId(result.definitions.len());
-                                result.definitions.push(Definition {
-                                    name: spelling.to_owned(),
-                                    kind: DefinitionKind::BuiltinOutput,
-                                    span: None,
-                                    scope: ScopeId(0),
-                                    visible_after: None,
-                                    mutable: false,
-                                    constant: false,
-                                });
-                                def
-                            },
-                        ));
-                    }
-                    // Resolve the prelude fallback lazily after checking user bindings
-                    // and failed imports. Existing programs keep their definition IDs.
-                    if spelling == "args" && found.is_none() && current.is_none() {
-                        let def = DefId(result.definitions.len());
-                        result.definitions.push(Definition {
-                            name: spelling.into(),
-                            kind: DefinitionKind::BuiltinArgs,
-                            span: None,
-                            scope: ScopeId(0),
-                            visible_after: None,
-                            mutable: false,
-                            constant: false,
-                        });
-                        result.scopes[0].definitions.insert(spelling.into(), def);
-                        found = Some(def);
+                        if current.is_none() && found.is_none() {
+                            let edition_02 = module.units()
+                                [module.owner(item).expect("file ownership")]
+                            .edition_02;
+                            found = prelude.lookup(&mut result, spelling, edition_02);
+                        }
                     }
                     result.references[id.0] = Some(if let Some(def) = found {
                         Resolution::Definition(def)
@@ -973,6 +942,50 @@ fn one_edit(a: &[char], b: &[char]) -> bool {
             !a.is_empty()
                 && (a[1..] == b[1..]
                     || (a.len() > 1 && a[0] == b[1] && a[1] == b[0] && a[2..] == b[2..]))
+        }
+    }
+}
+
+/// Lazily intern core values per compilation. Output names are selected
+/// per source unit and must not enter the shared scope of older editions.
+#[derive(Default)]
+struct CorePrelude {
+    outputs: BTreeMap<String, DefId>,
+}
+impl CorePrelude {
+    fn define(result: &mut Resolved, name: &str, kind: DefinitionKind) -> DefId {
+        let id = DefId(result.definitions.len());
+        result.definitions.push(Definition {
+            name: name.into(),
+            kind,
+            span: None,
+            scope: ScopeId(0),
+            visible_after: None,
+            mutable: false,
+            constant: false,
+        });
+        id
+    }
+    fn lookup(&mut self, result: &mut Resolved, name: &str, edition_02: bool) -> Option<DefId> {
+        match name {
+            "print" | "println" | "eprint" | "eprintln" if edition_02 => {
+                if let Some(&def) = self.outputs.get(name) {
+                    return Some(def);
+                }
+                let def = Self::define(result, name, DefinitionKind::BuiltinOutput);
+                self.outputs.insert(name.into(), def);
+                Some(def)
+            }
+            "print" => result.scopes[0].definitions.get(name).copied(),
+            "args" => {
+                if let Some(&def) = result.scopes[0].definitions.get(name) {
+                    return Some(def);
+                }
+                let def = Self::define(result, name, DefinitionKind::BuiltinArgs);
+                result.scopes[0].definitions.insert(name.into(), def);
+                Some(def)
+            }
+            _ => None,
         }
     }
 }

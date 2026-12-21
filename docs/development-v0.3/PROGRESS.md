@@ -104,3 +104,10 @@ nova-typecheck의 블록별 빌림 검사와 nova-mir의 원본 위치 전달을
 - 중간 실패 · 추가 표본의 string == string이 N2101로 거부되어 조건식을 !s.isEmpty()로 바꿨다. 문자열 동등성 규칙은 변경하지 않았다.
 - FAIL 0건, BLOCKED 없음. NOT RUN · Linux, 나머지 ignored 시험, 성능·설치 및 전체 호환 검증. 7.4 API 구현과 릴리스 승인 여부는 구별한다.
 - 다음 STD-004-A · Core Prelude 이름 해석과 명시 import 충돌 검증.
+
+## STD-004-A · Core Prelude
+
+- 지역 선언과 명시 use를 먼저 찾고 소스 판본에 허용된 기본 함수를 선택한다. 비공개 타입과 없는 항목의 별칭이 print 또는 Option으로 해석되는 경로를 차단했다.
+- PASS · Windows workspace 953건(신규 4건 포함), native_profiles productivity_examples debug·release, fmt, Clippy, git diff 검사.
+- FAIL 0건, BLOCKED 없음. NOT RUN · Linux, 나머지 ignored 시험, 성능·설치 및 전체 호환 검증.
+- 다음 STD-004-B · 모듈 단위 use와 한정 호출.

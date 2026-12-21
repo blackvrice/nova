@@ -133,3 +133,5 @@ V3-TYPE-005-B와 V3-ERR-002-A/B의 [검증 기록](../development-v0.3/PROGRESS.
 ## Nova 0.3.0 · V3-ERR-002-G
 
 [7.4 기본 API](../development-v0.3/STDLIB_API_MATRIX.md)에 filter·okOr·ok·err를 반영했다. 다음 STD-004-A는 Core Prelude 이름 해석과 충돌 방지다.
+
+- Nova 0.3 STD-004-A에서 Core Prelude의 판본별 기본 함수 선택과 가져오기 실패 처리를 검증했다. 다음은 STD-004-B 모듈 단위 use와 한정 호출이다.

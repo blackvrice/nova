@@ -2861,3 +2861,62 @@ fn p41_float_pattern_imported_alias_real_width_and_cross_file_annotation() {
         "public let n:float32"
     );
 }
+
+#[test]
+fn core_prelude_respects_local_and_imported_values() {
+    let loaded=fixture(&[
+ ("main.nova","// nova: 0.2\nuse lib::value as println\nfunc main(){let first=println(7);if true{let println=first;print(println)};let second=println(8);print(second);let x=args();let y=args()}"),
+ ("lib.nova","public func value(x:int)->int{return x}")]);
+    let (resolved, checked) = analyzed(&loaded);
+    assert!(codes(&checked).is_empty(), "{:?}", checked.diagnostics);
+    for kind in [DefinitionKind::BuiltinOutput, DefinitionKind::BuiltinArgs] {
+        assert_eq!(
+            resolved
+                .definitions
+                .iter()
+                .filter(|d| d.kind == kind)
+                .count(),
+            1
+        );
+    }
+    assert!(!resolved
+        .definitions
+        .iter()
+        .any(|d| d.kind == DefinitionKind::BuiltinOutput && d.name == "println"));
+    unit(&loaded);
+}
+
+#[test]
+fn core_prelude_does_not_leak_across_editions() {
+    let loaded = fixture(&[
+        (
+            "main.nova",
+            "// nova: 0.2\nuse lib::f\nfunc main(){println(1);f()}",
+        ),
+        ("lib.nova", "public func f(){println(2)}"),
+    ]);
+    let (_, checked) = analyzed(&loaded);
+    assert_eq!(codes(&checked), ["N2001"]);
+}
+
+#[test]
+fn core_prelude_preserves_failed_imports() {
+    let loaded=fixture(&[("main.nova","use lib::Hidden as print\nuse lib::missing as Option\nfunc consume(v:Option<int>){}\nfunc main(){print(\"x\")}"),("lib.nova","private struct Hidden{let n:int}")]);
+    let (resolved, checked) = analyzed(&loaded);
+    assert!(resolved
+        .scopes
+        .iter()
+        .any(|s| s.failed_types.contains("Option") && s.failed_imports.contains("Option")));
+    assert!(resolved
+        .references
+        .iter()
+        .flatten()
+        .any(|r| matches!(r, Resolution::Error)));
+    for code in ["N2001", "N2004"] {
+        assert!(
+            codes(&checked).iter().any(|c| c == code),
+            "{:?}",
+            checked.diagnostics
+        );
+    }
+}
