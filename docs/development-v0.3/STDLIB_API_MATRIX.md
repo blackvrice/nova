@@ -30,3 +30,18 @@ crates/nova-typecheck/src/primitives.rs에서 같은 SumIsVariant로 해석한�
 | V3-IO | Partially Implemented | File.read, write, close와 표준 스트림. file_handles_transfer_ownership_and_report_io_effects | EOF·디렉터리·경로별 오류 |
 | V3-TIME | Partially Implemented | Random.next와 시계 구분. seeded_random_preserves_nominal_state_and_is_pure 및 clock_types_separate_wall_time_from_elapsed_time | 편향 없는 구간 분포, 시간대 범위 |
 | STD-004 | Partially Implemented | crates/nova-cli/src/main.rs와 edition_output_fallback_respects_package_aliases_and_failed_imports | math 패키지 이름 충돌과 전체 Prelude 검증 |
+
+## 7.4 · Option과 Result 개발 트리
+
+[자원 관리 C~G](RESOURCE_MANAGEMENT.md)의 구현 범위다. [예제 09](../../examples/v03/09_option_result.nova)와 [CLI 시험](../../crates/nova-cli/tests/cli.rs)을 함께 본다. 표의 각 행은 같은 동작을 묶으며 별칭은 추가 항목으로 세지 않는다.
+
+|구분|Option<T> · 11개|Result<T,E> · 13개|
+|---|---|---|
+|조회|isSome, isNone|isOk, isErr|
+|강제 추출|unwrap, expect|unwrap, unwrapErr, expect|
+|기본값|unwrapOr, unwrapOrElse|unwrapOr, unwrapOrElse|
+|변환|map, filter|map, mapErr|
+|연속 처리|andThen, orElse|andThen, orElse|
+|다른 계열로 전환|okOr|ok, err|
+
+강제 추출 실패는 abort다. 복구에는 match나 기본값 API를 사용한다. unwrapOrElse는 두 계열 모두 인수 없는 함수를 받는다. Result.orElse는 오류를 읽는 함수를 받는다. 이 표는 개발 트리의 구현 근거이며 임의의 캡처 클로저, noPanic 보장 또는 출시 승인까지 포함하지 않는다.

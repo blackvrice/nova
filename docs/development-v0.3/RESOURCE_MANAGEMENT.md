@@ -143,7 +143,7 @@ Copy 페이로드는 원래 컨테이너를 읽는다. 예제의 clear가 수신
 
 타입 검사는 [원시 메서드](../../crates/nova-typecheck/src/primitives.rs)에서 인수 하나와 타입을 검사한다. [MIR](../../crates/nova-mir/src/lower.rs)의 lower_sum_extraction는 변형 검사와 페이로드 추출을 기존 match 검증 경로에 연결한다. 지연 호출은 실패 블록의 간접 호출로만 생성한다. 런타임과 ABI는 바꾸지 않았다.
 
-강제 추출은 D, map과 mapErr는 E에서 다룬다. andThen과 orElse는 F에서 다룬다. 7.4의 filter·okOr·ok·err 등이 남아 있다.
+강제 추출은 D, map과 mapErr는 E에서 다룬다. andThen과 orElse는 F에서 다룬다. filter·okOr·ok·err는 G에서 다룬다.
 
 ## V3-ERR-002-D · 강제 추출
 
@@ -175,7 +175,7 @@ Copy 결과는 읽기로 꺼낸다. 자원 소유 결과는 (take item).unwrap()
 
 모든 입력 페이로드가 Copy이면 원본을 다시 쓸 수 있다. 어느 쪽이든 소유 값이 있으면 (take value).map(f) 또는 (take value).mapErr(f)로 전체를 이전한다. 매핑한 입력은 콜백 종료 뒤 정리하며 변환하지 않은 소유 값은 새 컨테이너로 이동한다. 예제의 Ticket(11)은 콜백 뒤 한 번 해제되고 Ticket(12)와 Ticket(13)은 추출한 소유자의 범위 종료까지 유지된다. Ticket(14)는 변환 함수가 새로 생성한 자원이다.
 
-[타입 검사](../../crates/nova-typecheck/src/primitives.rs)에서 입력과 출력의 타입 인수를 구분한다. [MIR](../../crates/nova-mir/src/lower.rs)의 lower_sum_map은 두 분기의 페이로드 출처와 생성 변형을 따로 기록한다. 분기별 임시는 합류 전에 정리한다. 기존 간접 호출과 enum 표현을 사용하며 새 런타임 심벌은 없다. [CLI 검사](../../crates/nova-cli/tests/cli.rs)의 sum_map_checks_payload_modes_result_context_and_moves에서 잘못된 인수 수·타입·모드 및 이동 후 사용을 거부한다.
+[타입 검사](../../crates/nova-typecheck/src/primitives.rs)에서 입력과 출력의 타입 인수를 구분한다. [MIR](../../crates/nova-mir/src/lower.rs)의 lower_sum_transform은 두 분기의 페이로드 출처와 생성 변형을 따로 기록한다. 분기별 임시는 합류 전에 정리한다. 기존 간접 호출과 enum 표현을 사용하며 새 런타임 심벌은 없다. [CLI 검사](../../crates/nova-cli/tests/cli.rs)의 sum_map_checks_payload_modes_result_context_and_moves에서 잘못된 인수 수·타입·모드 및 이동 후 사용을 거부한다.
 
 ## V3-ERR-002-F · andThen과 orElse
 
@@ -191,3 +191,18 @@ Copy 결과는 읽기로 꺼낸다. 자원 소유 결과는 (take item).unwrap()
 [타입 검사](../../crates/nova-typecheck/src/primitives.rs)는 콜백의 반환 계열과 변환하지 않는 쪽의 타입을 검사한다. Option.orElse는 인수 없는 함수를 요구한다. 나머지는 한 개의 Read 인수를 받는다. 함수 서명에서 결과를 추론하며 람다의 Result::Success만으로 오류 타입을 알 수 없을 때에는 예제의 combined처럼 결과에 Result<bool, int>를 명시한다. 다른 계열이나 유지해야 할 타입을 바꾸면 N2101이다.
 
 입력에 소유 자원이 있으면 (take value)로 컨테이너 전체를 이전한다. 콜백이 읽은 자원은 호출을 마친 뒤 정리한다. 콜백을 건너뛴 쪽의 자원은 결과로 옮긴다. [MIR](../../crates/nova-mir/src/lower.rs)의 lower_sum_map에서 선택한 분기는 콜백 결과를 합류 슬롯에 직접 기록한다. None 복구 경로는 페이로드 추출 없이 호출한다. 예제의 Ticket(22)는 오류가 유지된 경우, Ticket(23)은 새로 복구한 경우이며 각각 한 번씩 해제된다.
+
+## V3-ERR-002-G · 필터와 변환
+
+[예제 09](../../examples/v03/09_option_result.nova)의 conversions와 [기대 출력](../../examples/v03/09_option_result.stdout.txt)에서 평가와 해제 순서를 대조한다.
+
+|호출|반환|평가와 소유권|
+|---|---|---|
+|Option<T>.filter(predicate)|Option<T>|Some이면 T를 읽는 bool 조건 함수를 한 번 호출한다. 참이면 원래 값을 전달하고 거짓이면 정리 후 None이다. None은 함수를 호출하지 않는다.|
+|Option<T>.okOr(error)|Result<T,E>|수신자 뒤 오류 인수를 한 번 평가한다. Some이면 Success로 옮기고 오류 임시를 정리한다. None이면 그 오류를 Error로 옮긴다.|
+|Result<T,E>.ok()|Option<T>|Success만 Some으로 전달한다. Error이면 오류를 정리하고 None이다.|
+|Result<T,E>.err()|Option<E>|Error만 Some으로 전달한다. Success이면 값을 정리하고 None이다.|
+
+모든 입력 페이로드가 Copy이면 수신자를 다시 사용할 수 있다. 소유 값이 있으면 (take value)로 전체를 이전한다. okOr의 오류 타입은 인수에서 추론하며 Result 목적 타입이 있으면 E를 인수 문맥으로 전달한다. 이동이 필요한 오류 자원은 명시적 take 또는 새 값을 반환하는 호출을 사용한다. 특정 변형만 선택하더라도 이미 이동한 이름의 재사용은 N4101이다.
+
+[MIR](../../crates/nova-mir/src/lower.rs)의 lower_sum_transform은 err에서 입력 Error 태그를 출력 Some 태그로 바꾼다. 버려질 Result 페이로드는 꺼내지 않고 수신자 정리 시 해제한다. filter 거짓 간선은 읽기를 마친 원소를 정리한 뒤 합류한다. 예제에서 31~34는 선택되지 않아 다음 출력 전에 해제되고 30과 35는 소유자가 범위를 나갈 때 역순으로 해제된다. [CLI 검사](../../crates/nova-cli/tests/cli.rs)의 sum_conversions_check_predicates_arity_and_ownership이 인수 개수, 잘못된 수신 타입, 조건 반환 타입과 소유권을 확인한다.

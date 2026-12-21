@@ -50,6 +50,11 @@ pub enum PrimitiveMethod {
     IsAscii,
     ToString,
     SumIsVariant(VariantId),
+    SumFilter(Type),
+    SumOkOr,
+    SumToOption {
+        index: usize,
+    },
     SumMap {
         index: usize,
         flatten: bool,
@@ -92,7 +97,9 @@ impl PrimitiveMethod {
     pub(super) fn arguments(self, receiver: Type) -> [Option<Type>; 4] {
         match self {
             Self::SumExtract { expect: true, .. } => [Some(Type::String), None, None, None],
-            Self::SumDefault { argument, .. } => [Some(argument), None, None, None],
+            Self::SumFilter(argument) | Self::SumDefault { argument, .. } => {
+                [Some(argument), None, None, None]
+            }
             Self::Atomic(operation, kind) => operation.arguments(kind),
             Self::ScalarAt => [Some(Type::UInt64), None, None, None],
             Self::SliceBytes => [Some(Type::UInt64), Some(Type::UInt64), None, None],
@@ -335,6 +342,27 @@ impl Checker<'_> {
                     return Some(PrimitiveMethod::Atomic(operation, kind));
                 }
                 let sum = self.result.sums.get(&enumeration)?;
+                match (sum.family, name) {
+                    (SumFamily::Option, "filter") => {
+                        let parameter = self.result.types.intern(sum.arguments[0]);
+                        let result = self.result.types.intern(Type::Bool);
+                        let callback = self.intern_function_pointer(
+                            id,
+                            crate::FunctionPointerSignature {
+                                parameters: vec![(nova_hir::PassingMode::Read, parameter)],
+                                result,
+                            },
+                        );
+                        return Some(PrimitiveMethod::SumFilter(callback));
+                    }
+                    (SumFamily::Option, "okOr") => return Some(PrimitiveMethod::SumOkOr),
+                    (SumFamily::Result, "ok" | "err") => {
+                        return Some(PrimitiveMethod::SumToOption {
+                            index: usize::from(name == "err"),
+                        })
+                    }
+                    _ => {}
+                }
                 if matches!(name, "map" | "andThen" | "orElse")
                     || (name == "mapErr" && sum.family == SumFamily::Result)
                 {
@@ -459,8 +487,11 @@ impl Checker<'_> {
             let receiver = self.module.nodes()[head.0].children[0];
             self.ty(self.result.type_table[receiver.0])
         };
-        // SumMap has one argument even without a contextual callback type.
-        let arity = if matches!(method, PrimitiveMethod::SumMap { .. }) {
+        // These methods take one argument even without a contextual type.
+        let arity = if matches!(
+            method,
+            PrimitiveMethod::SumMap { .. } | PrimitiveMethod::SumOkOr
+        ) {
             1
         } else {
             method.arguments(ty).into_iter().flatten().count()
@@ -530,6 +561,67 @@ impl Checker<'_> {
             return;
         }
         let result = match method {
+            PrimitiveMethod::SumFilter(_)
+            | PrimitiveMethod::SumOkOr
+            | PrimitiveMethod::SumToOption { .. } => {
+                let Type::Enum(input) = ty else {
+                    self.set(id, Type::Error);
+                    return;
+                };
+                let sum = &self.result.sums[&input];
+                let receiver = self.module.ungroup(self.module.nodes()[head.0].children[0]);
+                if sum
+                    .arguments
+                    .iter()
+                    .any(|&t| !nova_types::is_copy_value(t, &self.result.structs))
+                    && !matches!(self.module.nodes()[receiver.0].kind, HirKind::Take { .. })
+                {
+                    self.report(
+                        2101,
+                        node.span,
+                        "converting an owned sum requires (take receiver)",
+                        None,
+                    );
+                    Type::Error
+                } else if let PrimitiveMethod::SumToOption { index } = method {
+                    self.intern_sum(
+                        id,
+                        SumKey {
+                            family: SumFamily::Option,
+                            arguments: vec![sum.arguments[index]],
+                        },
+                        true,
+                    )
+                } else if method == PrimitiveMethod::SumOkOr {
+                    let arg = self.module.ungroup(node.children[1]);
+                    let error = self.ty(self.result.type_table[arg.0]);
+                    if self.result.requires_move(error)
+                        && !matches!(
+                            self.module.nodes()[arg.0].kind,
+                            HirKind::Take { .. } | HirKind::Call
+                        )
+                    {
+                        self.report(
+                            2101,
+                            self.module.nodes()[arg.0].span,
+                            "okOr requires explicit take for an owned error",
+                            None,
+                        );
+                        Type::Error
+                    } else {
+                        self.intern_sum(
+                            id,
+                            SumKey {
+                                family: SumFamily::Result,
+                                arguments: vec![sum.arguments[0], error],
+                            },
+                            true,
+                        )
+                    }
+                } else {
+                    ty
+                }
+            }
             PrimitiveMethod::SumMap { index, flatten } => {
                 let Type::Enum(input) = ty else {
                     self.set(id, Type::Error);

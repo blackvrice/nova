@@ -8256,3 +8256,75 @@ fn sum_map_checks_payload_modes_result_context_and_moves() {
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn sum_conversions_check_predicates_arity_and_ownership() {
+    let root = directory();
+    let path = root.join("main.nova");
+    let example = include_str!("../../../examples/v03/09_option_result.nova");
+    for (from, to, error) in [
+        (
+            "present.filter(keepPositive)",
+            "present.filter(lambda(n: int) => n > 0)",
+            None,
+        ),
+        (
+            "present.filter(keepPositive)",
+            "present.filter(errorCode)",
+            Some("N2101"),
+        ),
+        (
+            "present.filter(keepPositive)",
+            "present.filter(checkNumber)",
+            Some("N2101"),
+        ),
+        (
+            "present.filter(keepPositive)",
+            "present.filter()",
+            Some("N2201"),
+        ),
+        ("good.err().isNone()", "good.err(1).isNone()", Some("N2201")),
+        ("bad.ok().isNone()", "bad.ok(false).isNone()", Some("N2201")),
+        ("absent.okOr(errorCode())", "absent.okOr()", Some("N2201")),
+        ("absent.filter(keepPositive)", "absent.ok()", Some("N2101")),
+        ("good.err().isNone()", "good.okOr(1).isErr()", Some("N2101")),
+        (
+            "(take b).filter(keepTicketById)",
+            "b.filter(keepTicketById)",
+            Some("converting an owned sum"),
+        ),
+        ("(take c).ok()", "c.ok()", Some("converting an owned sum")),
+        ("(take d).err()", "d.err()", Some("converting an owned sum")),
+        (
+            "present.okOr(take unused)",
+            "present.okOr(unused)",
+            Some("explicit take"),
+        ),
+        (
+            "println(success.isOk())",
+            "println(unused.id)",
+            Some("N4101"),
+        ),
+        (
+            "println(recovered.id)",
+            "println(error.isErr())",
+            Some("N4101"),
+        ),
+    ] {
+        let program = example.replace(from, to);
+        assert_ne!(program, example);
+        std::fs::write(&path, program).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("check")
+            .arg(&path)
+            .current_dir(&root)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.success(), error.is_none(), "{to}: {stderr}");
+        if let Some(message) = error {
+            assert!(stderr.contains(message), "{to}: {stderr}");
+        }
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}

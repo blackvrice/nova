@@ -568,7 +568,12 @@ pub fn lower(
             let head = node.children[0];
             if matches!(
                 checked.primitive_methods.get(&head),
-                Some(PrimitiveMethod::SumMap { .. })
+                Some(
+                    PrimitiveMethod::SumMap { .. }
+                        | PrimitiveMethod::SumFilter(_)
+                        | PrimitiveMethod::SumOkOr
+                        | PrimitiveMethod::SumToOption { .. }
+                )
             ) {
                 let recv = hir.nodes()[head.0].children[0];
                 let input = ty(checked.type_table[recv.0])?;
@@ -590,7 +595,10 @@ pub fn lower(
                         key,
                         nova_types::VariantId {
                             enumeration: dst,
-                            index: tag,
+                            index: match checked.primitive_methods[&head] {
+                                PrimitiveMethod::SumToOption { index } => usize::from(tag != index),
+                                _ => tag,
+                            },
                         },
                     );
                 }
@@ -1669,12 +1677,11 @@ impl Builder<'_> {
             _ => Rvalue::Use(value),
         }
     }
-    fn lower_sum_map(
+    fn lower_sum_transform(
         &mut self,
         id: HirId,
         receiver: Operand,
-        selected: usize,
-        flatten: bool,
+        method: PrimitiveMethod,
     ) -> Result<(), LoweringError> {
         self.has_nested_match = true;
         let node = &self.hir.nodes()[id.0];
@@ -1687,11 +1694,10 @@ impl Builder<'_> {
         let Type::Enum(dst) = self.body.locals[destination.0 .0].ty else {
             return Err(LoweringError::InvalidAnalysis);
         };
-        let Operand::Place(pointer) = self.value(node.children[1])? else {
-            return Err(LoweringError::InvalidAnalysis);
-        };
-        let Type::FunctionPointer(signature) = self.body.locals[pointer.0 .0].ty else {
-            return Err(LoweringError::InvalidAnalysis);
+        let callback = match method {
+            PrimitiveMethod::SumMap { index, flatten } => Some((index, flatten)),
+            PrimitiveMethod::SumFilter(_) => Some((0, false)),
+            _ => None,
         };
         let blocks = [self.block(), self.block()];
         let join = self.block();
@@ -1716,7 +1722,18 @@ impl Builder<'_> {
             let site = if index == 0 { id } else { head };
             let base = self.scoped_owners.len();
             let mut fields = vec![];
-            if let Some(&payload) = self.checked.sums[&src].arguments.get(index) {
+            let output_index = match method {
+                PrimitiveMethod::SumToOption { index: selected } => usize::from(index != selected),
+                _ => index,
+            };
+            // Discarded Result payloads remain in the receiver for call cleanup.
+            if method == PrimitiveMethod::SumOkOr && index == 1 {
+                fields.push(self.value(node.children[1])?);
+            } else if let Some(&payload) = self.checked.sums[&src]
+                .arguments
+                .get(index)
+                .filter(|_| output_index < self.checked.sums[&dst].arguments.len())
+            {
                 let value = self.temporary(payload, site);
                 let extract = if self.checked.requires_move(payload) {
                     let Operand::Place(owner) = receiver else {
@@ -1731,8 +1748,18 @@ impl Builder<'_> {
             }
             // The None arm of Option.orElse has no payload. A chain callback
             // writes the entire sum, while map only replaces a single field.
-            if index == selected {
-                let mapped = if flatten {
+            let mut constructed = false;
+            if let Some((_, flatten)) = callback.filter(|(selected, _)| *selected == index) {
+                let Operand::Place(pointer) = self.value(node.children[1])? else {
+                    return Err(LoweringError::InvalidAnalysis);
+                };
+                let Type::FunctionPointer(signature) = self.body.locals[pointer.0 .0].ty else {
+                    return Err(LoweringError::InvalidAnalysis);
+                };
+                let filter = matches!(method, PrimitiveMethod::SumFilter(_));
+                let mapped = if filter {
+                    self.temporary(Type::Bool, id)
+                } else if flatten {
                     destination
                 } else {
                     self.temporary(self.checked.sums[&dst].arguments[index], id)
@@ -1741,24 +1768,55 @@ impl Builder<'_> {
                 self.end(
                     TerminatorKind::Call {
                         callee: CallTarget::Indirect { pointer, signature },
-                        arguments: std::mem::take(&mut fields),
+                        arguments: if filter {
+                            fields.clone()
+                        } else {
+                            std::mem::take(&mut fields)
+                        },
                         destination: mapped,
                         target,
                     },
                     id,
                 )?;
                 self.current = Some(target);
-                if !flatten {
+                constructed = flatten;
+                if filter {
+                    let keep = self.block();
+                    let discard = self.block();
+                    self.end(
+                        TerminatorKind::Branch {
+                            condition: Operand::Place(mapped),
+                            then_block: keep,
+                            else_block: discard,
+                        },
+                        id,
+                    )?;
+                    self.current = Some(discard);
+                    self.assign(
+                        destination,
+                        Rvalue::Enum(
+                            nova_types::VariantId {
+                                enumeration: dst,
+                                index: 1,
+                            },
+                            vec![],
+                        ),
+                        head,
+                    )?;
+                    self.drop_owners_since(base, id)?;
+                    self.end(TerminatorKind::Goto(join), id)?;
+                    self.current = Some(keep);
+                } else if !flatten {
                     fields.push(Operand::Place(mapped));
                 }
             }
-            if index != selected || !flatten {
+            if !constructed {
                 self.assign(
                     destination,
                     Rvalue::Enum(
                         nova_types::VariantId {
                             enumeration: dst,
-                            index,
+                            index: output_index,
                         },
                         fields,
                     ),
@@ -2550,6 +2608,9 @@ impl Builder<'_> {
                                 self.checked.primitive_methods.get(&node.children[0]),
                                 Some(
                                     PrimitiveMethod::SumMap { .. }
+                                        | PrimitiveMethod::SumFilter(_)
+                                        | PrimitiveMethod::SumToOption { .. }
+                                        | PrimitiveMethod::SumOkOr
                                         | PrimitiveMethod::SumDefault { .. }
                                         | PrimitiveMethod::SumExtract { .. }
                                 )
@@ -3343,8 +3404,11 @@ impl Builder<'_> {
                                 PrimitiveMethod::Abs => Rvalue::FloatAbs(receiver),
                                 PrimitiveMethod::IsAscii => Rvalue::CharIsAscii(receiver),
                                 PrimitiveMethod::ToString => Rvalue::Interpolate(vec![receiver]),
-                                PrimitiveMethod::SumMap { index, flatten } => {
-                                    self.lower_sum_map(id, receiver, index, flatten)?;
+                                method @ (PrimitiveMethod::SumMap { .. }
+                                | PrimitiveMethod::SumFilter(_)
+                                | PrimitiveMethod::SumOkOr
+                                | PrimitiveMethod::SumToOption { .. }) => {
+                                    self.lower_sum_transform(id, receiver, method)?;
                                     continue;
                                 }
                                 method @ (PrimitiveMethod::SumDefault { .. }

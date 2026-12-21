@@ -56,4 +56,6 @@ V3-MEM-002-A · P0 · V2-TEST-001 이후. validate.rs에서 Module을 빌려 오
 
 - V3-ERR-002-F · andThen·orElse의 컨테이너 반환과 분기 합류 구현. andThen과 orElse의 콜백 결과를 중첩하지 않고 합류시킨다. Option의 none 복구 함수는 무인수로, Result는 성공 또는 오류 타입이 유지되는지 검사한다. 선택되지 않은 분기의 호출 횟수와 자원 이전도 검증한다.
 
-- V3-ERR-002-G · 다음 작업. Option.filter와 okOr, Result.ok와 err에 대해 선택한 값의 소유권 이전, 버린 페이로드 정리, 조건 함수 호출 횟수와 오류 기본값의 평가 순서를 검증한다.
+- V3-ERR-002-G · 네 가지 변환 구현. Option.filter와 okOr, Result.ok와 err에 대해 선택한 값의 소유권 이전, 버린 페이로드 정리, 조건 함수 호출 횟수와 오류 기본값의 평가 순서를 검증한다.
+
+- STD-004-A · 다음 작업. 8.1 Core Prelude의 내장 타입과 판본별 함수 등록 위치를 확인한다. 지역 선언·명시 import·자동 이름의 우선순위, 누락 import와 이름 충돌을 해석기 및 CLI 시험에 고정한다. 기존 키워드와 내장 이름은 중복 등록하지 않는다.

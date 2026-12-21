@@ -1486,6 +1486,15 @@ impl Checker<'_> {
                                     flatten,
                                     cx.expected,
                                 )
+                            } else if primitive == Some(PrimitiveMethod::SumOkOr) {
+                                cx.expected
+                                    .and_then(|t| match self.ty(t) {
+                                        Type::Enum(dst) => {
+                                            self.result.sums.get(&dst)?.arguments.get(1).copied()
+                                        }
+                                        _ => None,
+                                    })
+                                    .map(|ty| self.result.types.intern(ty))
                             } else if let Some(arguments) = primitive_arguments {
                                 arguments
                                     .get(index)

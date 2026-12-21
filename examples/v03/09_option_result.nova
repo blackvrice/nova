@@ -128,7 +128,48 @@ func chained() {
     let current = (take replacement).unwrap()
     println(current.id)
 }
+func keepPositive(n: int) -> bool {
+    println($"predicate {n}")
+    return n > 0
+}
+func errorCode() -> int {
+    println("evaluate error")
+    return 404
+}
+func keepTicketById(t: Ticket) -> bool { return t.id == 30 }
+func conversions() {
+    let present: Option<int> = Option::Some(2)
+    let absent: Option<int> = none
+    let zero: Option<int> = Option::Some(0)
+    println(present.filter(keepPositive).unwrap())
+    println(absent.filter(keepPositive).isNone())
+    println(zero.filter(keepPositive).isNone())
+    println(present.okOr(errorCode()).ok().unwrap())
+    println(absent.okOr(errorCode()).err().unwrap())
+    let good: Result<bool, int> = Result::Success(true)
+    let bad: Result<bool, int> = Result::Error(13)
+    println(good.err().isNone())
+    println(bad.ok().isNone())
+    let a: Option<Ticket> = Option::Some(Ticket(30))
+    let kept = (take a).filter(keepTicketById)
+    let owned = (take kept).unwrap()
+    println(owned.id)
+    let b: Option<Ticket> = Option::Some(Ticket(31))
+    println((take b).filter(keepTicketById).isNone())
+    let c: Result<int, Ticket> = Result::Error(Ticket(32))
+    println((take c).ok().isNone())
+    let d: Result<Ticket, int> = Result::Success(Ticket(33))
+    println((take d).err().isNone())
+    let unused = Ticket(34)
+    let success = present.okOr(take unused)
+    println(success.isOk())
+    let error = absent.okOr(Ticket(35))
+    let extractedError = (take error).err()
+    let recovered = (take extractedError).unwrap()
+    println(recovered.id)
+}
 func main() {
+    conversions()
     chained()
     mapped()
     mappedOwners()

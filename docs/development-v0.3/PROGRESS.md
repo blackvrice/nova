@@ -95,3 +95,12 @@ nova-typecheck의 블록별 빌림 검사와 nova-mir의 원본 위치 전달을
 - 중간 실패 · 초기 편집에서 반환 타입 검사가 잘못된 분기에 들어가 빌드 오류를 수정했다. 연속 호출 예제에서 오류 타입을 결정할 수 없는 Result::Success 람다가 N2103으로 거부되어 목적 타입을 명시했다.
 - FAIL 0건, BLOCKED 없음. NOT RUN · Linux, 나머지 ignored 시험, 성능·설치 검증.
 - 다음 V3-ERR-002-G · filter·okOr·ok·err의 분기와 소유권 처리.
+
+## V3-ERR-002-G · 05227d4 이후
+
+[7.4 API 표](STDLIB_API_MATRIX.md)와 [예제 09](../../examples/v03/09_option_result.nova)에 Option.filter·okOr 및 Result.ok·err를 반영했다. 기존 MIR의 변형 검사와 임시 정리를 재사용하며 런타임 및 ABI 변경은 없다.
+
+- PASS · Windows workspace 949건, CLI sum_ 5건, native_profiles의 productivity_examples debug·release, fmt, Clippy, git diff 검사. 별도 release 표본에서 문자열 오류 추출, int64 오류 문맥, 문자열 필터를 확인했다.
+- 중간 실패 · 추가 표본의 string == string이 N2101로 거부되어 조건식을 !s.isEmpty()로 바꿨다. 문자열 동등성 규칙은 변경하지 않았다.
+- FAIL 0건, BLOCKED 없음. NOT RUN · Linux, 나머지 ignored 시험, 성능·설치 및 전체 호환 검증. 7.4 API 구현과 릴리스 승인 여부는 구별한다.
+- 다음 STD-004-A · Core Prelude 이름 해석과 명시 import 충돌 검증.
