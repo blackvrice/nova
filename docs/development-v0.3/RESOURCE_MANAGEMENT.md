@@ -143,7 +143,7 @@ Copy 페이로드는 원래 컨테이너를 읽는다. 예제의 clear가 수신
 
 타입 검사는 [원시 메서드](../../crates/nova-typecheck/src/primitives.rs)에서 인수 하나와 타입을 검사한다. [MIR](../../crates/nova-mir/src/lower.rs)의 lower_sum_extraction는 변형 검사와 페이로드 추출을 기존 match 검증 경로에 연결한다. 지연 호출은 실패 블록의 간접 호출로만 생성한다. 런타임과 ABI는 바꾸지 않았다.
 
-이후 강제 추출은 아래 D에서 다룬다. 7.4의 map·mapErr·andThen·orElse, filter·okOr·ok·err 등이 남아 있다.
+강제 추출은 D, map과 mapErr는 E에서 다룬다. 7.4의 andThen·orElse, filter·okOr·ok·err 등이 남아 있다.
 
 ## V3-ERR-002-D · 강제 추출
 
@@ -160,3 +160,19 @@ Copy 페이로드는 원래 컨테이너를 읽는다. 예제의 clear가 수신
 Copy 결과는 읽기로 꺼낸다. 자원 소유 결과는 (take item).unwrap()이나 (take failed).unwrapErr()로 전체 컨테이너를 이동한다. 성공 간선에서만 해당 변형의 필드를 옮기고 원래 슬롯을 비운다. 이미 이전한 컨테이너의 재사용은 N4101이다. 소유권을 이전할 수 없는 비Copy 뷰는 지원하지 않는다.
 
 [타입 검사](../../crates/nova-typecheck/src/primitives.rs)는 Option.unwrapErr와 잘못된 인수 수·메시지 타입을 거부한다. [MIR 검증](../../crates/nova-mir/src/validate.rs)은 SumPanic의 출처와 기대 변형·메시지를 대조한다. [효과 검사](../../crates/nova-mir/src/effects.rs)는 직접 위험과 호출자 위험을 기록한다. 이는 noPanic 보장이 아니다. [LLVM](../../crates/nova-codegen-llvm/src/emit.rs)은 실패 경로를 noreturn 호출과 unreachable로 끝낸다. 외부 함수 서명은 유지하며 [런타임](../../crates/nova-cli/runtime/stage_a.rs)의 사유 코드를 확장했다. 이전 런타임과 연결할 경우 새 사유가 일반 오류로 표시될 수 있다.
+
+## V3-ERR-002-E · map과 mapErr
+
+[예제 09](../../examples/v03/09_option_result.nova)의 mapped, mappedOwners, mappedContext가 분기별 호출과 소유권, 결과 타입 문맥을 다룬다.
+
+|입력|콜백|결과|함수를 호출하지 않는 경로|
+|---|---|---|---|
+|Option<T>.map|T → U|Option<U>|None을 유지한다.|
+|Result<T,E>.map|T → U|Result<U,E>|Error의 E를 그대로 옮긴다.|
+|Result<T,E>.mapErr|E → F|Result<T,F>|Success의 T를 그대로 옮긴다.|
+
+수신자와 함수 표현식은 소스 순서로 한 번씩 평가한다. 태그가 선택한 쪽에서만 콜백을 한 번 호출한다. 콜백은 정확히 한 개의 일치하는 Read 매개변수를 받는 함수 포인터여야 한다. change와 take 매개변수는 지원하지 않는다. 반환 타입은 콜백에서 추론하며 목적 타입을 명시하면 그 문맥으로 오버로드 선택과 람다 타입 검사를 돕는다. 콜백이 Option을 반환해도 map은 중첩을 보존한다.
+
+모든 입력 페이로드가 Copy이면 원본을 다시 쓸 수 있다. 어느 쪽이든 소유 값이 있으면 (take value).map(f) 또는 (take value).mapErr(f)로 전체를 이전한다. 매핑한 입력은 콜백 종료 뒤 정리하며 변환하지 않은 소유 값은 새 컨테이너로 이동한다. 예제의 Ticket(11)은 콜백 뒤 한 번 해제되고 Ticket(12)와 Ticket(13)은 추출한 소유자의 범위 종료까지 유지된다. Ticket(14)는 변환 함수가 새로 생성한 자원이다.
+
+[타입 검사](../../crates/nova-typecheck/src/primitives.rs)에서 입력과 출력의 타입 인수를 구분한다. [MIR](../../crates/nova-mir/src/lower.rs)의 lower_sum_map은 두 분기의 페이로드 출처와 생성 변형을 따로 기록한다. 분기별 임시는 합류 전에 정리한다. 기존 간접 호출과 enum 표현을 사용하며 새 런타임 심벌은 없다. [CLI 검사](../../crates/nova-cli/tests/cli.rs)의 sum_map_checks_payload_modes_result_context_and_moves에서 잘못된 인수 수·타입·모드 및 이동 후 사용을 거부한다.

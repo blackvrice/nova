@@ -52,4 +52,6 @@ V3-MEM-002-A · P0 · V2-TEST-001 이후. validate.rs에서 Module을 빌려 오
 
 - V3-ERR-002-D · 강제 추출과 실패 진단 구현. unwrap, unwrapErr, expect의 잘못된 변형에서 기존 panic abort 경로와 소스 위치를 유지한다. 소유 값 성공 경로와 panic 위험 요약을 두 프로필에서 검증한다.
 
-- V3-ERR-002-E · 다음 작업. Option.map과 Result.map·mapErr부터 함수 인수의 타입 추론, 선택한 변형에서만 한 번 호출하는지, 선택하지 않은 소유 페이로드를 그대로 이전하는지 검사한다. 이후 andThen·orElse와 filter·okOr·ok·err로 확장한다.
+- V3-ERR-002-E · 단일 Read 콜백으로 map과 mapErr 구현. Option.map과 Result.map·mapErr부터 함수 인수의 타입 추론, 선택한 변형에서만 한 번 호출하는지, 선택하지 않은 소유 페이로드를 그대로 이전하는지 검사한다. 이후 andThen·orElse와 filter·okOr·ok·err로 확장한다.
+
+- V3-ERR-002-F · 다음 작업. andThen과 orElse의 콜백 결과를 중첩하지 않고 합류시킨다. Option의 none 복구 함수는 무인수로, Result는 성공 또는 오류 타입이 유지되는지 검사한다. 선택되지 않은 분기의 호출 횟수와 자원 이전도 검증한다.

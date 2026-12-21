@@ -50,6 +50,9 @@ pub enum PrimitiveMethod {
     IsAscii,
     ToString,
     SumIsVariant(VariantId),
+    SumMap {
+        index: usize,
+    },
     SumExtract {
         payload: Type,
         index: usize,
@@ -331,6 +334,11 @@ impl Checker<'_> {
                     return Some(PrimitiveMethod::Atomic(operation, kind));
                 }
                 let sum = self.result.sums.get(&enumeration)?;
+                if name == "map" || (name == "mapErr" && sum.family == SumFamily::Result) {
+                    return Some(PrimitiveMethod::SumMap {
+                        index: usize::from(name == "mapErr"),
+                    });
+                }
                 if matches!(name, "unwrap" | "expect")
                     || (name == "unwrapErr" && sum.family == SumFamily::Result)
                 {
@@ -401,6 +409,37 @@ impl Checker<'_> {
         self.set(id, Type::Function);
     }
 
+    // An annotated destination can disambiguate an overloaded callback.
+    // Otherwise the callback itself determines the transformed payload.
+    pub(super) fn sum_map_callback_type(
+        &mut self,
+        site: HirId,
+        receiver: HirId,
+        index: usize,
+        expected: Option<TypeId>,
+    ) -> Option<TypeId> {
+        let Type::Enum(src) = self.ty(self.result.type_table[receiver.0]) else {
+            return None;
+        };
+        let Type::Enum(dst) = self.ty(expected?) else {
+            return None;
+        };
+        let input = self.result.sums.get(&src)?;
+        let output = self.result.sums.get(&dst)?;
+        if input.family != output.family {
+            return None;
+        }
+        let parameter = self.result.types.intern(input.arguments[index]);
+        let result = self.result.types.intern(output.arguments[index]);
+        let callback = self.intern_function_pointer(
+            site,
+            crate::FunctionPointerSignature {
+                parameters: vec![(nova_hir::PassingMode::Read, parameter)],
+                result,
+            },
+        );
+        Some(self.result.types.intern(callback))
+    }
     pub(super) fn finish_primitive_call(&mut self, id: HirId, context: Context) {
         let node = &self.module.nodes()[id.0];
         let head = node.children[0];
@@ -411,7 +450,13 @@ impl Checker<'_> {
             let receiver = self.module.nodes()[head.0].children[0];
             self.ty(self.result.type_table[receiver.0])
         };
-        if node.children.len() != 1 + method.arguments(ty).into_iter().flatten().count() {
+        // SumMap has one argument even without a contextual callback type.
+        let arity = if matches!(method, PrimitiveMethod::SumMap { .. }) {
+            1
+        } else {
+            method.arguments(ty).into_iter().flatten().count()
+        };
+        if node.children.len() != 1 + arity {
             self.report(
                 2201,
                 node.span,
@@ -476,6 +521,54 @@ impl Checker<'_> {
             return;
         }
         let result = match method {
+            PrimitiveMethod::SumMap { index } => {
+                let Type::Enum(input) = ty else {
+                    self.set(id, Type::Error);
+                    return;
+                };
+                let mut sum = self.result.sums[&input].clone();
+                let receiver = self.module.ungroup(self.module.nodes()[head.0].children[0]);
+                let arg = node.children[1];
+                let Type::FunctionPointer(sig) = self.ty(self.result.type_table[arg.0]) else {
+                    self.report(
+                        2101,
+                        self.module.nodes()[arg.0].span,
+                        "map requires a unary function",
+                        None,
+                    );
+                    self.set(id, Type::Error);
+                    return;
+                };
+                let signature = &self.result.function_pointer_signatures[sig.0];
+                let result = self.ty(signature.result);
+                let compatible = matches!(signature.parameters.as_slice(),
+                    [(nova_hir::PassingMode::Read, param)] if self.ty(*param) == sum.arguments[index]);
+                if !compatible {
+                    self.report(
+                        2101,
+                        self.module.nodes()[arg.0].span,
+                        "map callback must read one matching payload",
+                        None,
+                    );
+                    Type::Error
+                } else if sum
+                    .arguments
+                    .iter()
+                    .any(|&t| !nova_types::is_copy_value(t, &self.result.structs))
+                    && !matches!(self.module.nodes()[receiver.0].kind, HirKind::Take { .. })
+                {
+                    self.report(
+                        2101,
+                        node.span,
+                        "mapping an owned sum requires (take receiver)",
+                        None,
+                    );
+                    Type::Error
+                } else {
+                    sum.arguments[index] = result;
+                    self.intern_sum(id, sum, true)
+                }
+            }
             PrimitiveMethod::SumExtract { payload, .. } => {
                 let receiver = self.module.ungroup(self.module.nodes()[head.0].children[0]);
                 if !nova_types::is_copy_value(payload, &self.result.structs)

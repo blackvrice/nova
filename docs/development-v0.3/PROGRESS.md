@@ -77,3 +77,12 @@ nova-typecheck의 블록별 빌림 검사와 nova-mir의 원본 위치 전달을
 - 중간 실패 · 네이티브 시험과 전체 시험이 nova.exe를 동시에 사용해 Windows가 교체를 거부했다. 네이티브 시험 종료 뒤 순차 재실행했다. 추가 확인용 0.1 표본에서 정수 print를 문자열 보간으로 수정했다.
 - FAIL 0건, BLOCKED 없음. NOT RUN · Linux, 나머지 ignored 시험, 구 런타임 교차 링크, 전체 성능과 설치 검증.
 - 다음 V3-ERR-002-E · Option.map과 Result.map·mapErr의 타입 검사 및 분기별 호출·소유권 이전.
+
+## V3-ERR-002-E · 22f51e9 이후
+
+[map·mapErr](RESOURCE_MANAGEMENT.md)의 콜백 서명과 결과 타입을 검사하고 MIR의 분기별 호출, 소유 페이로드 이전과 정리를 구현했다. 콜백은 단일 Read 인수로 한정한다. 런타임과 ABI 변경은 없다.
+
+- PASS · Windows workspace 948건, native_profiles의 productivity_examples debug·release, fmt, Clippy, git diff 검사. 별도 debug 표본에서 Result<bool,int>의 오류를 string으로 변환하고 Option을 반환하는 map의 중첩을 확인했다.
+- 중간 실패 · 이동 후 사용 시험에서 같은 이름이 있는 두 함수의 출력문을 동시에 치환해 다른 타입의 필드 오류가 먼저 발생했다. 해당 소유자를 옮긴 함수에만 위반문을 삽입하도록 시험을 수정하고 N4101을 확인했다.
+- FAIL 0건, BLOCKED 없음. NOT RUN · Linux, 나머지 ignored 시험, 성능·설치 검증.
+- 다음 V3-ERR-002-F · andThen과 orElse의 결과 타입 및 분기 합류.

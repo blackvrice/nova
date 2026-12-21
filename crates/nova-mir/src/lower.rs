@@ -563,6 +563,40 @@ pub fn lower(
                 },
             );
         }
+        // Each mapped arm has its own source for payload and constructor validation.
+        if node.kind == HirKind::Call {
+            let head = node.children[0];
+            if matches!(
+                checked.primitive_methods.get(&head),
+                Some(PrimitiveMethod::SumMap { .. })
+            ) {
+                let recv = hir.nodes()[head.0].children[0];
+                let input = ty(checked.type_table[recv.0])?;
+                let (Type::Enum(src), Type::Enum(dst)) = (input, ty(checked.type_table[index])?)
+                else {
+                    return Err(LoweringError::InvalidAnalysis);
+                };
+                let mut patterns = vec![];
+                for (tag, key) in [index, head.0].into_iter().enumerate() {
+                    let v = nova_types::VariantId {
+                        enumeration: src,
+                        index: tag,
+                    };
+                    patterns.push(nova_typecheck::MatchPattern::Variant(v));
+                    if tag < checked.sums[&src].arguments.len() {
+                        result.binder_provenance.insert(key, (v, 0));
+                    }
+                    result.variant_provenance.insert(
+                        key,
+                        nova_types::VariantId {
+                            enumeration: dst,
+                            index: tag,
+                        },
+                    );
+                }
+                result.match_provenance.insert(index, (input, patterns));
+            }
+        }
         let default_receiver = if node.kind == HirKind::Call
             && matches!(
                 checked.primitive_methods.get(&node.children[0]),
@@ -1635,6 +1669,101 @@ impl Builder<'_> {
             _ => Rvalue::Use(value),
         }
     }
+    fn lower_sum_map(
+        &mut self,
+        id: HirId,
+        receiver: Operand,
+        selected: usize,
+    ) -> Result<(), LoweringError> {
+        self.has_nested_match = true;
+        let node = &self.hir.nodes()[id.0];
+        let head = node.children[0];
+        let recv = self.hir.nodes()[head.0].children[0];
+        let Some(Type::Enum(src)) = self.checked.types.get(self.checked.type_table[recv.0]) else {
+            return Err(LoweringError::InvalidAnalysis);
+        };
+        let destination = Place(self.local(id, None)?);
+        let Type::Enum(dst) = self.body.locals[destination.0 .0].ty else {
+            return Err(LoweringError::InvalidAnalysis);
+        };
+        let Operand::Place(pointer) = self.value(node.children[1])? else {
+            return Err(LoweringError::InvalidAnalysis);
+        };
+        let Type::FunctionPointer(signature) = self.body.locals[pointer.0 .0].ty else {
+            return Err(LoweringError::InvalidAnalysis);
+        };
+        let blocks = [self.block(), self.block()];
+        let join = self.block();
+        let variant = |index| nova_types::VariantId {
+            enumeration: src,
+            index,
+        };
+        let arms = blocks
+            .into_iter()
+            .enumerate()
+            .map(|(i, b)| (nova_typecheck::MatchPattern::Variant(variant(i)), b))
+            .collect();
+        self.end(
+            TerminatorKind::Match {
+                scrutinee: receiver.clone(),
+                arms,
+            },
+            id,
+        )?;
+        for (index, block) in blocks.into_iter().enumerate() {
+            self.current = Some(block);
+            let site = if index == 0 { id } else { head };
+            let base = self.scoped_owners.len();
+            let mut fields = vec![];
+            if let Some(&payload) = self.checked.sums[&src].arguments.get(index) {
+                let value = self.temporary(payload, site);
+                let extract = if self.checked.requires_move(payload) {
+                    let Operand::Place(owner) = receiver else {
+                        return Err(LoweringError::InvalidAnalysis);
+                    };
+                    Rvalue::TakePayload(owner, vec![(variant(index), 0)])
+                } else {
+                    Rvalue::EnumPayload(receiver.clone(), variant(index), 0)
+                };
+                self.assign(value, extract, site)?;
+                let field = if index == selected {
+                    let mapped = self.temporary(self.checked.sums[&dst].arguments[index], id);
+                    let target = self.block();
+                    self.end(
+                        TerminatorKind::Call {
+                            callee: CallTarget::Indirect { pointer, signature },
+                            arguments: vec![Operand::Place(value)],
+                            destination: mapped,
+                            target,
+                        },
+                        id,
+                    )?;
+                    self.current = Some(target);
+                    mapped
+                } else {
+                    value
+                };
+                fields.push(Operand::Place(field));
+            }
+            self.assign(
+                destination,
+                Rvalue::Enum(
+                    nova_types::VariantId {
+                        enumeration: dst,
+                        index,
+                    },
+                    fields,
+                ),
+                site,
+            )?;
+            self.drop_owners_since(base, id)?;
+            self.scoped_owners.truncate(base);
+            self.end(TerminatorKind::Goto(join), id)?;
+        }
+        self.current = Some(join);
+        self.values[id.0] = Some(Operand::Place(destination));
+        Ok(())
+    }
     // The argument expression is evaluated before the match. Only the
     // invocation of a lazy fallback belongs in the missing/error arm.
     fn lower_sum_extraction(
@@ -2411,7 +2540,8 @@ impl Builder<'_> {
                             let all_owners = matches!(
                                 self.checked.primitive_methods.get(&node.children[0]),
                                 Some(
-                                    PrimitiveMethod::SumDefault { .. }
+                                    PrimitiveMethod::SumMap { .. }
+                                        | PrimitiveMethod::SumDefault { .. }
                                         | PrimitiveMethod::SumExtract { .. }
                                 )
                             );
@@ -3204,6 +3334,10 @@ impl Builder<'_> {
                                 PrimitiveMethod::Abs => Rvalue::FloatAbs(receiver),
                                 PrimitiveMethod::IsAscii => Rvalue::CharIsAscii(receiver),
                                 PrimitiveMethod::ToString => Rvalue::Interpolate(vec![receiver]),
+                                PrimitiveMethod::SumMap { index } => {
+                                    self.lower_sum_map(id, receiver, index)?;
+                                    continue;
+                                }
                                 method @ (PrimitiveMethod::SumDefault { .. }
                                 | PrimitiveMethod::SumExtract { .. }) => {
                                     self.lower_sum_extraction(id, receiver, method)?;

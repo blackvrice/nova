@@ -39,7 +39,52 @@ func clear(change value: Option<int>) -> int {
     value = none
     return 7
 }
+func positive(n: int) -> bool {
+    println($"test {n}")
+    return n > 0
+}
+func mapped() {
+    let a: Option<int> = Option::Some(3)
+    let b: Option<int> = none
+    let ok: Result<int,int> = Result::Success(4)
+    let err: Result<int,int> = Result::Error(5)
+    println(a.map(positive).unwrap())
+    println(b.map(positive).isNone())
+    println(ok.map(positive).unwrap())
+    println(err.map(positive).unwrapErr())
+    println(ok.mapErr(positive).unwrap())
+    println(err.mapErr(positive).unwrapErr())
+}
+func inspectMap(t: Ticket) -> int {
+    println($"read {t.id}")
+    return t.id
+}
+func newTicket(n: int) -> Ticket { return Ticket(n) }
+func mappedOwners() {
+    let a: Option<Ticket> = Option::Some(Ticket(11))
+    println((take a).map(inspectMap).unwrap())
+    let b: Result<int,Ticket> = Result::Error(Ticket(12))
+    let c = (take b).map(positive)
+    let kept = (take c).unwrapErr()
+    println(kept.id)
+    let d: Result<Ticket,int> = Result::Success(Ticket(13))
+    let e = (take d).mapErr(positive)
+    let left = (take e).unwrap()
+    println(left.id)
+    let err: Result<int,int> = Result::Error(14)
+    let mappedError = err.mapErr(newTicket)
+    let right = (take mappedError).unwrapErr()
+    println(right.id)
+}
+func mappedContext() {
+    let a: Option<int> = Option::Some(8)
+    let output: Option<int> = a.map(lambda(n: int) => n + 1)
+    println(output.unwrap())
+}
 func main() {
+    mapped()
+    mappedOwners()
+    mappedContext()
     ownedDefaults()
     extracted()
     var snapshot: Option<int> = Option::Some(4)

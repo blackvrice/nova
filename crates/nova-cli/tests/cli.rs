@@ -8155,3 +8155,64 @@ fn sum_defaults_require_typed_fallbacks_and_explicit_owner_transfers() {
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn sum_map_checks_payload_modes_result_context_and_moves() {
+    let root = directory();
+    let path = root.join("main.nova");
+    let example = include_str!("../../../examples/v03/09_option_result.nova");
+    let source = example.replace("func main()", "func select(n:int) -> int { return n }\nfunc select(n:bool) -> int { return 0 }\nfunc consume(take t:Ticket) -> int { return t.id }\nfunc main()");
+    for (from, to, error) in [
+        ("lambda(n: int) => n + 1", "select", None),
+        ("a.map(positive)", "a.map()", Some("N2201")),
+        ("a.map(positive)", "a.map(1)", Some("N2101")),
+        (
+            "a.map(positive)",
+            "a.map(fallback)",
+            Some("map callback must read"),
+        ),
+        ("a.map(positive)", "a.mapErr(positive)", Some("N2101")),
+        (
+            "err.mapErr(positive)",
+            "err.mapErr(inspectMap)",
+            Some("map callback must read"),
+        ),
+        (
+            "(take a).map(inspectMap)",
+            "a.map(inspectMap)",
+            Some("mapping an owned sum"),
+        ),
+        (
+            "(take a).map(inspectMap)",
+            "(take a).map(consume)",
+            Some("map callback must read"),
+        ),
+        (
+            "let kept = (take c).unwrapErr()",
+            "println(b.isErr())\n    let kept = (take c).unwrapErr()",
+            Some("N4101"),
+        ),
+        ("println(left.id)", "println(d.isOk())", Some("N4101")),
+        (
+            "let output: Option<int>",
+            "let output: Option<bool>",
+            Some("N2101"),
+        ),
+    ] {
+        let program = source.replace(from, to);
+        assert_ne!(source, program);
+        std::fs::write(&path, program).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("check")
+            .arg(&path)
+            .current_dir(&root)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.success(), error.is_none(), "{to}: {stderr}");
+        if let Some(message) = error {
+            assert!(stderr.contains(message), "{to}: {stderr}");
+        }
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
