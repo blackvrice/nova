@@ -52,6 +52,7 @@ pub enum PrimitiveMethod {
     SumIsVariant(VariantId),
     SumMap {
         index: usize,
+        flatten: bool,
     },
     SumExtract {
         payload: Type,
@@ -334,9 +335,12 @@ impl Checker<'_> {
                     return Some(PrimitiveMethod::Atomic(operation, kind));
                 }
                 let sum = self.result.sums.get(&enumeration)?;
-                if name == "map" || (name == "mapErr" && sum.family == SumFamily::Result) {
+                if matches!(name, "map" | "andThen" | "orElse")
+                    || (name == "mapErr" && sum.family == SumFamily::Result)
+                {
                     return Some(PrimitiveMethod::SumMap {
-                        index: usize::from(name == "mapErr"),
+                        index: usize::from(matches!(name, "mapErr" | "orElse")),
+                        flatten: matches!(name, "andThen" | "orElse"),
                     });
                 }
                 if matches!(name, "unwrap" | "expect")
@@ -416,6 +420,7 @@ impl Checker<'_> {
         site: HirId,
         receiver: HirId,
         index: usize,
+        flatten: bool,
         expected: Option<TypeId>,
     ) -> Option<TypeId> {
         let Type::Enum(src) = self.ty(self.result.type_table[receiver.0]) else {
@@ -429,15 +434,19 @@ impl Checker<'_> {
         if input.family != output.family {
             return None;
         }
-        let parameter = self.result.types.intern(input.arguments[index]);
-        let result = self.result.types.intern(output.arguments[index]);
-        let callback = self.intern_function_pointer(
-            site,
-            crate::FunctionPointerSignature {
-                parameters: vec![(nova_hir::PassingMode::Read, parameter)],
-                result,
-            },
-        );
+        let parameters = input
+            .arguments
+            .get(index)
+            .map(|&ty| (nova_hir::PassingMode::Read, self.result.types.intern(ty)))
+            .into_iter()
+            .collect();
+        let result = if flatten {
+            expected?
+        } else {
+            self.result.types.intern(output.arguments[index])
+        };
+        let callback = self
+            .intern_function_pointer(site, crate::FunctionPointerSignature { parameters, result });
         Some(self.result.types.intern(callback))
     }
     pub(super) fn finish_primitive_call(&mut self, id: HirId, context: Context) {
@@ -521,7 +530,7 @@ impl Checker<'_> {
             return;
         }
         let result = match method {
-            PrimitiveMethod::SumMap { index } => {
+            PrimitiveMethod::SumMap { index, flatten } => {
                 let Type::Enum(input) = ty else {
                     self.set(id, Type::Error);
                     return;
@@ -533,7 +542,7 @@ impl Checker<'_> {
                     self.report(
                         2101,
                         self.module.nodes()[arg.0].span,
-                        "map requires a unary function",
+                        "expected a transformation function",
                         None,
                     );
                     self.set(id, Type::Error);
@@ -541,13 +550,23 @@ impl Checker<'_> {
                 };
                 let signature = &self.result.function_pointer_signatures[sig.0];
                 let result = self.ty(signature.result);
-                let compatible = matches!(signature.parameters.as_slice(),
-                    [(nova_hir::PassingMode::Read, param)] if self.ty(*param) == sum.arguments[index]);
+                let compatible = match sum.arguments.get(index) {
+                    Some(&ty) => {
+                        matches!(signature.parameters.as_slice(),[(nova_hir::PassingMode::Read,param)] if self.ty(*param)==ty)
+                    }
+                    None => signature.parameters.is_empty(),
+                };
                 if !compatible {
                     self.report(
                         2101,
                         self.module.nodes()[arg.0].span,
-                        "map callback must read one matching payload",
+                        if index == 1 && sum.family == SumFamily::Option {
+                            "Option.orElse requires a zero-argument callback"
+                        } else if flatten {
+                            "chain callback must read one matching payload"
+                        } else {
+                            "map callback must read one matching payload"
+                        },
                         None,
                     );
                     Type::Error
@@ -564,6 +583,29 @@ impl Checker<'_> {
                         None,
                     );
                     Type::Error
+                } else if flatten {
+                    let compatible = match result {
+                        Type::Enum(e) => self.result.sums.get(&e).is_some_and(|out| {
+                            out.family == sum.family
+                                && sum
+                                    .arguments
+                                    .iter()
+                                    .enumerate()
+                                    .all(|(i, t)| i == index || out.arguments.get(i) == Some(t))
+                        }),
+                        _ => false,
+                    };
+                    if compatible {
+                        result
+                    } else {
+                        self.report(
+2101,
+self.module.nodes()[arg.0].span,
+"chain callback must return the same sum family and preserve the unselected payload type",
+None,
+);
+                        Type::Error
+                    }
                 } else {
                     sum.arguments[index] = result;
                     self.intern_sum(id, sum, true)

@@ -125,3 +125,7 @@ V3-TYPE-005-B와 V3-ERR-002-A/B의 [검증 기록](../development-v0.3/PROGRESS.
 ## Nova 0.3.0 · V3-ERR-002-E
 
 [Option.map과 Result.map·mapErr](../development-v0.3/RESOURCE_MANAGEMENT.md)를 단일 Read 콜백 범위에서 구현했다. 다음 V3-ERR-002-F는 컨테이너를 반환하는 andThen·orElse의 분기와 합류를 다룬다.
+
+## Nova 0.3.0 · V3-ERR-002-F
+
+[andThen과 orElse](../development-v0.3/RESOURCE_MANAGEMENT.md)의 타입 검사와 분기 합류를 구현했다. 다음 V3-ERR-002-G는 filter·okOr·ok·err의 값 이전과 정리를 다룬다.

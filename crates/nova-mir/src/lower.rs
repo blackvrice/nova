@@ -1674,6 +1674,7 @@ impl Builder<'_> {
         id: HirId,
         receiver: Operand,
         selected: usize,
+        flatten: bool,
     ) -> Result<(), LoweringError> {
         self.has_nested_match = true;
         let node = &self.hir.nodes()[id.0];
@@ -1726,36 +1727,44 @@ impl Builder<'_> {
                     Rvalue::EnumPayload(receiver.clone(), variant(index), 0)
                 };
                 self.assign(value, extract, site)?;
-                let field = if index == selected {
-                    let mapped = self.temporary(self.checked.sums[&dst].arguments[index], id);
-                    let target = self.block();
-                    self.end(
-                        TerminatorKind::Call {
-                            callee: CallTarget::Indirect { pointer, signature },
-                            arguments: vec![Operand::Place(value)],
-                            destination: mapped,
-                            target,
-                        },
-                        id,
-                    )?;
-                    self.current = Some(target);
-                    mapped
-                } else {
-                    value
-                };
-                fields.push(Operand::Place(field));
+                fields.push(Operand::Place(value));
             }
-            self.assign(
-                destination,
-                Rvalue::Enum(
-                    nova_types::VariantId {
-                        enumeration: dst,
-                        index,
+            // The None arm of Option.orElse has no payload. A chain callback
+            // writes the entire sum, while map only replaces a single field.
+            if index == selected {
+                let mapped = if flatten {
+                    destination
+                } else {
+                    self.temporary(self.checked.sums[&dst].arguments[index], id)
+                };
+                let target = self.block();
+                self.end(
+                    TerminatorKind::Call {
+                        callee: CallTarget::Indirect { pointer, signature },
+                        arguments: std::mem::take(&mut fields),
+                        destination: mapped,
+                        target,
                     },
-                    fields,
-                ),
-                site,
-            )?;
+                    id,
+                )?;
+                self.current = Some(target);
+                if !flatten {
+                    fields.push(Operand::Place(mapped));
+                }
+            }
+            if index != selected || !flatten {
+                self.assign(
+                    destination,
+                    Rvalue::Enum(
+                        nova_types::VariantId {
+                            enumeration: dst,
+                            index,
+                        },
+                        fields,
+                    ),
+                    site,
+                )?;
+            }
             self.drop_owners_since(base, id)?;
             self.scoped_owners.truncate(base);
             self.end(TerminatorKind::Goto(join), id)?;
@@ -3334,8 +3343,8 @@ impl Builder<'_> {
                                 PrimitiveMethod::Abs => Rvalue::FloatAbs(receiver),
                                 PrimitiveMethod::IsAscii => Rvalue::CharIsAscii(receiver),
                                 PrimitiveMethod::ToString => Rvalue::Interpolate(vec![receiver]),
-                                PrimitiveMethod::SumMap { index } => {
-                                    self.lower_sum_map(id, receiver, index)?;
+                                PrimitiveMethod::SumMap { index, flatten } => {
+                                    self.lower_sum_map(id, receiver, index, flatten)?;
                                     continue;
                                 }
                                 method @ (PrimitiveMethod::SumDefault { .. }

@@ -8163,6 +8163,46 @@ fn sum_map_checks_payload_modes_result_context_and_moves() {
     let example = include_str!("../../../examples/v03/09_option_result.nova");
     let source = example.replace("func main()", "func select(n:int) -> int { return n }\nfunc select(n:bool) -> int { return 0 }\nfunc consume(take t:Ticket) -> int { return t.id }\nfunc main()");
     for (from, to, error) in [
+        (
+            "empty.orElse(recoverMissing)",
+            "empty.orElse(checkNumber)",
+            Some("zero-argument callback"),
+        ),
+        (
+            "empty.orElse(recoverMissing)",
+            "empty.orElse(recoverTicket)",
+            Some("preserve the unselected"),
+        ),
+        (
+            "empty.andThen(checkNumber)",
+            "empty.andThen(positive)",
+            Some("same sum family"),
+        ),
+        (
+            "bad.andThen(validateNumber)",
+            "bad.andThen(checkNumber)",
+            Some("same sum family"),
+        ),
+        (
+            "bad.andThen(validateNumber)",
+            "bad.andThen(retryCode)",
+            Some("preserve the unselected"),
+        ),
+        (
+            "good.orElse(retryCode)",
+            "good.orElse(validateNumber)",
+            Some("preserve the unselected"),
+        ),
+        (
+            "println(previous.id)",
+            "println(failed.isErr())",
+            Some("N4101"),
+        ),
+        (
+            "present.andThen(checkNumber)",
+            "present.andThen(lambda(n: int) => Option::Some(n > 0))",
+            None,
+        ),
         ("lambda(n: int) => n + 1", "select", None),
         ("a.map(positive)", "a.map()", Some("N2201")),
         ("a.map(positive)", "a.map(1)", Some("N2101")),

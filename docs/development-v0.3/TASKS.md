@@ -54,4 +54,6 @@ V3-MEM-002-A · P0 · V2-TEST-001 이후. validate.rs에서 Module을 빌려 오
 
 - V3-ERR-002-E · 단일 Read 콜백으로 map과 mapErr 구현. Option.map과 Result.map·mapErr부터 함수 인수의 타입 추론, 선택한 변형에서만 한 번 호출하는지, 선택하지 않은 소유 페이로드를 그대로 이전하는지 검사한다. 이후 andThen·orElse와 filter·okOr·ok·err로 확장한다.
 
-- V3-ERR-002-F · 다음 작업. andThen과 orElse의 콜백 결과를 중첩하지 않고 합류시킨다. Option의 none 복구 함수는 무인수로, Result는 성공 또는 오류 타입이 유지되는지 검사한다. 선택되지 않은 분기의 호출 횟수와 자원 이전도 검증한다.
+- V3-ERR-002-F · andThen·orElse의 컨테이너 반환과 분기 합류 구현. andThen과 orElse의 콜백 결과를 중첩하지 않고 합류시킨다. Option의 none 복구 함수는 무인수로, Result는 성공 또는 오류 타입이 유지되는지 검사한다. 선택되지 않은 분기의 호출 횟수와 자원 이전도 검증한다.
+
+- V3-ERR-002-G · 다음 작업. Option.filter와 okOr, Result.ok와 err에 대해 선택한 값의 소유권 이전, 버린 페이로드 정리, 조건 함수 호출 횟수와 오류 기본값의 평가 순서를 검증한다.

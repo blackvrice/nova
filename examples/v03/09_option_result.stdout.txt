@@ -1,3 +1,21 @@
+check 6
+true
+true
+6
+recover
+42
+validate 7
+7
+8
+7
+retry 8
+8
+validate 7
+true
+22
+23
+drop 23
+drop 22
 test 3
 true
 true

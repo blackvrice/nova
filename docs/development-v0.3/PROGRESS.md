@@ -86,3 +86,12 @@ nova-typecheck의 블록별 빌림 검사와 nova-mir의 원본 위치 전달을
 - 중간 실패 · 이동 후 사용 시험에서 같은 이름이 있는 두 함수의 출력문을 동시에 치환해 다른 타입의 필드 오류가 먼저 발생했다. 해당 소유자를 옮긴 함수에만 위반문을 삽입하도록 시험을 수정하고 N4101을 확인했다.
 - FAIL 0건, BLOCKED 없음. NOT RUN · Linux, 나머지 ignored 시험, 성능·설치 검증.
 - 다음 V3-ERR-002-F · andThen과 orElse의 결과 타입 및 분기 합류.
+
+## V3-ERR-002-F · dfb39d9 이후
+
+[andThen·orElse](RESOURCE_MANAGEMENT.md)의 반환 계열과 보존할 타입을 검사하고 기존 map 분기에 콜백 결과를 직접 기록하는 경로를 추가했다. 런타임과 ABI 변경은 없다.
+
+- PASS · Windows workspace 948건, native_profiles의 productivity_examples debug·release, fmt, Clippy, git diff 검사. 연속 호출 예제를 보강한 뒤 예제 09의 두 프로필과 CLI sum_ 시험 4건을 별도 재실행했다. 추가 debug 표본에서 소유 입력을 읽은 뒤 한 번 정리하고 andThen→orElse→andThen으로 연결하는 경로를 확인했다.
+- 중간 실패 · 초기 편집에서 반환 타입 검사가 잘못된 분기에 들어가 빌드 오류를 수정했다. 연속 호출 예제에서 오류 타입을 결정할 수 없는 Result::Success 람다가 N2103으로 거부되어 목적 타입을 명시했다.
+- FAIL 0건, BLOCKED 없음. NOT RUN · Linux, 나머지 ignored 시험, 성능·설치 검증.
+- 다음 V3-ERR-002-G · filter·okOr·ok·err의 분기와 소유권 처리.

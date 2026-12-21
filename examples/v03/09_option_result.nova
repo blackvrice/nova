@@ -81,7 +81,55 @@ func mappedContext() {
     let output: Option<int> = a.map(lambda(n: int) => n + 1)
     println(output.unwrap())
 }
+func checkNumber(n: int) -> Option<bool> {
+    println($"check {n}")
+    return Option::Some(n > 0)
+}
+func recoverMissing() -> Option<int> {
+    println("recover")
+    return Option::Some(42)
+}
+func validateNumber(n: int) -> Result<bool, int> {
+    println($"validate {n}")
+    return Result::Error(n)
+}
+func retryCode(code: int) -> Result<int, bool> {
+    println($"retry {code}")
+    return Result::Success(code)
+}
+func keepTicket(n: int) -> Result<bool, Ticket> {
+    return Result::Success(n > 0)
+}
+func recoverTicket() -> Option<Ticket> {
+    return Option::Some(Ticket(23))
+}
+func chained() {
+    let present: Option<int> = Option::Some(6)
+    let empty: Option<int> = none
+    let valid: Option<bool> = present.andThen(checkNumber)
+    println(valid.unwrap())
+    println(empty.andThen(checkNumber).isNone())
+    println(present.orElse(recoverMissing).unwrap())
+    println(empty.orElse(recoverMissing).unwrap())
+    let good: Result<int, int> = Result::Success(7)
+    let bad: Result<int, int> = Result::Error(8)
+    println(good.andThen(validateNumber).unwrapErr())
+    println(bad.andThen(validateNumber).unwrapErr())
+    println(good.orElse(retryCode).unwrap())
+    println(bad.orElse(retryCode).unwrap())
+    let combined: Result<bool, int> = good.andThen(validateNumber).orElse(lambda(code: int) => Result::Success(code > 0))
+    println(combined.unwrap())
+    let failed: Result<int, Ticket> = Result::Error(Ticket(22))
+    let carried = (take failed).andThen(keepTicket)
+    let previous = (take carried).unwrapErr()
+    println(previous.id)
+    let missingTicket: Option<Ticket> = none
+    let replacement = (take missingTicket).orElse(recoverTicket)
+    let current = (take replacement).unwrap()
+    println(current.id)
+}
 func main() {
+    chained()
     mapped()
     mappedOwners()
     mappedContext()

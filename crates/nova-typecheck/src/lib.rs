@@ -1474,10 +1474,18 @@ impl Checker<'_> {
                             _ => None,
                         };
                         for (index, &child) in node.children[1..].iter().enumerate().rev() {
-                            let expected = if let Some(PrimitiveMethod::SumMap { index: variant }) =
-                                primitive
+                            let expected = if let Some(PrimitiveMethod::SumMap {
+                                index: variant,
+                                flatten,
+                            }) = primitive
                             {
-                                self.sum_map_callback_type(id, receiver, variant, cx.expected)
+                                self.sum_map_callback_type(
+                                    id,
+                                    receiver,
+                                    variant,
+                                    flatten,
+                                    cx.expected,
+                                )
                             } else if let Some(arguments) = primitive_arguments {
                                 arguments
                                     .get(index)
