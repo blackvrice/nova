@@ -8073,3 +8073,66 @@ fn lexical_cleanup_preserves_identifiers_and_rejects_invalid_captures() {
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn sum_defaults_require_typed_fallbacks_and_explicit_owner_transfers() {
+    let root = directory();
+    let path = root.join("main.nova");
+    let example = include_str!("../../../examples/v03/09_option_result.nova");
+    for (from, to, error) in [
+        (
+            "present.unwrapOr(fallback())",
+            "present.unwrapOr(missing.unwrapOr(1))",
+            None,
+        ),
+        (
+            "present.unwrapOr(fallback())",
+            "present.unwrapOr(false)",
+            Some("N2101"),
+        ),
+        ("missing.unwrapOr(8)", "missing.unwrapOr()", Some("N2201")),
+        ("bad.unwrapOr(10)", "bad.unwrapOr(10, 11)", Some("N2201")),
+        (
+            "bad.unwrapOrElse(fallback)",
+            "bad.unwrapOrElse(accepted)",
+            Some("N2101"),
+        ),
+        (
+            "missing.unwrapOrElse(fallback)",
+            "missing.unwrapOrElse(fallback())",
+            Some("N2101"),
+        ),
+        (
+            "(take a).unwrapOr",
+            "a.unwrapOr",
+            Some("non-Copy defaults require"),
+        ),
+        (
+            "unwrapOr(take b)",
+            "unwrapOr(b)",
+            Some("non-Copy defaults require"),
+        ),
+        ("println(c.id)", "println(b.id)", Some("N4101")),
+        (
+            "println(selected.id)",
+            "println(failed.isErr())",
+            Some("N4101"),
+        ),
+    ] {
+        let source = example.replace(from, to);
+        assert_ne!(source, example);
+        std::fs::write(&path, source).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("check")
+            .arg(&path)
+            .current_dir(&root)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.success(), error.is_none(), "{to}: {stderr}");
+        if let Some(message) = error {
+            assert!(stderr.contains(message), "{to}: {stderr}");
+        }
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}

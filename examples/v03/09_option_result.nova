@@ -2,7 +2,40 @@
 pure func accepted(r: Result<int, string>) -> bool {
     return r.isOk() && !r.isErr()
 }
+func fallback() -> int {
+    println("fallback")
+    return 42
+}
+struct Ticket {
+    let id: int
+    drop { println($"drop {self.id}") }
+}
+func make() -> Ticket { return Ticket(99) }
+func ownedDefaults() {
+    let a: Option<Ticket> = Option::Some(Ticket(1))
+    let b = Ticket(2)
+    let c = (take a).unwrapOr(take b)
+    println(c.id)
+    let d: Option<Ticket> = none
+    let e = (take d).unwrapOrElse(make)
+    println(e.id)
+    let failed: Result<Ticket, Ticket> = Result::Error(Ticket(3))
+    let spare = Ticket(4)
+    let selected = (take failed).unwrapOr(take spare)
+    println(selected.id)
+    let success: Result<Ticket, Ticket> = Result::Success(Ticket(5))
+    let kept = (take success).unwrapOrElse(make)
+    println(kept.id)
+}
+func clear(change value: Option<int>) -> int {
+    value = none
+    return 7
+}
 func main() {
+    ownedDefaults()
+    var snapshot: Option<int> = Option::Some(4)
+    println(snapshot.unwrapOr(clear(change snapshot)))
+    println(snapshot.isNone())
     let missing: Option<int> = none
     let good: Result<int, string> = Result::Success(missing ?? 7)
     let bad: Result<int, string> = Result::Error("invalid")
@@ -10,6 +43,15 @@ func main() {
     println(accepted(bad))
     println(bad.isErr() && bad.isError())
     println(good.isOk() && good.isSuccess())
+    let present: Option<int> = Option::Some(5)
+    println(present.unwrapOr(fallback()))
+    println(missing.unwrapOr(8))
+    println(present.unwrapOrElse(fallback))
+    println(missing.unwrapOrElse(fallback))
+    println(good.unwrapOr(9))
+    println(bad.unwrapOr(10))
+    println(good.unwrapOrElse(fallback))
+    println(bad.unwrapOrElse(fallback))
     match bad {
         Result::Success(n) => {
             println(n)

@@ -113,3 +113,7 @@ V3-TYPE-005-B와 V3-ERR-002-A/B의 [검증 기록](../development-v0.3/PROGRESS.
 [정리 호출의 읽기 빌림](../development-v0.3/RESOURCE_MANAGEMENT.md)을 지역 구조체 한 개에 지원한다. 예제 11은 중첩 범위와 오류 전파, 예제 12는 등록 후 읽기 실패를 다룬다. 다음은 V3-ERR-002-C의 Option과 Result API다.
 
 [d29ca1d 기준 언어 사양 보완과 검증](language/REPORT.md) 참조. 기존 승인 범위는 유지한다.
+
+## Nova 0.3.0 · V3-ERR-002-C
+
+[예제 09와 기본값 계약](../development-v0.3/RESOURCE_MANAGEMENT.md)에 unwrapOr와 unwrapOrElse를 연결했다. 두 타입 모두 인수 없는 지연 함수부터 지원한다. 다음 항목은 V3-ERR-002-D의 강제 추출과 panic 진단이다.

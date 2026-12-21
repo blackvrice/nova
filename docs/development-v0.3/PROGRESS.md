@@ -60,3 +60,11 @@ nova-typecheck의 블록별 빌림 검사와 nova-mir의 원본 위치 전달을
 - PASS · Windows workspace 945건, native_profiles의 productivity_examples debug·release, fmt, Clippy, diff 검사. 전체 시험 시작 뒤 추가한 중첩 읽기, 필드 변경, 이미 이동한 값 관련 검사는 lexical_cleanup 시험을 별도 재실행해 통과했다.
 - FAIL 0건, BLOCKED 없음. NOT RUN · Linux, 나머지 ignored 시험, 성능 및 설치 검증.
 - 다음 V3-ERR-002-C · primitives.rs에 Option과 Result 판별 메서드가 있다. 7.4의 값 추출과 기본값 API를 점검한다.
+
+## V3-ERR-002-C · 655202f 이후
+
+[기본값 추출](RESOURCE_MANAGEMENT.md)을 타입 검사와 MIR에 추가했다. 즉시 평가와 지연 호출, 소유 페이로드의 명시 이전을 구분한다. 첫 실행에서 선택되지 않은 소유 기본값이 블록 종료까지 남아 호출 합류 시 임시를 정리하도록 수정했다.
+
+- PASS · Windows workspace 946건, native_profiles의 productivity_examples debug·release, fmt, Clippy, git diff 검사. 수신자를 변경하는 인수 사례를 추가한 뒤 예제 09 두 프로필과 sum_defaults CLI 시험을 별도로 다시 실행했다.
+- FAIL 0건, BLOCKED 없음. NOT RUN · Linux, 나머지 ignored 시험, 성능 회귀와 설치 검증.
+- 다음 V3-ERR-002-D · 강제 추출과 panic 경로의 진단 및 위험 요약. Result의 지연 함수에 오류 인수를 넘기는 형태는 이번 범위에 포함하지 않았다.

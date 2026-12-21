@@ -18,7 +18,9 @@ pub enum PrimitiveMethod {
     ThreadJoin,
     MutexNew,
     MutexLock,
-    GuardView { mutable: bool },
+    GuardView {
+        mutable: bool,
+    },
     ByteLength,
     ScalarLength,
     GraphemeLength,
@@ -48,6 +50,11 @@ pub enum PrimitiveMethod {
     IsAscii,
     ToString,
     SumIsVariant(VariantId),
+    SumDefault {
+        payload: Type,
+        argument: Type,
+        lazy: bool,
+    },
 }
 
 impl PrimitiveMethod {
@@ -75,6 +82,7 @@ impl PrimitiveMethod {
 
     pub(super) fn arguments(self, receiver: Type) -> [Option<Type>; 4] {
         match self {
+            Self::SumDefault { argument, .. } => [Some(argument), None, None, None],
             Self::Atomic(operation, kind) => operation.arguments(kind),
             Self::ScalarAt => [Some(Type::UInt64), None, None, None],
             Self::SliceBytes => [Some(Type::UInt64), Some(Type::UInt64), None, None],
@@ -316,7 +324,29 @@ impl Checker<'_> {
                     self.prelude_enum(nova_types::MEMORY_ORDER);
                     return Some(PrimitiveMethod::Atomic(operation, kind));
                 }
-                let index = match (self.result.sums.get(&enumeration)?.family, name) {
+                let sum = self.result.sums.get(&enumeration)?;
+                if matches!(name, "unwrapOr" | "unwrapOrElse") {
+                    let payload = sum.arguments[0];
+                    let lazy = name == "unwrapOrElse";
+                    let argument = if lazy {
+                        let result = self.result.types.intern(payload);
+                        self.intern_function_pointer(
+                            id,
+                            crate::FunctionPointerSignature {
+                                parameters: vec![],
+                                result,
+                            },
+                        )
+                    } else {
+                        payload
+                    };
+                    return Some(PrimitiveMethod::SumDefault {
+                        payload,
+                        argument,
+                        lazy,
+                    });
+                }
+                let index = match (sum.family, name) {
                     (SumFamily::Option, "isSome") | (SumFamily::Result, "isSuccess" | "isOk") => 0,
                     (SumFamily::Option, "isNone") | (SumFamily::Result, "isError" | "isErr") => 1,
                     _ => return None,
@@ -430,6 +460,30 @@ impl Checker<'_> {
             return;
         }
         let result = match method {
+            PrimitiveMethod::SumDefault { payload, lazy, .. } => {
+                let taken = |site| {
+                    matches!(
+                        self.module.nodes()[self.module.ungroup(site).0].kind,
+                        HirKind::Take { .. }
+                    )
+                };
+                let receiver = self.module.nodes()[head.0].children[0];
+                if !nova_types::is_copy_value(payload, &self.result.structs)
+                    && (!self.needs_drop(payload)
+                        || !taken(receiver)
+                        || (!lazy && !taken(node.children[1])))
+                {
+                    self.report(
+                        2101,
+                        node.span,
+                        "non-Copy defaults require (take receiver) and an explicit take for an eager fallback",
+                        None,
+                    );
+                    Type::Error
+                } else {
+                    payload
+                }
+            }
             PrimitiveMethod::MapNew => match context.expected.map(|t| self.ty(t)) {
                 Some(ty @ (Type::Map(..) | Type::Error)) => ty,
                 _ => {

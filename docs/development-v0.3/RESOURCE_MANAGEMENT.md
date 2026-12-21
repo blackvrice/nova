@@ -128,3 +128,19 @@ noPanic 계약을 위반하는 호출은 정확히 진단한다.
 - 이동한 자원을 등록하면 N4101이다. 등록 뒤 소유권 이동, 재대입, 필드 쓰기, change 인수 전달에는 N4201과 등록 위치를 표시한다.
 - 여러 빌린 인수, 매개변수나 필드의 직접 캡처, 읽기와 take의 혼합은 이번 지원 범위 밖이다.
 - 예제 12에 두 번째 경로를 주면 추가 쓰기 전용 모드로 열고 읽기를 시도한다. 경로가 없으면 파일이 만들어질 수 있다. native_profiles는 임시 폴더의 scratch.txt를 사용한다. 열기 실패와 달리 읽기 실패는 등록 뒤에 발생하므로 leaving을 한 번 출력한 뒤 오류를 반환한다.
+
+## V3-ERR-002-C · 값 추출과 기본값 평가
+
+[예제 09](../../examples/v03/09_option_result.nova)는 Option<T>와 Result<T,E>의 첫 변형을 각각 Some과 Success로 처리한다. isSome·isNone, isOk·isErr와 isSuccess·isError는 기존 조회다. 새 두 메서드의 반환형은 T다.
+
+|호출|평가 규칙|
+|---|---|
+|value.unwrapOr(expr)|수신자를 먼저 확정하고 expr을 성공 여부와 관계없이 한 번 평가한다. None 또는 Error이면 expr 값을 사용한다.|
+|value.unwrapOrElse(fallback)|함수 값을 인수로 평가하되 None 또는 Error인 경우에만 한 번 호출한다. 두 타입 모두 인수 없이 T를 반환하는 함수 포인터를 받는다. E를 전달하지 않는다.|
+|value ?? expr|기존 Option 지연 대체식이다. 성공한 경우 expr을 평가하지 않는다.|
+
+Copy 페이로드는 원래 컨테이너를 읽는다. 예제의 clear가 수신자 변수를 none으로 바꾸더라도 결과는 기존 값 4다. 소유 페이로드는 (take a).unwrapOr(take b) 또는 (take a).unwrapOrElse(make)처럼 이전을 명시한다. 선택된 결과만 유지하고 사용하지 않은 임시와 Error의 소유 자원은 합류 지점에서 역순 정리한다. 예제의 Ticket(2)와 Ticket(3)은 각각 결과를 출력하기 전에 해제된다. 이동된 이름의 재사용은 N4101이다. 빌린 뷰처럼 Copy도 아니고 이전할 소유 값도 아닌 타입은 지원하지 않는다.
+
+타입 검사는 [원시 메서드](../../crates/nova-typecheck/src/primitives.rs)에서 인수 하나와 타입을 검사한다. [MIR](../../crates/nova-mir/src/lower.rs)의 lower_sum_default는 변형 검사와 페이로드 추출을 기존 match 검증 경로에 연결한다. 지연 호출은 실패 블록의 간접 호출로만 생성한다. 런타임과 ABI는 바꾸지 않았다.
+
+남은 7.4 범위는 강제 추출 및 expect, map·mapErr·andThen·orElse, filter·okOr·ok·err 등이다. 이들의 구현 완료를 이번 시험에서 주장하지 않는다.

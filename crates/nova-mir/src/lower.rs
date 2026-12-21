@@ -563,11 +563,24 @@ pub fn lower(
                 },
             );
         }
-        if matches!(
-            node.kind,
-            HirKind::SafeField { .. } | HirKind::FillNone | HirKind::Coalesce
-        ) {
-            let Type::Enum(enumeration) = ty(checked.type_table[node.children[0].0])? else {
+        let default_receiver = if node.kind == HirKind::Call
+            && matches!(
+                checked.primitive_methods.get(&node.children[0]),
+                Some(PrimitiveMethod::SumDefault { .. })
+            ) {
+            Some(hir.nodes()[node.children[0].0].children[0])
+        } else {
+            None
+        };
+        if default_receiver.is_some()
+            || matches!(
+                node.kind,
+                HirKind::SafeField { .. } | HirKind::FillNone | HirKind::Coalesce
+            )
+        {
+            let Type::Enum(enumeration) =
+                ty(checked.type_table[default_receiver.unwrap_or(node.children[0]).0])?
+            else {
                 return Err(LoweringError::InvalidAnalysis);
             };
             let some = nova_types::VariantId {
@@ -580,16 +593,19 @@ pub fn lower(
                 result.binder_provenance.insert(index, (some, 0));
             }
         }
-        if matches!(
-            node.kind,
-            HirKind::SafeField { .. } | HirKind::Coalesce | HirKind::Exists { .. }
-        ) {
-            let operand = ty(checked.type_table[node.children[0].0])?;
+        if default_receiver.is_some()
+            || matches!(
+                node.kind,
+                HirKind::SafeField { .. } | HirKind::Coalesce | HirKind::Exists { .. }
+            )
+        {
+            let operand = ty(checked.type_table[default_receiver.unwrap_or(node.children[0]).0])?;
             let Type::Enum(enumeration) = operand else {
                 return Err(LoweringError::InvalidAnalysis);
             };
-            if checked.sums.get(&enumeration).map(|k| k.family)
-                != Some(nova_types::SumFamily::Option)
+            if default_receiver.is_none()
+                && checked.sums.get(&enumeration).map(|k| k.family)
+                    != Some(nova_types::SumFamily::Option)
             {
                 return Err(LoweringError::InvalidAnalysis);
             }
@@ -956,7 +972,8 @@ enum Work {
         exit: BlockId,
     },
     Statement(HirId),
-    EndHandleTemps {
+    EndCallTemps {
+        all_owners: bool,
         id: HirId,
         base: usize,
         keep_result: bool,
@@ -1611,11 +1628,101 @@ impl Builder<'_> {
             _ => Rvalue::Use(value),
         }
     }
+    // The argument expression is evaluated before the match. Only the
+    // invocation of a lazy fallback belongs in the missing/error arm.
+    fn lower_sum_default(
+        &mut self,
+        id: HirId,
+        receiver: Operand,
+        lazy: bool,
+    ) -> Result<(), LoweringError> {
+        let node = &self.hir.nodes()[id.0];
+        let head = node.children[0];
+        self.has_nested_match = true;
+        let recv = self.hir.nodes()[head.0].children[0];
+        let Type::Enum(enumeration) = self
+            .checked
+            .types
+            .get(self.checked.type_table[recv.0])
+            .ok_or(LoweringError::InvalidAnalysis)?
+        else {
+            return Err(LoweringError::InvalidAnalysis);
+        };
+        let destination = Place(self.local(id, None)?);
+        let present = self.block();
+        let fallback = self.block();
+        let join = self.block();
+        let arms = [present, fallback]
+            .into_iter()
+            .enumerate()
+            .map(|(index, block)| {
+                (
+                    nova_typecheck::MatchPattern::Variant(nova_types::VariantId {
+                        enumeration,
+                        index,
+                    }),
+                    block,
+                )
+            })
+            .collect();
+        self.end(
+            TerminatorKind::Match {
+                scrutinee: receiver.clone(),
+                arms,
+            },
+            id,
+        )?;
+        self.current = Some(present);
+        let variant = nova_types::VariantId {
+            enumeration,
+            index: 0,
+        };
+        let value = if self
+            .checked
+            .requires_move(self.body.locals[destination.0 .0].ty)
+        {
+            let Operand::Place(place) = receiver else {
+                return Err(LoweringError::InvalidAnalysis);
+            };
+            Rvalue::TakePayload(place, vec![(variant, 0)])
+        } else {
+            Rvalue::EnumPayload(receiver, variant, 0)
+        };
+        self.assign(destination, value, id)?;
+        self.end(TerminatorKind::Goto(join), id)?;
+        self.current = Some(fallback);
+        let arg = node.children[1];
+        let default = self.value(arg)?;
+        if lazy {
+            let Operand::Place(pointer) = default else {
+                return Err(LoweringError::InvalidAnalysis);
+            };
+            let Type::FunctionPointer(signature) = self.body.locals[pointer.0 .0].ty else {
+                return Err(LoweringError::InvalidAnalysis);
+            };
+            self.end(
+                TerminatorKind::Call {
+                    callee: CallTarget::Indirect { pointer, signature },
+                    arguments: vec![],
+                    destination,
+                    target: join,
+                },
+                id,
+            )?;
+        } else {
+            self.assign(destination, self.storage_value(default), id)?;
+            self.end(TerminatorKind::Goto(join), id)?;
+        }
+        self.current = Some(join);
+        self.values[id.0] = Some(Operand::Place(destination));
+        Ok(())
+    }
     fn walk(&mut self, root: HirId) -> Result<(), LoweringError> {
         let mut work = vec![Work::Statement(root)];
         while let Some(task) = work.pop() {
             match task {
-                Work::EndHandleTemps {
+                Work::EndCallTemps {
+                    all_owners,
                     id,
                     base,
                     keep_result,
@@ -1635,9 +1742,12 @@ impl Builder<'_> {
                         let local = &self.body.locals[place.0 .0];
                         if local.definition.is_none()
                             && Some(place) != result
-                            && nova_types::contains_handle(local.ty, &self.checked.structs, |id| {
-                                self.checked.types.get(id)
-                            })
+                            && (all_owners
+                                || nova_types::contains_handle(
+                                    local.ty,
+                                    &self.checked.structs,
+                                    |id| self.checked.types.get(id),
+                                ))
                         {
                             self.drop_owner(place, id)?;
                         } else {
@@ -1661,7 +1771,8 @@ impl Builder<'_> {
                                 | HirKind::ExpressionStatement
                         )
                     {
-                        work.push(Work::EndHandleTemps {
+                        work.push(Work::EndCallTemps {
+                            all_owners: false,
                             id,
                             base: self.scoped_owners.len(),
                             keep_result: false,
@@ -2268,8 +2379,15 @@ impl Builder<'_> {
                             self.values[id.0] = Some(Operand::Constant(Constant::Enum(v, vec![])));
                         }
                         HirKind::Call => {
-                            if self.has_handles {
-                                work.push(Work::EndHandleTemps {
+                            // A default call owns its explicit take arguments. Drop any
+                            // unselected temporary at the join, retaining only the result.
+                            let all_owners = matches!(
+                                self.checked.primitive_methods.get(&node.children[0]),
+                                Some(PrimitiveMethod::SumDefault { .. })
+                            );
+                            if self.has_handles || all_owners {
+                                work.push(Work::EndCallTemps {
+                                    all_owners,
                                     id,
                                     base: self.scoped_owners.len(),
                                     keep_result: true,
@@ -3056,6 +3174,10 @@ impl Builder<'_> {
                                 PrimitiveMethod::Abs => Rvalue::FloatAbs(receiver),
                                 PrimitiveMethod::IsAscii => Rvalue::CharIsAscii(receiver),
                                 PrimitiveMethod::ToString => Rvalue::Interpolate(vec![receiver]),
+                                PrimitiveMethod::SumDefault { lazy, .. } => {
+                                    self.lower_sum_default(id, receiver, lazy)?;
+                                    continue;
+                                }
                                 PrimitiveMethod::SumIsVariant(variant) => {
                                     Rvalue::SumIsVariant(receiver, variant)
                                 }
