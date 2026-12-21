@@ -7994,3 +7994,48 @@ fn edition_output_fallback_respects_package_aliases_and_failed_imports() {
         );
     }
 }
+
+#[test]
+fn lexical_cleanup_preserves_identifiers_and_rejects_invalid_captures() {
+    let root = directory();
+    let source = root.join("main.nova");
+    let check = |program: &str| {
+        std::fs::write(&source, program).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("check")
+            .arg(&source)
+            .current_dir(&root)
+            .output()
+            .unwrap()
+    };
+    for edition in ["", "// nova: 0.2\n"] {
+        for program in [
+            "func defer(){};func main(){defer()}",
+            "func main(){let defer=1;let n=defer}",
+        ] {
+            let result = check(&format!("{edition}{program}"));
+            assert!(
+                result.status.success(),
+                "{}",
+                String::from_utf8_lossy(&result.stderr)
+            );
+        }
+    }
+    let example = include_str!("../../../examples/v03/11_defer_cleanup.nova");
+    for (statement, code) in [
+        ("using n = 1 { println(n) }", "N2101"),
+        ("defer fail()", "N2101"),
+        ("defer println(1)", "N2101"),
+        ("defer run(false)", "N2101"),
+        ("println(tail.id)", "N4101"),
+        ("defer finish(take tail)", "N4101"),
+    ] {
+        let result = check(&example.replace("println(\"registered\")", statement));
+        let message = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            !result.status.success() && message.contains(code),
+            "{statement} {message}"
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}

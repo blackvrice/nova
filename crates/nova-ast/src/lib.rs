@@ -293,6 +293,8 @@ pub enum NodeKind {
     },
     Break,
     Continue,
+    Using,
+    Defer,
     ExpressionStatement,
     /// Captures, parameters, then the expression or block body.
     Lambda {

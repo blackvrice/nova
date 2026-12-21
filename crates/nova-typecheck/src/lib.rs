@@ -2832,7 +2832,45 @@ impl Checker<'_> {
                 }
                 self.set(id, Type::Unit);
             }
-            HirKind::Block | HirKind::Unsafe => {
+            HirKind::Defer => {
+                let call = node.children[0];
+                let expr = &self.module.nodes()[call.0];
+                if !matches!(expr.kind, HirKind::Call)
+                    || expr.children[1..].iter().any(|arg| {
+                        !matches!(self.module.nodes()[arg.0].kind, HirKind::Take { .. })
+                            || !self.needs_drop(self.ty(self.result.type_table[arg.0]))
+                    })
+                    || self.result.named_calls[call.0].is_some()
+                    || self.ty(self.result.type_table[call.0]) != Type::Unit
+                    || !matches!(
+                        self.module.nodes()[expr.children[0].0].kind,
+                        HirKind::Name(_)
+                    )
+                    || !matches!(self.resolved.references[expr.children[0].0],Some(Resolution::Definition(def)) if matches!(self.resolved.definitions[def.0].kind,DefinitionKind::Function(_)))
+                {
+                    self.report(
+                        2101,
+                        node.span,
+                        "defer requires a direct unit function with only explicit owned take arguments",
+                        None,
+                    );
+                }
+                self.set(id, Type::Unit);
+            }
+            HirKind::Block | HirKind::Using | HirKind::Unsafe => {
+                if matches!(node.kind, HirKind::Using) {
+                    let block = &self.module.nodes()[node.children[0].0];
+                    if let Some(init) = block
+                        .children
+                        .first()
+                        .and_then(|b| self.module.nodes()[b.0].children.last())
+                    {
+                        let ty = self.ty(self.result.type_table[init.0]);
+                        if ty != Type::Error && !self.needs_drop(ty) {
+                            self.report(2101, node.span, "using requires an owned resource", None);
+                        }
+                    }
+                }
                 self.flow[id.0] = node
                     .children
                     .iter()

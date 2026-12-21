@@ -103,3 +103,7 @@ MEM-002의 뷰 자료 흐름과 분기 재초기화, STD-005-A의 Result 태그 
 ## 0.3 중첩 추론과 자원 정리
 
 V3-TYPE-005-B와 V3-ERR-002-A/B의 [검증 기록](../development-v0.3/PROGRESS.md)을 추가했다. 다음 V3-LANG-006-A는 기존 Drop 경로와 판본 호환성에 의존한다.
+
+## Nova 0.3.0 · V3-LANG-006-A
+
+[자원 관리](../development-v0.3/RESOURCE_MANAGEMENT.md)에 using과 직접 호출 defer를 구현했다. 예제 11·12는 정리 순서와 파일 소유권 이전을 다룬다. 빌림 캡처는 V3-LANG-006-B에 남아 있다.

@@ -43,3 +43,12 @@ V3-TYPE-005-B, V3-ERR-002-A, V3-ERR-002-B의 이번 시험 범위를 완료했�
 - 중간 실패 · 빌린 배열을 소유 반환한 시험이 N4202로 거부됐다. 거부 사례로 고정하고 정상 문맥 추론은 Option 반환으로 분리했다. Linux 첫 실행은 Docker 연결 종료, 두 번째는 링커 신호 11로 끝났다. 네트워크를 끈 동일 이미지에서 빌드와 테스트 병렬 수를 각각 2로 제한해 처음부터 재실행했다. 최종 실패 0건.
 - NOT RUN · PERF-020 전체 14건의 해소 여부, 전체 구판 바이너리 대조, 설치 배포 검증, 나머지 ignored 시험. 새 배열 측정은 별도 순회에서 초과했고 통합 순회에서 기준 이내였다. 성능 개선은 확정하지 않았다.
 - 다음 V3-LANG-006-A. defer와 using은 미구현이다. 표준 라이브러리, 통합 예제, 성능과 설치 검증 등 [릴리스 조건](RELEASE_CHECKLIST.md)이 남아 있다.
+
+## V3-LANG-006-A · 3b53ad9 이후
+
+[자원 관리](RESOURCE_MANAGEMENT.md)의 using과 defer를 파서, AST, HIR, 타입 검사 및 MIR에 연결했다. 확장 모드의 직접 호출과 명시적 take만 지원한다. 런타임 ABI 및 기본 언어 판본은 유지했다.
+
+- PASS · Windows workspace 945건. 예제 12 추가 후 native_profiles의 productivity_examples 시험을 다시 실행해 debug·release 예제 묶음과 실제 파일 인수 경로를 검증했다. fmt, Clippy, diff 검사 통과.
+- 중간 실패 · 기본 판본 시험에서 println을 제거했다. Windows 경로 권한 및 링크 오류는 일반 Windows 환경에서 재검증했다. 격리된 예제 시험에서 입력 파일을 찾지 못한 문제는 파일 경로를 인수로 전달하는 별도 실행으로 수정했다.
+- FAIL 0건, BLOCKED 없음. NOT RUN · Linux, 나머지 ignored 시험, 성능 회귀와 설치 검증.
+- 다음 V3-LANG-006-B · 빌림 캡처 수명과 등록 뒤 읽기 실패 경로. 전체 0.3.0 릴리스 조건은 아직 충족하지 않았다.

@@ -1920,13 +1920,19 @@ impl<'a> Parser<'a> {
     }
 
     fn block(&mut self) -> AstNodeId {
-        let start = self.current().span.start();
+        self.block_with_binding(None)
+    }
+    fn block_with_binding(&mut self, binding: Option<(usize, AstNodeId)>) -> AstNodeId {
+        let start = binding.map_or_else(|| self.current().span.start(), |(at, _)| at);
         if !self.enter() {
             self.recover_statement();
             return self.node(NodeKind::Error, start, vec![]);
         }
         self.open(TokenKind::LeftBrace);
         let mut statements = vec![];
+        if let Some((_, id)) = binding {
+            statements.push(id)
+        }
         while !matches!(
             self.kind(),
             TokenKind::RightBrace
@@ -2049,7 +2055,22 @@ impl<'a> Parser<'a> {
             return self.destructuring_binding();
         }
         let id = match self.kind() {
-            TokenKind::Keyword(Keyword::Let | Keyword::Var | Keyword::Const) => {
+            TokenKind::Identifier
+                if self.extended
+                    && &self.text[start..self.current().span.end()] == "defer"
+                    && self
+                        .tokens
+                        .get(self.cursor + 1)
+                        .is_some_and(|t| t.kind == TokenKind::Identifier) =>
+            {
+                self.bump();
+                let call = self.expression(0);
+                self.node(NodeKind::Defer, start, vec![call])
+            }
+            TokenKind::Keyword(Keyword::Let | Keyword::Var | Keyword::Const)
+            | TokenKind::Keyword(Keyword::Using)
+                if self.extended || self.kind() != TokenKind::Keyword(Keyword::Using) =>
+            {
                 let keyword = self.bump().kind;
                 let mutable = keyword == TokenKind::Keyword(Keyword::Var);
                 let constant = keyword == TokenKind::Keyword(Keyword::Const);
@@ -2061,7 +2082,7 @@ impl<'a> Parser<'a> {
                 }
                 self.expect(TokenKind::Symbol(Symbol::Equal));
                 children.push(self.expression(0));
-                self.node(
+                let binding = self.node(
                     NodeKind::Binding {
                         name,
                         has_type,
@@ -2070,7 +2091,12 @@ impl<'a> Parser<'a> {
                     },
                     start,
                     children,
-                )
+                );
+                if keyword == TokenKind::Keyword(Keyword::Using) {
+                    let block = self.block_with_binding(Some((start, binding)));
+                    return self.node(NodeKind::Using, start, vec![block]);
+                }
+                binding
             }
             TokenKind::Identifier if self.assignment_ahead() => {
                 self.bump();

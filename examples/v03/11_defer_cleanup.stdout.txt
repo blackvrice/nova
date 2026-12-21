@@ -1,0 +1,21 @@
+1
+drop 1
+first
+false
+1
+drop 2
+last
+drop 1
+first
+true
+last
+first
+drop 10
+last
+first
+drop 11
+registered
+finish 20
+drop 20
+last
+done

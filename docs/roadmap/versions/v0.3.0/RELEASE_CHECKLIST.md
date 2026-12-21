@@ -5,5 +5,6 @@
 - [x] ERR-002 [부분 초기화 실패·try·return·break·continue에서 생존 자원 역순 한 번](../../../development-v0.3/RESOURCE_MANAGEMENT.md)
 - [x] [분기 재초기화 통과 및 거부 사례](../../../development-v0.3/MEMORY_SAFETY.md) 고정
 - [ ] CFG 반복 수와 최대 생존 뷰 비교 및 검토 서명
+- [ ] LANG-006 defer와 using의 등록 경로, 캡처 수명 및 이중 정리 검사
 - [ ] 수명 오류는 마지막 사용을 앞당기거나 명시 복제. 실패 시 직전 후보 복귀 시험
 - [ ] [공통 승인](../../RELEASE_CRITERIA.md)의 해당 항목과 미해결 결정을 기록하고 이관표를 작성한다.

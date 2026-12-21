@@ -1,6 +1,6 @@
 # RESOURCE MANAGEMENT
 
-기존 crates/nova-mir/src/lower.rs의 정리 경로를 확장한다. 새 defer와 using은 미지원이다. 강제 종료 시 정리 보장을 약속하지 않는다.
+기존 crates/nova-mir/src/lower.rs의 정리 경로를 확장한다. defer와 using의 첫 지원 범위는 아래와 같다. 강제 종료 시 정리 보장을 약속하지 않는다.
 
 ## 목표 범위
 
@@ -98,7 +98,7 @@ noPanic 계약을 위반하는 호출은 정확히 진단한다.
 | 두 번째 회차에 11을 finish로 이동 | finish에서 11을 해제하고 호출자는 21만 해제한다. |
 | 세 번째 회차 break | 22, 12를 해제하고 네 번째 회차를 시작하지 않는다. |
 
-두 번째 인수 평가 실패와 명시적 init 내부에서의 부분 초기화 실패는 별개다. 이 시험은 전자만 다룬다. defer와 using의 등록·실행 순서는 아직 구현하지 않았다.
+두 번째 인수 평가 실패와 명시적 init 내부에서의 부분 초기화 실패는 별개다. 이 시험은 전자만 다룬다. defer와 using의 등록·실행 순서는 예제 11에서 별도로 확인한다.
 
 ## V3-ERR-002-B · 명시적 초기화 실패
 
@@ -109,3 +109,14 @@ noPanic 계약을 위반하는 호출은 정확히 진단한다.
 - 성공하면 Package.drop 이후 last, second, first 순으로 해제한다.
 
 필드의 정리는 [0.1의 명시적 생성자 계약](../development-v0.1/ROADMAP.md)에 따라 선언의 역순이다. 지역 자원의 생성 역순과 구분한다. [기존 CLI 시험](../../crates/nova-cli/tests/cli.rs)의 explicit_initializers_check_field_initialization_and_self_escapes는 초기화 전 읽기, let 재대입과 self 탈출을 각각 N4101, N3004, N4202로 거부한다.
+
+## V3-LANG-006-A · 어휘 범위 정리
+
+[예제 11](../../examples/v03/11_defer_cleanup.nova)은 기존 // nova: 0.2 확장 모드에서 실행한다. 기본 판본에서는 이 구문을 활성화하지 않는다. defer는 뒤에 이름이 올 때만 문맥 키워드이므로 기존 defer() 호출과 변수 이름은 유효하다.
+
+- using ticket = Ticket(1) { ... }은 블록 안에 불변 바인딩을 만든다. 초기화가 성공하면 정리할 자원으로 등록한다. 별도의 close 호출을 삽입하지 않는다. 정리가 필요 없는 타입은 N2101이다.
+- defer first()와 defer finish(take ticket)은 반환값이 없는 일반 함수의 직접 호출을 예약한다. 인수는 등록할 때 소유권을 이동하며 이후 원래 바인딩을 읽거나 다시 이동하면 N4101이다. 호출이 소유권을 받아 정리하므로 기존 위치에서 중복 해제하지 않는다.
+- 같은 블록의 자원과 호출을 등록 역순으로 처리한다. 내부 블록부터 정상 종료, return, try 실패, continue, break로 벗어나는 범위만 정리한다. 도달하지 않은 등록은 실행하지 않는다. panic, abort와 강제 종료 시에는 보장하지 않는다.
+- 빌린 인수, change, 일반 값 인수, 메서드, 명명 인수 및 생략 인수는 지원하지 않는다. 빌림을 연장해야 하는 호출은 현재 거부한다.
+
+[예제 12](../../examples/v03/12_using_file.nova)는 경로 인수로 받은 파일을 읽기 전용으로 연다. 첫 호출은 블록 종료로 정리하고 두 번째는 File::close(take file)로 소유권을 넘겨 결과를 반환한다. 세 번째는 시험에서 존재하지 않는 경로를 열기 때문에 defer 등록 전에 실패한다. native_profiles는 비어 있지 않은 임시 파일을 만들어 읽은 바이트 수와 leaving 출력 횟수, 오류 여부를 검사한다. 운영체제 핸들 수를 직접 측정하지 않는다.

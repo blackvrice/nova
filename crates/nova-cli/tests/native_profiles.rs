@@ -580,6 +580,8 @@ fn productivity_examples_match_their_golden_output() {
             "../v03/04_unicode_korean",
             "../v03/09_option_result",
             "../v03/10_error_propagation",
+            "../v03/11_defer_cleanup",
+            "../v03/12_using_file",
             "../v03/18_generic_collection",
             "../v03/19_memory_safety",
             "calculator",
@@ -623,6 +625,18 @@ fn productivity_examples_match_their_golden_output() {
                 profile
             ]),
             fs::read(root.join("package/src/main.stdout.txt")).unwrap()
+        );
+        let using_file = root.join("../v03/12_using_file.nova");
+        assert_eq!(
+            run(&[
+                "run",
+                using_file.to_str().unwrap(),
+                "--profile",
+                profile,
+                "--",
+                "input.txt"
+            ]),
+            b"1\nleaving\nfalse\n1\nleaving\nfalse\ntrue\n"
         );
         let file = root.join("file_processor.nova");
         assert_eq!(

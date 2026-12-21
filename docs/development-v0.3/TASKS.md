@@ -44,4 +44,6 @@ V3-MEM-002-A · P0 · V2-TEST-001 이후. validate.rs에서 Module을 빌려 오
 - V3-ERR-002-A · P0. [예제 10](../../examples/v03/10_error_propagation.nova)의 필드 인수 평가 중 try 실패, 성공 후 return, continue, break와 take 이동의 출력 순서를 고정했다. 런타임 ABI 변경은 없다.
 - V3-ERR-002-B · PASS. 명시적 init에서 가능한 오류 경로를 crates/nova-typecheck/src 및 crates/nova-mir/src/lower.rs에서 확인한다. 성공한 필드만 역순으로 한 번 해제하는지, 미완성 self가 탈출하는지 검사한다. 지원하지 않는 초기화 형태는 컴파일 실패와 위치를 검증한다.
 
-- V3-LANG-006-A · 다음 작업. nova-syntax의 기존 using 예약어와 구판에서 식별자로 쓰이는 defer를 구분한다. 구판 소스를 유지하는 판본별 파싱, 등록 위치와 스코프를 보존하는 HIR, 정상·조기 이탈 시 MIR 정리 순서와 빌림 검사까지 연결한다. 등록되지 않은 경로와 중복 정리는 [자원 계약](RESOURCE_MANAGEMENT.md)에 따라 검사한다.
+- V3-LANG-006-A · 직접 호출과 명시적 take 범위 구현. nova-syntax의 기존 using 예약어와 구판에서 식별자로 쓰이는 defer를 구분한다. 구판 소스를 유지하는 판본별 파싱, 등록 위치와 스코프를 보존하는 HIR, 정상·조기 이탈 시 MIR 정리 순서와 빌림 검사까지 연결한다. 등록되지 않은 경로와 중복 정리는 [자원 계약](RESOURCE_MANAGEMENT.md)에 따라 검사한다.
+
+- V3-LANG-006-B · 다음 작업. 빌린 인수의 수명을 정리 시점까지 유지하고 그 사이 이동과 변경을 거부한다. [파일 예제](../../examples/v03/12_using_file.nova)의 정상 종료, 열기 실패와 명시적 이전에 이어 등록 후 읽기 오류를 시험한다.

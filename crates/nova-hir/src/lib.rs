@@ -269,6 +269,8 @@ pub enum HirKind {
     },
     Break,
     Continue,
+    Using,
+    Defer,
     ExpressionStatement,
     Lambda {
         keyword: Span,
@@ -2437,6 +2439,8 @@ pub fn lower(
             NodeKind::Loop { keyword } => HirKind::Loop { keyword },
             NodeKind::Break => HirKind::Break,
             NodeKind::Continue => HirKind::Continue,
+            NodeKind::Using => HirKind::Using,
+            NodeKind::Defer => HirKind::Defer,
             NodeKind::ExpressionStatement => HirKind::ExpressionStatement,
             NodeKind::Name => HirKind::Name(intern(node.span, &mut module, &mut interned)?),
             NodeKind::Integer => HirKind::Integer(sources.slice(node.span)?.into()),
@@ -3472,7 +3476,9 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
                 && (kinds.len() == 2
                     || matches!(kinds[2], NodeKind::Block | NodeKind::If | NodeKind::Error))
         }
-        NodeKind::Unsafe { .. } => kinds == [NodeKind::Block] || kinds == [NodeKind::Error],
+        NodeKind::Using | NodeKind::Unsafe { .. } => {
+            kinds == [NodeKind::Block] || kinds == [NodeKind::Error]
+        }
         NodeKind::Block => kinds.iter().all(|k| {
             matches!(
                 k,
@@ -3490,11 +3496,14 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
                     | NodeKind::Continue
                     | NodeKind::Return
                     | NodeKind::If
+                    | NodeKind::Using
+                    | NodeKind::Defer
                     | NodeKind::ExpressionStatement
                     | NodeKind::Error
             )
         }),
-        NodeKind::ExpressionStatement
+        NodeKind::Defer
+        | NodeKind::ExpressionStatement
         | NodeKind::Group
         | NodeKind::Step { .. }
         | NodeKind::Prefix(_)

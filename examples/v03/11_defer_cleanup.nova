@@ -1,0 +1,47 @@
+// nova: 0.2
+struct Ticket {
+    let id: int
+    drop { println($"drop {self.id}") }
+}
+func finish(take ticket: Ticket) {
+    println($"finish {ticket.id}")
+}
+func first() { println("first") }
+func last() { println("last") }
+func fail() -> Result<int, int> {
+    return Result::Error(7)
+}
+func run(stop: bool) -> Result<int, int> {
+    defer first()
+    using ticket = Ticket(1) {
+        println(ticket.id)
+        if stop {
+            return Result::Success(0)
+        }
+        defer last()
+        let inner = Ticket(2)
+        let n = try fail()
+        println(n)
+    }
+    return Result::Success(1)
+}
+func main() {
+    println(run(true).isErr())
+    println(run(false).isErr())
+    for i in 0 until 3 {
+        using item = Ticket(10 + i) {
+            defer first()
+            defer last()
+            if i == 0 {
+                continue
+            }
+            break
+        }
+    }
+    using tail = Ticket(20) {
+        defer last()
+        defer finish(take tail)
+        println("registered")
+    }
+    println("done")
+}

@@ -739,6 +739,8 @@ pub fn lower(
             current: None,
             loops: vec![],
             scoped_owners: vec![],
+            deferred: BTreeMap::new(),
+            defer_site: None,
             has_handles,
             match_falls: Default::default(),
             tries: vec![],
@@ -1087,6 +1089,8 @@ struct Builder<'a> {
     /// Active lexical loops: continue target, break target, and array scope boundary.
     loops: Vec<(BlockId, BlockId, usize)>,
     scoped_owners: Vec<Place>,
+    deferred: BTreeMap<LocalId, (HirId, CallTarget, Vec<Operand>)>,
+    defer_site: Option<HirId>,
     has_handles: bool,
     match_falls: std::collections::BTreeSet<usize>,
     tries: Vec<TryCertificate>,
@@ -1389,7 +1393,21 @@ impl Builder<'_> {
     fn drop_owners_since(&mut self, base: usize, id: HirId) -> Result<(), LoweringError> {
         for index in (base..self.scoped_owners.len()).rev() {
             let place = self.scoped_owners[index];
-            self.drop_owner(place, id)?;
+            if let Some((call, callee, arguments)) = self.deferred.get(&place.0).cloned() {
+                let target = self.block();
+                self.end(
+                    TerminatorKind::Call {
+                        callee,
+                        arguments,
+                        destination: place,
+                        target,
+                    },
+                    call,
+                )?;
+                self.current = Some(target);
+            } else {
+                self.drop_owner(place, id)?;
+            }
         }
         Ok(())
     }
@@ -1669,7 +1687,13 @@ impl Builder<'_> {
                             });
                             work.push(Work::Statement(node.children[0]));
                         }
-                        HirKind::Unsafe => work.push(Work::Statement(node.children[0])),
+                        HirKind::Defer => {
+                            self.defer_site = Some(node.children[0]);
+                            work.push(Work::Expression(node.children[0]));
+                        }
+                        HirKind::Using | HirKind::Unsafe => {
+                            work.push(Work::Statement(node.children[0]))
+                        }
                         HirKind::Block => {
                             work.push(Work::ScopeExit {
                                 id,
@@ -3432,6 +3456,16 @@ impl Builder<'_> {
                                     .collect::<Result<Vec<_>, _>>()?;
                             }
                             let destination = Place(self.local(id, None)?);
+                            if self.defer_site == Some(id) {
+                                self.defer_site = None;
+                                // A unique unit slot records the call's position among lexical drops.
+                                self.deferred.insert(
+                                    destination.0,
+                                    (id, CallTarget::Direct(callee), arguments),
+                                );
+                                self.scoped_owners.push(destination);
+                                continue;
+                            }
                             let source_block =
                                 self.current.ok_or(LoweringError::InvalidAnalysis)?;
                             let target = self.block();
