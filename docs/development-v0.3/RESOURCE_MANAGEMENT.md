@@ -141,6 +141,22 @@ noPanic 계약을 위반하는 호출은 정확히 진단한다.
 
 Copy 페이로드는 원래 컨테이너를 읽는다. 예제의 clear가 수신자 변수를 none으로 바꾸더라도 결과는 기존 값 4다. 소유 페이로드는 (take a).unwrapOr(take b) 또는 (take a).unwrapOrElse(make)처럼 이전을 명시한다. 선택된 결과만 유지하고 사용하지 않은 임시와 Error의 소유 자원은 합류 지점에서 역순 정리한다. 예제의 Ticket(2)와 Ticket(3)은 각각 결과를 출력하기 전에 해제된다. 이동된 이름의 재사용은 N4101이다. 빌린 뷰처럼 Copy도 아니고 이전할 소유 값도 아닌 타입은 지원하지 않는다.
 
-타입 검사는 [원시 메서드](../../crates/nova-typecheck/src/primitives.rs)에서 인수 하나와 타입을 검사한다. [MIR](../../crates/nova-mir/src/lower.rs)의 lower_sum_default는 변형 검사와 페이로드 추출을 기존 match 검증 경로에 연결한다. 지연 호출은 실패 블록의 간접 호출로만 생성한다. 런타임과 ABI는 바꾸지 않았다.
+타입 검사는 [원시 메서드](../../crates/nova-typecheck/src/primitives.rs)에서 인수 하나와 타입을 검사한다. [MIR](../../crates/nova-mir/src/lower.rs)의 lower_sum_extraction는 변형 검사와 페이로드 추출을 기존 match 검증 경로에 연결한다. 지연 호출은 실패 블록의 간접 호출로만 생성한다. 런타임과 ABI는 바꾸지 않았다.
 
-남은 7.4 범위는 강제 추출 및 expect, map·mapErr·andThen·orElse, filter·okOr·ok·err 등이다. 이들의 구현 완료를 이번 시험에서 주장하지 않는다.
+이후 강제 추출은 아래 D에서 다룬다. 7.4의 map·mapErr·andThen·orElse, filter·okOr·ok·err 등이 남아 있다.
+
+## V3-ERR-002-D · 강제 추출
+
+[예제 09](../../examples/v03/09_option_result.nova)에서 성공한 추출과 소유 자원의 해제를 확인한다.
+
+|호출|결과|실패 시 런타임 사유|
+|---|---|---|
+|Option<T>.unwrap() 또는 expect(message)|Some의 T|11 · expected Some, found None|
+|Result<T,E>.unwrap() 또는 expect(message)|Success의 T|12 · expected Success, found Error|
+|Result<T,E>.unwrapErr()|Error의 E|13 · expected Error, found Success|
+
+수신자를 먼저 평가하고 expect의 string 인수도 일반 인수처럼 평가한다. 성공하면 메시지를 출력하지 않는다. 실패하면 명시된 메시지만 표준 오류에 한 줄 출력한 뒤 기존 nova_panic에 변형별 사유와 호출식의 파일 ID·바이트 범위를 넘긴다. 페이로드는 자동으로 문자열화하지 않는다. 메시지에 민감한 값을 직접 넣지 않는다. abort 경로에는 unwind와 defer 실행을 보장하지 않는다. 복구해야 하면 match, try 또는 기본값 API를 쓴다.
+
+Copy 결과는 읽기로 꺼낸다. 자원 소유 결과는 (take item).unwrap()이나 (take failed).unwrapErr()로 전체 컨테이너를 이동한다. 성공 간선에서만 해당 변형의 필드를 옮기고 원래 슬롯을 비운다. 이미 이전한 컨테이너의 재사용은 N4101이다. 소유권을 이전할 수 없는 비Copy 뷰는 지원하지 않는다.
+
+[타입 검사](../../crates/nova-typecheck/src/primitives.rs)는 Option.unwrapErr와 잘못된 인수 수·메시지 타입을 거부한다. [MIR 검증](../../crates/nova-mir/src/validate.rs)은 SumPanic의 출처와 기대 변형·메시지를 대조한다. [효과 검사](../../crates/nova-mir/src/effects.rs)는 직접 위험과 호출자 위험을 기록한다. 이는 noPanic 보장이 아니다. [LLVM](../../crates/nova-codegen-llvm/src/emit.rs)은 실패 경로를 noreturn 호출과 unreachable로 끝낸다. 외부 함수 서명은 유지하며 [런타임](../../crates/nova-cli/runtime/stage_a.rs)의 사유 코드를 확장했다. 이전 런타임과 연결할 경우 새 사유가 일반 오류로 표시될 수 있다.

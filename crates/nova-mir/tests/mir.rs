@@ -739,6 +739,7 @@ fn execute_with_fuel(
                     callee: CallTarget::Indirect { .. },
                     ..
                 } => panic!("indirect calls require the native backend"),
+                TerminatorKind::SumPanic { .. } => panic!("forced extraction failed"),
                 TerminatorKind::Unreachable => panic!("reachable orphan join"),
                 TerminatorKind::Match { scrutinee, arms } => {
                     let value = operand(scrutinee, &locals);
@@ -5625,4 +5626,37 @@ fn loan_dataflow_tracks_overlaps_without_charging_scalar_bodies() {
         assert_eq!(validate_with_stats(&module).1,stats);
         eprintln!("{name} {stats:?}");
     }
+}
+
+#[test]
+fn forced_extraction_records_panic_edges_and_propagates_risk() {
+    let mut module = pass(
+        "
+    func extract(x:Option<int>)->int { return x.unwrap() }
+    func outer(x:Option<int>)->int { return extract(x) }
+    func failure(x:Result<int,int>)->int { return x.unwrapErr() }
+    func query(x:Option<int>)->bool { return x.isSome() }
+    ",
+    );
+    let mut names = module
+        .panic_risks()
+        .into_iter()
+        .map(|(id, _)| module.callees[id.0].name.clone())
+        .collect::<Vec<_>>();
+    names.sort();
+    assert_eq!(names, ["extract", "failure", "outer"]);
+    let mut count = 0;
+    for term in module
+        .bodies
+        .iter_mut()
+        .flat_map(|b| &mut b.blocks)
+        .filter_map(|b| b.terminator.as_mut())
+    {
+        if let TerminatorKind::SumPanic { expected, .. } = &mut term.kind {
+            count += 1;
+            expected.index = 2;
+        }
+    }
+    assert_eq!(count, 2);
+    assert!(!validate(&module).is_empty());
 }

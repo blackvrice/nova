@@ -5348,3 +5348,65 @@ fn p41_native_float_pattern_independent_ieee_bits_bank_o0_o2() {
         }
     }
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn forced_extraction_reports_call_span_without_printing_payload() {
+    for profile in ["debug", "release"] {
+        for (binding, call, reason, message) in [
+            (
+                "Option<int> = none",
+                "v.unwrap()",
+                "expected Some, found None",
+                None,
+            ),
+            (
+                "Option<int> = none",
+                "v.expect(\"missing item\")",
+                "expected Some, found None",
+                Some("missing item"),
+            ),
+            (
+                "Result<int,string> = Result::Error(\"private-data\")",
+                "v.unwrap()",
+                "expected Success, found Error",
+                None,
+            ),
+            (
+                "Result<int,string> = Result::Error(\"private-data\")",
+                "v.expect(\"failed request\")",
+                "expected Success, found Error",
+                Some("failed request"),
+            ),
+            (
+                "Result<int,int> = Result::Success(5)",
+                "v.unwrapErr()",
+                "expected Error, found Success",
+                None,
+            ),
+        ] {
+            let source =
+                format!("// nova: 0.2\nfunc main() {{ let v: {binding}\n println({call}) }}");
+            let start = source.find(call).unwrap();
+            let end = start + call.len();
+            let out = program_profile(&source, profile);
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            assert!(
+                !out.status.success() && out.stdout.is_empty(),
+                "{profile} {source} {out:?}"
+            );
+            assert!(
+                stderr.contains(&format!("Nova panic: {reason} at file#0:{start}..{end}")),
+                "{profile} {stderr}"
+            );
+            assert!(!stderr.contains("private-data"));
+            if let Some(msg) = message {
+                assert_eq!(
+                    stderr.lines().filter(|line| *line == msg).count(),
+                    1,
+                    "{stderr}"
+                );
+            }
+        }
+    }
+}

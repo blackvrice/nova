@@ -279,6 +279,15 @@ pub fn emit_ir(
         .callees
         .iter()
         .any(|callee| callee.builtin == Some(Builtin::Output))
+        || mir.bodies.iter().flat_map(|b| &b.blocks).any(|b| {
+            matches!(
+                b.terminator.as_ref().map(|t| &t.kind),
+                Some(TerminatorKind::SumPanic {
+                    message: Some(_),
+                    ..
+                })
+            )
+        })
     {
         emitter
             .output
@@ -3814,6 +3823,28 @@ impl Emitter<'_> {
                         let (type_, value) = self.operand(body, value);
                         self.line(format!("ret {} {value}", ty(type_)));
                     }
+                }
+                TerminatorKind::SumPanic { expected, message } => {
+                    let location = Self::location(terminator.source);
+                    if let Some(op) = message {
+                        let (_, string) = self.operand(body, op);
+                        let ptr = self.instruction(format!("extractvalue %String {string}, 0"));
+                        let len = self.instruction(format!("extractvalue %String {string}, 1"));
+                        self.line(format!(
+                            "call void @nova_output(ptr {ptr}, i64 {len}, i32 3, {location})"
+                        ));
+                    }
+                    let reason = if expected.index == 1 {
+                        13
+                    } else if self.mir.sums[&expected.enumeration].family
+                        == nova_types::SumFamily::Option
+                    {
+                        11
+                    } else {
+                        12
+                    };
+                    self.line(format!("call void @nova_panic(i32 {reason}, {location})"));
+                    self.line("unreachable");
                 }
                 TerminatorKind::Unreachable => self.line("unreachable"),
                 TerminatorKind::Call {

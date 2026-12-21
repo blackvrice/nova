@@ -50,4 +50,6 @@ V3-MEM-002-A · P0 · V2-TEST-001 이후. validate.rs에서 Module을 빌려 오
 
 - V3-ERR-002-C · unwrapOr와 unwrapOrElse 범위 구현. 7.4 Option과 Result의 기존 API와 누락된 API를 대조하고 예제 09에 값 추출과 기본값 처리의 성공·실패 경로를 추가한다. 소유 페이로드 이동과 기본값 평가 순서를 함께 검사한다.
 
-- V3-ERR-002-D · 다음 작업. unwrap, unwrapErr, expect의 잘못된 변형에서 기존 panic abort 경로와 소스 위치를 유지한다. 소유 값 성공 경로와 panic 위험 요약을 두 프로필에서 검증한다.
+- V3-ERR-002-D · 강제 추출과 실패 진단 구현. unwrap, unwrapErr, expect의 잘못된 변형에서 기존 panic abort 경로와 소스 위치를 유지한다. 소유 값 성공 경로와 panic 위험 요약을 두 프로필에서 검증한다.
+
+- V3-ERR-002-E · 다음 작업. Option.map과 Result.map·mapErr부터 함수 인수의 타입 추론, 선택한 변형에서만 한 번 호출하는지, 선택하지 않은 소유 페이로드를 그대로 이전하는지 검사한다. 이후 andThen·orElse와 filter·okOr·ok·err로 확장한다.

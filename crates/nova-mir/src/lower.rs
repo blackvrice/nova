@@ -566,7 +566,7 @@ pub fn lower(
         let default_receiver = if node.kind == HirKind::Call
             && matches!(
                 checked.primitive_methods.get(&node.children[0]),
-                Some(PrimitiveMethod::SumDefault { .. })
+                Some(PrimitiveMethod::SumDefault { .. } | PrimitiveMethod::SumExtract { .. })
             ) {
             Some(hir.nodes()[node.children[0].0].children[0])
         } else {
@@ -585,7 +585,14 @@ pub fn lower(
             };
             let some = nova_types::VariantId {
                 enumeration,
-                index: 0,
+                index: match checked.primitive_methods.get(&node.children[0]) {
+                    Some(PrimitiveMethod::SumExtract { index, .. })
+                        if default_receiver.is_some() =>
+                    {
+                        *index
+                    }
+                    _ => 0,
+                },
             };
             if node.kind == HirKind::FillNone {
                 result.variant_provenance.insert(index, some);
@@ -1630,12 +1637,16 @@ impl Builder<'_> {
     }
     // The argument expression is evaluated before the match. Only the
     // invocation of a lazy fallback belongs in the missing/error arm.
-    fn lower_sum_default(
+    fn lower_sum_extraction(
         &mut self,
         id: HirId,
         receiver: Operand,
-        lazy: bool,
+        method: PrimitiveMethod,
     ) -> Result<(), LoweringError> {
+        let selected = match method {
+            PrimitiveMethod::SumExtract { index, .. } => index,
+            _ => 0,
+        };
         let node = &self.hir.nodes()[id.0];
         let head = node.children[0];
         self.has_nested_match = true;
@@ -1652,7 +1663,9 @@ impl Builder<'_> {
         let present = self.block();
         let fallback = self.block();
         let join = self.block();
-        let arms = [present, fallback]
+        let mut targets = [present, fallback];
+        targets.swap(0, selected);
+        let arms = targets
             .into_iter()
             .enumerate()
             .map(|(index, block)| {
@@ -1675,7 +1688,7 @@ impl Builder<'_> {
         self.current = Some(present);
         let variant = nova_types::VariantId {
             enumeration,
-            index: 0,
+            index: selected,
         };
         let value = if self
             .checked
@@ -1691,27 +1704,41 @@ impl Builder<'_> {
         self.assign(destination, value, id)?;
         self.end(TerminatorKind::Goto(join), id)?;
         self.current = Some(fallback);
-        let arg = node.children[1];
-        let default = self.value(arg)?;
-        if lazy {
-            let Operand::Place(pointer) = default else {
-                return Err(LoweringError::InvalidAnalysis);
-            };
-            let Type::FunctionPointer(signature) = self.body.locals[pointer.0 .0].ty else {
-                return Err(LoweringError::InvalidAnalysis);
+        if let PrimitiveMethod::SumExtract { expect, .. } = method {
+            let message = if expect {
+                Some(self.value(node.children[1])?)
+            } else {
+                None
             };
             self.end(
-                TerminatorKind::Call {
-                    callee: CallTarget::Indirect { pointer, signature },
-                    arguments: vec![],
-                    destination,
-                    target: join,
+                TerminatorKind::SumPanic {
+                    expected: variant,
+                    message,
                 },
                 id,
             )?;
         } else {
-            self.assign(destination, self.storage_value(default), id)?;
-            self.end(TerminatorKind::Goto(join), id)?;
+            let default = self.value(node.children[1])?;
+            if matches!(method, PrimitiveMethod::SumDefault { lazy: true, .. }) {
+                let Operand::Place(pointer) = default else {
+                    return Err(LoweringError::InvalidAnalysis);
+                };
+                let Type::FunctionPointer(signature) = self.body.locals[pointer.0 .0].ty else {
+                    return Err(LoweringError::InvalidAnalysis);
+                };
+                self.end(
+                    TerminatorKind::Call {
+                        callee: CallTarget::Indirect { pointer, signature },
+                        arguments: vec![],
+                        destination,
+                        target: join,
+                    },
+                    id,
+                )?;
+            } else {
+                self.assign(destination, self.storage_value(default), id)?;
+                self.end(TerminatorKind::Goto(join), id)?;
+            }
         }
         self.current = Some(join);
         self.values[id.0] = Some(Operand::Place(destination));
@@ -2383,7 +2410,10 @@ impl Builder<'_> {
                             // unselected temporary at the join, retaining only the result.
                             let all_owners = matches!(
                                 self.checked.primitive_methods.get(&node.children[0]),
-                                Some(PrimitiveMethod::SumDefault { .. })
+                                Some(
+                                    PrimitiveMethod::SumDefault { .. }
+                                        | PrimitiveMethod::SumExtract { .. }
+                                )
                             );
                             if self.has_handles || all_owners {
                                 work.push(Work::EndCallTemps {
@@ -3174,8 +3204,9 @@ impl Builder<'_> {
                                 PrimitiveMethod::Abs => Rvalue::FloatAbs(receiver),
                                 PrimitiveMethod::IsAscii => Rvalue::CharIsAscii(receiver),
                                 PrimitiveMethod::ToString => Rvalue::Interpolate(vec![receiver]),
-                                PrimitiveMethod::SumDefault { lazy, .. } => {
-                                    self.lower_sum_default(id, receiver, lazy)?;
+                                method @ (PrimitiveMethod::SumDefault { .. }
+                                | PrimitiveMethod::SumExtract { .. }) => {
+                                    self.lower_sum_extraction(id, receiver, method)?;
                                     continue;
                                 }
                                 PrimitiveMethod::SumIsVariant(variant) => {

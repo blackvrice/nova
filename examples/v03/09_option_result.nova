@@ -27,12 +27,21 @@ func ownedDefaults() {
     let kept = (take success).unwrapOrElse(make)
     println(kept.id)
 }
+func extracted() {
+    let item: Option<Ticket> = Option::Some(Ticket(6))
+    let ticket = (take item).unwrap()
+    println(ticket.id)
+    let failed: Result<int, Ticket> = Result::Error(Ticket(7))
+    let error = (take failed).unwrapErr()
+    println(error.id)
+}
 func clear(change value: Option<int>) -> int {
     value = none
     return 7
 }
 func main() {
     ownedDefaults()
+    extracted()
     var snapshot: Option<int> = Option::Some(4)
     println(snapshot.unwrapOr(clear(change snapshot)))
     println(snapshot.isNone())
@@ -44,6 +53,9 @@ func main() {
     println(bad.isErr() && bad.isError())
     println(good.isOk() && good.isSuccess())
     let present: Option<int> = Option::Some(5)
+    println(present.expect("missing item"))
+    println(good.unwrap())
+    println(good.expect("unexpected failure"))
     println(present.unwrapOr(fallback()))
     println(missing.unwrapOr(8))
     println(present.unwrapOrElse(fallback))

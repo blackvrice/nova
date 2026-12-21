@@ -8080,6 +8080,25 @@ fn sum_defaults_require_typed_fallbacks_and_explicit_owner_transfers() {
     let path = root.join("main.nova");
     let example = include_str!("../../../examples/v03/09_option_result.nova");
     for (from, to, error) in [
+        ("good.unwrap()", "good.unwrap(1)", Some("N2201")),
+        ("good.unwrap()", "present.unwrapErr()", Some("N2101")),
+        ("good.unwrap()", "good.expect(false)", Some("N2101")),
+        ("good.unwrap()", "good.expect()", Some("N2201")),
+        (
+            "(take item).unwrap()",
+            "item.unwrap()",
+            Some("extracting a non-Copy payload"),
+        ),
+        (
+            "println(ticket.id)",
+            "println(item.isSome())",
+            Some("N4101"),
+        ),
+        (
+            "println(error.id)",
+            "println(failed.isErr())",
+            Some("N4101"),
+        ),
         (
             "present.unwrapOr(fallback())",
             "present.unwrapOr(missing.unwrapOr(1))",

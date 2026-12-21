@@ -68,3 +68,12 @@ nova-typecheck의 블록별 빌림 검사와 nova-mir의 원본 위치 전달을
 - PASS · Windows workspace 946건, native_profiles의 productivity_examples debug·release, fmt, Clippy, git diff 검사. 수신자를 변경하는 인수 사례를 추가한 뒤 예제 09 두 프로필과 sum_defaults CLI 시험을 별도로 다시 실행했다.
 - FAIL 0건, BLOCKED 없음. NOT RUN · Linux, 나머지 ignored 시험, 성능 회귀와 설치 검증.
 - 다음 V3-ERR-002-D · 강제 추출과 panic 경로의 진단 및 위험 요약. Result의 지연 함수에 오류 인수를 넘기는 형태는 이번 범위에 포함하지 않았다.
+
+## V3-ERR-002-D · 1fe04b2 이후
+
+[강제 추출과 진단](RESOURCE_MANAGEMENT.md)을 타입 검사, MIR 분기와 위험 전파, LLVM 및 런타임에 연결했다. 예제 09에서 소유 값과 오류를 옮겨 한 번씩 해제한다.
+
+- PASS · Windows workspace 947건, native_profiles의 productivity_examples debug·release, native의 forced_extraction 실패 사례 5개 × 2개 프로필, fmt, Clippy, git diff 검사. 추가로 성공한 expect의 메시지 식이 한 번 실행되고 메시지 자체는 출력되지 않음을 release에서 확인했다.
+- 중간 실패 · 네이티브 시험과 전체 시험이 nova.exe를 동시에 사용해 Windows가 교체를 거부했다. 네이티브 시험 종료 뒤 순차 재실행했다. 추가 확인용 0.1 표본에서 정수 print를 문자열 보간으로 수정했다.
+- FAIL 0건, BLOCKED 없음. NOT RUN · Linux, 나머지 ignored 시험, 구 런타임 교차 링크, 전체 성능과 설치 검증.
+- 다음 V3-ERR-002-E · Option.map과 Result.map·mapErr의 타입 검사 및 분기별 호출·소유권 이전.

@@ -117,3 +117,7 @@ V3-TYPE-005-B와 V3-ERR-002-A/B의 [검증 기록](../development-v0.3/PROGRESS.
 ## Nova 0.3.0 · V3-ERR-002-C
 
 [예제 09와 기본값 계약](../development-v0.3/RESOURCE_MANAGEMENT.md)에 unwrapOr와 unwrapOrElse를 연결했다. 두 타입 모두 인수 없는 지연 함수부터 지원한다. 다음 항목은 V3-ERR-002-D의 강제 추출과 panic 진단이다.
+
+## Nova 0.3.0 · V3-ERR-002-D
+
+[강제 추출](../development-v0.3/RESOURCE_MANAGEMENT.md)에 unwrap, Result.unwrapErr, expect를 구현했다. 실패 시 panic 위치를 기록하며 오류 페이로드를 자동으로 출력하지 않는다. 다음은 V3-ERR-002-E의 변형별 map 호출이다.

@@ -456,6 +456,18 @@ fn validate_bodies(
                     *destination,
                     &change_references,
                 ),
+                TerminatorKind::SumPanic { expected, message } => {
+                    if module.binder_provenance.get(&terminator.source.hir.0)
+                        != Some(&(*expected, 0))
+                        || message.as_ref().is_some_and(|op| {
+                            validator.operand_type(body, op) != Some(Type::String)
+                        })
+                        || !module.sums.contains_key(&expected.enumeration)
+                        || !module.nested_bodies.contains_key(&body.callee.0)
+                    {
+                        validator.report(Violation::InvalidType);
+                    }
+                }
                 TerminatorKind::Goto(_) | TerminatorKind::Unreachable => {}
             }
         }
@@ -3208,6 +3220,9 @@ impl Validator<'_> {
                         block.statements.len(),
                     ),
                     TerminatorKind::Match { scrutinee: op, .. }
+                    | TerminatorKind::SumPanic {
+                        message: Some(op), ..
+                    }
                     | TerminatorKind::Return(op)
                     | TerminatorKind::Branch { condition: op, .. } => {
                         read(self, &state, op, block.statements.len())
@@ -3234,7 +3249,7 @@ impl Validator<'_> {
                             self.report(Violation::ReachableUnreachable);
                         }
                     }
-                    TerminatorKind::Goto(_) => {}
+                    TerminatorKind::SumPanic { message: None, .. } | TerminatorKind::Goto(_) => {}
                 }
             }
         }

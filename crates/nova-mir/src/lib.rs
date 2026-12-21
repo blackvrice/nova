@@ -358,6 +358,10 @@ pub enum TerminatorKind {
         target: BlockId,
     },
     Return(Operand),
+    SumPanic {
+        expected: nova_types::VariantId,
+        message: Option<Operand>,
+    },
     /// Structural orphan join after two returning branches; never a panic operation.
     Unreachable,
 }
@@ -373,7 +377,7 @@ impl TerminatorKind {
                 else_block,
                 ..
             } => vec![*then_block, *else_block],
-            Self::Return(_) | Self::Unreachable => vec![],
+            Self::SumPanic { .. } | Self::Return(_) | Self::Unreachable => vec![],
         }
     }
 }
@@ -793,6 +797,7 @@ impl Module {
             for (index, block) in body.blocks.iter().enumerate() {
                 let detail = match block.terminator.as_ref().map(|term| &term.kind) {
                     Some(TerminatorKind::Return(_)) => "\\nreturn",
+                    Some(TerminatorKind::SumPanic { .. }) => "\\nsum panic",
                     Some(TerminatorKind::Unreachable) => "\\nunreachable",
                     _ => "",
                 };

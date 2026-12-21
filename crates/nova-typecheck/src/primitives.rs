@@ -50,6 +50,11 @@ pub enum PrimitiveMethod {
     IsAscii,
     ToString,
     SumIsVariant(VariantId),
+    SumExtract {
+        payload: Type,
+        index: usize,
+        expect: bool,
+    },
     SumDefault {
         payload: Type,
         argument: Type,
@@ -82,6 +87,7 @@ impl PrimitiveMethod {
 
     pub(super) fn arguments(self, receiver: Type) -> [Option<Type>; 4] {
         match self {
+            Self::SumExtract { expect: true, .. } => [Some(Type::String), None, None, None],
             Self::SumDefault { argument, .. } => [Some(argument), None, None, None],
             Self::Atomic(operation, kind) => operation.arguments(kind),
             Self::ScalarAt => [Some(Type::UInt64), None, None, None],
@@ -325,6 +331,16 @@ impl Checker<'_> {
                     return Some(PrimitiveMethod::Atomic(operation, kind));
                 }
                 let sum = self.result.sums.get(&enumeration)?;
+                if matches!(name, "unwrap" | "expect")
+                    || (name == "unwrapErr" && sum.family == SumFamily::Result)
+                {
+                    let index = usize::from(name == "unwrapErr");
+                    return Some(PrimitiveMethod::SumExtract {
+                        payload: sum.arguments[index],
+                        index,
+                        expect: name == "expect",
+                    });
+                }
                 if matches!(name, "unwrapOr" | "unwrapOrElse") {
                     let payload = sum.arguments[0];
                     let lazy = name == "unwrapOrElse";
@@ -460,6 +476,23 @@ impl Checker<'_> {
             return;
         }
         let result = match method {
+            PrimitiveMethod::SumExtract { payload, .. } => {
+                let receiver = self.module.ungroup(self.module.nodes()[head.0].children[0]);
+                if !nova_types::is_copy_value(payload, &self.result.structs)
+                    && (!self.needs_drop(payload)
+                        || !matches!(self.module.nodes()[receiver.0].kind, HirKind::Take { .. }))
+                {
+                    self.report(
+                        2101,
+                        node.span,
+                        "extracting a non-Copy payload requires (take receiver)",
+                        None,
+                    );
+                    Type::Error
+                } else {
+                    payload
+                }
+            }
             PrimitiveMethod::SumDefault { payload, lazy, .. } => {
                 let taken = |site| {
                     matches!(

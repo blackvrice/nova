@@ -93,6 +93,9 @@ impl Module {
                     }
                 }
                 let term = block.terminator.as_ref().expect("validated terminator");
+                if matches!(term.kind, TerminatorKind::SumPanic { .. }) {
+                    effects.record(caller, term.source);
+                }
                 if let TerminatorKind::Call { callee, .. } = &term.kind {
                     match callee {
                         CallTarget::Direct(id) if defined[id.0] => {
