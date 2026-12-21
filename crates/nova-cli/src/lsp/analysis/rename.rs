@@ -555,6 +555,9 @@ impl Symbols {
     fn imported_name(&self, item: HirId) -> Option<(FileId, &str, Span)> {
         let import = self.module.import_path(item)?;
         let (name, module_path) = import.split_last()?;
+        if module_path.is_empty() {
+            return None;
+        }
         let target = self
             .module
             .import_target(self.module.owner(item)?, &module_path.join("::"))?;
@@ -755,6 +758,26 @@ impl Symbols {
                         .span
                         .ok_or("missing declaration")?,
                 );
+            }
+        }
+        // Qualified references need edits even without an unaliased item import.
+        for (index, reference) in self.resolved.references.iter().enumerate() {
+            if !matches!(reference, Some(Resolution::Definition(id)) if members.contains(id)) {
+                continue;
+            }
+            let node = &self.module.nodes()[index];
+            if node.span.file() != unit.file {
+                continue;
+            }
+            let HirKind::Name(name) = node.kind else {
+                continue;
+            };
+            if let Some((_, member)) = self.module.symbol(name).and_then(|s| s.split_once("::")) {
+                let end = node.span.end();
+                let start = end
+                    .checked_sub(member.len())
+                    .ok_or("invalid qualified name")?;
+                spans.push(Span::new(unit.file, start, end).map_err(|_| "invalid member span")?);
             }
         }
         let mut renames_binding = owns_declaration;

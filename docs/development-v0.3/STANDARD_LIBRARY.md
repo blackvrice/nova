@@ -88,4 +88,15 @@ Result 또는 Option 기반의 일관된 API로 통합한다.
 |println, eprint, eprintln 및 확장 print|호출이 있는 소스 파일의 0.2 판본 표시를 확인한다. 같은 컴파일 안에서 같은 출력 정의를 재사용한다.|
 |FixedArray, assert, panic|후보로 남긴다. 이번 단계에서 새 기본 이름을 등록하지 않는다.|
 
-현재 use math::sqrt는 프로젝트 모듈에서 항목을 가져온다. 모듈 자체를 가져오는 use math와 math::sqrt 한정 호출은 STD-004-B에서 다룬다.
+현재 use math::sqrt는 프로젝트 모듈에서 항목을 가져온다.
+## 8.2 모듈 경로 (STD-004-B)
+
+프로젝트의 math.nova에 public func twice(n:int)->int{return n+n}가 있으면 다음 프로그램은 16을 출력한다.
+
+    // nova: 0.2
+    use math
+    use math as m
+    use math::twice
+    func main(){println(math::twice(m::twice(twice(2))))}
+
+한 구간의 use는 모듈 이름이나 별칭만 연다. 두 구간 이상은 기존 경로의 마지막 항목을 가져온다. 모듈의 직접 선언 값만 한정 이름으로 찾고 기존 패키지 접근 규칙을 적용한다. 없는 항목은 N2001, 중복 이름은 N2002, 접근 제한은 N2004로 보고한다. 모듈로 가져오지 않은 경로의 열거형 해석은 유지한다. 한정 타입 문법이나 내장 math 패키지는 추가하지 않았다.

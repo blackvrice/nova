@@ -498,7 +498,7 @@ fn unsupported_stage_features_are_not_silently_accepted() {
         );
         assert!(parsed.arena.iter().any(|(_, n)| matches!(n.kind, NodeKind::Function { name, .. } if sources.slice(name).unwrap() == "later")), "{body}");
     }
-    for source in ["use std", "let x=1", "func f(change take x: int) {}"] {
+    for source in ["use std::*", "let x=1", "func f(change take x: int) {}"] {
         let (_, _, parsed) = run(source);
         assert!(
             parsed

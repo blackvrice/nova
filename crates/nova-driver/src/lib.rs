@@ -470,7 +470,7 @@ fn discover(
             cache.analyze(&discovery, file, edition(files[&current].package.as_ref()))?;
         let parsed = analysis.syntax();
         for (_, node) in parsed.arena.iter() {
-            if !matches!(node.kind, NodeKind::Import { .. }) || node.children.len() < 2 {
+            if !matches!(node.kind, NodeKind::Import { .. }) || node.children.is_empty() {
                 continue;
             }
             let segments = node
@@ -479,7 +479,8 @@ fn discover(
                 .map(|&id| discovery.slice(parsed.arena.get(id).expect("parsed child").span))
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(internal)?;
-            let spelling = segments[..segments.len() - 1].join("::");
+            let module_len = (segments.len() - 1).max(1);
+            let spelling = segments[..module_len].join("::");
             let mut target = spelling.clone();
             let mut package = files[&current].package.clone();
             let mut library = None;
@@ -529,7 +530,7 @@ fn discover(
             let lookup = match library {
                 Some(path) => Ok(path.to_owned()),
                 None if graph.is_some()
-                    && segments[..segments.len() - 2]
+                    && segments[..module_len - 1]
                         .iter()
                         .any(|name| package::excluded_directory(name)) =>
                 {

@@ -416,6 +416,9 @@ pub fn resolve(module: &Module) -> Resolved {
             .unwrap_or(path[path.len() - 1]);
         let binding_span =
             alias_span.unwrap_or(module.nodes()[node.children.last().expect("path").0].span);
+        if path.len() == 1 {
+            continue;
+        }
         let target_path = path[..path.len() - 1].join("::");
         let target = module.import_target(owner, &target_path);
         let definition =
@@ -604,6 +607,49 @@ pub fn resolve(module: &Module) -> Resolved {
             result.scopes[scope.0]
                 .definitions
                 .insert(name.into(), definition.expect("valid import"));
+        }
+    }
+    // Bind modules after item imports so conflicts are independent of source order.
+    let mut namespaces = vec![BTreeMap::new(); scopes.len()];
+    for &item in &items {
+        let node = &module.nodes()[item.0];
+        let HirKind::Import {
+            alias, alias_span, ..
+        } = node.kind
+        else {
+            continue;
+        };
+        let [segment] = node.children.as_slice() else {
+            continue;
+        };
+        let owner = module.owner(item).expect("import owner");
+        let path = module.import_path(item).unwrap()[0];
+        let name = alias.and_then(|s| module.symbol(s)).unwrap_or(path);
+        let span = alias_span.unwrap_or(module.nodes()[segment.0].span);
+        let root = &result.scopes[scopes[owner].0];
+        let previous = namespaces[owner]
+            .insert(name, (module.import_target(owner, path), span))
+            .map(|(_, s)| s)
+            .or_else(|| {
+                root.import_spans
+                    .get(name)
+                    .or(root.type_import_spans.get(name))
+                    .copied()
+            })
+            .or_else(|| {
+                root.definitions
+                    .get(name)
+                    .or(root.types.get(name))
+                    .and_then(|d| result.definitions[d.0].span)
+            });
+        if previous.is_some() {
+            result
+                .diagnostics
+                .push(diagnostic(2002, span, "duplicate module binding", previous));
+        } else if module.import_target(owner, path).is_none() {
+            result
+                .diagnostics
+                .push(diagnostic(2001, span, "unknown module", None));
         }
     }
     let mut prelude = CorePrelude::default();
@@ -833,6 +879,43 @@ pub fn resolve(module: &Module) -> Resolved {
                         continue;
                     }
                     let spelling = module.symbol(name).expect("reference symbol exists");
+                    if let Some((prefix, member)) = spelling.split_once("::") {
+                        let owner = module.owner(item).expect("file ownership");
+                        let target = namespaces[owner]
+                            .get(prefix)
+                            .and_then(|&(target, _)| target);
+                        let def = target.and_then(|t| direct[t].get(member)).copied();
+                        result.references[id.0] = Some(if let Some(def) = def {
+                            let decl = &result.definitions[def.0];
+                            let source = match decl.kind {
+                                DefinitionKind::Function(f) => f,
+                                DefinitionKind::GlobalConst(_) => {
+                                    result.global_const_owners[&def.0]
+                                }
+                                _ => unreachable!("direct value"),
+                            };
+                            if result.import_visible(module, source, node.span) {
+                                Resolution::Definition(def)
+                            } else {
+                                result.diagnostics.push(diagnostic(
+                                    2004,
+                                    node.span,
+                                    "module member is not accessible",
+                                    decl.span,
+                                ));
+                                Resolution::Error
+                            }
+                        } else {
+                            result.diagnostics.push(diagnostic(
+                                2001,
+                                node.span,
+                                "unknown module member",
+                                None,
+                            ));
+                            Resolution::Error
+                        });
+                        continue;
+                    }
                     let mut current = Some(scope);
                     let mut found = None;
                     // Scope zero is the shared prelude, never a lexical or explicit binding.

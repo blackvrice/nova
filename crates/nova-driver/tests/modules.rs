@@ -2920,3 +2920,26 @@ fn core_prelude_preserves_failed_imports() {
         );
     }
 }
+
+#[test]
+fn module_use_binds_only_qualified_values() {
+    let lib = "public func sqrt(x:int)->int{return x}\nprivate func hidden(){}";
+    let loaded=fixture(&[("main.nova","use math\nuse math as m\nuse math::sqrt\nfunc main(){let n:int=math::sqrt(m::sqrt(sqrt(4)))}"),("math.nova",lib)]);
+    assert_eq!(loaded.module.as_ref().unwrap().edges().len(), 3);
+    unit(&loaded);
+    for (src, code) in [
+        ("use math\nfunc main(){sqrt(4)}", "N2001"),
+        ("use math\nfunc main(){math::missing()}", "N2001"),
+        ("use math as m\nfunc main(){m::hidden()}", "N2004"),
+        ("use math as m\nuse math::sqrt as m\nfunc main(){}", "N2002"),
+        ("use math\nuse math\nfunc main(){}", "N2002"),
+    ] {
+        let loaded = fixture(&[("main.nova", src), ("math.nova", lib)]);
+        let (_, checked) = analyzed(&loaded);
+        assert!(
+            codes(&checked).iter().any(|c| c == code),
+            "{src} {:?}",
+            checked.diagnostics
+        );
+    }
+}

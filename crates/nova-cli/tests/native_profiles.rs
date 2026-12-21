@@ -654,3 +654,42 @@ fn productivity_examples_match_their_golden_output() {
     }
     fs::remove_dir_all(temp).unwrap();
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn qualified_module_calls_use_project_definitions() {
+    let sequence = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/native-profile-tests")
+        .join(format!("qualified-{sequence}"));
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(
+        root.join("math.nova"),
+        "public func twice(n:int)->int{return n+n}",
+    )
+    .unwrap();
+    std::fs::write(root.join("main.nova"),"// nova: 0.2\nuse math\nuse math as m\nuse math::twice\nfunc main(){println(math::twice(m::twice(twice(2))))}").unwrap();
+    for profile in ["debug", "release"] {
+        let run = Command::new(env!("CARGO_BIN_EXE_nova"))
+            .current_dir(&root)
+            .args([
+                "run",
+                "main.nova",
+                "--source-root",
+                ".",
+                "--profile",
+                profile,
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            run.status.success(),
+            "{}",
+            String::from_utf8_lossy(&run.stderr)
+        );
+        assert_eq!(run.stdout, b"16\n");
+    }
+}

@@ -588,7 +588,7 @@ impl Module {
         self.items()
             .filter_map(|id| {
                 let path = self.import_path(id)?;
-                let to_path = path[..path.len().checked_sub(1)?].join("::");
+                let to_path = path[..path.len().checked_sub(1)?.max(1)].join("::");
                 Some(ImportEdge {
                     from: self.owner(id)?,
                     to: self.import_target(self.owner(id)?, &to_path)?,
@@ -2525,6 +2525,39 @@ pub fn lower(
         }
     }
     module.root = mapping[root.index()];
+    // Only an explicit module binding disambiguates a path from an enum variant.
+    // A qualified spelling cannot collide with an ordinary identifier.
+    let namespaces = module
+        .nodes
+        .iter()
+        .filter_map(|node| {
+            let HirKind::Import { alias, .. } = node.kind else {
+                return None;
+            };
+            let [segment] = node.children.as_slice() else {
+                return None;
+            };
+            let HirKind::ImportSegment(name) = module.nodes[segment.0].kind else {
+                return None;
+            };
+            Some(alias.unwrap_or(name))
+        })
+        .collect::<std::collections::HashSet<_>>();
+    if !namespaces.is_empty() {
+        for i in 0..module.nodes.len() {
+            if let HirKind::VariantPath { owner, name, .. } = module.nodes[i].kind {
+                if namespaces.contains(&owner) {
+                    let path = format!(
+                        "{}::{}",
+                        module.symbol(owner).unwrap(),
+                        module.symbol(name).unwrap()
+                    );
+                    module.nodes[i].kind =
+                        HirKind::Name(intern_symbol(&path, &mut module, &mut interned));
+                }
+            }
+        }
+    }
     module.mark_template_nodes();
     module.mark_interface_nodes();
     module.units.push(ModuleUnit {
@@ -3248,7 +3281,7 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
                 )
         }
         NodeKind::Import { .. } => {
-            kinds.len() >= 2 && kinds.iter().all(|k| *k == NodeKind::ImportSegment)
+            !kinds.is_empty() && kinds.iter().all(|k| *k == NodeKind::ImportSegment)
         }
         NodeKind::Enum {
             type_parameters,

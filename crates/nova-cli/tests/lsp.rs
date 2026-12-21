@@ -809,7 +809,7 @@ fn lsp_renames_functions_across_open_and_closed_modules() {
     std::fs::write(cached.join("broken.nova"), "answer(").unwrap();
     let definition = "public func answer()->int{return 42}\nfunc local()->int{return answer()}";
     let text = "use helper::answer\r\nfunc main(){print(\"🙂\");let output=answer();print(\"{output}\")}\r\n";
-    let aliased = "use helper::answer as value\nfunc more()->int{return value()}";
+    let aliased = "use helper::answer as value\nuse helper as m\nfunc more()->int{return value()+m::answer()}";
     let unrelated = "func answer()->int{return 100}";
     std::fs::write(&shared, definition).unwrap();
     std::fs::write(&alias, aliased).unwrap();
@@ -860,7 +860,7 @@ fn lsp_renames_functions_across_open_and_closed_modules() {
             &alias_uri,
             Value::Null,
             aliased,
-            "use helper::결과 as value\nfunc more()->int{return value()}",
+            "use helper::결과 as value\nuse helper as m\nfunc more()->int{return value()+m::결과()}",
         ),
     ] {
         let change = changes

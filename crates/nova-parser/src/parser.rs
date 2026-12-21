@@ -129,14 +129,14 @@ impl<'a> Parser<'a> {
         } else {
             None
         };
-        if children.len() < 2 {
-            self.report(1102, keyword, "P11 requires a direct module::item import");
+        if children.is_empty() {
+            self.report(1102, keyword, "expected a module name");
         }
         if !self.at_end() && self.kind() != TokenKind::Eof {
             self.report(
                 1102,
                 self.current().span,
-                "only direct item imports are supported",
+                "expected end of module or item import",
             );
             self.recover_item_tail();
         } else if self.at_end() {

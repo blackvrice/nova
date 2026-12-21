@@ -2,6 +2,7 @@
 
 |기능|상태|구현 경로|시험 경로와 근거|
 |---|---|---|---|
+|모듈 한정 호출|Implemented|nova-driver, nova-hir, nova-resolve|nova-cli/tests/native_profiles.rs의 qualified_module_calls_use_project_definitions|
 |Core Prelude 이름 해석|Implemented|crates/nova-resolve/src/lib.rs|nova-driver/tests/modules.rs와 nova-cli/tests/cli.rs의 core_prelude 시험|
 |Array.asReadOnlySpan|Implemented|crates/nova-mir/src/validate.rs|crates/nova-cli/tests/cli.rs의 read_only_spans_track_last_use_across_control_flow 통과|
 |Option 기본값|Implemented|crates/nova-typecheck/src/sums.rs|crates/nova-cli/tests/cli.rs의 option_defaulting_protects_owned_payloads_and_checks_mutability 통과|

@@ -111,3 +111,10 @@ nova-typecheck의 블록별 빌림 검사와 nova-mir의 원본 위치 전달을
 - PASS · Windows workspace 953건(신규 4건 포함), native_profiles productivity_examples debug·release, fmt, Clippy, git diff 검사.
 - FAIL 0건, BLOCKED 없음. NOT RUN · Linux, 나머지 ignored 시험, 성능·설치 및 전체 호환 검증.
 - 다음 STD-004-B · 모듈 단위 use와 한정 호출.
+
+## STD-004-B · 모듈 단위 use와 한정 호출
+
+- 단일 모듈과 별칭을 의존 그래프에 포함하고 프로젝트 모듈의 직접 선언을 해석한다. 편집기에서 함수 이름 변경 시 한정 호출의 접두사를 보존한다.
+- PASS · Windows workspace 954건, qualified_module 네이티브 debug·release 출력 16. 이후 편집기 수정 후 LSP 20건과 Clippy 재검증. fmt와 git diff 검사 통과.
+- FAIL 0건, BLOCKED 없음. NOT RUN · Linux, 나머지 ignored 시험, 성능과 설치 검증.
+- 다음 STD-005-A · 문자열 기본 조회와 Unicode 경계 검증.
