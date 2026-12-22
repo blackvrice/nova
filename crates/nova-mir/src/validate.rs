@@ -1048,6 +1048,18 @@ impl Validator<'_> {
                 }
                 Some(Type::String)
             }
+            Rvalue::StringSplit(op, separator, element) => {
+                if self.operand_type(body, op) != Some(Type::String)
+                    || separator
+                        .as_ref()
+                        .is_some_and(|sep| self.operand_type(body, sep) != Some(Type::String))
+                    || self.module.array_element(*element) != Some(Type::String)
+                {
+                    self.report(Violation::InvalidType);
+                    return None;
+                }
+                Some(Type::Array(*element))
+            }
             Rvalue::StringChars(op, element) => {
                 if self.operand_type(body, op) != Some(Type::String)
                     || self.module.array_element(*element) != Some(Type::Char)
@@ -3115,6 +3127,7 @@ impl Validator<'_> {
                     | Rvalue::CharIsAscii(op)
                     | Rvalue::SumIsVariant(op, _)
                     | Rvalue::StringTransform(op, _)
+                    | Rvalue::StringSplit(op, None, _)
                     | Rvalue::StringChars(op, _)
                     | Rvalue::StringScalarLength(op)
                     | Rvalue::StringGraphemeLength(op)
@@ -3157,6 +3170,7 @@ impl Validator<'_> {
                     Rvalue::IntegerChecked(_, left, right, _)
                     | Rvalue::IntegerWrapping(_, left, right)
                     | Rvalue::StringRepeat(left, right)
+                    | Rvalue::StringSplit(left, Some(right), _)
                     | Rvalue::StringCount(left, right)
                     | Rvalue::StringIndex(left, right, ..)
                     | Rvalue::StringSearch(left, right, _)

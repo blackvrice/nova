@@ -3426,13 +3426,25 @@ impl Builder<'_> {
                                     Rvalue::StringGraphemeLength(receiver)
                                 }
                                 PrimitiveMethod::ByteLength => Rvalue::StringByteLength(receiver),
-                                PrimitiveMethod::Chars => {
+                                method @ (PrimitiveMethod::Split
+                                | PrimitiveMethod::Lines
+                                | PrimitiveMethod::Chars) => {
                                     let Some(Type::Array(element)) =
                                         self.checked.types.get(self.checked.type_table[id.0])
                                     else {
                                         return Err(LoweringError::InvalidAnalysis);
                                     };
-                                    Rvalue::StringChars(receiver, element)
+                                    match method {
+                                        PrimitiveMethod::Split => Rvalue::StringSplit(
+                                            receiver,
+                                            Some(self.value(node.children[1])?),
+                                            element,
+                                        ),
+                                        PrimitiveMethod::Lines => {
+                                            Rvalue::StringSplit(receiver, None, element)
+                                        }
+                                        _ => Rvalue::StringChars(receiver, element),
+                                    }
                                 }
                                 PrimitiveMethod::Transform(kind) => {
                                     Rvalue::StringTransform(receiver, kind)

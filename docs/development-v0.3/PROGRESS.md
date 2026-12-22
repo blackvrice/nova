@@ -154,3 +154,10 @@ nova-typecheck의 블록별 빌림 검사와 nova-mir의 원본 위치 전달을
 - PASS · Windows workspace 954건(런타임 오류와 ABI 검사 포함), native_profiles unicode_string 5건 Debug·Release, fmt, Clippy, git diff 검사.
 - FAIL 0건, BLOCKED 없음. NOT RUN · Linux, 나머지 ignored 시험, 성능·설치 검증.
 - 다음 STD-005-F · split과 lines 및 문자열 배열의 소유권 검증.
+
+## STD-005-F · split과 lines
+
+- 문자열 필드를 독립적으로 소유하는 Array<string>을 반환한다. 연속·후행·빈 구분자, LF와 CRLF, 단독 CR, 임시 문자열과 배열 이전을 확인했다. 원본을 해제한 뒤 필드가 유지되고 마지막 배열 참조를 해제하면 남은 문자열 할당이 0개임을 시험했다.
+- PASS · Windows workspace 955건, native_profiles unicode_string 6건 Debug·Release, 런타임 ABI, fmt, Clippy, git diff 검사.
+- FAIL 0건, BLOCKED 없음. NOT RUN · Linux, 나머지 ignored 시험, 성능·설치 검증.
+- 다음 STD-005-G · splitOnce의 선택적 튜플과 소유권.

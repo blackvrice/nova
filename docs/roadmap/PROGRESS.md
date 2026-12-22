@@ -147,3 +147,5 @@ V3-TYPE-005-B와 V3-ERR-002-A/B의 [검증 기록](../development-v0.3/PROGRESS.
 - Nova 0.3 STD-005-D 문자열 대소문자·공백 변환과 자소 단위 뒤집기를 구현하고 Debug·Release에서 확인했다. 다음은 STD-005-E 치환과 반복이다.
 
 - Nova 0.3 STD-005-E에서 치환·반복을 구현하고 길이 초과와 할당 실패를 검증했다. 다음은 STD-005-F 문자열 분리다.
+
+- Nova 0.3 STD-005-F에서 split과 lines를 구현하고 배열의 마지막 참조까지 문자열 소유권을 검증했다. 다음은 STD-005-G splitOnce다.

@@ -789,6 +789,22 @@ fn arguments(
     end: u32,
 ) -> NovaArguments {
     let count = args.len() as u64;
+    let strings = args.map(|arg| {
+        let value = arg
+            .into_string()
+            .unwrap_or_else(|_| fatal("Program argument is not valid Unicode", file, start, end));
+        own_string(value.into_bytes(), file, start, end)
+    });
+    string_array(strings, count, file, start, end)
+}
+
+fn string_array(
+    strings: impl Iterator<Item = NovaString>,
+    count: u64,
+    file: u32,
+    start: u32,
+    end: u32,
+) -> NovaArguments {
     let handle = allocate_array(
         count,
         std::mem::size_of::<NovaString>() as u64,
@@ -800,14 +816,10 @@ fn arguments(
     // The length is checked independently of the iterator's size hint.
     let data = unsafe { nova_array_data(handle).cast::<NovaString>() };
     let mut length = 0;
-    for arg in args {
+    for string in strings {
         if length >= count {
             fatal("Invalid argument count", file, start, end);
         }
-        let value = arg
-            .into_string()
-            .unwrap_or_else(|_| fatal("Program argument is not valid Unicode", file, start, end));
-        let string = own_string(value.into_bytes(), file, start, end);
         unsafe { data.add(length as usize).write(string) };
         length += 1;
     }
@@ -1435,6 +1447,46 @@ pub unsafe extern "C" fn nova_string_replace(
     }
     result.extend_from_slice(&text.as_bytes()[cursor..]);
     unsafe { out.write(own_string(result, file, start, end)) };
+}
+
+fn string_fields<'a>(
+    fields: impl Iterator<Item = &'a str> + Clone,
+    file: u32,
+    start: u32,
+    end: u32,
+) -> NovaArguments {
+    let count = fields.clone().count() as u64;
+    let strings = fields.map(|field| {
+        let mut buffer = allocate(field.len(), file, start, end);
+        buffer.extend_from_slice(field.as_bytes());
+        own_string(buffer, file, start, end)
+    });
+    string_array(strings, count, file, start, end)
+}
+
+/// # Safety
+/// The input buffers remain readable during the call and out is writable.
+#[no_mangle]
+pub unsafe extern "C" fn nova_string_split(
+    out: *mut NovaArguments,
+    ptr: *const u8,
+    len: u64,
+    separator: *const u8,
+    size: u64,
+    lines: u32,
+    file: u32,
+    start: u32,
+    end: u32,
+) {
+    let text = unsafe { string_input(ptr, len, file, start, end) };
+    // A null, zero-length buffer is also a valid empty separator.
+    let array = if lines != 0 {
+        string_fields(text.lines(), file, start, end)
+    } else {
+        let sep = unsafe { string_input(separator, size, file, start, end) };
+        string_fields(text.split(sep), file, start, end)
+    };
+    unsafe { out.write(array) };
 }
 
 // Both buffers must remain readable for the lifetime of the returned slices.
@@ -2803,6 +2855,35 @@ mod tests {
             assert_eq!(observed, u64::MAX);
             nova_shared_release(handle);
         }
+    }
+
+    #[test]
+    fn split_fields_outlive_input_and_release_with_last_owner() {
+        let source = own_string("a,,한".as_bytes().to_vec(), 0, 0, 0);
+        let mut out = std::mem::MaybeUninit::uninit();
+        unsafe {
+            nova_string_split(
+                out.as_mut_ptr(),
+                source.ptr,
+                source.len,
+                b",".as_ptr(),
+                1,
+                0,
+                0,
+                0,
+                0,
+            );
+            nova_string_release(source.owner.cast());
+            let array = out.assume_init();
+            assert_eq!(array.length, 3);
+            nova_array_retain(array.handle);
+            nova_array_release(array.handle);
+            let slots = nova_array_data(array.handle).cast::<NovaString>();
+            assert_eq!(bytes(*slots.add(2), 0, 0, 0), "한".as_bytes());
+            assert_eq!(LIVE_STRINGS.get(), 2);
+            nova_array_release(array.handle);
+        }
+        assert_eq!(LIVE_STRINGS.get(), 0);
     }
 
     #[test]

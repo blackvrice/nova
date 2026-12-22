@@ -171,6 +171,17 @@ pub fn emit_ir(
         .iter()
         .flat_map(|b| &b.blocks)
         .flat_map(|b| &b.statements)
+        .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::StringSplit(..))))
+    {
+        emitter.output.push_str(
+            "declare void @nova_string_split(ptr, ptr, i64, ptr, i64, i32, i32, i32, i32)\n",
+        );
+    }
+    if mir
+        .bodies
+        .iter()
+        .flat_map(|b| &b.blocks)
+        .flat_map(|b| &b.statements)
         .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::StringChars(..))))
     {
         emitter
@@ -2303,7 +2314,7 @@ impl Emitter<'_> {
                 }
                 if matches!(
                     statement.kind,
-                    StatementKind::Assign(_, Rvalue::StringChars(..))
+                    StatementKind::Assign(_, Rvalue::StringSplit(..) | Rvalue::StringChars(..))
                 ) {
                     self.line(format!("%chars.{bb}.{s} = alloca %Array"));
                 }
@@ -3082,15 +3093,31 @@ impl Emitter<'_> {
                             self.instruction(format!("icmp eq i32 {tag}, {}", variant.index)),
                         ))
                     }
-                    Rvalue::StringChars(op, element) => {
+                    Rvalue::StringSplit(op, _, element) | Rvalue::StringChars(op, element) => {
                         let (_, string) = self.operand(body, op);
                         let ptr = self.instruction(format!("extractvalue %String {string}, 0"));
                         let len = self.instruction(format!("extractvalue %String {string}, 1"));
                         let out = format!("%chars.{bb}.{s}");
-                        self.line(format!(
-                            "call void @nova_string_chars(ptr {out}, ptr {ptr}, i64 {len}, {})",
-                            Self::location(statement.source)
-                        ));
+                        if let Rvalue::StringSplit(_, separator, _) = rvalue {
+                            let (sep, size) = if let Some(operand) = separator {
+                                let (_, value) = self.operand(body, operand);
+                                (
+                                    self.instruction(format!("extractvalue %String {value}, 0")),
+                                    self.instruction(format!("extractvalue %String {value}, 1")),
+                                )
+                            } else {
+                                ("null".to_owned(), "0".to_owned())
+                            };
+                            self.line(format!(
+                                "call void @nova_string_split(ptr {out}, ptr {ptr}, i64 {len}, ptr {sep}, i64 {size}, i32 {}, {})",
+                                u32::from(separator.is_none()), Self::location(statement.source)
+                            ));
+                        } else {
+                            self.line(format!(
+                                "call void @nova_string_chars(ptr {out}, ptr {ptr}, i64 {len}, {})",
+                                Self::location(statement.source)
+                            ));
+                        }
                         Some((
                             Type::Array(*element),
                             self.instruction(format!("load %Array, ptr {out}")),
@@ -3925,6 +3952,7 @@ impl Emitter<'_> {
                             | Rvalue::StringRepeat(..)
                             | Rvalue::StringTransform(..)
                             | Rvalue::MapNew(..)
+                            | Rvalue::StringSplit(..)
                             | Rvalue::StringChars(..)
                             | Rvalue::Array(..)
                             | Rvalue::Enum(..)

@@ -30,6 +30,8 @@ pub enum PrimitiveMethod {
     IsBlank,
     Transform(nova_types::StringTransform),
     Chars,
+    Split,
+    Lines,
     ScalarAt,
     SliceBytes,
     FromUtf8,
@@ -126,6 +128,7 @@ impl PrimitiveMethod {
             Self::FileRead(byte) => [Some(Type::Span(byte)), None, None, None],
             Self::FileWrite(byte) => [Some(Type::ReadOnlySpan(byte)), None, None, None],
             Self::StringIndex { .. }
+            | Self::Split
             | Self::StringCount
             | Self::Search(_)
             | Self::Concat
@@ -154,6 +157,8 @@ impl PrimitiveMethod {
             "graphemeLength" if ty == Type::String => Self::GraphemeLength,
             "byteLength" if ty == Type::String => Self::ByteLength,
             "bytes" if ty == Type::String => Self::Bytes,
+            "split" if ty == Type::String => Self::Split,
+            "lines" if ty == Type::String => Self::Lines,
             "chars" if ty == Type::String => Self::Chars,
             "toUpper" if ty == Type::String => Self::Transform(nova_types::StringTransform::Upper),
             "toLower" if ty == Type::String => Self::Transform(nova_types::StringTransform::Lower),
@@ -884,6 +889,9 @@ None,
             | PrimitiveMethod::ByteLength
             | PrimitiveMethod::ScalarLength
             | PrimitiveMethod::GraphemeLength => Type::UInt64,
+            PrimitiveMethod::Split | PrimitiveMethod::Lines => {
+                Type::Array(self.result.types.intern(Type::String))
+            }
             PrimitiveMethod::Chars => Type::Array(self.result.types.intern(Type::Char)),
             PrimitiveMethod::Bytes => {
                 use nova_resolve::{DefinitionKind, Resolution};

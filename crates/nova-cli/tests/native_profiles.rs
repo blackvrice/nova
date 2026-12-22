@@ -869,3 +869,36 @@ func main(){
         "bba\nbaaa\n-한-🙂-\n-한🙂\n!\nxx\nAB\nabc\n한🙂한🙂한🙂\ntrue\ntrue\na한한\naaaaa\n",
     );
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn unicode_string_split_and_lines_own_their_fields() {
+    check_string_program(
+        r#"// nova: 0.2
+func parts()->Array<string>{return "한::".concat("::日::").split(":".concat(":"))}
+func main(){
+    let original=parts()
+    let a=take original
+    println(a.length())
+    println(a[0])
+    println(a[1].isEmpty())
+    println(a[2])
+    println(a[3].isEmpty())
+    let b="한🙂".split("")
+    println(b.length())
+    println(b[2])
+    let c="".split(",")
+    println(c.length())
+    let d="".lines()
+    println(d.length())
+    let rows="one\r\n\n세\n".lines()
+    println(rows.length())
+    println(rows[0])
+    println(rows[1].isEmpty())
+    println(rows[2])
+    let tail="a\r".lines()
+    println(tail[0].length())
+}"#,
+        "4\n한\ntrue\n日\ntrue\n4\n🙂\n1\n0\n3\none\ntrue\n세\n2\n",
+    );
+}

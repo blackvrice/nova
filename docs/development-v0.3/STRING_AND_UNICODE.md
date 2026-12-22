@@ -73,6 +73,20 @@ indexOf(pattern)와 lastIndexOf(pattern)는 각각 첫 번째와 마지막 일�
 
 결과의 바이트 길이를 할당 전에 검사한다. 주소 지정 가능한 크기를 넘으면 String length overflow, 메모리 확보에 실패하면 String allocation failed로 실행을 중단한다.
 
+## STD-005-F 문자열 분리
+
+split(separator)와 lines()는 각각 새 Array<string>을 반환한다. 두 메서드 모두 pure 함수에서 쓸 수 있다. 원본과 구분자가 사라진 뒤에도 배열 원소를 사용할 수 있다.
+
+|호출|결과|
+|---|---|
+|"한::::日::".split("::")|["한", "", "日", ""]|
+|"한🙂".split("")|["", "한", "🙂", ""]|
+|"".split(",")|[""]|
+|"one\r\n\n세\n".lines()|["one", "", "세"]|
+|"".lines()|[]|
+
+split은 겹치지 않는 구분자를 왼쪽부터 찾고 양 끝과 중간의 빈 필드를 유지한다. 빈 구분자는 양 끝을 포함한 모든 스칼라 경계에서 분리한다. lines는 LF 또는 CRLF를 제거하고 마지막 줄바꿈 뒤에 필드를 추가하지 않는다. 단독 CR은 본문에 남긴다.
+
 ## 목표 범위
 
 9. Phase 5 — 문자열 및 Unicode

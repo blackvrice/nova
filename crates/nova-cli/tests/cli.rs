@@ -823,6 +823,8 @@ fn utf8_string_methods_use_unsigned_indices_and_direct_read_calls() {
     assert!(text.contains("call i32 @nova_string_scalar_at"));
     let ok = "pure func f(s:string,n:uint8)->Option<char>{return s.scalarAt(n)}
 pure func size(s:string)->uint64{return s.length()}
+pure func fields(s:string,p:string)->Array<string>{return s.split(p)}
+pure func rows(s:string)->Array<string>{return s.lines()}
 pure func edit(s:string,n:uint64)->string{return s.replace(s,s).replaceFirst(s,s).repeat(n)}
 pure func transform(s:string)->string{return s.trimStart().trimEnd().trim().toUpper().toLower().reverse()}
 pure func first(s:string,p:string)->Option<uint64>{return s.indexOf(p)}
@@ -865,6 +867,10 @@ func values(s:string)->Array<char>{return s.chars()}";
         ("s.scalarAt", "N1102"),
         ("s.length(1)", "N2201"),
         ("s.chars(1)", "N2201"),
+        ("s.split()", "N2201"),
+        ("s.split(1)", "N2101"),
+        ("s.split(s,s)", "N2201"),
+        ("s.lines(s)", "N2201"),
         ("s.repeat()", "N2201"),
         ("s.repeat(false)", "N2101"),
         ("s.replace(s)", "N2201"),
