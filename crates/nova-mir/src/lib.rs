@@ -269,6 +269,12 @@ pub enum Rvalue {
     FloatIsInfinite(Operand),
     IntegerAbs(Operand),
     Sign(Operand),
+    Extremum {
+        left: Operand,
+        right: Operand,
+        maximum: bool,
+    },
+    Clamp(Operand, Operand, Operand),
     FloatAbs(Operand),
     FloatIsFinite(Operand),
     FloatRound(Operand, nova_types::FloatRounding),

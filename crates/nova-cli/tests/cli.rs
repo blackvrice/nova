@@ -8625,3 +8625,28 @@ fn numeric_sign_and_magnitude_check_types() {
         );
     }
 }
+
+#[test]
+fn numeric_extrema_require_matching_arguments() {
+    let file = directory().join("extrema.nova");
+    for (body, code) in [
+        ("x.min()", "N2201"),
+        ("x.max(1,2)", "N2201"),
+        ("x.clamp(1)", "N2201"),
+        ("x.min(false)", "N2101"),
+        ("x.max(uint64::maxValue())", "N2101"),
+        ("x.clamp(false,1)", "N2101"),
+        ("x.clamp(1,false)", "N2101"),
+        (
+            "float32::maxValue().clamp(0.0,float64::maxValue())",
+            "N2101",
+        ),
+    ] {
+        std::fs::write(&file, format!("func main(){{let x:int8=1;{body}}}")).unwrap();
+        let output = run(&["check", file.to_str().unwrap()]);
+        assert!(
+            !output.status.success() && String::from_utf8_lossy(&output.stderr).contains(code),
+            "{body}: {output:?}"
+        );
+    }
+}

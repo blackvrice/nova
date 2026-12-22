@@ -83,6 +83,8 @@ impl Module {
                         )
                         | Rvalue::IntegerChecked(..)
                         | Rvalue::IntegerAbs(_)
+                        | Rvalue::Extremum { .. }
+                        | Rvalue::Clamp(..)
                         | Rvalue::Sign(_)
                         | Rvalue::BitCount(..)
                         | Rvalue::SwapBytes(_)

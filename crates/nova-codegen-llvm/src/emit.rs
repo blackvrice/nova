@@ -650,6 +650,22 @@ pub fn emit_ir(
             .unwrap();
         }
     }
+    if mir
+        .bodies
+        .iter()
+        .flat_map(|b| &b.blocks)
+        .flat_map(|b| &b.statements)
+        .any(|s| {
+            matches!(
+                &s.kind,
+                StatementKind::Assign(_, Rvalue::Extremum { .. } | Rvalue::Clamp(..))
+            )
+        })
+    {
+        for name in ["minimum", "maximum"] {
+            writeln!(emitter.output,"declare float @llvm.{name}.f32(float, float)\ndeclare double @llvm.{name}.f64(double, double)").unwrap();
+        }
+    }
     let bit_ops = mir
         .bodies
         .iter()
@@ -2120,6 +2136,21 @@ impl Emitter<'_> {
         self.guard(&overflow, if type_ == Type::Int32 { 1 } else { 3 }, source);
         value
     }
+    fn extremum(&mut self, input: Type, left: &str, right: &str, maximum: bool) -> String {
+        let t = ty(input);
+        if let Some(kind) = input.integer() {
+            let sign = if kind.signed() { "s" } else { "u" };
+            let cmp = if maximum { "gt" } else { "lt" };
+            let choose = self.instruction(format!("icmp {sign}{cmp} {t} {left}, {right}"));
+            self.instruction(format!("select i1 {choose}, {t} {left}, {t} {right}"))
+        } else {
+            let bits = input.float().expect("validated numeric type").bits();
+            let name = if maximum { "maximum" } else { "minimum" };
+            self.instruction(format!(
+                "call {t} @llvm.{name}.f{bits}({t} {left}, {t} {right})"
+            ))
+        }
+    }
     fn checked_division(&mut self, input: Type, left: &str, right: &str) -> (String, String) {
         let kind = input.integer().expect("validated integer");
         let t = ty(input);
@@ -3265,6 +3296,30 @@ impl Emitter<'_> {
                             x
                         };
                         Some((kind.unsigned().ty(), magnitude))
+                    }
+                    Rvalue::Extremum { left, right, .. } | Rvalue::Clamp(left, right, _) => {
+                        let (input, x) = self.operand(body, left);
+                        let (_, a) = self.operand(body, right);
+                        let result = match rvalue {
+                            Rvalue::Extremum { maximum, .. } => {
+                                self.extremum(input, &x, &a, *maximum)
+                            }
+                            Rvalue::Clamp(_, _, end) => {
+                                let (_, b) = self.operand(body, end);
+                                // The two endpoints define a closed interval in either order.
+                                let low = self.extremum(input, &a, &b, false);
+                                let high = self.extremum(input, &a, &b, true);
+                                let bounded = self.extremum(input, &x, &low, true);
+                                self.extremum(input, &bounded, &high, false)
+                            }
+                            _ => unreachable!(),
+                        };
+                        let result = if input.float().is_some() {
+                            self.canonical_float(input, result)
+                        } else {
+                            result
+                        };
+                        Some((input, result))
                     }
                     Rvalue::Sign(op) => {
                         let (input, x) = self.operand(body, op);

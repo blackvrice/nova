@@ -94,6 +94,10 @@ pub enum PrimitiveMethod {
     Abs,
     IntegerAbs,
     Sign,
+    Extremum {
+        maximum: bool,
+    },
+    Clamp,
     IsAscii,
     ToString,
     SumIsVariant(VariantId),
@@ -164,6 +168,8 @@ impl PrimitiveMethod {
                 None,
                 None,
             ],
+            Self::Extremum { .. } => [Some(receiver), None, None, None],
+            Self::Clamp => [Some(receiver), Some(receiver), None, None],
             Self::Rotate { .. } => [Some(Type::UInt64), None, None, None],
             Self::BuilderInsert => [Some(Type::UInt64), Some(Type::String), None, None],
             Self::BuilderRemove => [Some(Type::UInt64), Some(Type::UInt64), None, None],
@@ -278,7 +284,10 @@ impl PrimitiveMethod {
             "trunc" if ty.float().is_some() => Self::FloatRound(nova_types::FloatRounding::Trunc),
             "fract" if ty.float().is_some() => Self::FloatRound(nova_types::FloatRounding::Fract),
             "abs" if ty.integer().is_some() => Self::IntegerAbs,
-            "sign" if ty.integer().is_some() || ty.float().is_some() => Self::Sign,
+            "min" if ty.numeric() => Self::Extremum { maximum: false },
+            "max" if ty.numeric() => Self::Extremum { maximum: true },
+            "clamp" if ty.numeric() => Self::Clamp,
+            "sign" if ty.numeric() => Self::Sign,
             "abs" if ty.float().is_some() => Self::Abs,
             "isAscii" if ty == Type::Char => Self::IsAscii,
             _ => return None,
@@ -1165,6 +1174,8 @@ None,
             | PrimitiveMethod::Saturating(_)
             | PrimitiveMethod::Wrapping(_)
             | PrimitiveMethod::FloatRound(_)
+            | PrimitiveMethod::Extremum { .. }
+            | PrimitiveMethod::Clamp
             | PrimitiveMethod::Sign
             | PrimitiveMethod::Abs
             | PrimitiveMethod::CloneHandle => ty,

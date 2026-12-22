@@ -3506,6 +3506,16 @@ impl Builder<'_> {
                                 PrimitiveMethod::IsNan => Rvalue::FloatIsNan(receiver),
                                 PrimitiveMethod::IsInfinite => Rvalue::FloatIsInfinite(receiver),
                                 PrimitiveMethod::IntegerAbs => Rvalue::IntegerAbs(receiver),
+                                PrimitiveMethod::Extremum { maximum } => Rvalue::Extremum {
+                                    left: receiver,
+                                    right: self.value(node.children[1])?,
+                                    maximum,
+                                },
+                                PrimitiveMethod::Clamp => Rvalue::Clamp(
+                                    receiver,
+                                    self.value(node.children[1])?,
+                                    self.value(node.children[2])?,
+                                ),
                                 PrimitiveMethod::Sign => Rvalue::Sign(receiver),
                                 PrimitiveMethod::Abs => Rvalue::FloatAbs(receiver),
                                 PrimitiveMethod::IsFinite => Rvalue::FloatIsFinite(receiver),

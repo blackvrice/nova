@@ -424,6 +424,9 @@ fn integer_corpus() -> String {
             "func safe_div{i}(a:{ty},b:{ty})->Option<{ty}>{{return a.checkedDiv(b)}}"
         ));
         source.push_str(&format!("func sign_{i}(a:{ty})->{ty}{{return a.sign()}}"));
+        source.push_str(&format!(
+            "func bounds_{i}(x:{ty},a:{ty},b:{ty})->{ty}{{return x.min(a).max(b).clamp(a,b)}}"
+        ));
         let unsigned = ty.trim_start_matches('u');
         source.push_str(&format!(
             "func abs_{i}(a:{ty})->u{unsigned}{{return a.abs()}}"
@@ -457,6 +460,9 @@ fn char_corpus() -> String {
 fn float_corpus() -> String {
     let mut source = include_str!("../../../examples/floats.nova").to_owned();
     for ty in ["float", "double"] {
+        source.push_str(&format!(
+            "func bounds_{ty}(x:{ty},a:{ty},b:{ty})->{ty}{{return x.min(a).max(b).clamp(a,b)}}"
+        ));
         for (i, op) in ["+", "-", "*", "/", "==", "!=", "<", "<=", ">", ">="]
             .iter()
             .enumerate()

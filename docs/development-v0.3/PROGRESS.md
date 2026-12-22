@@ -254,3 +254,10 @@ nova-typecheck의 블록별 빌림 검사와 nova-mir의 원본 위치 전달을
 - PASS · Windows workspace 968건, native_profiles numeric_sign Debug·Release 각 98개 출력, emission p07_ 및 p09_ 4건(COFF·ELF O0·O2), 잘못된 MIR 피연산자 거부, fmt, Clippy, git diff 검사.
 - FAIL 0건, BLOCKED 없음. NOT RUN · Linux 실행, 나머지 ignored 시험, 성능·설치 검증.
 - 다음 V3-NUM-G · min, max, clamp.
+
+## V3-NUM-G · min, max, clamp
+
+- 숫자 10종에서 비교와 닫힌 구간 제한을 구현했다. 두 경계의 순서와 관계없이 동작하고 NaN을 전파하며 −0과 +0을 구분한다.
+- PASS · Windows workspace 970건, native_profiles numeric_extrema Debug·Release(경계·특수값 52개 출력과 입력 평가 순서), MIR 피연산자 타입 거부, emission p07_ 및 p09_ 4건(COFF·ELF O0·O2), fmt, Clippy, git diff 검사.
+- FAIL 0건, BLOCKED 없음. NOT RUN · Linux 실행, 나머지 ignored 시험, 성능·설치 검증.
+- 다음 V3-NUM-H · 정수 진법 변환.

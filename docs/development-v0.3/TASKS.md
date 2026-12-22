@@ -96,4 +96,5 @@ V3-MEM-002-A · P0 · V2-TEST-001 이후. validate.rs에서 Module을 빌려 오
 - V3-NUM-D · 구현. 정수 checkedDiv와 saturatingAdd/Sub/Mul을 구현하고 0 나눗셈, 최솟값과 −1, 부호별 포화 경계를 검증한다.
 - V3-NUM-E · 구현. 정수 countOnes, countZeros, leadingZeros, trailingZeros, rotateLeft, rotateRight, swapBytes의 비트 폭과 회전량 규칙을 구현하고 검증한다.
 - V3-NUM-F · 구현. 정수 abs와 sign의 최솟값·부호·반환 타입 규칙을 구현하고 실수 sign의 NaN 및 부호 있는 0 동작을 검증한다.
-- V3-NUM-G · 다음 작업. 정수와 실수 min, max, clamp의 타입 일치, 경계 순서, NaN 및 부호 있는 0 규칙을 구현하고 검증한다. 이후 파싱과 진법 변환, Convert를 진행한다.
+- V3-NUM-G · 구현. 정수와 실수 min, max, clamp의 타입 일치, 경계 순서, NaN 및 부호 있는 0 규칙을 구현하고 검증한다.
+- V3-NUM-H · 다음 작업. 기존 정수 parse의 Result 계약과 10진 동작을 유지하고 진법 지정 파싱과 형식화를 구현한다. 이어서 실수 파싱 및 Convert를 검증한다.

@@ -980,6 +980,17 @@ impl Validator<'_> {
 
     fn operation_type(&mut self, body: &Body, value: &Rvalue) -> Option<Type> {
         match value {
+            Rvalue::Extremum { left, right, .. } | Rvalue::Clamp(left, right, _) => {
+                let ty = self.operand_type(body, left);
+                if !ty.is_some_and(Type::numeric)
+                    || self.operand_type(body, right) != ty
+                    || matches!(value,Rvalue::Clamp(_,_,upper) if self.operand_type(body,upper)!=ty)
+                {
+                    self.report(Violation::InvalidType);
+                    return None;
+                }
+                ty
+            }
             Rvalue::Sign(input) => {
                 let ty = self.operand_type(body, input);
                 if ty.and_then(Type::integer).is_none() && ty.and_then(Type::float).is_none() {
@@ -3325,7 +3336,13 @@ impl Validator<'_> {
                             read(self, &state, &Operand::Place(Place(field)), before);
                         }
                     }
-                    Rvalue::IntegerChecked(_, left, right, _)
+                    Rvalue::Clamp(x, a, b) => {
+                        for op in [x, a, b] {
+                            read(self, &state, op, before);
+                        }
+                    }
+                    Rvalue::Extremum { left, right, .. }
+                    | Rvalue::IntegerChecked(_, left, right, _)
                     | Rvalue::Rotate {
                         value: left,
                         amount: right,

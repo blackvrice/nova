@@ -1460,3 +1460,69 @@ func test_{t}(){{
     writeln!(source, "func main(){{\n{calls}}}").unwrap();
     check_native_program(&source, &expected);
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn numeric_extrema_and_clamp() {
+    use std::fmt::Write;
+    check_native_program(
+        r#"// nova: 0.2
+func trace(x:int)->int { println(x); return x }
+func main() { println(trace(8).clamp(trace(5),trace(2))) }
+"#,
+        "8\n5\n2\n5\n",
+    );
+    let mut source = String::from("// nova: 0.2\n");
+    let mut calls = String::new();
+    let mut expected = String::new();
+    for t in [
+        "int8", "uint8", "int16", "uint16", "int32", "uint32", "int64", "uint64", "float32",
+        "float64",
+    ] {
+        let float = t.starts_with("float");
+        let one = if float { "1.0" } else { "1" };
+        let two = if float { "2.0" } else { "2" };
+        let three = if float { "3.0" } else { "3" };
+        writeln!(
+            source,
+            r#"
+pure func bound_{t}(x:{t},a:{t},b:{t})->{t}{{return x.clamp(a,b)}}
+func test_{t}(){{
+    let lo={t}::minValue()
+    let hi={t}::maxValue()
+    let a:{t}={one}
+    let b:{t}={two}
+    let c:{t}={three}
+    println(lo.min(hi) == lo && hi.min(lo) == lo && lo.max(hi) == hi && hi.max(lo) == hi)
+    println(bound_{t}(lo,a,c) == a && bound_{t}(hi,a,c) == c)
+    println(bound_{t}(b,c,a) == b && bound_{t}(lo,c,a) == a && bound_{t}(hi,c,a) == c)
+    println(bound_{t}(hi,a,a) == a && bound_{t}(lo,lo,hi) == lo && bound_{t}(hi,lo,hi) == hi)
+"#
+        )
+        .unwrap();
+        expected.push_str(&"true\n".repeat(4));
+        if float {
+            writeln!(
+                source,
+                r#"
+    let z:{t}=0.0
+    let n:{t} = -0.0
+    let inf:{t}=1.0 / 0.0
+    let nan:{t}=0.0 / 0.0
+    println(1.0 / z.min(n) == -inf && 1.0 / n.min(z) == -inf)
+    println(1.0 / z.max(n) == inf && 1.0 / n.max(z) == inf)
+    println(1.0 / n.clamp(z,n) == -inf && 1.0 / z.clamp(n,z) == inf)
+    println(nan.min(a).isNaN() && a.min(nan).isNaN() && nan.max(a).isNaN() && a.max(nan).isNaN())
+    println(nan.clamp(a,c).isNaN() && b.clamp(nan,c).isNaN() && b.clamp(a,nan).isNaN())
+    println(inf.clamp(lo,hi) == hi && (-inf).clamp(lo,hi) == lo)
+"#
+            )
+            .unwrap();
+            expected.push_str(&"true\n".repeat(6));
+        }
+        source.push_str("}\n");
+        writeln!(calls, "test_{t}()").unwrap();
+    }
+    writeln!(source, "func main(){{\n{calls}}}").unwrap();
+    check_native_program(&source, &expected);
+}

@@ -5711,3 +5711,34 @@ fn numeric_operations_validate_receiver_and_rotation_amount() {
             .any(|e| e.violation == Violation::InvalidType));
     }
 }
+
+#[test]
+fn extrema_reject_mismatched_numeric_operands() {
+    for (source, arity) in [
+        ("func f(x:int8)->int8{return x.max(1)}", 2),
+        ("func f(x:float64)->float64{return x.clamp(0.0,1.0)}", 3),
+    ] {
+        for index in 0..arity {
+            let mut module = pass(source);
+            let operand = module.bodies[0]
+                .blocks
+                .iter_mut()
+                .flat_map(|b| &mut b.statements)
+                .find_map(|s| {
+                    let StatementKind::Assign(_, rvalue) = &mut s.kind;
+                    match rvalue {
+                        Rvalue::Extremum { left, right, .. } => {
+                            [left, right].into_iter().nth(index)
+                        }
+                        Rvalue::Clamp(x, a, b) => [x, a, b].into_iter().nth(index),
+                        _ => None,
+                    }
+                })
+                .unwrap();
+            *operand = Operand::Constant(Constant::Int32(1));
+            assert!(validate(&module)
+                .iter()
+                .any(|e| e.violation == Violation::InvalidType));
+        }
+    }
+}
