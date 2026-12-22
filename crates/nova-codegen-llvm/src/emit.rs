@@ -124,6 +124,22 @@ pub fn emit_ir(
         .iter()
         .flat_map(|b| &b.blocks)
         .flat_map(|b| &b.statements)
+        .any(|s| {
+            matches!(
+                s.kind,
+                StatementKind::Assign(_, Rvalue::StringTransform(..))
+            )
+        })
+    {
+        emitter
+            .output
+            .push_str("declare void @nova_string_transform(ptr, ptr, i64, i32, i32, i32, i32)\n");
+    }
+    if mir
+        .bodies
+        .iter()
+        .flat_map(|b| &b.blocks)
+        .flat_map(|b| &b.statements)
         .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::StringIsBlank(_))))
     {
         emitter
@@ -2255,7 +2271,8 @@ impl Emitter<'_> {
                     statement.kind,
                     StatementKind::Assign(
                         _,
-                        Rvalue::StringSliceBytes(..)
+                        Rvalue::StringTransform(..)
+                            | Rvalue::StringSliceBytes(..)
                             | Rvalue::StringFromUtf8(..)
                             | Rvalue::EnvironmentGet(..)
                     )
@@ -3101,6 +3118,17 @@ impl Emitter<'_> {
                             }
                         }
                     }
+                    Rvalue::StringTransform(op, kind) => {
+                        let (_, string) = self.operand(body, op);
+                        let ptr = self.instruction(format!("extractvalue %String {string}, 0"));
+                        let len = self.instruction(format!("extractvalue %String {string}, 1"));
+                        let out = format!("%utf8.{bb}.{s}");
+                        self.line(format!("call void @nova_string_transform(ptr {out}, ptr {ptr}, i64 {len}, i32 {}, {})",*kind as u32, Self::location(statement.source)));
+                        Some((
+                            Type::String,
+                            self.instruction(format!("load %String, ptr {out}")),
+                        ))
+                    }
                     Rvalue::StringIsBlank(op) => {
                         let (_, string) = self.operand(body, op);
                         let ptr = self.instruction(format!("extractvalue %String {string}, 0"));
@@ -3838,6 +3866,7 @@ impl Emitter<'_> {
                     let creates_owner = matches!(
                         rvalue,
                         Rvalue::MapUpdate(..)
+                            | Rvalue::StringTransform(..)
                             | Rvalue::MapNew(..)
                             | Rvalue::StringChars(..)
                             | Rvalue::Array(..)

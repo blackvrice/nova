@@ -28,6 +28,7 @@ pub enum PrimitiveMethod {
     Bytes,
     IsEmpty,
     IsBlank,
+    Transform(nova_types::StringTransform),
     Chars,
     ScalarAt,
     SliceBytes,
@@ -149,6 +150,18 @@ impl PrimitiveMethod {
             "byteLength" if ty == Type::String => Self::ByteLength,
             "bytes" if ty == Type::String => Self::Bytes,
             "chars" if ty == Type::String => Self::Chars,
+            "toUpper" if ty == Type::String => Self::Transform(nova_types::StringTransform::Upper),
+            "toLower" if ty == Type::String => Self::Transform(nova_types::StringTransform::Lower),
+            "trim" if ty == Type::String => Self::Transform(nova_types::StringTransform::Trim),
+            "trimStart" if ty == Type::String => {
+                Self::Transform(nova_types::StringTransform::TrimStart)
+            }
+            "trimEnd" if ty == Type::String => {
+                Self::Transform(nova_types::StringTransform::TrimEnd)
+            }
+            "reverse" if ty == Type::String => {
+                Self::Transform(nova_types::StringTransform::Reverse)
+            }
             "isBlank" if ty == Type::String => Self::IsBlank,
             "isEmpty" if ty == Type::String => Self::IsEmpty,
             "scalarAt" if ty == Type::String => Self::ScalarAt,
@@ -902,7 +915,9 @@ None,
                 },
                 true,
             ),
-            PrimitiveMethod::Concat | PrimitiveMethod::ToString => Type::String,
+            PrimitiveMethod::Transform(_) | PrimitiveMethod::Concat | PrimitiveMethod::ToString => {
+                Type::String
+            }
             PrimitiveMethod::SliceBytes | PrimitiveMethod::FromUtf8 => {
                 let error = self.prelude_enum(if method == PrimitiveMethod::SliceBytes {
                     nova_types::BOUNDARY_ERROR

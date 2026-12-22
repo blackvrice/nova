@@ -140,3 +140,10 @@ nova-typecheck의 블록별 빌림 검사와 nova-mir의 원본 위치 전달을
 - PASS · Windows workspace 954건, native_profiles unicode_string 3건 Debug·Release, fmt, Clippy, git diff 검사.
 - FAIL 0건, BLOCKED 없음. NOT RUN · Linux, 나머지 ignored 시험, 성능·설치 검증.
 - 다음 STD-005-D · 대소문자 변환, 공백 제거, 자소 단위 뒤집기.
+
+## STD-005-D · 단항 문자열 변환
+
+- toUpper, toLower, trim, trimStart, trimEnd, reverse를 구현했다. 다국어 대소문자 확장, Unicode 공백 제거, 이모지와 결합 문자의 자소 경계 보존, 임시 문자열의 변환을 검증했다.
+- PASS · Windows workspace 954건, native_profiles unicode_string 4건 Debug·Release, fmt, Clippy, git diff 검사.
+- FAIL 0건, BLOCKED 없음. NOT RUN · Linux, 나머지 ignored 시험, 성능·설치 검증.
+- 다음 STD-005-E · 문자열 치환 및 반복.

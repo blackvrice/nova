@@ -1315,6 +1315,53 @@ pub unsafe extern "C" fn nova_string_chars(
     };
 }
 
+// The input must remain readable for the lifetime of the returned slice.
+unsafe fn string_input<'a>(ptr: *const u8, len: u64, file: u32, start: u32, end: u32) -> &'a str {
+    let value = NovaString {
+        ptr,
+        len,
+        owner: std::ptr::null_mut(),
+    };
+    let data = unsafe { bytes(value, file, start, end) };
+    std::str::from_utf8(data).unwrap_or_else(|_| fatal("invalid UTF-8 string", file, start, end))
+}
+
+/// # Safety
+/// The input remains readable throughout the call and out is writable.
+#[no_mangle]
+pub unsafe extern "C" fn nova_string_transform(
+    out: *mut NovaString,
+    ptr: *const u8,
+    len: u64,
+    operation: u32,
+    file: u32,
+    start: u32,
+    end: u32,
+) {
+    let text = unsafe { string_input(ptr, len, file, start, end) };
+    // Discriminants follow nova_types::StringTransform.
+    let result = match operation {
+        0 => text.to_uppercase().into_bytes(),
+        1 => text.to_lowercase().into_bytes(),
+        2 => text.trim().as_bytes().to_vec(),
+        3 => text.trim_start().as_bytes().to_vec(),
+        4 => text.trim_end().as_bytes().to_vec(),
+        5 => {
+            // Fill backwards, preserving the UTF-8 bytes within each cluster.
+            let n = text.len();
+            let mut reversed = vec![0; n];
+            let mut first = 0;
+            for last in grapheme::starts(text).skip(1).chain(std::iter::once(n)) {
+                reversed[n - last..n - first].copy_from_slice(&text.as_bytes()[first..last]);
+                first = last;
+            }
+            reversed
+        }
+        _ => fatal("invalid string transformation", file, start, end),
+    };
+    unsafe { out.write(own_string(result, file, start, end)) };
+}
+
 // Both buffers must remain readable for the lifetime of the returned slices.
 unsafe fn search_inputs<'a>(
     ptr: *const u8,
@@ -1325,18 +1372,8 @@ unsafe fn search_inputs<'a>(
     start: u32,
     end: u32,
 ) -> (&'a str, &'a str) {
-    let read = |ptr, len| {
-        let value = NovaString {
-            ptr,
-            len,
-            owner: std::ptr::null_mut(),
-        };
-        let data = unsafe { bytes(value, file, start, end) };
-        std::str::from_utf8(data)
-            .unwrap_or_else(|_| fatal("invalid UTF-8 string", file, start, end))
-    };
-    let text = read(ptr, len);
-    let needle = read(pattern, size);
+    let text = unsafe { string_input(ptr, len, file, start, end) };
+    let needle = unsafe { string_input(pattern, size, file, start, end) };
     (text, needle)
 }
 

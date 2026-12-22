@@ -820,3 +820,27 @@ func main(){
         "1 3 2\n0 1 1\n0 2 1\n0 2 3\n0 0 1\n99 99 0\n2 2 1\n1 3 2\n0 1 2\n",
     );
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn unicode_string_transforms_preserve_clusters() {
+    check_string_program(
+        r#"// nova: 0.2
+pure func flip(s:string)->string{return s.reverse()}
+func main(){
+    let s="  한ß  "
+    println(s.toUpper())
+    println(s.trimStart())
+    println(s.trimEnd())
+    println(s.trim().toUpper().reverse())
+    println("İ".toLower())
+    println("　Ａ\u{a0}".trim())
+    println(flip("Ae\u{301}👩‍💻한"))
+    println(flip("").isEmpty())
+    println("　 ".trim().isEmpty())
+    println("Ab".concat("Ｃ").toLower())
+    println(s)
+}"#,
+        "  한SS  \n한ß  \n  한ß\nSS한\ni\u{307}\nＡ\n한👩‍💻e\u{301}A\ntrue\ntrue\nabｃ\n  한ß  \n",
+    );
+}

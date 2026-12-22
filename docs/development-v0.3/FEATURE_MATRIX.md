@@ -8,6 +8,6 @@
 |TYPE-005|Partially Implemented|nova-typecheck/src/generics.rs|nova-cli/tests/cli.rs|구체 타입 추론 시험 통과, [제약 순환 경로](TYPE_SYSTEM.md) 확인, 중첩 배열·반환 타입과 공개 별칭 검증|
 |ERR-002|Partially Implemented|nova-typecheck/src/primitives.rs, nova-mir/src/lower.rs|nova-cli/tests/cli.rs, nova-cli/tests/native_profiles.rs, nova-cli/tests/native.rs, nova-mir/tests/mir.rs|[filter·okOr·ok·err 변환, andThen·orElse의 합류, map·mapErr의 분기와 소유권, 강제 추출과 panic, 기본값, 초기화 실패와 루프 이탈 정리](RESOURCE_MANAGEMENT.md) 검증|
 |LANG-006|Partially Implemented|nova-parser/src/parser.rs, nova-typecheck/src/lib.rs, nova-mir/src/lower.rs|nova-cli/tests/cli.rs, native_profiles.rs|[using과 직접 호출 defer](RESOURCE_MANAGEMENT.md) 지원. 지역 구조체 한 개의 읽기 빌림 지원|
-|STD-005|Partially Implemented|nova-typecheck/src/primitives.rs, nova-cli/runtime/stage_a.rs|nova-cli/tests/native_profiles.rs|기본 조회, 스칼라 배열, 포함·접두사·접미사와 위치·횟수 검색 구현. 변환 후속|
+|STD-005|Partially Implemented|nova-typecheck/src/primitives.rs, nova-cli/runtime/stage_a.rs|nova-cli/tests/native_profiles.rs|기본 조회, 스칼라 배열, 포함·접두사·접미사와 위치·횟수 검색, 대소문자·공백·자소 뒤집기 구현. 치환·반복 후속|
 |STD-004|Partially Implemented|nova-resolve/src/lib.rs|nova-driver/tests/modules.rs, nova-cli/tests/cli.rs|Core Prelude 우선순위와 판본 격리 검증. 모듈 단위 use와 한정 호출 구현|
 |PERF-020|Partially Implemented|nova-mir/src/validate.rs|nova-cli/benches/conformance.rs|두 플랫폼 후보 측정 필요|

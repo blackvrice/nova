@@ -33,6 +33,16 @@ pub enum StringSearch {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(u32)]
+pub enum StringTransform {
+    Upper = 0,
+    Lower = 1,
+    Trim = 2,
+    TrimStart = 3,
+    TrimEnd = 4,
+    Reverse = 5,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum StreamOp {
     Read,
     Write { stderr: bool },

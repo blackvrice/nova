@@ -1025,6 +1025,12 @@ impl Validator<'_> {
                 }
                 Some(Type::Bool)
             }
+            Rvalue::StringTransform(op, _) => {
+                if self.operand_type(body, op) != Some(Type::String) {
+                    self.report(Violation::InvalidType);
+                }
+                Some(Type::String)
+            }
             Rvalue::StringChars(op, element) => {
                 if self.operand_type(body, op) != Some(Type::String)
                     || self.module.array_element(*element) != Some(Type::Char)
@@ -3091,6 +3097,7 @@ impl Validator<'_> {
                     | Rvalue::FloatIsInfinite(op)
                     | Rvalue::CharIsAscii(op)
                     | Rvalue::SumIsVariant(op, _)
+                    | Rvalue::StringTransform(op, _)
                     | Rvalue::StringChars(op, _)
                     | Rvalue::StringScalarLength(op)
                     | Rvalue::StringGraphemeLength(op)

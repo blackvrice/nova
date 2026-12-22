@@ -3434,6 +3434,9 @@ impl Builder<'_> {
                                     };
                                     Rvalue::StringChars(receiver, element)
                                 }
+                                PrimitiveMethod::Transform(kind) => {
+                                    Rvalue::StringTransform(receiver, kind)
+                                }
                                 PrimitiveMethod::IsBlank => Rvalue::StringIsBlank(receiver),
                                 PrimitiveMethod::IsEmpty => Rvalue::StringIsEmpty(receiver),
                                 PrimitiveMethod::StringCount => {
