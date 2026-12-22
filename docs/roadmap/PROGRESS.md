@@ -167,3 +167,5 @@ V3-TYPE-005-B와 V3-ERR-002-A/B의 [검증 기록](../development-v0.3/PROGRESS.
 - Nova 0.3 STD-005-N에서 StringBuilder 편집 연산과 공유 버퍼 분리를 확인했다. 다음은 Phase 6 V3-NUM-A 정수 경계다.
 
 - Nova 0.3 Phase 6 V3-NUM-A/B · 정수·실수 경계와 실수 epsilon 구현. Windows workspace 963건과 Debug·Release 경계 시험 2건 통과. Linux 미실행. 다음 V3-NUM-C 실수 연산.
+
+- Nova 0.3 Phase 6 V3-NUM-C · 실수 유한성 및 반올림 구현. Windows workspace 964건과 Debug·Release 실수 시험, COFF·ELF 생성 통과. Linux 링크·실행 미검증. 다음 V3-NUM-D 정수 나눗셈 및 포화 연산.

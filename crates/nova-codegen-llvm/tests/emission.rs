@@ -447,6 +447,12 @@ fn float_corpus() -> String {
                 "func {ty}_{i}(a:{ty},b:{ty})->{result}{{return a{op}b}}"
             ));
         }
+        for method in ["floor", "ceil", "round", "trunc", "fract", "isFinite"] {
+            let result = if method == "isFinite" { "bool" } else { ty };
+            source.push_str(&format!(
+                "func {method}_{ty}(a:{ty})->{result}{{return a.{method}()}}"
+            ));
+        }
         source.push_str(&format!("func negate_{ty}(a:{ty})->{ty}{{return -a}}"));
     }
     source.push_str("func signed(a:int16)->float{return a}func unsigned(a:uint32)->double{return a}func widen(a:float)->double{return a}");
@@ -460,6 +466,12 @@ fn p09_ir_exact_bits_predicates_scalar_abi_and_no_fast_math() {
         let ir = emit_ir(&corpus, target, true).unwrap();
         assert_eq!(ir, emit_ir(&corpus, target, true).unwrap());
         for llvm in ["float", "double"] {
+            let bits = if llvm == "float" { 32 } else { 64 };
+            for name in ["floor", "ceil", "round", "trunc"] {
+                assert!(ir
+                    .text
+                    .contains(&format!("call {llvm} @llvm.{name}.f{bits}(")));
+            }
             for op in ["fadd", "fsub", "fmul", "fdiv", "fneg"] {
                 assert!(ir.text.contains(&format!("{op} {llvm}")));
             }

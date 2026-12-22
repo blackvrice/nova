@@ -791,6 +791,8 @@ impl NativeBuild<'_> {
             for library in libraries {
                 linker.arg(format!("-Clink-arg=-l{library}"));
             }
+            // LLVM may lower rounding intrinsics to libm calls in the Nova object.
+            linker.arg("-Clink-arg=-lm");
         } else {
             linker.args(["-C", "link-arg=/Brepro"]);
         }

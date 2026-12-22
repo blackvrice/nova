@@ -1004,13 +1004,17 @@ impl Validator<'_> {
                     ty
                 }
             }
-            Rvalue::FloatAbs(op) | Rvalue::FloatIsNan(op) | Rvalue::FloatIsInfinite(op) => {
+            Rvalue::FloatRound(op, _)
+            | Rvalue::FloatIsFinite(op)
+            | Rvalue::FloatAbs(op)
+            | Rvalue::FloatIsNan(op)
+            | Rvalue::FloatIsInfinite(op) => {
                 let ty = self.operand_type(body, op);
                 if ty.and_then(Type::float).is_none() {
                     self.report(Violation::InvalidType);
                     return None;
                 }
-                if matches!(value, Rvalue::FloatAbs(_)) {
+                if matches!(value, Rvalue::FloatAbs(_) | Rvalue::FloatRound(_, _)) {
                     ty
                 } else {
                     Some(Type::Bool)
@@ -3240,6 +3244,8 @@ impl Validator<'_> {
                     | Rvalue::FloatAbs(op)
                     | Rvalue::FloatIsNan(op)
                     | Rvalue::FloatIsInfinite(op)
+                    | Rvalue::FloatIsFinite(op)
+                    | Rvalue::FloatRound(op, _)
                     | Rvalue::CharIsAscii(op)
                     | Rvalue::SumIsVariant(op, _)
                     | Rvalue::StringTransform(op, _)

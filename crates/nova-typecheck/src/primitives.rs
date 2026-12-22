@@ -83,6 +83,8 @@ pub enum PrimitiveMethod {
     Wrapping(Symbol),
     IsNan,
     IsInfinite,
+    IsFinite,
+    FloatRound(nova_types::FloatRounding),
     Abs,
     IsAscii,
     ToString,
@@ -244,6 +246,12 @@ impl PrimitiveMethod {
             "wrappingMul" if ty.integer().is_some() => Self::Wrapping(Symbol::Star),
             "isNaN" if ty.float().is_some() => Self::IsNan,
             "isInfinite" if ty.float().is_some() => Self::IsInfinite,
+            "isFinite" if ty.float().is_some() => Self::IsFinite,
+            "floor" if ty.float().is_some() => Self::FloatRound(nova_types::FloatRounding::Floor),
+            "ceil" if ty.float().is_some() => Self::FloatRound(nova_types::FloatRounding::Ceil),
+            "round" if ty.float().is_some() => Self::FloatRound(nova_types::FloatRounding::Round),
+            "trunc" if ty.float().is_some() => Self::FloatRound(nova_types::FloatRounding::Trunc),
+            "fract" if ty.float().is_some() => Self::FloatRound(nova_types::FloatRounding::Fract),
             "abs" if ty.float().is_some() => Self::Abs,
             "isAscii" if ty == Type::Char => Self::IsAscii,
             _ => return None,
@@ -1074,6 +1082,7 @@ None,
             | PrimitiveMethod::IsEmpty
             | PrimitiveMethod::IsAscii
             | PrimitiveMethod::IsNan
+            | PrimitiveMethod::IsFinite
             | PrimitiveMethod::IsInfinite
             | PrimitiveMethod::SumIsVariant(_) => Type::Bool,
             PrimitiveMethod::StringIndex { .. }
@@ -1122,9 +1131,10 @@ None,
                     true,
                 )
             }
-            PrimitiveMethod::Wrapping(_) | PrimitiveMethod::Abs | PrimitiveMethod::CloneHandle => {
-                ty
-            }
+            PrimitiveMethod::Wrapping(_)
+            | PrimitiveMethod::FloatRound(_)
+            | PrimitiveMethod::Abs
+            | PrimitiveMethod::CloneHandle => ty,
             PrimitiveMethod::MutexNew => self.finish_mutex_new(id, context),
             PrimitiveMethod::MutexLock => self.finish_mutex_lock(id, ty),
             PrimitiveMethod::GuardView { mutable } => self.finish_guard_view(id, ty, mutable),

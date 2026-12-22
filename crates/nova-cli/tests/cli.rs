@@ -8529,3 +8529,26 @@ fn integer_limits_check_arguments_and_result_types() {
         );
     }
 }
+
+#[test]
+fn float_methods_check_arity_and_preserve_result_types() {
+    let file = directory().join("rounding.nova");
+    for method in ["floor", "ceil", "trunc", "round", "fract", "isFinite"] {
+        let wrong = if method == "isFinite" {
+            "float64"
+        } else {
+            "float32"
+        };
+        for (body, code) in [
+            (format!("x.{method}(1)"), "N2201"),
+            (format!("let y: {wrong} = x.{method}()"), "N2101"),
+        ] {
+            std::fs::write(&file, format!("func main(){{let x: float64 = 1.5;{body}}}")).unwrap();
+            let output = run(&["check", file.to_str().unwrap()]);
+            assert!(
+                !output.status.success() && String::from_utf8_lossy(&output.stderr).contains(code),
+                "{body}: {output:?}"
+            );
+        }
+    }
+}

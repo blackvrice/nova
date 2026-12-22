@@ -19,7 +19,8 @@ mod float;
 mod integer;
 mod thread_safety;
 pub use float::{
-    float_host_supported, FloatComparison, FloatError, FloatKind, FloatOp, FloatValue,
+    float_host_supported, FloatComparison, FloatError, FloatKind, FloatOp, FloatRounding,
+    FloatValue,
 };
 pub use integer::{IntKind, IntegerOp, IntegerValue};
 pub use thread_safety::ThreadSafety;

@@ -341,3 +341,12 @@ impl Drop for Environment {
         }
     }
 }
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub enum FloatRounding {
+    Floor,
+    Ceil,
+    Round,
+    Trunc,
+    Fract,
+}

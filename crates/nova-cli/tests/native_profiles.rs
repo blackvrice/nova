@@ -1246,3 +1246,30 @@ func main() {
         "true\ntrue\ntrue\ntrue\ntrue\ntrue\n",
     );
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn float_rounding_and_classification() {
+    for width in ["float32", "float64"] {
+        let source=r#"// nova: 0.2
+pure func verify(x: WIDTH) -> bool {
+    return x.isFinite() && x.floor() == -3.0 && x.ceil() == -2.0 && x.round() == -3.0 && x.trunc() == -2.0 && x.fract() == -0.5
+}
+func main() {
+    let p: WIDTH = 2.5
+    let q: WIDTH = 2.25
+    let z: WIDTH = -0.0
+    let inf: WIDTH = -1.0 / 0.0
+    let nan: WIDTH = 0.0 / 0.0
+    println(verify(-p))
+    println(p.round() == 3.0 && q.round() == 2.0 && q.floor() == 2.0 && q.ceil() == 3.0 && q.fract() == 0.25)
+    println(z.isFinite() && 1.0 / z.round() == inf && 1.0 / z.trunc() == inf)
+    println(!inf.isFinite() && !(-inf).isFinite() && inf.floor() == inf && inf.ceil() == inf && inf.round() == inf && inf.trunc() == inf && inf.fract().isNaN())
+    println(!nan.isFinite() && nan.floor().isNaN() && nan.ceil().isNaN() && nan.trunc().isNaN() && nan.round().isNaN() && nan.fract().isNaN())
+    let big: WIDTH = WIDTH::maxValue()
+    println(big.isFinite() && big.round() == big && big.fract() == 0.0)
+}
+"#.replace("WIDTH",width);
+        check_native_program(&source, &"true\n".repeat(6));
+    }
+}

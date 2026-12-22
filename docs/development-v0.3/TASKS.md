@@ -92,4 +92,5 @@ V3-MEM-002-A · P0 · V2-TEST-001 이후. validate.rs에서 Module을 빌려 오
 
 - V3-NUM-A · 구현. 10장 고정 폭 정수의 minValue, maxValue를 구현하고 부호별·폭별 경계 및 기존 파싱·산술 동작과의 호환을 검증한다.
 - V3-NUM-B · 구현. float32와 float64의 minValue, maxValue, epsilon 및 별칭을 검증한다.
-- V3-NUM-C · 다음 작업. 실수 isFinite와 floor, ceil, round, trunc, fract의 연산 계약 및 특수값 동작을 구현한다. 이후 정수 연산과 파싱, Convert를 진행한다.
+- V3-NUM-C · 구현. 실수 isFinite와 floor, ceil, round, trunc, fract의 연산 계약 및 특수값 동작을 구현한다.
+- V3-NUM-D · 다음 작업. 정수 checkedDiv와 saturatingAdd/Sub/Mul을 구현하고 0 나눗셈, 최솟값과 −1, 부호별 포화 경계를 검증한다.

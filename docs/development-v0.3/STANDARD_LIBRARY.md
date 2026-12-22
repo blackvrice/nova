@@ -110,3 +110,17 @@ Result 또는 Option 기반의 일관된 API로 통합한다.
 minValue()와 maxValue()는 인수 없이 호출하며 해당 타입의 값을 반환한다. 컴파일러는 호출을 MIR 상수로 변환한다. 부호 있는 n비트 정수 범위는 −2^(n−1)부터 2^(n−1)−1까지이고 부호 없는 정수는 0부터 2^n−1까지다. n은 8, 16, 32, 64 중 하나다. int, uint, byte는 각각 int32, uint32, uint8과 같다. uint와 byte에서도 parse를 호출할 수 있다.
 
 float32(float)와 float64(double)의 양 끝값은 유한한 최솟값과 최댓값이다. minValue()는 −maxValue()와 같다. epsilon()은 1과 그보다 큰 다음 표현 가능 값의 차이로 각각 2^−23과 2^−52다.
+
+## Phase 6 · 실수 분류와 반올림
+
+float32와 float64의 다음 메서드는 인수를 받지 않는다. isFinite()는 두 부호의 0을 포함한 유한한 값에 true를 반환하고 무한대와 NaN에 false를 반환한다. 나머지 메서드는 입력의 실수 타입을 유지한다.
+
+| 호출 | 규칙 | x = −2.5 |
+| --- | --- | --- |
+| x.floor() | 음의 무한대 방향 | −3.0 |
+| x.ceil() | 양의 무한대 방향 | −2.0 |
+| x.round() | 가장 가까운 정수, 중간값은 0에서 먼 쪽 | −3.0 |
+| x.trunc() | 0 방향 | −2.0 |
+| x.fract() | x − x.trunc() | −0.5 |
+
+floor, ceil, round, trunc는 무한대와 부호 있는 0을 보존한다. fract는 무한대에서 NaN, 유한한 정수에서 +0을 반환한다. 다섯 메서드 모두 NaN 입력에는 Nova의 표준 NaN을 반환한다.

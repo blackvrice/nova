@@ -3494,6 +3494,10 @@ impl Builder<'_> {
                                 PrimitiveMethod::IsNan => Rvalue::FloatIsNan(receiver),
                                 PrimitiveMethod::IsInfinite => Rvalue::FloatIsInfinite(receiver),
                                 PrimitiveMethod::Abs => Rvalue::FloatAbs(receiver),
+                                PrimitiveMethod::IsFinite => Rvalue::FloatIsFinite(receiver),
+                                PrimitiveMethod::FloatRound(mode) => {
+                                    Rvalue::FloatRound(receiver, mode)
+                                }
                                 PrimitiveMethod::IsAscii => Rvalue::CharIsAscii(receiver),
                                 PrimitiveMethod::ToString => Rvalue::Interpolate(vec![receiver]),
                                 method @ (PrimitiveMethod::SumMap { .. }

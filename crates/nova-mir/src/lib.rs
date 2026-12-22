@@ -260,6 +260,8 @@ pub enum Rvalue {
     FloatIsNan(Operand),
     FloatIsInfinite(Operand),
     FloatAbs(Operand),
+    FloatIsFinite(Operand),
+    FloatRound(Operand, nova_types::FloatRounding),
     CharIsAscii(Operand),
     SumIsVariant(Operand, nova_types::VariantId),
     StringByteLength(Operand),

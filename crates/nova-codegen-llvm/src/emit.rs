@@ -632,11 +632,23 @@ pub fn emit_ir(
         .iter()
         .flat_map(|b| &b.blocks)
         .flat_map(|b| &b.statements)
-        .any(|s| matches!(&s.kind, StatementKind::Assign(_, Rvalue::CheckedCast(_, _))))
+        .any(|s| {
+            matches!(
+                &s.kind,
+                StatementKind::Assign(_, Rvalue::CheckedCast(_, _) | Rvalue::FloatRound(_, _))
+            )
+        })
     {
         emitter.output.push_str(
             "declare float @llvm.trunc.f32(float)\ndeclare double @llvm.trunc.f64(double)\n",
         );
+        for name in ["floor", "ceil", "round"] {
+            writeln!(
+                emitter.output,
+                "declare float @llvm.{name}.f32(float)\ndeclare double @llvm.{name}.f64(double)"
+            )
+            .unwrap();
+        }
     }
     for width in [8, 16, 32, 64] {
         for op in ["sadd", "ssub", "smul", "uadd", "usub", "umul"] {
@@ -3159,7 +3171,30 @@ impl Emitter<'_> {
                             ))
                         }
                     }
-                    Rvalue::FloatIsNan(op) | Rvalue::FloatIsInfinite(op) | Rvalue::FloatAbs(op) => {
+                    Rvalue::FloatRound(op, mode) => {
+                        use nova_types::FloatRounding;
+                        let (input, x) = self.operand(body, op);
+                        let bits = input.float().expect("validated float method").bits();
+                        let t = ty(input);
+                        let name = match mode {
+                            FloatRounding::Floor => "floor",
+                            FloatRounding::Ceil => "ceil",
+                            FloatRounding::Round => "round",
+                            FloatRounding::Trunc | FloatRounding::Fract => "trunc",
+                        };
+                        let rounded =
+                            self.instruction(format!("call {t} @llvm.{name}.f{bits}({t} {x})"));
+                        let result = if matches!(mode, FloatRounding::Fract) {
+                            self.instruction(format!("fsub {t} {x}, {rounded}"))
+                        } else {
+                            rounded
+                        };
+                        Some((input, self.canonical_float(input, result)))
+                    }
+                    Rvalue::FloatIsFinite(op)
+                    | Rvalue::FloatIsNan(op)
+                    | Rvalue::FloatIsInfinite(op)
+                    | Rvalue::FloatAbs(op) => {
                         let (input, x) = self.operand(body, op);
                         let bits = input.float().expect("validated float method").bits();
                         let raw = self.instruction(format!("bitcast {} {x} to i{bits}", ty(input)));
@@ -3179,7 +3214,9 @@ impl Emitter<'_> {
                             } else {
                                 f64::INFINITY.to_bits()
                             };
-                            let test = if matches!(rvalue, Rvalue::FloatIsNan(_)) {
+                            let test = if matches!(rvalue, Rvalue::FloatIsFinite(_)) {
+                                "ult"
+                            } else if matches!(rvalue, Rvalue::FloatIsNan(_)) {
                                 "ugt"
                             } else {
                                 "eq"

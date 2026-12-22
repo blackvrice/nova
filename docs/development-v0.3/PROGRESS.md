@@ -226,3 +226,10 @@ nova-typecheck의 블록별 빌림 검사와 nova-mir의 원본 위치 전달을
 - PASS · Windows workspace 963건, native_profiles _limits 2건 Debug·Release, fmt, Clippy, git diff 검사.
 - FAIL 0건, BLOCKED 없음. NOT RUN · Linux, 나머지 ignored 시험, 성능·설치 검증.
 - 다음 V3-NUM-C · 실수 유한성 검사 및 반올림 계열.
+
+## V3-NUM-C · 실수 분류와 반올림
+
+- float32와 float64의 isFinite, floor, ceil, round, trunc, fract를 구현했다. 두 부호의 중간값, 음의 0, 최대 유한값, 무한대, NaN, 인수 개수 및 결과 타입을 검사했다.
+- PASS · Windows workspace 964건, native_profiles float_ 2건 Debug·Release, LLVM emission p09_ 2건(Windows COFF 및 Linux ELF O0·O2), fmt, Clippy, git diff 검사.
+- FAIL 0건, BLOCKED 없음. NOT RUN · Linux의 libm 링크 및 실행, 나머지 ignored 시험, 성능·설치 검증. Linux 링크 순서 보완 후 fmt와 Clippy를 재검사했다.
+- 다음 V3-NUM-D · 정수 checkedDiv 및 포화 연산.
