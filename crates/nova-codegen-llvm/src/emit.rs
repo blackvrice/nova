@@ -220,6 +220,33 @@ pub fn emit_ir(
         .iter()
         .flat_map(|b| &b.blocks)
         .flat_map(|b| &b.statements)
+        .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::StringToUtf8(..))))
+    {
+        emitter
+            .output
+            .push_str("declare void @nova_string_to_utf8(ptr, ptr, i64, i32, i32, i32)\n");
+    }
+    if mir
+        .bodies
+        .iter()
+        .flat_map(|b| &b.blocks)
+        .flat_map(|b| &b.statements)
+        .any(|s| {
+            matches!(
+                s.kind,
+                StatementKind::Assign(_, Rvalue::StringIsValidUtf8(..))
+            )
+        })
+    {
+        emitter
+            .output
+            .push_str("declare i32 @nova_string_is_valid_utf8(ptr, i64, i32, i32, i32)\n");
+    }
+    if mir
+        .bodies
+        .iter()
+        .flat_map(|b| &b.blocks)
+        .flat_map(|b| &b.statements)
         .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::StringChars(..))))
     {
         emitter
@@ -2371,7 +2398,12 @@ impl Emitter<'_> {
                 }
                 if matches!(
                     statement.kind,
-                    StatementKind::Assign(_, Rvalue::StringSplit(..) | Rvalue::StringChars(..))
+                    StatementKind::Assign(
+                        _,
+                        Rvalue::StringSplit(..)
+                            | Rvalue::StringToUtf8(..)
+                            | Rvalue::StringChars(..)
+                    )
                 ) {
                     self.line(format!("%chars.{bb}.{s} = alloca %Array"));
                 }
@@ -3156,7 +3188,22 @@ impl Emitter<'_> {
                             self.instruction(format!("icmp eq i32 {tag}, {}", variant.index)),
                         ))
                     }
-                    Rvalue::StringSplit(op, _, element) | Rvalue::StringChars(op, element) => {
+                    Rvalue::StringIsValidUtf8(bytes) => {
+                        let (_, array) = self.operand(body, bytes);
+                        let handle = self.instruction(format!("extractvalue %Array {array}, 0"));
+                        let len = self.instruction(format!("extractvalue %Array {array}, 1"));
+                        let valid = self.instruction(format!(
+                            "call i32 @nova_string_is_valid_utf8(ptr {handle}, i64 {len}, {})",
+                            Self::location(statement.source)
+                        ));
+                        Some((
+                            Type::Bool,
+                            self.instruction(format!("icmp ne i32 {valid}, 0")),
+                        ))
+                    }
+                    Rvalue::StringToUtf8(op, element)
+                    | Rvalue::StringSplit(op, _, element)
+                    | Rvalue::StringChars(op, element) => {
                         let (_, string) = self.operand(body, op);
                         let ptr = self.instruction(format!("extractvalue %String {string}, 0"));
                         let len = self.instruction(format!("extractvalue %String {string}, 1"));
@@ -3176,8 +3223,13 @@ impl Emitter<'_> {
                                 u32::from(separator.is_none()), Self::location(statement.source)
                             ));
                         } else {
+                            let function = if matches!(rvalue, Rvalue::StringToUtf8(..)) {
+                                "nova_string_to_utf8"
+                            } else {
+                                "nova_string_chars"
+                            };
                             self.line(format!(
-                                "call void @nova_string_chars(ptr {out}, ptr {ptr}, i64 {len}, {})",
+                                "call void @{function}(ptr {out}, ptr {ptr}, i64 {len}, {})",
                                 Self::location(statement.source)
                             ));
                         }
@@ -4078,6 +4130,7 @@ impl Emitter<'_> {
                             | Rvalue::MapNew(..)
                             | Rvalue::StringSplitOnce(..)
                             | Rvalue::StringSplit(..)
+                            | Rvalue::StringToUtf8(..)
                             | Rvalue::StringChars(..)
                             | Rvalue::Array(..)
                             | Rvalue::Enum(..)

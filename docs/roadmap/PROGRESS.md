@@ -157,3 +157,5 @@ V3-TYPE-005-B와 V3-ERR-002-A/B의 [검증 기록](../development-v0.3/PROGRESS.
 - Nova 0.3 STD-005-I에서 스칼라 기반 slice와 substring을 구현하고 UTF-8 바이트 범위와 비교 검증했다. 다음은 STD-005-J 문자열 패딩이다.
 
 - Nova 0.3 STD-005-J에서 문자열 패딩과 toString을 검증했다. 다음은 STD-005-K UTF-8 변환과 유효성 검사다.
+
+- Nova 0.3 STD-005-K에서 toUtf8과 string::isValidUtf8을 구현하고 fromUtf8과의 일치 여부 및 배열 소유권을 검증했다. 다음은 STD-005-L 문자열 format이다.

@@ -1021,3 +1021,34 @@ func main(){
         "  한🙂\n한🙂  !\n日日日日日한🙂\n한🙂🙂🙂🙂\n.e\u{301}\nxxx\n한🙂\n한🙂\n0AB\n4\n한🙂\n",
     );
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn unicode_string_utf8_owned_roundtrip_and_invalid_bytes() {
+    check_string_program(r#"// nova: 0.2
+pure func valid(a:Array<uint8>)->bool{return string::isValidUtf8(a)}
+func main(){
+    let text="한🙂"
+    var data=text.toUtf8()
+    println(valid(data))
+    println(data.length())
+    println(data[0])
+    data[0]=255
+    println(string::isValidUtf8(data))
+    println(data[0])
+    println(text)
+    let original="日".concat("🙂e\u{301}").toUtf8()
+    println(string::isValidUtf8(original))
+    let result=string::fromUtf8(take original)
+    println((take result).unwrap())
+    println(string::isValidUtf8("".toUtf8()))
+    println(string::isValidUtf8([65,0,66]))
+    println(string::isValidUtf8([192,128]))
+    println(string::isValidUtf8([237,160,128]))
+    println(string::isValidUtf8([240,159,153]))
+    println(string::isValidUtf8([244,144,128,128]))
+    println(string::isValidUtf8([128]))
+    let nul="A\0B".toUtf8()
+    println(nul[1])
+}"#, "true\n7\n237\nfalse\n255\n한🙂\ntrue\n日🙂e\u{301}\ntrue\ntrue\nfalse\nfalse\nfalse\nfalse\nfalse\n0\n");
+}

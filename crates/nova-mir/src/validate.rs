@@ -1079,9 +1079,22 @@ impl Validator<'_> {
                 }
                 Some(Type::Array(*element))
             }
-            Rvalue::StringChars(op, element) => {
+            Rvalue::StringIsValidUtf8(bytes) => {
+                if !matches!(self.operand_type(body,bytes),Some(Type::Array(element)) if self.module.array_element(element)==Some(Type::UInt8))
+                {
+                    self.report(Violation::InvalidType);
+                    return None;
+                }
+                Some(Type::Bool)
+            }
+            Rvalue::StringToUtf8(op, element) | Rvalue::StringChars(op, element) => {
+                let expected = if matches!(value, Rvalue::StringToUtf8(..)) {
+                    Type::UInt8
+                } else {
+                    Type::Char
+                };
                 if self.operand_type(body, op) != Some(Type::String)
-                    || self.module.array_element(*element) != Some(Type::Char)
+                    || self.module.array_element(*element) != Some(expected)
                 {
                     self.report(Violation::InvalidType);
                     return None;
@@ -3170,6 +3183,8 @@ impl Validator<'_> {
                     | Rvalue::SumIsVariant(op, _)
                     | Rvalue::StringTransform(op, _)
                     | Rvalue::StringSplit(op, None, _)
+                    | Rvalue::StringIsValidUtf8(op)
+                    | Rvalue::StringToUtf8(op, _)
                     | Rvalue::StringChars(op, _)
                     | Rvalue::StringScalarLength(op)
                     | Rvalue::StringGraphemeLength(op)

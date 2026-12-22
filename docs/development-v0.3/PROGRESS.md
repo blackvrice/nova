@@ -191,3 +191,10 @@ nova-typecheck의 블록별 빌림 검사와 nova-mir의 원본 위치 전달을
 - PASS · Windows workspace 958건, native_profiles unicode_string 10건 Debug·Release, 런타임 ABI 및 오류 처리, fmt, Clippy, git diff 검사.
 - FAIL 0건, BLOCKED 없음. NOT RUN · Linux, 나머지 ignored 시험, 성능·설치 검증.
 - 다음 STD-005-K · UTF-8 변환과 유효성 검사. format 구현은 후속 작업이다.
+
+## STD-005-K · UTF-8 인코딩과 유효성 검사
+
+- toUtf8은 독립된 Array<uint8>을 반환하고 string::isValidUtf8은 입력 배열을 빌려 검사한다. fromUtf8과의 왕복, 원본 보존, 최대 스칼라, NUL, 잘린 시퀀스와 잘못된 바이트의 오류 위치를 검증했다.
+- PASS · Windows workspace 959건, native_profiles unicode_string 11건 Debug·Release, 런타임 ABI, fmt, Clippy, git diff 검사.
+- FAIL 0건, BLOCKED 없음. NOT RUN · Linux, 나머지 ignored 시험, 성능·설치 검증.
+- 다음 STD-005-L · 문자열 format.

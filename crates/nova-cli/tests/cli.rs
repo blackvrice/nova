@@ -828,6 +828,8 @@ pure func combine(s:string,a:Array<string>)->string{return s.join(a)}
 pure func cut(s:string,i:uint64,j:uint64)->Result<string,BoundaryError>{return s.slice(i,j)}
 pure func part(s:string,i:uint64,n:uint64)->Result<string,BoundaryError>{return s.substring(i,n)}
 pure func padded(s:string,n:uint64,c:char)->string{return s.padLeft(n).padRight(n,c).toString()}
+pure func encode(s:string)->Array<uint8>{return s.toUtf8()}
+pure func valid(a:Array<uint8>)->bool{return string::isValidUtf8(a)}
 pure func fields(s:string,p:string)->Array<string>{return s.split(p)}
 pure func rows(s:string)->Array<string>{return s.lines()}
 pure func edit(s:string,n:uint64)->string{return s.replace(s,s).replaceFirst(s,s).repeat(n)}
@@ -897,6 +899,12 @@ func values(s:string)->Array<char>{return s.chars()}";
         ("s.padRight(3,s)", "N2101"),
         ("s.padLeft(3,0)", "N2101"),
         ("s.toString(1)", "N2201"),
+        ("s.toUtf8(0)", "N2201"),
+        ("string::isValidUtf8()", "N2201"),
+        ("string::isValidUtf8(s)", "N2101"),
+        ("string::isValidUtf8(s.chars())", "N2101"),
+        ("string::isValidUtf8(s.bytes())", "N2101"),
+        ("string::isValidUtf8([],[])", "N2201"),
         ("s.repeat()", "N2201"),
         ("s.repeat(false)", "N2101"),
         ("s.replace(s)", "N2201"),

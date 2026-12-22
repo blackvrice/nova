@@ -142,6 +142,23 @@ padLeft(width)와 padRight(width)는 앞 또는 뒤에 공백을 붙여 최소 �
 
 0.2 판본의 보간식 $"{n:04}"는 정수의 앞을 0으로 채운다. 허용하는 자릿수는 1부터 64까지다. 이 보간 문법은 문자열 메서드 format의 구현 여부와 별도로 관리한다.
 
+## STD-005-K UTF-8 변환과 검사
+
+|호출|결과|소유권|
+|---|---|---|
+|text.bytes()|ReadOnlySpan<uint8>|원본의 UTF-8 버퍼를 빌린다.|
+|text.toUtf8()|Array<uint8>|새 배열을 반환한다. 배열을 수정해도 원본은 바뀌지 않는다.|
+|string::isValidUtf8(data)|bool|Array<uint8>을 빌린다. 검사 후에도 배열을 사용할 수 있다.|
+|string::fromUtf8(take data)|Result<string, Utf8Error>|배열을 소비한다. 실패 시 InvalidBytes에 오류 바이트 위치와 원래 배열을 담는다.|
+
+    let data = "한🙂".toUtf8()
+    println(data.length()) // 7
+    println(string::isValidUtf8(data)) // true
+    let decoded = string::fromUtf8(take data)
+    println((take decoded).unwrap()) // 한🙂
+
+빈 배열과 NUL 바이트는 유효하다. 단독 연속 바이트, 필요 이상으로 긴 인코딩, 서로게이트, 잘린 시퀀스와 U+10FFFF를 초과하는 인코딩은 거부한다. 검사와 변환 모두 잘못된 바이트를 대체 문자로 바꾸지 않는다.
+
 ## 목표 범위
 
 9. Phase 5 — 문자열 및 Unicode

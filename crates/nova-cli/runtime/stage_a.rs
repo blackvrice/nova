@@ -1815,6 +1815,63 @@ pub unsafe extern "C" fn nova_string_slice_bytes(
     0
 }
 
+/// # Safety
+/// The input must be a live string and out a writable, disjoint array slot.
+#[no_mangle]
+pub unsafe extern "C" fn nova_string_to_utf8(
+    out: *mut NovaArguments,
+    ptr: *const u8,
+    len: u64,
+    file: u32,
+    start: u32,
+    end: u32,
+) {
+    let text = unsafe { string_input(ptr, len, file, start, end) };
+    let handle = nova_array_new(len, 1, file, start, end);
+    if !text.is_empty() {
+        unsafe {
+            std::ptr::copy_nonoverlapping(text.as_ptr(), nova_array_data(handle), text.len())
+        };
+    }
+    unsafe {
+        out.write(NovaArguments {
+            handle,
+            length: len,
+            capacity: len,
+        })
+    };
+}
+
+// The caller keeps the initialized prefix live and immutable for the borrow.
+unsafe fn utf8_input<'a>(array: *mut u8, len: u64, file: u32, start: u32, end: u32) -> &'a [u8] {
+    unsafe {
+        bytes(
+            NovaString {
+                ptr: nova_array_data(array),
+                len,
+                owner: std::ptr::null_mut(),
+            },
+            file,
+            start,
+            end,
+        )
+    }
+}
+
+/// # Safety
+/// The array must have len initialized byte elements and remain live for this call.
+#[no_mangle]
+pub unsafe extern "C" fn nova_string_is_valid_utf8(
+    array: *mut u8,
+    len: u64,
+    file: u32,
+    start: u32,
+    end: u32,
+) -> u32 {
+    let data = unsafe { utf8_input(array, len, file, start, end) };
+    u32::from(std::str::from_utf8(data).is_ok())
+}
+
 /// Return the first invalid byte sequence's offset, or `u64::MAX` on success.
 ///
 /// # Safety
@@ -1829,18 +1886,7 @@ pub unsafe extern "C" fn nova_string_from_utf8(
     start: u32,
     end: u32,
 ) -> u64 {
-    let data = unsafe {
-        bytes(
-            NovaString {
-                ptr: nova_array_data(array),
-                len,
-                owner: std::ptr::null_mut(),
-            },
-            file,
-            start,
-            end,
-        )
-    };
+    let data = unsafe { utf8_input(array, len, file, start, end) };
     if let Err(error) = std::str::from_utf8(data) {
         return error.valid_up_to() as u64;
     }
@@ -3012,6 +3058,49 @@ mod tests {
             assert_eq!(nova_atomic_load(handle, 4, &mut observed), 0);
             assert_eq!(observed, u64::MAX);
             nova_shared_release(handle);
+        }
+    }
+
+    #[test]
+    fn utf8_validation_borrows_input_and_agrees_with_decoder() {
+        for sample in [
+            &b""[..],
+            b"a\0b",
+            "한🙂".as_bytes(),
+            &[0xf4, 0x8f, 0xbf, 0xbf],
+            &[65, 0x80],
+            &[0xc0, 0x80],
+            &[0xed, 0xa0, 0x80],
+            &[0xf4, 0x90, 0x80, 0x80],
+            &[0xe2, 0x82],
+        ] {
+            let len = sample.len() as u64;
+            let handle = nova_array_new(len, 1, 0, 0, 0);
+            unsafe {
+                if len != 0 {
+                    std::ptr::copy_nonoverlapping(
+                        sample.as_ptr(),
+                        nova_array_data(handle),
+                        sample.len(),
+                    );
+                }
+                let valid = nova_string_is_valid_utf8(handle, len, 0, 0, 0);
+                assert_eq!(utf8_input(handle, len, 0, 0, 0), sample);
+                let mut out = std::mem::MaybeUninit::uninit();
+                let offset = nova_string_from_utf8(out.as_mut_ptr(), handle, len, 0, 0, 0);
+                nova_array_release(handle);
+                assert_eq!(valid, u32::from(offset == u64::MAX));
+                match std::str::from_utf8(sample) {
+                    Ok(_) => {
+                        assert_eq!(valid, 1);
+                        let text = out.assume_init();
+                        assert_eq!(bytes(text, 0, 0, 0), sample);
+                        nova_string_release(text.owner.cast());
+                    }
+                    Err(error) => assert_eq!(offset, error.valid_up_to() as u64),
+                }
+            }
+            assert_eq!(LIVE_STRINGS.get(), 0);
         }
     }
 

@@ -40,6 +40,8 @@ pub enum PrimitiveMethod {
         by_count: bool,
     },
     FromUtf8,
+    IsValidUtf8,
+    ToUtf8,
     ParseInteger(IntKind),
     EnvironmentGet,
     Clock(ClockOp),
@@ -104,6 +106,7 @@ impl PrimitiveMethod {
                 | Self::ThreadSpawn
                 | Self::ThreadJoin
                 | Self::MutexNew
+                | Self::IsValidUtf8
                 | Self::FromUtf8
                 | Self::ParseInteger(_)
                 | Self::EnvironmentGet
@@ -153,6 +156,7 @@ impl PrimitiveMethod {
             | Self::MutexNew
             | Self::Checked(_)
             | Self::Wrapping(_)
+            | Self::IsValidUtf8
             | Self::FromUtf8
             | Self::Clock(ClockOp::Elapsed)
             | Self::RandomFillSecure
@@ -173,6 +177,7 @@ impl PrimitiveMethod {
             "splitOnce" if ty == Type::String => Self::SplitOnce,
             "split" if ty == Type::String => Self::Split,
             "lines" if ty == Type::String => Self::Lines,
+            "toUtf8" if ty == Type::String => Self::ToUtf8,
             "chars" if ty == Type::String => Self::Chars,
             "toUpper" if ty == Type::String => Self::Transform(nova_types::StringTransform::Upper),
             "toLower" if ty == Type::String => Self::Transform(nova_types::StringTransform::Lower),
@@ -296,6 +301,7 @@ impl Checker<'_> {
             "spawn" if owner == "Thread" => Some(PrimitiveMethod::ThreadSpawn),
             "join" if owner == "Thread" => Some(PrimitiveMethod::ThreadJoin),
             "new" if owner == "Mutex" => Some(PrimitiveMethod::MutexNew),
+            "isValidUtf8" if owner == "string" => Some(PrimitiveMethod::IsValidUtf8),
             "fromUtf8" if owner == "string" => Some(PrimitiveMethod::FromUtf8),
             "get" if owner == "Env" => Some(PrimitiveMethod::EnvironmentGet),
             "monotonicNow" if owner == "Clock" => {
@@ -341,7 +347,7 @@ impl Checker<'_> {
             | PrimitiveMethod::ThreadSpawn
             | PrimitiveMethod::MutexNew => Type::Error,
             PrimitiveMethod::ThreadJoin => self.prelude_enum(nova_types::THREAD_HANDLE),
-            PrimitiveMethod::FromUtf8 => self.byte_array_type(),
+            PrimitiveMethod::IsValidUtf8 | PrimitiveMethod::FromUtf8 => self.byte_array_type(),
             PrimitiveMethod::ParseInteger(_) | PrimitiveMethod::EnvironmentGet => Type::String,
             PrimitiveMethod::Clock(ClockOp::Elapsed) => self.prelude_enum(nova_types::INSTANT),
             PrimitiveMethod::Clock(_) => Type::Unit,
@@ -932,6 +938,8 @@ None,
             PrimitiveMethod::Split | PrimitiveMethod::Lines => {
                 Type::Array(self.result.types.intern(Type::String))
             }
+            PrimitiveMethod::IsValidUtf8 => Type::Bool,
+            PrimitiveMethod::ToUtf8 => self.byte_array_type(),
             PrimitiveMethod::Chars => Type::Array(self.result.types.intern(Type::Char)),
             PrimitiveMethod::Bytes => {
                 use nova_resolve::{DefinitionKind, Resolution};

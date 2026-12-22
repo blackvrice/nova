@@ -3282,6 +3282,11 @@ impl Builder<'_> {
                                     Some(Type::Enum(result)),
                                 ) => Rvalue::StringFromUtf8(argument, result),
                                 (
+                                    PrimitiveMethod::IsValidUtf8,
+                                    Some(argument),
+                                    Some(Type::Bool),
+                                ) => Rvalue::StringIsValidUtf8(argument),
+                                (
                                     PrimitiveMethod::ParseInteger(kind),
                                     Some(argument),
                                     Some(Type::Enum(result)),
@@ -3348,6 +3353,7 @@ impl Builder<'_> {
                                 | PrimitiveMethod::MutexNew
                                 | PrimitiveMethod::GuardView { .. }
                                 | PrimitiveMethod::Bytes
+                                | PrimitiveMethod::IsValidUtf8
                                 | PrimitiveMethod::FromUtf8
                                 | PrimitiveMethod::EnvironmentGet
                                 | PrimitiveMethod::Clock(_)
@@ -3428,6 +3434,7 @@ impl Builder<'_> {
                                 PrimitiveMethod::ByteLength => Rvalue::StringByteLength(receiver),
                                 method @ (PrimitiveMethod::Split
                                 | PrimitiveMethod::Lines
+                                | PrimitiveMethod::ToUtf8
                                 | PrimitiveMethod::Chars) => {
                                     let Some(Type::Array(element)) =
                                         self.checked.types.get(self.checked.type_table[id.0])
@@ -3442,6 +3449,9 @@ impl Builder<'_> {
                                         ),
                                         PrimitiveMethod::Lines => {
                                             Rvalue::StringSplit(receiver, None, element)
+                                        }
+                                        PrimitiveMethod::ToUtf8 => {
+                                            Rvalue::StringToUtf8(receiver, element)
                                         }
                                         _ => Rvalue::StringChars(receiver, element),
                                     }
