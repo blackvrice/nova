@@ -3314,7 +3314,17 @@ impl Builder<'_> {
                                     PrimitiveMethod::ParseInteger(kind),
                                     Some(argument),
                                     Some(Type::Enum(result)),
-                                ) => Rvalue::IntegerParse(argument, kind, result),
+                                ) => Rvalue::IntegerParse(argument, None, kind, result),
+                                (
+                                    PrimitiveMethod::ParseRadix(kind),
+                                    Some(argument),
+                                    Some(Type::Enum(result)),
+                                ) => Rvalue::IntegerParse(
+                                    argument,
+                                    Some(self.value(node.children[2])?),
+                                    kind,
+                                    result,
+                                ),
                                 (
                                     PrimitiveMethod::EnvironmentGet,
                                     Some(argument),
@@ -3449,6 +3459,7 @@ impl Builder<'_> {
                                 | PrimitiveMethod::Stream(_)
                                 | PrimitiveMethod::FloatLimit(_)
                                 | PrimitiveMethod::IntegerLimit(_)
+                                | PrimitiveMethod::ParseRadix(_)
                                 | PrimitiveMethod::ParseInteger(_) => {
                                     return Err(LoweringError::InvalidAnalysis);
                                 }
@@ -3523,6 +3534,18 @@ impl Builder<'_> {
                                     Rvalue::FloatRound(receiver, mode)
                                 }
                                 PrimitiveMethod::IsAscii => Rvalue::CharIsAscii(receiver),
+                                PrimitiveMethod::ToRadix => {
+                                    let Some(Type::Enum(result)) =
+                                        self.checked.types.get(self.checked.type_table[id.0])
+                                    else {
+                                        return Err(LoweringError::InvalidAnalysis);
+                                    };
+                                    Rvalue::IntegerFormat(
+                                        receiver,
+                                        self.value(node.children[1])?,
+                                        result,
+                                    )
+                                }
                                 PrimitiveMethod::ToString => Rvalue::Interpolate(vec![receiver]),
                                 method @ (PrimitiveMethod::SumMap { .. }
                                 | PrimitiveMethod::SumFilter(_)

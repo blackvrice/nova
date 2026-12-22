@@ -327,7 +327,18 @@ pub fn emit_ir(
     {
         emitter
             .output
-            .push_str("declare i32 @nova_integer_parse(ptr, ptr, i64, i64, i64, i32, i32, i32)\n");
+            .push_str("declare i32 @nova_integer_parse(ptr, ptr, i64, i64, i64, i32, i32, i32)\ndeclare i32 @nova_integer_parse_radix(ptr, ptr, i64, i64, i64, i64, i32, i32, i32)\n");
+    }
+    if mir
+        .bodies
+        .iter()
+        .flat_map(|b| &b.blocks)
+        .flat_map(|b| &b.statements)
+        .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::IntegerFormat(..))))
+    {
+        emitter.output.push_str(
+            "declare i32 @nova_integer_format_radix(ptr, i64, i32, i64, i32, i32, i32)\n",
+        );
     }
     if mir
         .bodies
@@ -2492,6 +2503,7 @@ impl Emitter<'_> {
                     StatementKind::Assign(
                         _,
                         Rvalue::StringReplace(..)
+                            | Rvalue::IntegerFormat(..)
                             | Rvalue::StringFormat(..)
                             | Rvalue::BuilderText(_)
                             | Rvalue::StringJoin(..)
@@ -3812,14 +3824,37 @@ impl Emitter<'_> {
                             Some((Type::Enum(nova_types::UTF8_ERROR), error)),
                         ))
                     }
-                    Rvalue::IntegerParse(text, kind, result) => {
+                    Rvalue::IntegerFormat(input, base, result) => {
+                        let (t, x) = self.operand(body, input);
+                        let (_, radix) = self.operand(body, base);
+                        let kind = t.integer().expect("validated integer");
+                        let bits = if kind.bits() == 64 {
+                            x
+                        } else {
+                            let extend = if kind.signed() { "sext" } else { "zext" };
+                            self.instruction(format!("{extend} {} {x} to i64", ty(t)))
+                        };
+                        let out = format!("%utf8.{bb}.{s}");
+                        self.line(format!("store %String zeroinitializer, ptr {out}"));
+                        let status=self.instruction(format!("call i32 @nova_integer_format_radix(ptr {out}, i64 {bits}, i32 {}, i64 {radix}, {})",u32::from(kind.signed()),Self::location(statement.source)));
+                        let ok = self.instruction(format!("icmp eq i32 {status}, 0"));
+                        let value = self.instruction(format!("load %String, ptr {out}"));
+                        Some(self.sum_value(*result, &ok, (Type::String, value), None))
+                    }
+                    Rvalue::IntegerParse(text, base, kind, result) => {
                         let (_, string) = self.operand(body, text);
                         let ptr = self.instruction(format!("extractvalue %String {string}, 0"));
                         let len = self.instruction(format!("extractvalue %String {string}, 1"));
                         let out = format!("%integer.parse.{bb}.{s}");
                         self.line(format!("store i64 0, ptr {out}"));
+                        let (suffix, extra) = if let Some(base) = base {
+                            let (_, radix) = self.operand(body, base);
+                            ("_radix", format!(", i64 {radix}"))
+                        } else {
+                            ("", String::new())
+                        };
                         let status = self.instruction(format!(
-                            "call i32 @nova_integer_parse(ptr {out}, ptr {ptr}, i64 {len}, i64 {}, i64 {}, {})",
+                            "call i32 @nova_integer_parse{suffix}(ptr {out}, ptr {ptr}, i64 {len}, i64 {}, i64 {}{extra}, {})",
                             kind.max(), kind.min().unsigned_abs(), Self::location(statement.source)
                         ));
                         let ok = self.instruction(format!("icmp eq i32 {status}, 0"));
@@ -4519,6 +4554,7 @@ impl Emitter<'_> {
                             | Rvalue::BuilderText(_)
                             | Rvalue::MapUpdate(..)
                             | Rvalue::StringReplace(..)
+                            | Rvalue::IntegerFormat(..)
                             | Rvalue::StringFormat(..)
                             | Rvalue::StringJoin(..)
                             | Rvalue::StringPad(..)

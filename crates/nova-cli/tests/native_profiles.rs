@@ -1526,3 +1526,100 @@ func test_{t}(){{
     writeln!(source, "func main(){{\n{calls}}}").unwrap();
     check_native_program(&source, &expected);
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn integer_radix_roundtrip() {
+    use std::fmt::Write;
+    let mut source = String::from("// nova: 0.2\n");
+    let mut calls = String::new();
+    let mut expected = String::new();
+    for bits in [8, 16, 32, 64] {
+        for signed in [true, false] {
+            let prefix = if signed { "" } else { "u" };
+            let t = format!("{prefix}int{bits}");
+            writeln!(
+                source,
+                r#"
+func show_{t}(x:{t}){{
+    var base:uint64=2
+    while base <= 36 {{
+        match x.toRadix(base) {{
+            Option::Some(text) => {{
+                match {t}::parseRadix(text,base) {{
+                    Result::Success(value) => {{println(value == x)}}
+                    Result::Error(error) => {{println(false)}}
+                }}
+                println(text)
+            }}
+            none => {{println(false)}}
+        }}
+        base=base+1
+    }}
+}}
+"#
+            )
+            .unwrap();
+            let min = if signed { -(1i128 << (bits - 1)) } else { 0 };
+            let max = (1i128 << (bits - i32::from(signed))) - 1;
+            for x in [min, max] {
+                writeln!(calls, "show_{t}({x})").unwrap();
+                for base in 2..=36u32 {
+                    let mut n = x.unsigned_abs();
+                    let mut digits = Vec::new();
+                    loop {
+                        digits.push(char::from_digit((n % u128::from(base)) as u32, base).unwrap());
+                        n /= u128::from(base);
+                        if n == 0 {
+                            break;
+                        }
+                    }
+                    if x < 0 {
+                        digits.push('-');
+                    }
+                    writeln!(
+                        expected,
+                        "true\n{}",
+                        digits.iter().rev().collect::<String>()
+                    )
+                    .unwrap();
+                }
+            }
+        }
+    }
+    writeln!(source, "func main(){{\n{calls}}}").unwrap();
+    check_native_program(&source, &expected);
+}
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn integer_radix_errors_and_signs() {
+    check_native_program(r#"// nova: 0.2
+func show(result:Result<int8,ParseError>){
+    match result {
+        Result::Success(n) => {println(n)}
+        Result::Error(e) => {
+            match e {
+                ParseError::InvalidInput => {println("invalid")}
+                ParseError::OutOfRange => {println("range")}
+            }
+        }
+    }
+}
+func main(){
+    show(int8::parseRadix("-80",16))
+    show(int8::parseRadix("+7F",16))
+    show(int8::parseRadix("80",16))
+    show(int8::parseRadix("-81",16))
+    show(int8::parseRadix("2",2))
+    show(int8::parseRadix(" 1",8))
+    show(int8::parseRadix("0x1",16))
+    show(int8::parseRadix("1",1))
+    show(int8::parseRadix("z",37))
+    show(int8::parseRadix("zzzzzzzzzzzzzzzzzzzz!",36))
+    show(int8::parseRadix("１",10))
+    let x:int8=42
+    println(x.toRadix(0).isNone())
+    println(x.toRadix(uint64::maxValue()).isNone())
+}
+"#,"-128\n127\nrange\nrange\ninvalid\ninvalid\ninvalid\ninvalid\ninvalid\ninvalid\ninvalid\ntrue\ntrue\n");
+}

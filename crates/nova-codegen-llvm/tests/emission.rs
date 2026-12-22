@@ -427,6 +427,7 @@ fn integer_corpus() -> String {
         source.push_str(&format!(
             "func bounds_{i}(x:{ty},a:{ty},b:{ty})->{ty}{{return x.min(a).max(b).clamp(a,b)}}"
         ));
+        source.push_str(&format!("func parse_radix_{i}(text:string,base:uint64)->Result<{ty},ParseError>{{return {ty}::parseRadix(text,base)}} func format_radix_{i}(x:{ty},base:uint64)->Option<string>{{return x.toRadix(base)}}"));
         let unsigned = ty.trim_start_matches('u');
         source.push_str(&format!(
             "func abs_{i}(a:{ty})->u{unsigned}{{return a.abs()}}"

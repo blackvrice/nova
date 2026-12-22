@@ -261,3 +261,10 @@ nova-typecheck의 블록별 빌림 검사와 nova-mir의 원본 위치 전달을
 - PASS · Windows workspace 970건, native_profiles numeric_extrema Debug·Release(경계·특수값 52개 출력과 입력 평가 순서), MIR 피연산자 타입 거부, emission p07_ 및 p09_ 4건(COFF·ELF O0·O2), fmt, Clippy, git diff 검사.
 - FAIL 0건, BLOCKED 없음. NOT RUN · Linux 실행, 나머지 ignored 시험, 성능·설치 검증.
 - 다음 V3-NUM-H · 정수 진법 변환.
+
+## V3-NUM-H · 정수 진법 변환
+
+- parseRadix는 Result<T, ParseError>, toRadix는 Option<string>을 반환한다. 기존 10진 parse ABI를 유지하고 2~36진 입력의 문법과 범위 오류를 구분한다.
+- PASS · Windows workspace 971건(기존 ABI 내보내기 포함), native_profiles integer_radix 2건 Debug·Release 각 560개 경계값 왕복 및 오류 검증, emission p07_ 2건(COFF·ELF O0·O2), fmt, Clippy, git diff 검사. 기존 10진 native integer_parse는 실행 파일 잠금 해제 후 재실행해 통과했다.
+- FAIL 0건, BLOCKED 없음. NOT RUN · Linux 실행, 나머지 ignored 시험, 이전 컴파일러 교차 링크, 성능·설치 검증.
+- 다음 V3-NUM-I · 실수 파싱.

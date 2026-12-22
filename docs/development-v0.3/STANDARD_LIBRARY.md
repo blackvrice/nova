@@ -170,3 +170,15 @@ x.sign()은 입력과 같은 타입으로 음수에 −1, 양수에 1, 0에 0을
     let z = x.clamp(10, 0)  // 10
 
 실수에서는 어느 위치에든 NaN이 들어오면 표준 NaN을 반환한다. 비교 순서는 −∞부터 +∞까지이며 −0을 +0보다 앞에 둔다. 따라서 두 부호의 0을 비교할 때 min은 −0, max는 +0을 반환한다. clamp는 x.max(a.min(b)).min(a.max(b))와 같은 값을 내며 각 입력 표현식은 한 번만 평가한다.
+
+## Phase 6 · 정수 진법 변환
+
+모든 고정 폭 정수 T에서 기존 T::parse(text)와 x.toString()은 10진수를 사용한다. 진법을 지정할 때는 2부터 36까지의 uint64 값을 사용한다.
+
+    let parsed: Result<int8, ParseError> = int8::parseRadix("-80", 16)
+    let value: uint8 = 255
+    let hex: Option<string> = value.toRadix(16)  // Some("ff")
+
+T::parseRadix(text, base)는 ASCII 숫자와 대소문자를 구분하지 않는 영문자를 읽는다. 맨 앞의 + 또는 - 하나를 허용하며 그 뒤에는 적어도 한 자리 숫자가 필요하다. 공백과 구분자를 건너뛰거나 진법 접두사를 제거하지 않는다. 진법 또는 자릿값이 유효하지 않으면 ParseError::InvalidInput, 문법은 맞지만 T로 표현할 수 없으면 ParseError::OutOfRange다. 부호 없는 타입의 -0은 0으로 읽는다. 실패를 Result로 처리하므로 별도의 tryParse를 두지 않는다.
+
+x.toRadix(base)는 소문자 영문자를 사용하고 음수 앞에만 -를 붙인다. 접두사와 앞자리 채움 없이 0은 "0"으로 쓴다. 유효한 진법이면 변환한 문자열을 Some으로 감싸고 범위 밖이면 none을 반환한다.

@@ -2146,6 +2146,43 @@ pub unsafe extern "C" fn nova_string_from_utf8(
     u64::MAX
 }
 
+/// # Safety
+/// out must be writable for a NovaString. Invalid bases leave out unchanged.
+#[no_mangle]
+pub unsafe extern "C" fn nova_integer_format_radix(
+    out: *mut NovaString,
+    bits: u64,
+    signed: u32,
+    radix: u64,
+    file: u32,
+    start: u32,
+    end: u32,
+) -> u32 {
+    if !(2..=36).contains(&radix) {
+        return 1;
+    }
+    let negative = signed != 0 && (bits as i64) < 0;
+    let mut magnitude = if negative { bits.wrapping_neg() } else { bits };
+    let mut buffer = [0u8; 65];
+    let mut cursor = buffer.len();
+    loop {
+        cursor -= 1;
+        buffer[cursor] = b"0123456789abcdefghijklmnopqrstuvwxyz"[(magnitude % radix) as usize];
+        magnitude /= radix;
+        if magnitude == 0 {
+            break;
+        }
+    }
+    if negative {
+        cursor -= 1;
+        buffer[cursor] = b'-';
+    }
+    let mut value = allocate(buffer.len() - cursor, file, start, end);
+    value.extend_from_slice(&buffer[cursor..]);
+    unsafe { out.write(own_string(value, file, start, end)) };
+    0
+}
+
 /// Parse a full decimal value. One is invalid input and two is out of range.
 ///
 /// # Safety
@@ -2161,6 +2198,38 @@ pub unsafe extern "C" fn nova_integer_parse(
     start: u32,
     end: u32,
 ) -> u32 {
+    unsafe {
+        nova_integer_parse_radix(
+            out,
+            ptr,
+            len,
+            positive_max,
+            negative_max,
+            10,
+            file,
+            start,
+            end,
+        )
+    }
+}
+
+/// # Safety
+/// The input must be readable for len bytes and out writable and disjoint.
+#[no_mangle]
+pub unsafe extern "C" fn nova_integer_parse_radix(
+    out: *mut u64,
+    ptr: *const u8,
+    len: u64,
+    positive_max: u64,
+    negative_max: u64,
+    radix: u64,
+    file: u32,
+    start: u32,
+    end: u32,
+) -> u32 {
+    if !(2..=36).contains(&radix) {
+        return 1;
+    }
     let data = unsafe {
         bytes(
             NovaString {
@@ -2183,11 +2252,11 @@ pub unsafe extern "C" fn nova_integer_parse(
     }
     let mut magnitude = Some(0_u64);
     for &digit in digits {
-        if !digit.is_ascii_digit() {
+        let Some(digit) = char::from(digit).to_digit(radix as u32) else {
             return 1;
-        }
+        };
         magnitude =
-            magnitude.and_then(|value| value.checked_mul(10)?.checked_add(u64::from(digit - b'0')));
+            magnitude.and_then(|value| value.checked_mul(radix)?.checked_add(u64::from(digit)));
     }
     let limit = if negative { negative_max } else { positive_max };
     let Some(magnitude) = magnitude.filter(|&value| value <= limit) else {

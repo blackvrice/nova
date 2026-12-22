@@ -8650,3 +8650,23 @@ fn numeric_extrema_require_matching_arguments() {
         );
     }
 }
+
+#[test]
+fn integer_radix_checks_arguments() {
+    let file = directory().join("radix.nova");
+    for (body, code) in [
+        (r#"int8::parseRadix("1")"#, "N2201"),
+        ("x.toRadix()", "N2201"),
+        ("int8::parseRadix(false,2)", "N2101"),
+        (r#"int8::parseRadix("1",false)"#, "N2101"),
+        ("x.toRadix(false)", "N2101"),
+        ("let y:string=x.toRadix(2)", "N2101"),
+    ] {
+        std::fs::write(&file, format!("func main(){{let x:int8=1;{body}}}")).unwrap();
+        let output = run(&["check", file.to_str().unwrap()]);
+        assert!(
+            !output.status.success() && String::from_utf8_lossy(&output.stderr).contains(code),
+            "{body}: {output:?}"
+        );
+    }
+}

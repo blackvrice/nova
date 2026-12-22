@@ -177,3 +177,5 @@ V3-TYPE-005-B와 V3-ERR-002-A/B의 [검증 기록](../development-v0.3/PROGRESS.
 - Nova 0.3 Phase 6 V3-NUM-F · 정수 abs 및 정수·실수 sign 구현. Windows workspace 968건, Debug·Release 실행과 COFF·ELF 생성 검증. Linux 실행 미검증. 다음 V3-NUM-G min, max, clamp.
 
 - Nova 0.3 Phase 6 V3-NUM-G · min/max/clamp 구현. Windows workspace 970건, Debug·Release 실행과 COFF·ELF 생성 검증. Linux 실행 미검증. 다음 V3-NUM-H 정수 진법 변환.
+
+- Nova 0.3 Phase 6 V3-NUM-H · 정수 2~36진 파싱 및 출력 구현. Windows workspace 971건, Debug·Release 각 560개 왕복, 기존 10진 동작 및 COFF·ELF 생성 검증. Linux 실행 미검증. 다음 V3-NUM-I 실수 파싱.

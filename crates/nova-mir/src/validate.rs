@@ -1262,7 +1262,29 @@ impl Validator<'_> {
                 }
                 Some(Type::Enum(*result))
             }
-            Rvalue::IntegerParse(text, kind, result) => {
+            Rvalue::IntegerFormat(input, base, result) => {
+                if self
+                    .operand_type(body, input)
+                    .and_then(Type::integer)
+                    .is_none()
+                    || self.operand_type(body, base) != Some(Type::UInt64)
+                    || !self.module.sums.get(result).is_some_and(|key| {
+                        key.family == nova_types::SumFamily::Option
+                            && key.arguments == [Type::String]
+                    })
+                {
+                    self.report(Violation::InvalidType);
+                    return None;
+                }
+                Some(Type::Enum(*result))
+            }
+            Rvalue::IntegerParse(text, base, kind, result) => {
+                if let Some(base) = base {
+                    if self.operand_type(body, base) != Some(Type::UInt64) {
+                        self.report(Violation::InvalidType);
+                        return None;
+                    }
+                }
                 if self.operand_type(body, text) != Some(Type::String)
                     || !self.module.sums.get(result).is_some_and(|key| {
                         key.family == nova_types::SumFamily::Result
@@ -3304,7 +3326,7 @@ impl Validator<'_> {
                     | Rvalue::StringIsBlank(op)
                     | Rvalue::StringIsEmpty(op)
                     | Rvalue::StringFromUtf8(op, _)
-                    | Rvalue::IntegerParse(op, _, _)
+                    | Rvalue::IntegerParse(op, None, _, _)
                     | Rvalue::EnvironmentGet(op, _)
                     | Rvalue::Clock(_, Some(op))
                     | Rvalue::RandomFillSecure(op, _)
@@ -3350,6 +3372,8 @@ impl Validator<'_> {
                     }
                     | Rvalue::IntegerSaturating(_, left, right)
                     | Rvalue::IntegerWrapping(_, left, right)
+                    | Rvalue::IntegerParse(left, Some(right), _, _)
+                    | Rvalue::IntegerFormat(left, right, _)
                     | Rvalue::StringFormat(left, right, _)
                     | Rvalue::StringJoin(left, right)
                     | Rvalue::StringRepeat(left, right)

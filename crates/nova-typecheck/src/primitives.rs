@@ -55,6 +55,8 @@ pub enum PrimitiveMethod {
     IntegerLimit(nova_types::IntegerValue),
     FloatLimit(nova_types::FloatValue),
     ParseInteger(IntKind),
+    ParseRadix(IntKind),
+    ToRadix,
     EnvironmentGet,
     Clock(ClockOp),
     RandomFillSecure,
@@ -137,6 +139,7 @@ impl PrimitiveMethod {
                 | Self::FromUtf8
                 | Self::FloatLimit(_)
                 | Self::IntegerLimit(_)
+                | Self::ParseRadix(_)
                 | Self::ParseInteger(_)
                 | Self::EnvironmentGet
                 | Self::Clock(_)
@@ -170,7 +173,8 @@ impl PrimitiveMethod {
             ],
             Self::Extremum { .. } => [Some(receiver), None, None, None],
             Self::Clamp => [Some(receiver), Some(receiver), None, None],
-            Self::Rotate { .. } => [Some(Type::UInt64), None, None, None],
+            Self::ParseRadix(_) => [Some(Type::String), Some(Type::UInt64), None, None],
+            Self::ToRadix | Self::Rotate { .. } => [Some(Type::UInt64), None, None, None],
             Self::BuilderInsert => [Some(Type::UInt64), Some(Type::String), None, None],
             Self::BuilderRemove => [Some(Type::UInt64), Some(Type::UInt64), None, None],
             Self::BuilderWrite(op) => [Some(op.argument()), None, None, None],
@@ -251,6 +255,7 @@ impl PrimitiveMethod {
             "startsWith" if ty == Type::String => Self::Search(StringSearch::StartsWith),
             "endsWith" if ty == Type::String => Self::Search(StringSearch::EndsWith),
             "concat" if ty == Type::String => Self::Concat,
+            "toRadix" if ty.integer().is_some() => Self::ToRadix,
             "toString" if ty.numeric() || matches!(ty, Type::Char | Type::Bool | Type::String) => {
                 Self::ToString
             }
@@ -409,7 +414,7 @@ impl Checker<'_> {
                 };
                 Some(PrimitiveMethod::FloatLimit(value))
             }
-            method @ ("parse" | "minValue" | "maxValue") => {
+            method @ ("parseRadix" | "parse" | "minValue" | "maxValue") => {
                 let kind = match owner {
                     "int8" => IntKind::I8,
                     "int16" => IntKind::I16,
@@ -421,6 +426,9 @@ impl Checker<'_> {
                     "uint64" => IntKind::U64,
                     _ => return None,
                 };
+                if method == "parseRadix" {
+                    return Some(PrimitiveMethod::ParseRadix(kind));
+                }
                 if method == "parse" {
                     return Some(PrimitiveMethod::ParseInteger(kind));
                 }
@@ -447,7 +455,9 @@ impl Checker<'_> {
             | PrimitiveMethod::MutexNew => Type::Error,
             PrimitiveMethod::ThreadJoin => self.prelude_enum(nova_types::THREAD_HANDLE),
             PrimitiveMethod::IsValidUtf8 | PrimitiveMethod::FromUtf8 => self.byte_array_type(),
-            PrimitiveMethod::ParseInteger(_) | PrimitiveMethod::EnvironmentGet => Type::String,
+            PrimitiveMethod::ParseRadix(_)
+            | PrimitiveMethod::ParseInteger(_)
+            | PrimitiveMethod::EnvironmentGet => Type::String,
             PrimitiveMethod::Clock(ClockOp::Elapsed) => self.prelude_enum(nova_types::INSTANT),
             PrimitiveMethod::Clock(_) => Type::Unit,
             PrimitiveMethod::RandomFillSecure => Type::Span(self.result.types.intern(Type::UInt8)),
@@ -1123,11 +1133,13 @@ None,
             | PrimitiveMethod::SumIsVariant(_) => Type::Bool,
             PrimitiveMethod::StringIndex { .. }
             | PrimitiveMethod::ScalarAt
+            | PrimitiveMethod::ToRadix
             | PrimitiveMethod::Checked(_) => self.intern_sum(
                 id,
                 SumKey {
                     family: SumFamily::Option,
                     arguments: vec![match method {
+                        PrimitiveMethod::ToRadix => Type::String,
                         PrimitiveMethod::ScalarAt => Type::Char,
                         PrimitiveMethod::StringIndex { .. } => Type::UInt64,
                         _ => ty,
@@ -1223,7 +1235,7 @@ None,
             }
             PrimitiveMethod::FloatLimit(value) => value.kind().ty(),
             PrimitiveMethod::IntegerLimit(value) => value.kind().ty(),
-            PrimitiveMethod::ParseInteger(kind) => {
+            PrimitiveMethod::ParseRadix(kind) | PrimitiveMethod::ParseInteger(kind) => {
                 let error = self.prelude_enum(nova_types::PARSE_ERROR);
                 self.intern_sum(
                     id,
