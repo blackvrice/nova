@@ -3461,6 +3461,18 @@ impl Builder<'_> {
                                 }
                                 PrimitiveMethod::IsBlank => Rvalue::StringIsBlank(receiver),
                                 PrimitiveMethod::IsEmpty => Rvalue::StringIsEmpty(receiver),
+                                PrimitiveMethod::StringFormat(_) => {
+                                    let Some(Type::Enum(result)) =
+                                        self.checked.types.get(self.checked.type_table[id.0])
+                                    else {
+                                        return Err(LoweringError::InvalidAnalysis);
+                                    };
+                                    Rvalue::StringFormat(
+                                        receiver,
+                                        self.value(node.children[1])?,
+                                        result,
+                                    )
+                                }
                                 PrimitiveMethod::StringJoin(_) => {
                                     Rvalue::StringJoin(receiver, self.value(node.children[1])?)
                                 }

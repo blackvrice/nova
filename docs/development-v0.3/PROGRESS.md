@@ -198,3 +198,10 @@ nova-typecheck의 블록별 빌림 검사와 nova-mir의 원본 위치 전달을
 - PASS · Windows workspace 959건, native_profiles unicode_string 11건 Debug·Release, 런타임 ABI, fmt, Clippy, git diff 검사.
 - FAIL 0건, BLOCKED 없음. NOT RUN · Linux, 나머지 ignored 시험, 성능·설치 검증.
 - 다음 STD-005-L · 문자열 format.
+
+## STD-005-L · 동적 문자열 서식
+
+- format은 문자열 배열을 빌려 순서대로 {}를 채우며 {{와 }}를 지원한다. 잘못된 토큰, 인자 부족과 초과를 UTF-8 바이트 위치로 보고한다. 원본 배열 변경, 임시 입력, 정수 보간, 잘못된 서식과 할당 실패를 검증했다.
+- PASS · Windows workspace 959건, native_profiles unicode_string 12건 Debug·Release, 런타임 ABI 및 오류 처리, fmt, Clippy, git diff 검사.
+- FAIL 0건, BLOCKED 없음. NOT RUN · Linux, 나머지 ignored 시험, 성능·설치 검증.
+- 다음 STD-005-M · StringBuilder 버퍼와 기본 연산.

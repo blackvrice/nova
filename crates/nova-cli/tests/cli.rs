@@ -830,6 +830,7 @@ pure func part(s:string,i:uint64,n:uint64)->Result<string,BoundaryError>{return 
 pure func padded(s:string,n:uint64,c:char)->string{return s.padLeft(n).padRight(n,c).toString()}
 pure func encode(s:string)->Array<uint8>{return s.toUtf8()}
 pure func valid(a:Array<uint8>)->bool{return string::isValidUtf8(a)}
+pure func render(s:string,a:Array<string>)->Result<string,uint64>{return s.format(a)}
 pure func fields(s:string,p:string)->Array<string>{return s.split(p)}
 pure func rows(s:string)->Array<string>{return s.lines()}
 pure func edit(s:string,n:uint64)->string{return s.replace(s,s).replaceFirst(s,s).repeat(n)}
@@ -885,6 +886,10 @@ func values(s:string)->Array<char>{return s.chars()}";
         ("s.splitOnce()", "N2201"),
         ("s.splitOnce(1)", "N2101"),
         ("s.splitOnce(s,s)", "N2201"),
+        ("s.format()", "N2201"),
+        ("s.format(s)", "N2101"),
+        ("s.format([1])", "N2101"),
+        ("s.format([],[])", "N2201"),
         ("s.join()", "N2201"),
         ("s.join(s)", "N2101"),
         ("s.join([1])", "N2101"),

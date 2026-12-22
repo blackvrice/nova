@@ -84,4 +84,6 @@ V3-MEM-002-A · P0 · V2-TEST-001 이후. validate.rs에서 Module을 빌려 오
 
 - STD-005-K · UTF-8 변환·검사 구현. toUtf8의 독립적인 Array<uint8> 반환과 isValidUtf8의 비소비 검사를 구현한다. fromUtf8 왕복 및 잘못된 바이트를 검증하고 이어서 format의 호출 계약과 구현을 진행한다.
 
-- STD-005-L · 다음 작업. 문자열 format의 자리 표시자와 인자 계약을 정의하고 기존 보간식과의 호환성, 잘못된 서식, Unicode, 출력 크기와 소유권을 검증한다. 이후 9.2 StringBuilder를 진행한다.
+- STD-005-L · 동적 서식 구현. 문자열 format의 자리 표시자와 인자 계약을 정의하고 기존 보간식과의 호환성, 잘못된 서식, Unicode, 출력 크기와 소유권을 검증한다. 이후 9.2 StringBuilder를 진행한다.
+
+- STD-005-M · 다음 작업. 9.2 StringBuilder의 버퍼 소유권과 생성, append, appendLine, appendChar, length, capacity, reserve, toString을 구현한다. 반복 추가의 용량 재사용과 스냅샷 독립성을 검증하고 insert, remove, clear로 이어간다.

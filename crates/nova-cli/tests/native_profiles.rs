@@ -1052,3 +1052,34 @@ func main(){
     println(nul[1])
 }"#, "true\n7\n237\nfalse\n255\n한🙂\ntrue\n日🙂e\u{301}\ntrue\ntrue\nfalse\nfalse\nfalse\nfalse\nfalse\n0\n");
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn unicode_string_format_validates_templates_and_borrows_arguments() {
+    check_string_program(r##"// nova: 0.2
+func show(result:Result<string,uint64>){
+    match result {
+        Result::Success(text)=>{println(text)}
+        Result::Error(offset)=>{println("error {offset}")}
+    }
+}
+func main(){
+    var args: Array<string> = ["한", "🙂"]
+    let result=r"{{{}}} {}".format(args)
+    args[0]="new"
+    show(result)
+    println(args[0])
+    show(r"{}:{}".format([r"{}", "ok"]))
+    show(r"{{}}".format([]))
+    show(r"".format([]))
+    show(r"한{}".format([]))
+    show(r"🙂}".format([]))
+    show(r"{0}".format(["x"]))
+    show(r"日".format(["extra"]))
+    show(r"{}{}".format(["x"]))
+    show(r"{} {".format(["x"]))
+    show(r"{}".concat("!").format(["a".concat("b")]))
+    let n=7
+    show(r"n={}".format([$"{n:04}"]))
+}"##, "{한} 🙂\nnew\n{}:ok\n{}\n\nerror 3\nerror 4\nerror 0\nerror 3\nerror 2\nerror 3\nab!\nn=0007\n");
+}

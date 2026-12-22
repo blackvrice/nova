@@ -1034,14 +1034,25 @@ impl Validator<'_> {
                 }
                 Some(Type::String)
             }
-            Rvalue::StringJoin(separator, fields) => {
+            Rvalue::StringFormat(separator, fields, _) | Rvalue::StringJoin(separator, fields) => {
                 if self.operand_type(body, separator) != Some(Type::String)
                     || !matches!(self.operand_type(body,fields),Some(Type::Array(element)) if self.module.array_element(element)==Some(Type::String))
                 {
                     self.report(Violation::InvalidType);
                     return None;
                 }
-                Some(Type::String)
+                if let Rvalue::StringFormat(_, _, result) = value {
+                    if !self.module.sums.get(result).is_some_and(|key| {
+                        key.family == nova_types::SumFamily::Result
+                            && key.arguments == [Type::String, Type::UInt64]
+                    }) {
+                        self.report(Violation::InvalidType);
+                        return None;
+                    }
+                    Some(Type::Enum(*result))
+                } else {
+                    Some(Type::String)
+                }
             }
             Rvalue::StringPad(text, width, fill, _) => {
                 if self.operand_type(body, text) != Some(Type::String)
@@ -3226,6 +3237,7 @@ impl Validator<'_> {
                     }
                     Rvalue::IntegerChecked(_, left, right, _)
                     | Rvalue::IntegerWrapping(_, left, right)
+                    | Rvalue::StringFormat(left, right, _)
                     | Rvalue::StringJoin(left, right)
                     | Rvalue::StringRepeat(left, right)
                     | Rvalue::StringSplit(left, Some(right), _)

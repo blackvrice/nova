@@ -124,6 +124,17 @@ pub fn emit_ir(
         .iter()
         .flat_map(|b| &b.blocks)
         .flat_map(|b| &b.statements)
+        .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::StringFormat(..))))
+    {
+        emitter
+            .output
+            .push_str("declare i64 @nova_string_format(ptr, ptr, i64, ptr, i64, i32, i32, i32)\n");
+    }
+    if mir
+        .bodies
+        .iter()
+        .flat_map(|b| &b.blocks)
+        .flat_map(|b| &b.statements)
         .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::StringJoin(..))))
     {
         emitter
@@ -2384,6 +2395,7 @@ impl Emitter<'_> {
                     StatementKind::Assign(
                         _,
                         Rvalue::StringReplace(..)
+                            | Rvalue::StringFormat(..)
                             | Rvalue::StringJoin(..)
                             | Rvalue::StringPad(..)
                             | Rvalue::StringRepeat(..)
@@ -3311,6 +3323,28 @@ impl Emitter<'_> {
                             }
                         }
                     }
+                    Rvalue::StringFormat(template, fields, result) => {
+                        let (_, string) = self.operand(body, template);
+                        let (_, array) = self.operand(body, fields);
+                        let ptr = self.instruction(format!("extractvalue %String {string}, 0"));
+                        let len = self.instruction(format!("extractvalue %String {string}, 1"));
+                        let handle = self.instruction(format!("extractvalue %Array {array}, 0"));
+                        let count = self.instruction(format!("extractvalue %Array {array}, 1"));
+                        let out = format!("%utf8.{bb}.{s}");
+                        self.line(format!("store %String zeroinitializer, ptr {out}"));
+                        let offset=self.instruction(format!(
+                            "call i64 @nova_string_format(ptr {out}, ptr {ptr}, i64 {len}, ptr {handle}, i64 {count}, {})",
+                            Self::location(statement.source)
+                        ));
+                        let ok = self.instruction(format!("icmp eq i64 {offset}, -1"));
+                        let value = self.instruction(format!("load %String, ptr {out}"));
+                        Some(self.sum_value(
+                            *result,
+                            &ok,
+                            (Type::String, value),
+                            Some((Type::UInt64, offset)),
+                        ))
+                    }
                     Rvalue::StringJoin(op, _)
                     | Rvalue::StringPad(op, ..)
                     | Rvalue::StringRepeat(op, _)
@@ -4123,6 +4157,7 @@ impl Emitter<'_> {
                         rvalue,
                         Rvalue::MapUpdate(..)
                             | Rvalue::StringReplace(..)
+                            | Rvalue::StringFormat(..)
                             | Rvalue::StringJoin(..)
                             | Rvalue::StringPad(..)
                             | Rvalue::StringRepeat(..)

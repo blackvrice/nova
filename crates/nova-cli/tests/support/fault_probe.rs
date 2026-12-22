@@ -139,6 +139,12 @@ fn main() {
                 // Check arithmetic without fabricating a huge array or dereferencing it.
                 std::hint::black_box(string_output_size(isize::MAX as usize, 1, 1, 7, 11, 19));
             }
+            "format-oom" => {
+                fail_next();
+                nova_string_format(
+                    out.as_mut_ptr(), b"{{}}".as_ptr(), 4, std::ptr::null_mut(), 0, 7, 11, 19,
+                );
+            }
             "join-oom" => {
                 let handle = nova_array_new(2, std::mem::size_of::<NovaString>() as u64, 7, 11, 19);
                 // Two empty strings combine to the non-empty separator.

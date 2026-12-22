@@ -1508,17 +1508,7 @@ pub unsafe extern "C" fn nova_string_join(
 ) {
     let sep = unsafe { string_input(ptr, len, file, start, end) };
     let mut size = string_output_size(0, sep.len(), count.saturating_sub(1), file, start, end);
-    let fields = if count == 0 {
-        &[][..]
-    } else {
-        let data = unsafe { nova_array_data(handle).cast::<NovaString>() };
-        if data.is_null()
-            || count > (isize::MAX as usize / std::mem::size_of::<NovaString>()) as u64
-        {
-            fatal("Invalid string array", file, start, end);
-        }
-        unsafe { std::slice::from_raw_parts(data, count as usize) }
-    };
+    let fields = unsafe { string_slots(handle, count, file, start, end) };
     for field in fields {
         size = string_output_size(size, 1, field.len, file, start, end);
     }
@@ -1530,6 +1520,97 @@ pub unsafe extern "C" fn nova_string_join(
         result.extend_from_slice(unsafe { bytes(field, file, start, end) });
     }
     unsafe { out.write(own_string(result, file, start, end)) };
+}
+
+// The initialized string slots must remain live and immutable for the borrow.
+unsafe fn string_slots<'a>(
+    handle: *mut u8,
+    count: u64,
+    file: u32,
+    start: u32,
+    end: u32,
+) -> &'a [NovaString] {
+    if count == 0 {
+        &[][..]
+    } else {
+        let data = unsafe { nova_array_data(handle).cast::<NovaString>() };
+        if data.is_null()
+            || count > (isize::MAX as usize / std::mem::size_of::<NovaString>()) as u64
+        {
+            fatal("Invalid string array", file, start, end);
+        }
+        unsafe { std::slice::from_raw_parts(data, count as usize) }
+    }
+}
+
+// ASCII braces cannot bisect a UTF-8 scalar. Only scan the template, never
+// substituted values. Report the byte offset of the first invalid token.
+fn format_parts<'a>(
+    template: &[u8],
+    mut next: impl Iterator<Item = &'a [u8]>,
+    mut emit: impl FnMut(&[u8]),
+) -> Result<(), usize> {
+    let mut literal = 0;
+    let mut i = 0;
+    while i < template.len() {
+        let ch = template[i];
+        if !matches!(ch, b'{' | b'}') {
+            i += 1;
+            continue;
+        }
+        emit(&template[literal..i]);
+        match template.get(i + 1) {
+            Some(b'}') if ch == b'{' => {
+                emit(next.next().ok_or(i)?);
+            }
+            Some(&other) if ch == other => emit(&template[i..i + 1]),
+            _ => return Err(i),
+        }
+        i += 2;
+        literal = i;
+    }
+    if next.next().is_some() {
+        return Err(template.len());
+    }
+    emit(&template[literal..]);
+    Ok(())
+}
+
+/// Return u64::MAX on success or a template byte offset on failure.
+///
+/// # Safety
+/// The template and count initialized string slots remain live and immutable.
+/// The caller provides a separate writable output slot.
+#[no_mangle]
+pub unsafe extern "C" fn nova_string_format(
+    out: *mut NovaString,
+    ptr: *const u8,
+    len: u64,
+    handle: *mut u8,
+    count: u64,
+    file: u32,
+    start: u32,
+    end: u32,
+) -> u64 {
+    let template = unsafe { string_input(ptr, len, file, start, end) }.as_bytes();
+    let fields = unsafe { string_slots(handle, count, file, start, end) };
+    let values = fields
+        .iter()
+        .map(|&field| unsafe { bytes(field, file, start, end) });
+    let mut size = 0;
+    if let Err(offset) = format_parts(template, values.clone(), |part| {
+        size = string_output_size(size, part.len(), 1, file, start, end);
+    }) {
+        return offset as u64;
+    }
+    let mut result = allocate(size, file, start, end);
+    if let Err(offset) = format_parts(template, values, |part| {
+        result.extend_from_slice(part);
+    }) {
+        return offset as u64;
+    }
+    unsafe { out.write(own_string(result, file, start, end)) };
+    u64::MAX
 }
 
 fn own_field(field: &str, file: u32, start: u32, end: u32) -> NovaString {

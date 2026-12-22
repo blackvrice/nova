@@ -33,6 +33,7 @@ pub enum PrimitiveMethod {
     Split,
     SplitOnce,
     StringJoin(TypeId),
+    StringFormat(TypeId),
     Lines,
     ScalarAt,
     SliceBytes,
@@ -139,7 +140,9 @@ impl PrimitiveMethod {
                 None,
                 None,
             ],
-            Self::StringJoin(element) => [Some(Type::Array(element)), None, None, None],
+            Self::StringFormat(element) | Self::StringJoin(element) => {
+                [Some(Type::Array(element)), None, None, None]
+            }
             Self::FileRead(byte) => [Some(Type::Span(byte)), None, None, None],
             Self::FileWrite(byte) => [Some(Type::ReadOnlySpan(byte)), None, None, None],
             Self::StringIndex { .. }
@@ -486,6 +489,11 @@ impl Checker<'_> {
                     enumeration,
                     index,
                 }));
+            }
+            if ty == Type::String && name == "format" {
+                return Some(PrimitiveMethod::StringFormat(
+                    self.result.types.intern(Type::String),
+                ));
             }
             if ty == Type::String && name == "join" {
                 return Some(PrimitiveMethod::StringJoin(
@@ -977,6 +985,14 @@ None,
                         PrimitiveMethod::StringIndex { .. } => Type::UInt64,
                         _ => ty,
                     }],
+                },
+                true,
+            ),
+            PrimitiveMethod::StringFormat(_) => self.intern_sum(
+                id,
+                SumKey {
+                    family: SumFamily::Result,
+                    arguments: vec![Type::String, Type::UInt64],
                 },
                 true,
             ),
