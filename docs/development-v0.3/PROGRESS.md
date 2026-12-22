@@ -282,3 +282,10 @@ nova-typecheck의 블록별 빌림 검사와 nova-mir의 원본 위치 전달을
 - PASS · Windows workspace 975건, native_profiles exact_numeric Debug·Release 100개 타입 조합 및 16개 경계 검사, 기존 native p10_cast 3건, emission p10_ 2건(COFF·ELF O0·O2), fmt, Clippy, git diff 검사. 기본 실수 리터럴이 float32임을 반영해 float64 축소 시험의 입력 타입을 명시하고 재검증했다.
 - FAIL 0건, BLOCKED 없음. NOT RUN · Linux 실행, 나머지 ignored 시험, 성능·설치 검증.
 - Phase 7 준비 · COLLECTIONS.md에 세 대안을 비교하고 동적 Array/List 구현 공유를 유지했다. 다음 STD-003-A 조회 연산.
+
+## STD-003-A · 빈 컬렉션과 양 끝 요소
+
+- Array, List, Span, ReadOnlySpan의 isEmpty, first, last 및 Map.isEmpty 구현. 길이 1의 읽기 전용 뷰와 none 분기, 소유자 소멸, 재할당 차단 및 뷰 탈출 거부를 검증했다.
+- PASS · Windows workspace 977건, Debug·Release native_profiles collection_endpoint 및 기존 native array_get, 두 대상의 LLVM IR 범위 확인, fmt, Clippy, git diff 검사. 기본 판본에서 println을 쓰던 IR 시험을 수정한 뒤 전체 시험을 재실행했다.
+- FAIL 0건, BLOCKED 없음. NOT RUN · Linux 실행, 나머지 ignored 시험, 성능·설치 검증.
+- 다음 STD-003-B · set과 기존 인덱스 대입의 호환성.

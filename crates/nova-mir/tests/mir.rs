@@ -298,7 +298,9 @@ fn optional_view_checks_receiver_index_and_payload() {
             .iter_mut()
             .flat_map(|b| &mut b.statements)
             .find_map(|s| match &mut s.kind {
-                StatementKind::Assign(_, Rvalue::SpanGet(s, i, o)) => Some((s, i, o)),
+                StatementKind::Assign(_, Rvalue::SpanGet(s, SpanIndex::At(i), o)) => {
+                    Some((s, i, o))
+                }
                 _ => None,
             })
             .unwrap();

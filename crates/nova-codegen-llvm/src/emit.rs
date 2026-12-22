@@ -2894,6 +2894,18 @@ impl Emitter<'_> {
                         let _ = writeln!(self.output, "visit.done.{id}:");
                         Some((Type::Unit, "zeroinitializer".into()))
                     }
+                    Rvalue::CollectionIsEmpty(op) => {
+                        let (receiver, x) = self.operand(body, op);
+                        let len = if matches!(receiver, Type::Map(..)) {
+                            self.instruction(format!("call i64 @nova_map_length(ptr {x})"))
+                        } else {
+                            self.instruction(format!("extractvalue {} {x}, 1", ty(receiver)))
+                        };
+                        Some((
+                            Type::Bool,
+                            self.instruction(format!("icmp eq i64 {len}, 0")),
+                        ))
+                    }
                     Rvalue::MapLength(op) => {
                         let (_, map) = self.operand(body, op);
                         Some((
@@ -3070,8 +3082,12 @@ impl Emitter<'_> {
                     }
                     Rvalue::SpanGet(span, index, option) => {
                         let (receiver, span) = self.operand(body, span);
-                        let index = self.index_as_i64(body, index);
                         let len = self.instruction(format!("extractvalue %Span {span}, 1"));
+                        let index = match index {
+                            SpanIndex::At(i) => self.index_as_i64(body, i),
+                            // Empty spans wrap to u64::MAX and fail the unsigned bounds check.
+                            SpanIndex::Last => self.instruction(format!("sub i64 {len}, 1")),
+                        };
                         let valid = self.instruction(format!("icmp ult i64 {index}, {len}"));
                         let offset =
                             self.instruction(format!("select i1 {valid}, i64 {index}, i64 0"));

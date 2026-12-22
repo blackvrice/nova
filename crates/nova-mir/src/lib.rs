@@ -192,6 +192,11 @@ pub enum PlaceProjection {
     Index(Operand, SourceInfo),
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
+pub enum SpanIndex {
+    At(Operand),
+    Last,
+}
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Rvalue {
     Enum(nova_types::VariantId, Vec<Operand>),
     EnumPayload(Operand, nova_types::VariantId, usize),
@@ -220,11 +225,12 @@ pub enum Rvalue {
     SpanSlice(Operand, Operand, Operand),
     SpanSplit(Operand, Operand, StructId),
     SpanAt(Operand, Operand, bool),
-    SpanGet(Operand, Operand, nova_types::EnumId),
+    SpanGet(Operand, SpanIndex, nova_types::EnumId),
     /// Collection, callback and borrowed adapter parameters preceding key/value.
     ForEach(Operand, Operand, Vec<LocalId>),
     MapLength(Operand),
     MapUpdate(Place, Operand, Option<Operand>, nova_types::EnumId),
+    CollectionIsEmpty(Operand),
     ArrayLength(Operand),
     ArrayCapacity(Operand),
     /// Append an evaluated element, consuming an Array operand.

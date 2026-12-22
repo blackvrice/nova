@@ -183,3 +183,5 @@ V3-TYPE-005-B와 V3-ERR-002-A/B의 [검증 기록](../development-v0.3/PROGRESS.
 - Nova 0.3 Phase 6 V3-NUM-I · 실수 parse 구현. Windows workspace 972건, 출력 2,474건 왕복 및 Debug·Release, COFF·ELF 생성 검증. Linux 실행 미검증. 다음 V3-NUM-J 숫자 변환.
 
 - Nova 0.3 Phase 6 V3-NUM-J · Convert 정확 변환 구현. Windows workspace 975건, 숫자 100개 타입 조합 및 기존 as 검증. Linux 실행 미검증. 다음 Phase 7 STD-003-A 동적 배열과 뷰 조회.
+
+- Nova 0.3 Phase 7 STD-003-A · 배열 및 뷰 isEmpty, first, last와 Map.isEmpty 구현. Windows workspace 977건 및 Debug·Release 통과. Linux 실행 미검증. 다음 STD-003-B set.

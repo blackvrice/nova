@@ -2704,6 +2704,8 @@ impl Builder<'_> {
                                     method,
                                     ArrayMethod::ReadAt
                                         | ArrayMethod::ChangeAt
+                                        | ArrayMethod::First
+                                        | ArrayMethod::Last
                                         | ArrayMethod::Get
                                         | ArrayMethod::GetChange
                                 ) && matches!(
@@ -3797,17 +3799,23 @@ impl Builder<'_> {
                                         Rvalue::BorrowArray(Place(owner))
                                     }
                                 }
-                                ArrayMethod::Get | ArrayMethod::GetChange => {
+                                method @ (ArrayMethod::First
+                                | ArrayMethod::Last
+                                | ArrayMethod::Get
+                                | ArrayMethod::GetChange) => {
                                     let Some(Type::Enum(option)) =
                                         self.checked.types.get(self.checked.type_table[id.0])
                                     else {
                                         return Err(LoweringError::InvalidAnalysis);
                                     };
-                                    Rvalue::SpanGet(
-                                        self.value(receiver)?,
-                                        self.value(node.children[1])?,
-                                        option,
-                                    )
+                                    let index = match method {
+                                        ArrayMethod::First => {
+                                            SpanIndex::At(Operand::Constant(Constant::Int32(0)))
+                                        }
+                                        ArrayMethod::Last => SpanIndex::Last,
+                                        _ => SpanIndex::At(self.value(node.children[1])?),
+                                    };
+                                    Rvalue::SpanGet(self.value(receiver)?, index, option)
                                 }
                                 method @ (ArrayMethod::ReadAt | ArrayMethod::ChangeAt) => {
                                     Rvalue::SpanAt(
@@ -3855,6 +3863,9 @@ impl Builder<'_> {
                                         .collect::<Result<Vec<_>, _>>()?,
                                 ),
                                 ArrayMethod::MapLength => Rvalue::MapLength(self.value(receiver)?),
+                                ArrayMethod::IsEmpty => {
+                                    Rvalue::CollectionIsEmpty(self.value(receiver)?)
+                                }
                                 ArrayMethod::Length => Rvalue::ArrayLength(self.value(receiver)?),
                                 ArrayMethod::Capacity => {
                                     Rvalue::ArrayCapacity(self.value(receiver)?)

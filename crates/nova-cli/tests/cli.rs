@@ -8712,3 +8712,36 @@ fn exact_conversion_checks_arity_source_and_destination() {
         );
     }
 }
+
+#[test]
+fn collection_endpoint_views_obey_borrow_and_arity_rules() {
+    let file = directory().join("views.nova");
+    for (body, code) in [
+        ("a.isEmpty(0)", "N2201"),
+        ("a.first(0)", "N2201"),
+        ("a.last(0)", "N2201"),
+("let r=a.last();let pair=(r,1)","N4202"),
+("match a.first(){Option::Some(v)=>{v[0]=1},none=>{}}","N3004"),
+("let s=a.asSpan();match s.last(){Option::Some(v)=>{v[0]=1},none=>{}}","N3004"),
+("let s=a.asSpan();let r=s.last();s[0]=2;match r{Option::Some(v)=>{let n=v[0]},none=>{}}","N4201"),
+        (
+            "let r=a.first();a.push(2);match r{Option::Some(v)=>{let n=v[0]},none=>{}}",
+            "N4201",
+        ),
+        (
+            "let r=a.last();a.reserve(8);match r{Option::Some(v)=>{let n=v[0]},none=>{}}",
+            "N4201",
+        ),
+        (
+            "let s=a.asReadOnlySpan();a.push(2);let n=s.isEmpty()",
+            "N4201",
+        ),
+    ] {
+        std::fs::write(&file, format!("func main(){{var a=[1];{body}}}")).unwrap();
+        let output = run(&["check", file.to_str().unwrap()]);
+        assert!(
+            !output.status.success() && String::from_utf8_lossy(&output.stderr).contains(code),
+            "{body}: {output:?}"
+        );
+    }
+}

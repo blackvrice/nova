@@ -14,6 +14,22 @@ nova-typecheck/src/arrays.rs의 builtin_array는 Array와 List를 같은 내장 
 
 0.3 동적 컬렉션에는 B를 적용한다. 판본 전환만으로 Array의 길이 변경을 막지 않는다. 고정 길이는 별도의 FixedArray 설계에서 다루며 저장 위치는 타입 계약에 포함하지 않는다. 새 조회 연산은 뷰를 무효화하지 않아야 하고, 재할당하거나 요소를 제거하는 연산에는 기존 대여 검사를 적용한다.
 
+## STD-003-A · 비어 있는지 확인하고 양 끝 요소 읽기
+
+Array<T>, List<T>, Span<T>, ReadOnlySpan<T>는 다음 메서드를 지원한다. 세 연산은 모두 인수 없이 호출하며 즉시 평가한다. 요소를 복제하거나 별도 저장 공간을 할당하지 않는다.
+
+- isEmpty()는 길이가 0이면 true를 반환한다. 예약 용량은 결과에 영향을 주지 않는다. Map<K, V>에서도 항목 수로 같은 검사를 한다.
+- first()와 last()는 각각 첫 요소와 마지막 요소를 길이 1의 Option<ReadOnlySpan<T>>로 빌린다. 빈 입력은 none이다. 변경 가능한 Span에서도 반환 뷰는 읽기 전용이다.
+
+    var data: List<int> = [7, 9]
+    match data.last() {
+        Option::Some(slot) => { println(slot[0]) }
+        none => { println("empty") }
+    }
+    data.push(11)
+
+뷰가 사용되는 동안 원본을 변경하거나 재할당할 수 없다. 위 예시는 마지막 사용이 끝난 뒤 push를 호출한다. none 분기에는 요소 대여가 없어 그 분기에서도 원본을 변경할 수 있다.
+
 ## 목표 범위
 
 11. Phase 7 — Collections

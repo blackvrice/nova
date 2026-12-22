@@ -1744,3 +1744,45 @@ func main(){
         &"true\n".repeat(16),
     );
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn collection_endpoint_views_and_empty_queries() {
+    check_native_program(
+        r#"// nova: 0.2
+struct Item {
+    let id:int
+    drop {println(self.id)}
+}
+func inspect(s:ReadOnlySpan<int>){
+    println(s.isEmpty())
+    match s.first(){Option::Some(slot)=>{println(slot[0])},none=>{println("empty")}}
+    match s.last(){Option::Some(slot)=>{println(slot[0])},none=>{println("empty")}}
+}
+func main(){
+    var a:List<int> = Array::new()
+    a.reserve(16)
+    println(a.isEmpty())
+    inspect(a.asReadOnlySpan())
+    match a.last(){Option::Some(slot)=>{println(slot[0])},none=>{a.push(7)}}
+    match a.first(){Option::Some(slot)=>{println(slot[0])},none=>{println("missing")}}
+    a.push(9)
+    let s=a.asSpan()
+    println(s.isEmpty())
+    match s.last(){Option::Some(slot)=>{println(slot[0])},none=>{println("missing")}}
+    s[0]=8
+    inspect(a.asReadOnlySpan())
+    let b:Array<int> = a.clone()
+    println(b.isEmpty())
+    var m:Map<int,int> = Map::new()
+    println(m.isEmpty())
+    m.insert(1,2)
+    println(m.isEmpty())
+    let items=[Item(42)]
+    match items.last(){Option::Some(slot)=>{println(slot[0].id)},none=>{println("missing")}}
+    println("done")
+}
+"#,
+        "true\ntrue\nempty\nempty\n7\nfalse\n9\nfalse\n8\n9\nfalse\ntrue\nfalse\n42\ndone\n42\n",
+    );
+}

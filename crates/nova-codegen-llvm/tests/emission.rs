@@ -2500,3 +2500,15 @@ fn p41_real_llvm_nested_patterns_coff_elf_o0_o2() {
         }
     }
 }
+
+#[test]
+fn collection_endpoints_guard_empty_views_before_offsetting() {
+    let corpus=unit("func main(){let a=[42];let empty=a.isEmpty();match a.last(){Option::Some(v)=>{let n=v[0]},none=>{}}}");
+    for target in [TargetSpec::WindowsX64Msvc, TargetSpec::LinuxX64Gnu] {
+        let ir = emit_ir(&corpus, target, true).unwrap().text;
+        let (_, tail) = ir.split_once("sub i64 ").unwrap();
+        let (_, tail) = tail.split_once("icmp ult i64").unwrap();
+        let (_, tail) = tail.split_once("select i1").unwrap();
+        assert!(tail.contains("getelementptr i32"));
+    }
+}

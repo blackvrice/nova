@@ -6,6 +6,9 @@ use nova_types::{IntKind, SumFamily, SumKey, Type, TypeId};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ArrayMethod {
     Length,
+    IsEmpty,
+    First,
+    Last,
     Capacity,
     Clone,
     AsReadOnlySpan,
@@ -60,6 +63,7 @@ impl Checker<'_> {
         let is_span = receiver_type.span_element().is_some();
         let is_map = matches!(receiver_type, Type::Map(..));
         let method = match self.module.symbol(name) {
+            Some("isEmpty") => ArrayMethod::IsEmpty,
             Some("forEach") => ArrayMethod::ForEach,
             Some("insert") if is_map => ArrayMethod::MapInsert,
             Some("remove") if is_map => ArrayMethod::MapRemove,
@@ -76,6 +80,8 @@ impl Checker<'_> {
             Some("asReadOnlySpan") if !is_span => ArrayMethod::AsReadOnlySpan,
             Some("slice") if is_span => ArrayMethod::Slice,
             Some("splitAt") if is_span => ArrayMethod::SplitAt,
+            Some("first") => ArrayMethod::First,
+            Some("last") => ArrayMethod::Last,
             Some("get") => ArrayMethod::Get,
             Some("getChange") if !matches!(receiver_type, Type::ReadOnlySpan(_)) => {
                 ArrayMethod::GetChange
@@ -179,6 +185,10 @@ impl Checker<'_> {
             return;
         }
         if let Type::Map(k, v) = self.ty(self.result.type_table[receiver.0]) {
+            if method == ArrayMethod::IsEmpty {
+                self.set(id, Type::Bool);
+                return;
+            }
             if method == ArrayMethod::MapLength {
                 self.set(id, Type::UInt64);
                 return;
@@ -245,6 +255,8 @@ impl Checker<'_> {
                 | ArrayMethod::SplitAt
                 | ArrayMethod::ReadAt
                 | ArrayMethod::ChangeAt
+                | ArrayMethod::First
+                | ArrayMethod::Last
                 | ArrayMethod::Get
                 | ArrayMethod::GetChange
         ) {
@@ -274,6 +286,8 @@ impl Checker<'_> {
                     ArrayMethod::SplitAt => self.intern_span_pair(id, receiver_ty),
                     ArrayMethod::ReadAt
                     | ArrayMethod::ChangeAt
+                    | ArrayMethod::First
+                    | ArrayMethod::Last
                     | ArrayMethod::Get
                     | ArrayMethod::GetChange => {
                         let mutable =
@@ -287,7 +301,13 @@ impl Checker<'_> {
                         } else {
                             self.array_span_type(receiver, mutable, node.span)
                         };
-                        if matches!(method, ArrayMethod::Get | ArrayMethod::GetChange) {
+                        if matches!(
+                            method,
+                            ArrayMethod::First
+                                | ArrayMethod::Last
+                                | ArrayMethod::Get
+                                | ArrayMethod::GetChange
+                        ) {
                             self.intern_span_option(id, view)
                         } else {
                             view
@@ -305,7 +325,9 @@ impl Checker<'_> {
             return;
         }
         if !method.mutates() {
-            let ty = if method == ArrayMethod::Clone {
+            let ty = if method == ArrayMethod::IsEmpty {
+                Type::Bool
+            } else if method == ArrayMethod::Clone {
                 let receiver_type = self.ty(self.result.type_table[receiver.0]);
                 if self.result.requires_move(receiver_type) {
                     self.report(
@@ -957,11 +979,14 @@ impl Checker<'_> {
                             self.result.array_methods[parent],
                             Some(
                                 ArrayMethod::Length
+                                    | ArrayMethod::IsEmpty
                                     | ArrayMethod::ForEach
                                     | ArrayMethod::Slice
                                     | ArrayMethod::SplitAt
                                     | ArrayMethod::ReadAt
                                     | ArrayMethod::ChangeAt
+                                    | ArrayMethod::First
+                                    | ArrayMethod::Last
                                     | ArrayMethod::Get
                                     | ArrayMethod::GetChange
                             )

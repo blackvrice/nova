@@ -1752,10 +1752,13 @@ impl Validator<'_> {
                 let span = self.operand_type(body, receiver);
                 let result = Type::Enum(*option);
                 let view = nova_types::span_option_payload(result, &self.module.sums);
-                if self
-                    .operand_type(body, index)
-                    .and_then(Type::integer)
-                    .is_none()
+                let valid_index = match index {
+                    SpanIndex::At(i) => {
+                        self.operand_type(body, i).and_then(Type::integer).is_some()
+                    }
+                    SpanIndex::Last => matches!(view, Some(Type::ReadOnlySpan(_))),
+                };
+                if !valid_index
                     || view.is_none()
                     || span.and_then(Type::span_element) != view.and_then(Type::span_element)
                     || (matches!(view, Some(Type::Span(_))) && span != view)
@@ -1873,6 +1876,15 @@ impl Validator<'_> {
                     self.report(Violation::InvalidType);
                     None
                 }
+            }
+            Rvalue::CollectionIsEmpty(op) => {
+                if !matches!(
+                    self.operand_type(body, op),
+                    Some(Type::Array(_) | Type::Span(_) | Type::ReadOnlySpan(_) | Type::Map(..))
+                ) {
+                    self.report(Violation::InvalidType);
+                }
+                Some(Type::Bool)
             }
             Rvalue::ArrayLength(array) | Rvalue::ArrayCapacity(array) => {
                 let receiver = self.operand_type(body, array);
@@ -2965,6 +2977,7 @@ impl Validator<'_> {
             | Rvalue::Project(Operand::Place(place), _)
             | Rvalue::ForEach(Operand::Place(place), _, _)
             | Rvalue::MapLength(Operand::Place(place))
+            | Rvalue::CollectionIsEmpty(Operand::Place(place))
             | Rvalue::ArrayLength(Operand::Place(place))
             | Rvalue::RandomFillSecure(Operand::Place(place), _)
             | Rvalue::FileRead(_, Operand::Place(place), _)
@@ -3108,6 +3121,7 @@ impl Validator<'_> {
                     | Rvalue::CheckedIndex(Operand::Place(place), _)
                     | Rvalue::ForEach(Operand::Place(place), _, _)
                     | Rvalue::MapLength(Operand::Place(place))
+                    | Rvalue::CollectionIsEmpty(Operand::Place(place))
                     | Rvalue::ArrayLength(Operand::Place(place))
                     | Rvalue::ArrayCapacity(Operand::Place(place))
                     | Rvalue::BorrowArray(place)
@@ -3367,6 +3381,8 @@ impl Validator<'_> {
                     | Rvalue::FileFlush(op, _)
                     | Rvalue::Stream(_, Some(op), _)
                     | Rvalue::MapLength(op)
+                    | Rvalue::SpanGet(op, SpanIndex::Last, _)
+                    | Rvalue::CollectionIsEmpty(op)
                     | Rvalue::ArrayLength(op)
                     | Rvalue::ArrayCapacity(op)
                     | Rvalue::Project(op, _)
@@ -3466,7 +3482,7 @@ impl Validator<'_> {
                     }
                     Rvalue::SpanSplit(span, index, _)
                     | Rvalue::SpanAt(span, index, _)
-                    | Rvalue::SpanGet(span, index, _) => {
+                    | Rvalue::SpanGet(span, SpanIndex::At(index), _) => {
                         read(self, &state, span, before);
                         read(self, &state, index, before);
                     }
