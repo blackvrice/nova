@@ -114,6 +114,22 @@ separator.join(fields)는 Array<string>을 읽어 원소 사이에만 구분자�
 
 결과의 UTF-8 바이트 수는 각 필드 길이의 합과 구분자 길이에 삽입 횟수를 곱한 값의 합이다. 전체 길이를 할당 전에 검사하며 크기 초과는 String length overflow, 메모리 확보 실패는 String allocation failed로 보고한다.
 
+## STD-005-I 부분 문자열
+
+각 메서드는 uint64 두 개를 받아 Result<string, BoundaryError>를 반환한다. 시작점은 0부터 세고 범위의 끝은 포함하지 않는다. 원본은 유지되며 결과 문자열은 독립적으로 사용할 수 있다.
+
+|호출|단위와 범위|예시|
+|---|---|---|
+|slice(start, end)|Unicode 스칼라 [start, end)|"A한🙂日".slice(1, 3)은 "한🙂"|
+|substring(start, count)|start에서 시작하는 스칼라 count개|"A한🙂日".substring(1, 3)은 "한🙂日"|
+|sliceBytes(start, end)|UTF-8 바이트 [start, end)|"A한🙂日".sliceBytes(1, 8)은 "한🙂"|
+
+문자열의 끝을 포함한 유효한 경계에서 길이 0은 성공한다. 역순, 끝을 벗어난 범위, start와 count의 덧셈 초과는 BoundaryError::InvalidRange다. sliceBytes에서 UTF-8 스칼라 중간을 지정하면 BoundaryError::NotCharBoundary다. 스칼라 범위는 결합 문자만 따로 선택할 수 있으므로 자소 단위와 구별해야 한다.
+
+    pure func middle(text: string) -> Result<string, BoundaryError> {
+        return text.slice(1, 3)
+    }
+
 ## 목표 범위
 
 9. Phase 5 — 문자열 및 Unicode

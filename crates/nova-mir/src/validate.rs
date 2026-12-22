@@ -1151,7 +1151,8 @@ impl Validator<'_> {
                 }
                 Some(Type::Enum(*option))
             }
-            Rvalue::StringSliceBytes(op, start, end, result) => {
+            Rvalue::StringSliceScalars(op, start, end, result, _)
+            | Rvalue::StringSliceBytes(op, start, end, result) => {
                 if self.operand_type(body, op) != Some(Type::String)
                     || self.operand_type(body, start) != Some(Type::UInt64)
                     || self.operand_type(body, end) != Some(Type::UInt64)
@@ -3232,6 +3233,7 @@ impl Validator<'_> {
                         }
                     }
                     Rvalue::StringReplace(string, start, end, _)
+                    | Rvalue::StringSliceScalars(string, start, end, ..)
                     | Rvalue::StringSliceBytes(string, start, end, _) => {
                         read(self, &state, string, before);
                         read(self, &state, start, before);

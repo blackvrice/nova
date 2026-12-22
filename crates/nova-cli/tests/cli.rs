@@ -825,6 +825,8 @@ fn utf8_string_methods_use_unsigned_indices_and_direct_read_calls() {
 pure func size(s:string)->uint64{return s.length()}
 pure func pair(s:string,p:string)->Option<(string,string)>{return s.splitOnce(p)}
 pure func combine(s:string,a:Array<string>)->string{return s.join(a)}
+pure func cut(s:string,i:uint64,j:uint64)->Result<string,BoundaryError>{return s.slice(i,j)}
+pure func part(s:string,i:uint64,n:uint64)->Result<string,BoundaryError>{return s.substring(i,n)}
 pure func fields(s:string,p:string)->Array<string>{return s.split(p)}
 pure func rows(s:string)->Array<string>{return s.lines()}
 pure func edit(s:string,n:uint64)->string{return s.replace(s,s).replaceFirst(s,s).repeat(n)}
@@ -847,6 +849,14 @@ func values(s:string)->Array<char>{return s.chars()}";
         ("s.scalarAt(1, 2)", "N2201"),
         ("s.scalarAt(false)", "N2101"),
         ("s.scalarAt(index: 1)", "N1102"),
+        ("s.slice(0)", "N2201"),
+        ("s.slice(0,1,2)", "N2201"),
+        ("s.slice(false,1)", "N2101"),
+        ("s.slice(0,false)", "N2101"),
+        ("s.substring()", "N2201"),
+        ("s.substring(0,1,2)", "N2201"),
+        ("s.substring(false,1)", "N2101"),
+        ("s.substring(0,false)", "N2101"),
         ("s.sliceBytes(0)", "N2201"),
         ("s.sliceBytes(0, 1, 2)", "N2201"),
         ("s.sliceBytes(false, 2)", "N2101"),

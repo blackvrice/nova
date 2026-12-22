@@ -234,6 +234,22 @@ pub fn emit_ir(
         .any(|s| {
             matches!(
                 s.kind,
+                StatementKind::Assign(_, Rvalue::StringSliceScalars(..))
+            )
+        })
+    {
+        emitter.output.push_str(
+            "declare i32 @nova_string_slice_scalars(ptr, ptr, i64, i64, i64, i32, i32, i32, i32)\n",
+        );
+    }
+    if mir
+        .bodies
+        .iter()
+        .flat_map(|b| &b.blocks)
+        .flat_map(|b| &b.statements)
+        .any(|s| {
+            matches!(
+                s.kind,
                 StatementKind::Assign(_, Rvalue::StringSliceBytes(..))
             )
         })
@@ -2333,6 +2349,7 @@ impl Emitter<'_> {
                             | Rvalue::StringJoin(..)
                             | Rvalue::StringRepeat(..)
                             | Rvalue::StringTransform(..)
+                            | Rvalue::StringSliceScalars(..)
                             | Rvalue::StringSliceBytes(..)
                             | Rvalue::StringFromUtf8(..)
                             | Rvalue::EnvironmentGet(..)
@@ -3341,7 +3358,8 @@ impl Emitter<'_> {
                             )),
                         ))
                     }
-                    Rvalue::StringSliceBytes(op, first, last, result) => {
+                    Rvalue::StringSliceScalars(op, first, last, result, _)
+                    | Rvalue::StringSliceBytes(op, first, last, result) => {
                         let (_, string) = self.operand(body, op);
                         let (_, first) = self.operand(body, first);
                         let (_, last) = self.operand(body, last);
@@ -3349,10 +3367,19 @@ impl Emitter<'_> {
                         let len = self.instruction(format!("extractvalue %String {string}, 1"));
                         let out = format!("%utf8.{bb}.{s}");
                         self.line(format!("store %String zeroinitializer, ptr {out}"));
-                        let status = self.instruction(format!(
-                            "call i32 @nova_string_slice_bytes(ptr {out}, ptr {ptr}, i64 {len}, i64 {first}, i64 {last}, {})",
-                            Self::location(statement.source)
-                        ));
+                        let location = Self::location(statement.source);
+                        let status = if let Rvalue::StringSliceScalars(_, _, _, _, by_count) =
+                            rvalue
+                        {
+                            self.instruction(format!(
+                                "call i32 @nova_string_slice_scalars(ptr {out}, ptr {ptr}, i64 {len}, i64 {first}, i64 {last}, i32 {}, {location})",
+                                u32::from(*by_count)
+                            ))
+                        } else {
+                            self.instruction(format!(
+                                "call i32 @nova_string_slice_bytes(ptr {out}, ptr {ptr}, i64 {len}, i64 {first}, i64 {last}, {location})"
+                            ))
+                        };
                         let ok = self.instruction(format!("icmp eq i32 {status}, 0"));
                         let error =
                             self.empty_error_variant(&status, nova_types::BOUNDARY_ERROR, 2);
@@ -4041,6 +4068,7 @@ impl Emitter<'_> {
                             | Rvalue::HandleClone(_)
                             | Rvalue::Downgrade(_)
                             | Rvalue::Upgrade(..)
+                            | Rvalue::StringSliceScalars(..)
                             | Rvalue::StringSliceBytes(..)
                             | Rvalue::StringFromUtf8(..)
                             | Rvalue::EnvironmentGet(..)

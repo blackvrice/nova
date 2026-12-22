@@ -3512,18 +3512,22 @@ impl Builder<'_> {
                                         option,
                                     )
                                 }
-                                PrimitiveMethod::SliceBytes => {
+                                method @ (PrimitiveMethod::SliceScalars { .. }
+                                | PrimitiveMethod::SliceBytes) => {
                                     let Some(Type::Enum(result)) =
                                         self.checked.types.get(self.checked.type_table[id.0])
                                     else {
                                         return Err(LoweringError::InvalidAnalysis);
                                     };
-                                    Rvalue::StringSliceBytes(
-                                        receiver,
-                                        self.value(node.children[1])?,
-                                        self.value(node.children[2])?,
-                                        result,
-                                    )
+                                    let first = self.value(node.children[1])?;
+                                    let second = self.value(node.children[2])?;
+                                    if let PrimitiveMethod::SliceScalars { by_count } = method {
+                                        Rvalue::StringSliceScalars(
+                                            receiver, first, second, result, by_count,
+                                        )
+                                    } else {
+                                        Rvalue::StringSliceBytes(receiver, first, second, result)
+                                    }
                                 }
                                 operation @ (PrimitiveMethod::FileRead(_)
                                 | PrimitiveMethod::FileWrite(_)

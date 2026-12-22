@@ -1685,6 +1685,52 @@ pub unsafe extern "C" fn nova_string_scalar_at(
     text.chars().nth(index as usize).map_or(u32::MAX, u32::from)
 }
 
+/// A scalar range can fail with InvalidRange but never NotCharBoundary.
+///
+/// # Safety
+/// The input must be a live UTF-8 buffer. The output must be writable and disjoint.
+#[no_mangle]
+pub unsafe extern "C" fn nova_string_slice_scalars(
+    out: *mut NovaString,
+    ptr: *const u8,
+    len: u64,
+    first: u64,
+    second: u64,
+    by_count: u32,
+    file: u32,
+    start: u32,
+    end: u32,
+) -> u32 {
+    let last = if by_count == 0 {
+        second
+    } else if let Some(last) = first.checked_add(second) {
+        last
+    } else {
+        return 1;
+    };
+    if first > last || last > len {
+        return 1;
+    }
+    let text = unsafe { string_input(ptr, len, file, start, end) };
+    // Include the terminal boundary so [length, length) is a valid empty slice.
+    let mut boundaries = text
+        .char_indices()
+        .map(|(at, _)| at)
+        .chain(std::iter::once(text.len()));
+    let Some(begin) = boundaries.nth(first as usize) else {
+        return 1;
+    };
+    let finish = if first == last {
+        begin
+    } else if let Some(at) = boundaries.nth((last - first - 1) as usize) {
+        at
+    } else {
+        return 1;
+    };
+    unsafe { out.write(own_field(&text[begin..finish], file, start, end)) };
+    0
+}
+
 /// Zero means success. One and two map to the BoundaryError variants.
 ///
 /// # Safety
@@ -2923,6 +2969,45 @@ mod tests {
             assert_eq!(nova_atomic_load(handle, 4, &mut observed), 0);
             assert_eq!(observed, u64::MAX);
             nova_shared_release(handle);
+        }
+    }
+
+    #[test]
+    fn scalar_ranges_agree_with_char_vectors_and_release_results() {
+        for text in ["", "abc", "한🙂日", "e\u{301}\0ß👩‍💻"] {
+            let scalars: Vec<char> = text.chars().collect();
+            for first in 0..=scalars.len() + 1 {
+                for second in 0..=scalars.len() + 1 {
+                    for by_count in [false, true] {
+                        let last = if by_count { first + second } else { second };
+                        let expected = scalars.get(first..last);
+                        let mut out = std::mem::MaybeUninit::uninit();
+                        let status = unsafe {
+                            nova_string_slice_scalars(
+                                out.as_mut_ptr(),
+                                text.as_ptr(),
+                                text.len() as u64,
+                                first as u64,
+                                second as u64,
+                                u32::from(by_count),
+                                0,
+                                0,
+                                0,
+                            )
+                        };
+                        assert_eq!(status, u32::from(expected.is_none()));
+                        if let Some(chars) = expected {
+                            let value = unsafe { out.assume_init() };
+                            let reference: String = chars.iter().collect();
+                            unsafe {
+                                assert_eq!(bytes(value, 0, 0, 0), reference.as_bytes());
+                                nova_string_release(value.owner.cast());
+                            }
+                        }
+                        assert_eq!(LIVE_STRINGS.get(), 0);
+                    }
+                }
+            }
         }
     }
 

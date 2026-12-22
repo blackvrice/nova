@@ -962,3 +962,38 @@ func main(){
         "한\n한🙂🙂日\nchanged日\ntrue\nsolo\n::a::::b::\n1AB2AB3\n3\ntrue\n",
     );
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn unicode_string_scalar_ranges_distinguish_bytes_and_counts() {
+    check_string_program(r#"// nova: 0.2
+func show(result:Result<string,BoundaryError>){
+    match result {
+        Result::Success(value)=>{println("[{value}]")}
+        Result::Error(error)=>{
+            match error {
+                BoundaryError::InvalidRange=>{println("range")}
+                BoundaryError::NotCharBoundary=>{println("boundary")}
+            }
+        }
+    }
+}
+func main(){
+    let s="A한🙂e\u{301}日"
+    show(s.slice(1,3))
+    show(s.substring(1,3))
+    show(s.sliceBytes(1,3))
+    show(s.sliceBytes(1,8))
+    show(s.slice(4,5))
+    show(s.slice(s.length(),s.length()))
+    show(s.substring(s.length(),0))
+    show("".slice(0,0))
+    show(s.slice(3,2))
+    show(s.slice(0,7))
+    show(s.substring(7,0))
+    show(s.substring(1,18446744073709551615))
+    show("🙂".concat("한").substring(0,2))
+    let nul="x\0y".slice(1,2)
+    println((take nul).unwrap().byteLength())
+}"#, "[한🙂]\n[한🙂e]\nboundary\n[한🙂]\n[\u{301}]\n[]\n[]\n[]\nrange\nrange\nrange\nrange\n[🙂한]\n1\n");
+}

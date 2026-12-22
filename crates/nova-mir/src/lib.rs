@@ -271,6 +271,7 @@ pub enum Rvalue {
     StringSplit(Operand, Option<Operand>, nova_types::TypeId),
     StringScalarAt(Operand, Operand, nova_types::EnumId),
     StringSliceBytes(Operand, Operand, Operand, nova_types::EnumId),
+    StringSliceScalars(Operand, Operand, Operand, nova_types::EnumId, bool),
     StringFromUtf8(Operand, nova_types::EnumId),
     IntegerParse(Operand, nova_types::IntKind, nova_types::EnumId),
     EnvironmentGet(Operand, nova_types::EnumId),

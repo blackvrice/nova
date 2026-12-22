@@ -153,3 +153,5 @@ V3-TYPE-005-B와 V3-ERR-002-A/B의 [검증 기록](../development-v0.3/PROGRESS.
 - Nova 0.3 STD-005-G에서 splitOnce의 선택적 튜플과 양쪽 문자열 소유권을 검증했다. 다음은 STD-005-H join이다.
 
 - Nova 0.3 STD-005-H에서 문자열 배열 결합과 입력 배열 보존을 검증했다. 다음은 STD-005-I 부분 문자열이다.
+
+- Nova 0.3 STD-005-I에서 스칼라 기반 slice와 substring을 구현하고 UTF-8 바이트 범위와 비교 검증했다. 다음은 STD-005-J 문자열 패딩이다.

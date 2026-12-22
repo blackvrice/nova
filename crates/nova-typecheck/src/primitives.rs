@@ -36,6 +36,9 @@ pub enum PrimitiveMethod {
     Lines,
     ScalarAt,
     SliceBytes,
+    SliceScalars {
+        by_count: bool,
+    },
     FromUtf8,
     ParseInteger(IntKind),
     EnvironmentGet,
@@ -120,7 +123,9 @@ impl PrimitiveMethod {
             Self::Atomic(operation, kind) => operation.arguments(kind),
             Self::Replace { .. } => [Some(Type::String), Some(Type::String), None, None],
             Self::Repeat | Self::ScalarAt => [Some(Type::UInt64), None, None, None],
-            Self::SliceBytes => [Some(Type::UInt64), Some(Type::UInt64), None, None],
+            Self::SliceScalars { .. } | Self::SliceBytes => {
+                [Some(Type::UInt64), Some(Type::UInt64), None, None]
+            }
             Self::FileOpen => [
                 Some(Type::String),
                 Some(Type::Enum(nova_types::FILE_MODE)),
@@ -180,6 +185,9 @@ impl PrimitiveMethod {
             "isBlank" if ty == Type::String => Self::IsBlank,
             "isEmpty" if ty == Type::String => Self::IsEmpty,
             "scalarAt" if ty == Type::String => Self::ScalarAt,
+            "slice" | "substring" if ty == Type::String => Self::SliceScalars {
+                by_count: name == "substring",
+            },
             "sliceBytes" if ty == Type::String => Self::SliceBytes,
             "indexOf" | "lastIndexOf" if ty == Type::String => Self::StringIndex {
                 last: name == "lastIndexOf",
@@ -959,8 +967,10 @@ None,
             | PrimitiveMethod::Transform(_)
             | PrimitiveMethod::Concat
             | PrimitiveMethod::ToString => Type::String,
-            PrimitiveMethod::SliceBytes | PrimitiveMethod::FromUtf8 => {
-                let error = self.prelude_enum(if method == PrimitiveMethod::SliceBytes {
+            PrimitiveMethod::SliceScalars { .. }
+            | PrimitiveMethod::SliceBytes
+            | PrimitiveMethod::FromUtf8 => {
+                let error = self.prelude_enum(if method != PrimitiveMethod::FromUtf8 {
                     nova_types::BOUNDARY_ERROR
                 } else {
                     nova_types::UTF8_ERROR

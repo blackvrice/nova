@@ -176,3 +176,11 @@ nova-typecheck의 블록별 빌림 검사와 nova-mir의 원본 위치 전달을
 - PASS · Windows workspace 957건, native_profiles unicode_string 8건 Debug·Release, 런타임 ABI 및 오류 처리, fmt, Clippy, git diff 검사.
 - FAIL 0건, BLOCKED 없음. NOT RUN · Linux, 나머지 ignored 시험, 성능·설치 검증.
 - 다음 STD-005-I · substring과 slice.
+
+## STD-005-I · 스칼라 범위와 길이 기반 부분 문자열
+
+- slice(start, end)와 substring(start, count)를 구현했다. 270개 범위 조합의 결과와 해제를 검증하고 byte 경계 오류, 결합 문자, NUL, 덧셈 초과, 임시 원본을 확인했다.
+- 중간 실패 · 임시 Result의 문자열을 바로 unwrap한 시험이 N2101로 거부됐다. 명시적으로 (take nul).unwrap()을 사용했다.
+- PASS · Windows workspace 958건, native_profiles unicode_string 9건 Debug·Release, 런타임 ABI, fmt, Clippy, git diff 검사.
+- FAIL 0건, BLOCKED 없음. NOT RUN · Linux, 나머지 ignored 시험, 성능·설치 검증.
+- 다음 STD-005-J · padLeft와 padRight.
