@@ -46,6 +46,10 @@ pub enum PrimitiveMethod {
     Stream(StreamOp),
     Concat,
     Search(StringSearch),
+    StringIndex {
+        last: bool,
+    },
+    StringCount,
     Checked(Symbol),
     Wrapping(Symbol),
     IsNan,
@@ -115,9 +119,12 @@ impl PrimitiveMethod {
             ],
             Self::FileRead(byte) => [Some(Type::Span(byte)), None, None, None],
             Self::FileWrite(byte) => [Some(Type::ReadOnlySpan(byte)), None, None, None],
-            Self::Search(_) | Self::Concat | Self::ParseInteger(_) | Self::EnvironmentGet => {
-                [Some(Type::String), None, None, None]
-            }
+            Self::StringIndex { .. }
+            | Self::StringCount
+            | Self::Search(_)
+            | Self::Concat
+            | Self::ParseInteger(_)
+            | Self::EnvironmentGet => [Some(Type::String), None, None, None],
             Self::AtomicNew
             | Self::ThreadSpawn
             | Self::ThreadJoin
@@ -146,6 +153,10 @@ impl PrimitiveMethod {
             "isEmpty" if ty == Type::String => Self::IsEmpty,
             "scalarAt" if ty == Type::String => Self::ScalarAt,
             "sliceBytes" if ty == Type::String => Self::SliceBytes,
+            "indexOf" | "lastIndexOf" if ty == Type::String => Self::StringIndex {
+                last: name == "lastIndexOf",
+            },
+            "count" if ty == Type::String => Self::StringCount,
             "contains" if ty == Type::String => Self::Search(StringSearch::Contains),
             "startsWith" if ty == Type::String => Self::Search(StringSearch::StartsWith),
             "endsWith" if ty == Type::String => Self::Search(StringSearch::EndsWith),
@@ -847,7 +858,8 @@ None,
                     )
                 }
             }
-            PrimitiveMethod::ByteLength
+            PrimitiveMethod::StringCount
+            | PrimitiveMethod::ByteLength
             | PrimitiveMethod::ScalarLength
             | PrimitiveMethod::GraphemeLength => Type::UInt64,
             PrimitiveMethod::Chars => Type::Array(self.result.types.intern(Type::Char)),
@@ -876,14 +888,16 @@ None,
             | PrimitiveMethod::IsNan
             | PrimitiveMethod::IsInfinite
             | PrimitiveMethod::SumIsVariant(_) => Type::Bool,
-            PrimitiveMethod::ScalarAt | PrimitiveMethod::Checked(_) => self.intern_sum(
+            PrimitiveMethod::StringIndex { .. }
+            | PrimitiveMethod::ScalarAt
+            | PrimitiveMethod::Checked(_) => self.intern_sum(
                 id,
                 SumKey {
                     family: SumFamily::Option,
-                    arguments: vec![if method == PrimitiveMethod::ScalarAt {
-                        Type::Char
-                    } else {
-                        ty
+                    arguments: vec![match method {
+                        PrimitiveMethod::ScalarAt => Type::Char,
+                        PrimitiveMethod::StringIndex { .. } => Type::UInt64,
+                        _ => ty,
                     }],
                 },
                 true,

@@ -794,3 +794,29 @@ func main(){
         ),
     );
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn unicode_string_match_positions_and_counts() {
+    check_string_program(
+        r#"// nova: 0.2
+func report(s:string,p:string){
+    let first=s.indexOf(p)
+    let last=s.lastIndexOf(p)
+    let count=s.count(p)
+    println("{first.unwrapOr(99)} {last.unwrapOr(99)} {count}")
+}
+func main(){
+    report("한🙂日🙂","🙂")
+    report("aaa","aa")
+    report("ababa","aba")
+    report("🙂日","")
+    report("","")
+    report("","x")
+    report("e\u{301}é","é")
+    report("x\0x\0","\0")
+    report("한".concat("한"),"한")
+}"#,
+        "1 3 2\n0 1 1\n0 2 1\n0 2 3\n0 0 1\n99 99 0\n2 2 1\n1 3 2\n0 1 2\n",
+    );
+}

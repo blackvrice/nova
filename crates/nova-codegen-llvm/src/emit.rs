@@ -97,6 +97,22 @@ pub fn emit_ir(
         .iter()
         .flat_map(|b| &b.blocks)
         .flat_map(|b| &b.statements)
+        .any(|s| {
+            matches!(
+                s.kind,
+                StatementKind::Assign(_, Rvalue::StringCount(..) | Rvalue::StringIndex(..))
+            )
+        })
+    {
+        emitter
+            .output
+            .push_str("declare i64 @nova_string_match(ptr, i64, ptr, i64, i32, i32, i32, i32)\n");
+    }
+    if mir
+        .bodies
+        .iter()
+        .flat_map(|b| &b.blocks)
+        .flat_map(|b| &b.statements)
         .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::StringSearch(..))))
     {
         emitter
@@ -3041,18 +3057,49 @@ impl Emitter<'_> {
                             self.instruction(format!("load %Array, ptr {out}")),
                         ))
                     }
-                    Rvalue::StringSearch(text, pattern, kind) => {
+                    Rvalue::StringCount(text, pattern)
+                    | Rvalue::StringIndex(text, pattern, ..)
+                    | Rvalue::StringSearch(text, pattern, _) => {
                         let (_, text) = self.operand(body, text);
                         let (_, pattern) = self.operand(body, pattern);
                         let ptr = self.instruction(format!("extractvalue %String {text}, 0"));
                         let len = self.instruction(format!("extractvalue %String {text}, 1"));
                         let needle = self.instruction(format!("extractvalue %String {pattern}, 0"));
                         let size = self.instruction(format!("extractvalue %String {pattern}, 1"));
-                        let found=self.instruction(format!("call i32 @nova_string_search(ptr {ptr}, i64 {len}, ptr {needle}, i64 {size}, i32 {}, {})",*kind as u32,Self::location(statement.source)));
-                        Some((
-                            Type::Bool,
-                            self.instruction(format!("icmp ne i32 {found}, 0")),
-                        ))
+                        if let Rvalue::StringSearch(_, _, kind) = rvalue {
+                            let found=self.instruction(format!("call i32 @nova_string_search(ptr {ptr}, i64 {len}, ptr {needle}, i64 {size}, i32 {}, {})",*kind as u32,Self::location(statement.source)));
+                            Some((
+                                Type::Bool,
+                                self.instruction(format!("icmp ne i32 {found}, 0")),
+                            ))
+                        } else {
+                            let operation = match rvalue {
+                                Rvalue::StringIndex(_, _, last, _) => u32::from(*last),
+                                _ => 2,
+                            };
+                            let index=self.instruction(format!("call i64 @nova_string_match(ptr {ptr}, i64 {len}, ptr {needle}, i64 {size}, i32 {operation}, {})",Self::location(statement.source)));
+                            if let Rvalue::StringIndex(_, _, _, option) = rvalue {
+                                let found = self.instruction(format!("icmp ne i64 {index}, -1"));
+                                let value = self
+                                    .instruction(format!("select i1 {found}, i64 {index}, i64 0"));
+                                let variant = |index| nova_types::VariantId {
+                                    enumeration: *option,
+                                    index,
+                                };
+                                let some = self.enum_value(variant(0), vec![(Type::UInt64, value)]);
+                                let none = self.enum_value(variant(1), vec![]);
+                                let result = Type::Enum(*option);
+                                let llvm = ty(result);
+                                Some((
+                                    result,
+                                    self.instruction(format!(
+                                        "select i1 {found}, {llvm} {some}, {llvm} {none}"
+                                    )),
+                                ))
+                            } else {
+                                Some((Type::UInt64, index))
+                            }
+                        }
                     }
                     Rvalue::StringIsBlank(op) => {
                         let (_, string) = self.operand(body, op);

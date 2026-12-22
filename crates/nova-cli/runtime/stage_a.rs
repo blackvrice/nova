@@ -1315,6 +1315,56 @@ pub unsafe extern "C" fn nova_string_chars(
     };
 }
 
+// Both buffers must remain readable for the lifetime of the returned slices.
+unsafe fn search_inputs<'a>(
+    ptr: *const u8,
+    len: u64,
+    pattern: *const u8,
+    size: u64,
+    file: u32,
+    start: u32,
+    end: u32,
+) -> (&'a str, &'a str) {
+    let read = |ptr, len| {
+        let value = NovaString {
+            ptr,
+            len,
+            owner: std::ptr::null_mut(),
+        };
+        let data = unsafe { bytes(value, file, start, end) };
+        std::str::from_utf8(data)
+            .unwrap_or_else(|_| fatal("invalid UTF-8 string", file, start, end))
+    };
+    let text = read(ptr, len);
+    let needle = read(pattern, size);
+    (text, needle)
+}
+
+/// Returns a scalar index or u64::MAX on a miss, or a non-overlapping count.
+///
+/// # Safety
+/// Both input buffers must remain readable for the duration of the call.
+#[no_mangle]
+pub unsafe extern "C" fn nova_string_match(
+    ptr: *const u8,
+    len: u64,
+    pattern: *const u8,
+    size: u64,
+    operation: u32,
+    file: u32,
+    start: u32,
+    end: u32,
+) -> u64 {
+    let (text, needle) = unsafe { search_inputs(ptr, len, pattern, size, file, start, end) };
+    let offset = match operation {
+        0 => text.find(needle),
+        1 => text.rfind(needle),
+        2 => return text.matches(needle).count() as u64,
+        _ => fatal("invalid string match operation", file, start, end),
+    };
+    offset.map_or(u64::MAX, |i| text[..i].chars().count() as u64)
+}
+
 /// Exact substring, prefix or suffix comparison without normalization.
 ///
 /// # Safety
@@ -1330,18 +1380,7 @@ pub unsafe extern "C" fn nova_string_search(
     start: u32,
     end: u32,
 ) -> u32 {
-    let read = |ptr, len| {
-        let value = NovaString {
-            ptr,
-            len,
-            owner: std::ptr::null_mut(),
-        };
-        let data = unsafe { bytes(value, file, start, end) };
-        std::str::from_utf8(data)
-            .unwrap_or_else(|_| fatal("invalid UTF-8 string", file, start, end))
-    };
-    let text = read(ptr, len);
-    let needle = read(pattern, size);
+    let (text, needle) = unsafe { search_inputs(ptr, len, pattern, size, file, start, end) };
     // Discriminants are defined by nova_types::StringSearch.
     u32::from(match operation {
         0 => text.contains(needle),

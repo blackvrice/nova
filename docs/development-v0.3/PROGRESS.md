@@ -133,3 +133,10 @@ nova-typecheck의 블록별 빌림 검사와 nova-mir의 원본 위치 전달을
 - 중간 실패 · Windows 링크 단계에서 LNK1181이 발생했다. 시험 폴더에 긴 스레드 이름 대신 프로세스 번호와 일련번호를 사용한 뒤 두 시험이 통과했다.
 - FAIL 0건, BLOCKED 없음. NOT RUN · Linux, 이전 컴파일러와의 교차 링크 및 나머지 ignored 시험, 성능·설치 검증.
 - 다음 STD-005-C · indexOf, lastIndexOf, count.
+
+## STD-005-C · 문자열 일치 위치와 횟수
+
+- indexOf와 lastIndexOf는 스칼라 위치를 Option<uint64>로 반환한다. count는 비중첩 일치를 센다. 빈 패턴은 모든 스칼라 경계에서 일치한다.
+- PASS · Windows workspace 954건, native_profiles unicode_string 3건 Debug·Release, fmt, Clippy, git diff 검사.
+- FAIL 0건, BLOCKED 없음. NOT RUN · Linux, 나머지 ignored 시험, 성능·설치 검증.
+- 다음 STD-005-D · 대소문자 변환, 공백 제거, 자소 단위 뒤집기.

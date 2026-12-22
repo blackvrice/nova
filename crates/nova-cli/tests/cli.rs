@@ -823,6 +823,9 @@ fn utf8_string_methods_use_unsigned_indices_and_direct_read_calls() {
     assert!(text.contains("call i32 @nova_string_scalar_at"));
     let ok = "pure func f(s:string,n:uint8)->Option<char>{return s.scalarAt(n)}
 pure func size(s:string)->uint64{return s.length()}
+pure func first(s:string,p:string)->Option<uint64>{return s.indexOf(p)}
+pure func last(s:string,p:string)->Option<uint64>{return s.lastIndexOf(p)}
+pure func hits(s:string,p:string)->uint64{return s.count(p)}
 pure func search(s:string,p:string)->bool{return s.contains(p) && s.startsWith(p) && s.endsWith(p)}
 pure func blank(s:string)->bool{return s.isBlank()}
 func values(s:string)->Array<char>{return s.chars()}";
@@ -843,6 +846,12 @@ func values(s:string)->Array<char>{return s.chars()}";
         ("s.sliceBytes(false, 2)", "N2101"),
         ("s.sliceBytes(0, false)", "N2101"),
         ("s.sliceBytes(0, last: 2)", "N1102"),
+        ("s.indexOf()", "N2201"),
+        ("s.indexOf(1)", "N2101"),
+        ("s.lastIndexOf(s,s)", "N2201"),
+        ("s.lastIndexOf(false)", "N2101"),
+        ("s.count()", "N2201"),
+        ("s.count(1)", "N2101"),
         ("s.contains()", "N2201"),
         ("s.contains(1)", "N2101"),
         ("s.startsWith(false)", "N2101"),

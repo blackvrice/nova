@@ -3436,6 +3436,22 @@ impl Builder<'_> {
                                 }
                                 PrimitiveMethod::IsBlank => Rvalue::StringIsBlank(receiver),
                                 PrimitiveMethod::IsEmpty => Rvalue::StringIsEmpty(receiver),
+                                PrimitiveMethod::StringCount => {
+                                    Rvalue::StringCount(receiver, self.value(node.children[1])?)
+                                }
+                                PrimitiveMethod::StringIndex { last } => {
+                                    let Some(Type::Enum(option)) =
+                                        self.checked.types.get(self.checked.type_table[id.0])
+                                    else {
+                                        return Err(LoweringError::InvalidAnalysis);
+                                    };
+                                    Rvalue::StringIndex(
+                                        receiver,
+                                        self.value(node.children[1])?,
+                                        last,
+                                        option,
+                                    )
+                                }
                                 PrimitiveMethod::Search(kind) => Rvalue::StringSearch(
                                     receiver,
                                     self.value(node.children[1])?,

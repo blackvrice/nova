@@ -141,3 +141,5 @@ V3-TYPE-005-B와 V3-ERR-002-A/B의 [검증 기록](../development-v0.3/PROGRESS.
 - Nova 0.3 STD-005-A에서 length, isBlank, chars를 구현하고 Unicode 단위와 공백, 임시 문자열의 배열 변환을 검증했다. 다음은 STD-005-B 문자열 검색이다.
 
 - Nova 0.3 STD-005-B에서 contains, startsWith, endsWith를 구현하고 빈 패턴과 Unicode 검색을 검증했다. 다음은 STD-005-C 위치·횟수 조회다.
+
+- Nova 0.3 STD-005-C 문자열 위치와 횟수 조회를 구현하고 스칼라 인덱스와 빈 패턴을 검증했다. 다음은 STD-005-D 문자열 변환이다.

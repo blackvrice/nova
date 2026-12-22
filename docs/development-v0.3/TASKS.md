@@ -66,4 +66,6 @@ V3-MEM-002-A · P0 · V2-TEST-001 이후. validate.rs에서 Module을 빌려 오
 
 - STD-005-B · 문자열 검색 구현. 9.1 문자열 검색의 contains, startsWith, endsWith를 구현하고 빈 패턴과 다국어 경계를 검증한다.
 
-- STD-005-C · 다음 작업. indexOf, lastIndexOf, count의 인덱스 단위와 일치 실패, 겹치는 패턴, 빈 패턴 처리 규칙을 정하고 구현한다.
+- STD-005-C · 위치·횟수 조회 구현. indexOf, lastIndexOf, count의 인덱스 단위와 일치 실패, 겹치는 패턴, 빈 패턴 처리 규칙을 정하고 구현한다.
+
+- STD-005-D · 다음 작업. toUpper, toLower, trim, trimStart, trimEnd와 reverse를 구현하고 다국어 대소문자 확장, 공백, 자소 경계를 검증한다.

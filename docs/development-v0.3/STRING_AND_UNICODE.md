@@ -33,6 +33,20 @@ UTF-8 문자열을 대소문자 변환이나 정규화 없이 비교한다. U+00
     println(title.startsWith("한🙂"))  // true
     println(title.endsWith("한"))      // false
 
+## STD-005-C 일치 위치와 횟수
+
+indexOf(pattern)와 lastIndexOf(pattern)는 각각 첫 번째와 마지막 일치의 시작 위치를 Option<uint64>로 반환한다. 일치하지 않으면 none이다. 인덱스는 scalarAt과 동일하게 0부터 세는 Unicode 스칼라 단위다. count(pattern)는 왼쪽부터 겹치지 않는 일치를 uint64로 센다. 세 메서드의 인자는 string 한 개이며 비교 규칙은 contains와 같다.
+
+|본문|패턴|indexOf|lastIndexOf|count|
+|---|---|---|---|---|
+|한🙂日🙂|🙂|Some(1)|Some(3)|2|
+|aaa|aa|Some(0)|Some(1)|1|
+|🙂日|빈 문자열|Some(0)|Some(2)|3|
+|빈 문자열|빈 문자열|Some(0)|Some(0)|1|
+|빈 문자열|x|none|none|0|
+
+빈 패턴은 문자열 양 끝을 포함한 모든 스칼라 경계에 일치한다. 길이가 n이면 경계는 n+1개다. UTF-8 코드 단위 중간은 일치 위치로 반환하지 않는다.
+
 ## 목표 범위
 
 9. Phase 5 — 문자열 및 Unicode

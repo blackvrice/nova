@@ -1050,13 +1050,28 @@ impl Validator<'_> {
                     },
                 )
             }
-            Rvalue::StringSearch(text, pattern, _) => {
+            Rvalue::StringCount(text, pattern)
+            | Rvalue::StringIndex(text, pattern, ..)
+            | Rvalue::StringSearch(text, pattern, _) => {
                 if self.operand_type(body, text) != Some(Type::String)
                     || self.operand_type(body, pattern) != Some(Type::String)
                 {
                     self.report(Violation::InvalidType);
                 }
-                Some(Type::Bool)
+                match value {
+                    Rvalue::StringCount(..) => Some(Type::UInt64),
+                    Rvalue::StringIndex(_, _, _, option) => {
+                        if !self.module.sums.get(option).is_some_and(|key| {
+                            key.family == nova_types::SumFamily::Option
+                                && key.arguments == [Type::UInt64]
+                        }) {
+                            self.report(Violation::InvalidType);
+                            return None;
+                        }
+                        Some(Type::Enum(*option))
+                    }
+                    _ => Some(Type::Bool),
+                }
             }
             Rvalue::StringScalarAt(op, index, option) => {
                 if self.operand_type(body, op) != Some(Type::String)
@@ -3117,6 +3132,8 @@ impl Validator<'_> {
                     }
                     Rvalue::IntegerChecked(_, left, right, _)
                     | Rvalue::IntegerWrapping(_, left, right)
+                    | Rvalue::StringCount(left, right)
+                    | Rvalue::StringIndex(left, right, ..)
                     | Rvalue::StringSearch(left, right, _)
                     | Rvalue::StringScalarAt(left, right, _)
                     | Rvalue::Binary(_, left, right)
