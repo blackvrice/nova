@@ -124,6 +124,17 @@ pub fn emit_ir(
         .iter()
         .flat_map(|b| &b.blocks)
         .flat_map(|b| &b.statements)
+        .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::StringJoin(..))))
+    {
+        emitter
+            .output
+            .push_str("declare void @nova_string_join(ptr, ptr, i64, ptr, i64, i32, i32, i32)\n");
+    }
+    if mir
+        .bodies
+        .iter()
+        .flat_map(|b| &b.blocks)
+        .flat_map(|b| &b.statements)
         .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::StringRepeat(..))))
     {
         emitter
@@ -2319,6 +2330,7 @@ impl Emitter<'_> {
                     StatementKind::Assign(
                         _,
                         Rvalue::StringReplace(..)
+                            | Rvalue::StringJoin(..)
                             | Rvalue::StringRepeat(..)
                             | Rvalue::StringTransform(..)
                             | Rvalue::StringSliceBytes(..)
@@ -3218,7 +3230,8 @@ impl Emitter<'_> {
                             }
                         }
                     }
-                    Rvalue::StringRepeat(op, _)
+                    Rvalue::StringJoin(op, _)
+                    | Rvalue::StringRepeat(op, _)
                     | Rvalue::StringReplace(op, ..)
                     | Rvalue::StringTransform(op, _) => {
                         let (_, string) = self.operand(body, op);
@@ -3227,6 +3240,16 @@ impl Emitter<'_> {
                         let out = format!("%utf8.{bb}.{s}");
                         let location = Self::location(statement.source);
                         match rvalue {
+                            Rvalue::StringJoin(_, fields) => {
+                                let (_, array) = self.operand(body, fields);
+                                let handle =
+                                    self.instruction(format!("extractvalue %Array {array}, 0"));
+                                let count =
+                                    self.instruction(format!("extractvalue %Array {array}, 1"));
+                                self.line(format!(
+                                    "call void @nova_string_join(ptr {out}, ptr {ptr}, i64 {len}, ptr {handle}, i64 {count}, {location})"
+                                ));
+                            }
                             Rvalue::StringRepeat(_, count) => {
                                 let (_, count) = self.operand(body, count);
                                 self.line(format!(
@@ -4000,6 +4023,7 @@ impl Emitter<'_> {
                         rvalue,
                         Rvalue::MapUpdate(..)
                             | Rvalue::StringReplace(..)
+                            | Rvalue::StringJoin(..)
                             | Rvalue::StringRepeat(..)
                             | Rvalue::StringTransform(..)
                             | Rvalue::MapNew(..)

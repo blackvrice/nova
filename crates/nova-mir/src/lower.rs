@@ -3451,6 +3451,9 @@ impl Builder<'_> {
                                 }
                                 PrimitiveMethod::IsBlank => Rvalue::StringIsBlank(receiver),
                                 PrimitiveMethod::IsEmpty => Rvalue::StringIsEmpty(receiver),
+                                PrimitiveMethod::StringJoin(_) => {
+                                    Rvalue::StringJoin(receiver, self.value(node.children[1])?)
+                                }
                                 PrimitiveMethod::Repeat => {
                                     Rvalue::StringRepeat(receiver, self.value(node.children[1])?)
                                 }

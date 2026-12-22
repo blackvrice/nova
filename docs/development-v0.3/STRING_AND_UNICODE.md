@@ -102,6 +102,18 @@ splitOnce(separator)는 처음 일치하는 string 구분자만 제거한다. �
 
 두 필드는 원본과 독립적으로 소유된다. 소유하는 필드를 let (a, b) = parts로 분리하면 N4103이 발생한다. 튜플을 유지하고 parts.0과 parts.1로 읽는다.
 
+## STD-005-H 문자열 배열 결합
+
+separator.join(fields)는 Array<string>을 읽어 원소 사이에만 구분자를 넣은 새 string을 반환한다. pure 함수에서도 호출할 수 있다. 입력 배열을 소비하지 않으며 이후 배열의 원소를 변경해도 반환 문자열에 영향을 주지 않는다.
+
+    let words = ["한", "", "日"]
+    println("🙂".join(words)) // 한🙂🙂日
+    println("".join(words))   // 한日
+
+빈 배열의 결과는 빈 문자열이다. 원소가 하나면 그 내용만 반환한다. 빈 필드도 구분자 위치를 유지한다. 비어 있지 않은 구분자로 분리한 뒤 같은 구분자로 결합하면 원문이 복원된다.
+
+결과의 UTF-8 바이트 수는 각 필드 길이의 합과 구분자 길이에 삽입 횟수를 곱한 값의 합이다. 전체 길이를 할당 전에 검사하며 크기 초과는 String length overflow, 메모리 확보 실패는 String allocation failed로 보고한다.
+
 ## 목표 범위
 
 9. Phase 5 — 문자열 및 Unicode

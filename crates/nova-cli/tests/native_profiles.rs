@@ -938,3 +938,27 @@ func main(){
         "[한][日::🙂]\nmissing\n[][한🙂]\n[][]\nmissing\n[][a]\n[a][]\n[a][b]\nAB\n",
     );
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn unicode_string_join_borrows_fields() {
+    check_string_program(
+        r#"// nova: 0.2
+pure func combine(a:Array<string>)->string{return "🙂".join(a)}
+func main(){
+    var a: Array<string> = ["한","","日"]
+    let result=combine(a)
+    println(a[0])
+    a[0]="changed"
+    println(result)
+    println("".join(a))
+    println("-".join("".lines()).isEmpty())
+    println("::".join(["solo"]))
+    println("::".join("::a::::b::".split("::")))
+    println("A".concat("B").join(["1","2","3"]))
+    println("\0".join(["x","y"]).length())
+    println(",".join([]).isEmpty())
+}"#,
+        "한\n한🙂🙂日\nchanged日\ntrue\nsolo\n::a::::b::\n1AB2AB3\n3\ntrue\n",
+    );
+}

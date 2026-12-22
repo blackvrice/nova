@@ -824,6 +824,7 @@ fn utf8_string_methods_use_unsigned_indices_and_direct_read_calls() {
     let ok = "pure func f(s:string,n:uint8)->Option<char>{return s.scalarAt(n)}
 pure func size(s:string)->uint64{return s.length()}
 pure func pair(s:string,p:string)->Option<(string,string)>{return s.splitOnce(p)}
+pure func combine(s:string,a:Array<string>)->string{return s.join(a)}
 pure func fields(s:string,p:string)->Array<string>{return s.split(p)}
 pure func rows(s:string)->Array<string>{return s.lines()}
 pure func edit(s:string,n:uint64)->string{return s.replace(s,s).replaceFirst(s,s).repeat(n)}
@@ -871,6 +872,10 @@ func values(s:string)->Array<char>{return s.chars()}";
         ("s.splitOnce()", "N2201"),
         ("s.splitOnce(1)", "N2101"),
         ("s.splitOnce(s,s)", "N2201"),
+        ("s.join()", "N2201"),
+        ("s.join(s)", "N2101"),
+        ("s.join([1])", "N2101"),
+        ("s.join(s,s)", "N2201"),
         ("s.split()", "N2201"),
         ("s.split(1)", "N2101"),
         ("s.split(s,s)", "N2201"),

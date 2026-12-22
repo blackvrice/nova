@@ -1034,6 +1034,15 @@ impl Validator<'_> {
                 }
                 Some(Type::String)
             }
+            Rvalue::StringJoin(separator, fields) => {
+                if self.operand_type(body, separator) != Some(Type::String)
+                    || !matches!(self.operand_type(body,fields),Some(Type::Array(element)) if self.module.array_element(element)==Some(Type::String))
+                {
+                    self.report(Violation::InvalidType);
+                    return None;
+                }
+                Some(Type::String)
+            }
             Rvalue::StringRepeat(text, count) => {
                 if self.operand_type(body, text) != Some(Type::String)
                     || self.operand_type(body, count) != Some(Type::UInt64)
@@ -3191,6 +3200,7 @@ impl Validator<'_> {
                     }
                     Rvalue::IntegerChecked(_, left, right, _)
                     | Rvalue::IntegerWrapping(_, left, right)
+                    | Rvalue::StringJoin(left, right)
                     | Rvalue::StringRepeat(left, right)
                     | Rvalue::StringSplit(left, Some(right), _)
                     | Rvalue::StringCount(left, right)

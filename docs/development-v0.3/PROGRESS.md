@@ -169,3 +169,10 @@ nova-typecheck의 블록별 빌림 검사와 nova-mir의 원본 위치 전달을
 - PASS · Windows workspace 957건, native_profiles unicode_string 7건 Debug·Release, 런타임 ABI, fmt, Clippy, git diff 검사.
 - FAIL 0건, BLOCKED 없음. NOT RUN · Linux, 나머지 ignored 시험, 성능·설치 검증.
 - 다음 STD-005-H · join.
+
+## STD-005-H · 문자열 배열 결합
+
+- separator.join(fields)는 배열을 빌려 독립적인 string을 만든다. 빈 배열, 빈 필드, 임시 배열, 원본 수정, NUL, 다국어 구분자와 split 왕복을 검증했다. 결과 길이 계산 함수의 합산 초과와 join 호출의 할당 실패를 별도 프로세스에서 확인했다.
+- PASS · Windows workspace 957건, native_profiles unicode_string 8건 Debug·Release, 런타임 ABI 및 오류 처리, fmt, Clippy, git diff 검사.
+- FAIL 0건, BLOCKED 없음. NOT RUN · Linux, 나머지 ignored 시험, 성능·설치 검증.
+- 다음 STD-005-I · substring과 slice.

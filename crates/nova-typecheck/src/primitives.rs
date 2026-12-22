@@ -32,6 +32,7 @@ pub enum PrimitiveMethod {
     Chars,
     Split,
     SplitOnce,
+    StringJoin(TypeId),
     Lines,
     ScalarAt,
     SliceBytes,
@@ -126,6 +127,7 @@ impl PrimitiveMethod {
                 None,
                 None,
             ],
+            Self::StringJoin(element) => [Some(Type::Array(element)), None, None, None],
             Self::FileRead(byte) => [Some(Type::Span(byte)), None, None, None],
             Self::FileWrite(byte) => [Some(Type::ReadOnlySpan(byte)), None, None, None],
             Self::StringIndex { .. }
@@ -461,6 +463,11 @@ impl Checker<'_> {
                     enumeration,
                     index,
                 }));
+            }
+            if ty == Type::String && name == "join" {
+                return Some(PrimitiveMethod::StringJoin(
+                    self.result.types.intern(Type::String),
+                ));
             }
             PrimitiveMethod::lookup(ty, name)
         });
@@ -947,6 +954,7 @@ None,
                 true,
             ),
             PrimitiveMethod::Replace { .. }
+            | PrimitiveMethod::StringJoin(_)
             | PrimitiveMethod::Repeat
             | PrimitiveMethod::Transform(_)
             | PrimitiveMethod::Concat

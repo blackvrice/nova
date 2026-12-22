@@ -135,6 +135,17 @@ fn main() {
                     original, 1, 1, capacity, 8, None, None, 7, 11, 19,
                 ));
             }
+            "join-overflow" => {
+                // Check arithmetic without fabricating a huge array or dereferencing it.
+                std::hint::black_box(string_output_size(isize::MAX as usize, 1, 1, 7, 11, 19));
+            }
+            "join-oom" => {
+                let handle = nova_array_new(2, std::mem::size_of::<NovaString>() as u64, 7, 11, 19);
+                // Two empty strings combine to the non-empty separator.
+                nova_array_data(handle).cast::<NovaString>().write_bytes(0, 2);
+                fail_next();
+                nova_string_join(out.as_mut_ptr(), b",".as_ptr(), 1, handle, 2, 7, 11, 19);
+            }
             "repeat-overflow" | "repeat-limit" | "repeat-oom" => {
                 let count = match case.as_str() {
                     "repeat-overflow" => u64::MAX,

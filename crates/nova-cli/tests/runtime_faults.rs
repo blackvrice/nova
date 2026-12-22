@@ -80,6 +80,8 @@ fn runtime_aborts_without_cleanup_on_oom_overflow_and_recursive_reporting() {
             ("array", "Array allocation failed"),
             ("grow", "Array allocation failed"),
             ("detach", "Array allocation failed"),
+            ("join-overflow", "String length overflow"),
+            ("join-oom", "String allocation failed"),
             ("repeat-overflow", "String length overflow"),
             ("repeat-limit", "String length overflow"),
             ("repeat-oom", "String allocation failed"),

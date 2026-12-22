@@ -1374,7 +1374,7 @@ pub unsafe extern "C" fn nova_string_transform(
     unsafe { out.write(own_string(result, file, start, end)) };
 }
 
-fn string_output_size(
+pub(crate) fn string_output_size(
     base: usize,
     unit: usize,
     count: u64,
@@ -1446,6 +1446,46 @@ pub unsafe extern "C" fn nova_string_replace(
         cursor = index + matched.len();
     }
     result.extend_from_slice(&text.as_bytes()[cursor..]);
+    unsafe { out.write(own_string(result, file, start, end)) };
+}
+
+/// # Safety
+/// The separator and the first count initialized string slots remain readable
+/// during the call. The caller supplies a separate writable output slot.
+#[no_mangle]
+pub unsafe extern "C" fn nova_string_join(
+    out: *mut NovaString,
+    ptr: *const u8,
+    len: u64,
+    handle: *mut u8,
+    count: u64,
+    file: u32,
+    start: u32,
+    end: u32,
+) {
+    let sep = unsafe { string_input(ptr, len, file, start, end) };
+    let mut size = string_output_size(0, sep.len(), count.saturating_sub(1), file, start, end);
+    let fields = if count == 0 {
+        &[][..]
+    } else {
+        let data = unsafe { nova_array_data(handle).cast::<NovaString>() };
+        if data.is_null()
+            || count > (isize::MAX as usize / std::mem::size_of::<NovaString>()) as u64
+        {
+            fatal("Invalid string array", file, start, end);
+        }
+        unsafe { std::slice::from_raw_parts(data, count as usize) }
+    };
+    for field in fields {
+        size = string_output_size(size, 1, field.len, file, start, end);
+    }
+    let mut result = allocate(size, file, start, end);
+    for (index, &field) in fields.iter().enumerate() {
+        if index != 0 {
+            result.extend_from_slice(sep.as_bytes());
+        }
+        result.extend_from_slice(unsafe { bytes(field, file, start, end) });
+    }
     unsafe { out.write(own_string(result, file, start, end)) };
 }
 
