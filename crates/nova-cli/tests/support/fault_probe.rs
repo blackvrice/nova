@@ -152,6 +152,10 @@ fn main() {
                 fail_next();
                 nova_string_join(out.as_mut_ptr(), b",".as_ptr(), 1, handle, 2, 7, 11, 19);
             }
+            "builder-overflow" => {
+                let mut builder: NovaArguments = std::mem::zeroed();
+                nova_builder_write(&mut builder, 3, std::ptr::null(), u64::MAX, 7, 11, 19);
+            }
             "pad-overflow" | "pad-oom" => {
                 let width = if case == "pad-oom" {
                     fail_next();

@@ -205,3 +205,10 @@ nova-typecheck의 블록별 빌림 검사와 nova-mir의 원본 위치 전달을
 - PASS · Windows workspace 959건, native_profiles unicode_string 12건 Debug·Release, 런타임 ABI 및 오류 처리, fmt, Clippy, git diff 검사.
 - FAIL 0건, BLOCKED 없음. NOT RUN · Linux, 나머지 ignored 시험, 성능·설치 검증.
 - 다음 STD-005-M · StringBuilder 버퍼와 기본 연산.
+
+## STD-005-M · StringBuilder 기본 연산
+
+- Unicode 스칼라 버퍼를 도입하고 new, append, appendLine, appendChar, reserve, length, capacity, clone, toString을 구현했다. 32회 추가 시 예약 버퍼가 재사용되고 복제 후 변경 시 분리되는지 검사했다. 일반 대입은 이동이므로 복제 시험에 clone()을 사용하고 N4101 거부 시험을 추가했다.
+- PASS · Windows workspace 961건, native_profiles unicode_string 13건 Debug·Release 및 함수 경계 시험 추가 후 builder 2건 재확인, 런타임 ABI와 용량 초과, fmt, Clippy, git diff 검사.
+- FAIL 0건, BLOCKED 없음. NOT RUN · Linux, 나머지 ignored 시험, 성능·설치 검증.
+- 다음 STD-005-N · 삽입, 삭제, 초기화.

@@ -782,6 +782,108 @@ pub struct NovaArguments {
     capacity: u64,
 }
 
+/// Grow or detach a scalar buffer. The caller passes a mutable builder slot.
+///
+/// # Safety
+/// The slot must contain a live builder and text input must be readable and disjoint.
+#[no_mangle]
+pub unsafe extern "C" fn nova_builder_write(
+    slot: *mut NovaArguments,
+    op: u32,
+    ptr: *const u8,
+    size: u64,
+    file: u32,
+    start: u32,
+    end: u32,
+) {
+    let builder = unsafe { &mut *slot };
+    let text = if op <= 1 {
+        unsafe { string_input(ptr, size, file, start, end) }
+    } else {
+        ""
+    };
+    let extra = match op {
+        0 | 1 => text.chars().count() as u64 + u64::from(op == 1),
+        2 => 1,
+        3 => size,
+        _ => fatal("Invalid builder operation", file, start, end),
+    };
+    let required = builder
+        .length
+        .checked_add(extra)
+        .filter(|&n| n <= isize::MAX as u64 / 4)
+        .unwrap_or_else(|| fatal("StringBuilder capacity overflow", file, start, end));
+    if extra == 0 || (op == 3 && required <= builder.capacity) {
+        return;
+    }
+    let capacity = if required <= builder.capacity {
+        builder.capacity
+    } else {
+        required.max(
+            builder
+                .capacity
+                .saturating_mul(2)
+                .clamp(8, isize::MAX as u64 / 4),
+        )
+    };
+    builder.handle = unsafe {
+        nova_array_prepare_write(
+            builder.handle,
+            builder.length,
+            builder.capacity,
+            capacity,
+            4,
+            None,
+            None,
+            file,
+            start,
+            end,
+        )
+    };
+    builder.capacity = capacity;
+    if op == 3 {
+        return;
+    }
+    let data = unsafe {
+        nova_array_data(builder.handle)
+            .cast::<u32>()
+            .add(builder.length as usize)
+    };
+    for (i, ch) in text.chars().enumerate() {
+        unsafe { data.add(i).write(ch as u32) };
+    }
+    if op == 1 {
+        unsafe { data.add(extra as usize - 1).write(10) };
+    } else if op == 2 {
+        unsafe { data.write(size as u32) };
+    }
+    builder.length = required;
+}
+
+/// # Safety
+/// The handle must contain length initialized scalars and out must be writable.
+#[no_mangle]
+pub unsafe extern "C" fn nova_builder_text(
+    out: *mut NovaString,
+    handle: *mut u8,
+    length: u64,
+    file: u32,
+    start: u32,
+    end: u32,
+) {
+    let data = unsafe { nova_array_data(handle).cast::<u32>() };
+    let chars = (0..length as usize).map(|i| {
+        char::from_u32(unsafe { data.add(i).read() })
+            .unwrap_or_else(|| fatal("invalid char scalar", file, start, end))
+    });
+    let size = chars.clone().map(char::len_utf8).sum();
+    let mut result = allocate(size, file, start, end);
+    for ch in chars {
+        result.extend_from_slice(ch.encode_utf8(&mut [0; 4]).as_bytes());
+    }
+    unsafe { out.write(own_string(result, file, start, end)) };
+}
+
 fn arguments(
     args: impl ExactSizeIterator<Item = std::ffi::OsString>,
     file: u32,
@@ -3139,6 +3241,33 @@ mod tests {
             assert_eq!(nova_atomic_load(handle, 4, &mut observed), 0);
             assert_eq!(observed, u64::MAX);
             nova_shared_release(handle);
+        }
+    }
+
+    #[test]
+    fn builder_reuses_reserved_storage_until_shared() {
+        let mut builder = NovaArguments {
+            handle: std::ptr::null_mut(),
+            length: 0,
+            capacity: 0,
+        };
+        unsafe {
+            nova_builder_write(&mut builder, 3, std::ptr::null(), 64, 0, 0, 0);
+            let reserved = builder.handle;
+            for _ in 0..32 {
+                nova_builder_write(&mut builder, 0, b"x".as_ptr(), 1, 0, 0, 0);
+                assert_eq!(reserved, builder.handle);
+            }
+            nova_array_retain(reserved);
+            nova_builder_write(&mut builder, 2, std::ptr::null(), 0x1f642, 0, 0, 0);
+            assert_ne!(reserved, builder.handle);
+            assert_eq!(builder.length, 33);
+            assert_eq!(
+                nova_array_data(builder.handle).cast::<u32>().add(32).read(),
+                0x1f642
+            );
+            nova_array_release(reserved);
+            nova_array_release(builder.handle);
         }
     }
 

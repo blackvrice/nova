@@ -526,7 +526,7 @@ fn value_type(mut ty: Type, module: &Module) -> bool {
         || matches!(ty, Type::RawPointer { pointee, .. } if module.pointer_pointees.contains(&pointee))
         || matches!(
             ty,
-            Type::Unit | Type::Bool | Type::Char | Type::String | Type::File
+            Type::Unit | Type::Bool | Type::Char | Type::String | Type::StringBuilder | Type::File
         )
         || ty.aggregate().is_some_and(|id| {
             module.aggregate_type(id) == ty
@@ -716,6 +716,7 @@ impl Validator<'_> {
         | Rvalue::ArrayUpdatePath(root, _, _)
         | Rvalue::UpdatePlace(root, _, _)
         | Rvalue::ArrayPush(root, _)
+        | Rvalue::BuilderWrite(root, ..)
         | Rvalue::ArrayReserve(root, _) = value
         {
             if *root != *place
@@ -1550,6 +1551,23 @@ impl Validator<'_> {
                 }
                 result
             }
+            Rvalue::BuilderNew => Some(Type::StringBuilder),
+            Rvalue::BuilderWrite(place, op, arg) => {
+                let receiver = self.place_type(body, *place);
+                self.same_type(Some(Type::StringBuilder), receiver);
+                let actual = self.operand_type(body, arg);
+                self.same_type(Some(op.argument()), actual);
+                receiver
+            }
+            Rvalue::BuilderLength(op) | Rvalue::BuilderCapacity(op) | Rvalue::BuilderText(op) => {
+                let actual = self.operand_type(body, op);
+                self.same_type(Some(Type::StringBuilder), actual);
+                Some(if matches!(value, Rvalue::BuilderText(_)) {
+                    Type::String
+                } else {
+                    Type::UInt64
+                })
+            }
             Rvalue::MapNew(k, v) => Some(Type::Map(*k, *v)),
             Rvalue::Array(element, elements) => {
                 let expected = self.module.array_element(*element);
@@ -1894,7 +1912,13 @@ impl Validator<'_> {
                 let ty = self.place_type(body, *place);
                 if !matches!(
                     ty,
-                    Some(Type::Shared(_) | Type::Weak(_) | Type::File | Type::Map(..))
+                    Some(
+                        Type::StringBuilder
+                            | Type::Shared(_)
+                            | Type::Weak(_)
+                            | Type::File
+                            | Type::Map(..)
+                    )
                 ) {
                     self.report(Violation::InvalidType);
                 }
@@ -3178,7 +3202,7 @@ impl Validator<'_> {
                 self.source = Some(statement.source);
                 let StatementKind::Assign(place, value) = &statement.kind;
                 match value {
-                    Rvalue::MapNew(..) => {}
+                    Rvalue::BuilderNew | Rvalue::MapNew(..) => {}
                     Rvalue::EnumPayload(op, _, _)
                     | Rvalue::Use(op)
                     | Rvalue::SharedNew(_, op)
@@ -3196,6 +3220,9 @@ impl Validator<'_> {
                     | Rvalue::StringSplit(op, None, _)
                     | Rvalue::StringIsValidUtf8(op)
                     | Rvalue::StringToUtf8(op, _)
+                    | Rvalue::BuilderLength(op)
+                    | Rvalue::BuilderCapacity(op)
+                    | Rvalue::BuilderText(op)
                     | Rvalue::StringChars(op, _)
                     | Rvalue::StringScalarLength(op)
                     | Rvalue::StringGraphemeLength(op)
@@ -3295,7 +3322,9 @@ impl Validator<'_> {
                             read(self, &state, replacement, before);
                         }
                     }
-                    Rvalue::ArrayPush(array, value) | Rvalue::ArrayReserve(array, value) => {
+                    Rvalue::BuilderWrite(array, _, value)
+                    | Rvalue::ArrayPush(array, value)
+                    | Rvalue::ArrayReserve(array, value) => {
                         read(self, &state, &Operand::Place(*array), before);
                         read(self, &state, value, before);
                     }

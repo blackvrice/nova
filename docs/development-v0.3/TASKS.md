@@ -86,4 +86,6 @@ V3-MEM-002-A · P0 · V2-TEST-001 이후. validate.rs에서 Module을 빌려 오
 
 - STD-005-L · 동적 서식 구현. 문자열 format의 자리 표시자와 인자 계약을 정의하고 기존 보간식과의 호환성, 잘못된 서식, Unicode, 출력 크기와 소유권을 검증한다. 이후 9.2 StringBuilder를 진행한다.
 
-- STD-005-M · 다음 작업. 9.2 StringBuilder의 버퍼 소유권과 생성, append, appendLine, appendChar, length, capacity, reserve, toString을 구현한다. 반복 추가의 용량 재사용과 스냅샷 독립성을 검증하고 insert, remove, clear로 이어간다.
+- STD-005-M · 버퍼와 기본 연산 구현. 9.2 StringBuilder의 버퍼 소유권과 생성, append, appendLine, appendChar, length, capacity, reserve, toString을 구현한다. 반복 추가의 용량 재사용과 스냅샷 독립성을 검증하고 insert, remove, clear로 이어간다.
+
+- STD-005-N · 다음 작업. StringBuilder.insert, remove, clear의 스칼라 범위와 실패 계약을 구현하고 빈 입력, 용량 재사용, 복제 후 분리와 다국어 편집을 검증한다.

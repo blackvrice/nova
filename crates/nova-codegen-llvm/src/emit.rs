@@ -490,6 +490,13 @@ pub fn emit_ir(
             .output
             .push_str("declare void @nova_process_args(ptr, i32, i32, i32)\n");
     }
+    if mir.bodies.iter().any(|body| {
+        body.locals
+            .iter()
+            .any(|local| local.ty == Type::StringBuilder)
+    }) {
+        emitter.output.push_str("declare void @nova_builder_write(ptr, i32, ptr, i64, i32, i32, i32)\ndeclare void @nova_builder_text(ptr, ptr, i64, i32, i32, i32)\n");
+    }
     if mir.array_source().is_some() {
         emitter.output.push_str(concat!(
             "%Array = type { ptr, i64, i64 }\n",
@@ -744,7 +751,7 @@ fn ty(ty: Type) -> String {
         | Type::RawPointer { .. }
         | Type::FunctionPointer(_) => "ptr".into(),
         Type::String => "%String".into(),
-        Type::Array(_) => "%Array".into(),
+        Type::StringBuilder | Type::Array(_) => "%Array".into(),
         Type::ReadOnlySpan(_) | Type::Span(_) => "%Span".into(),
         Type::Unit => "{}".into(),
         _ => unreachable!("verified value type"),
@@ -752,7 +759,7 @@ fn ty(ty: Type) -> String {
 }
 fn indirect_argument(ty: Type) -> bool {
     // Keep array argument snapshots separate from the owner slots cleared on take.
-    matches!(ty, Type::Array(_)) || ty.aggregate().is_some()
+    matches!(ty, Type::StringBuilder | Type::Array(_)) || ty.aggregate().is_some()
 }
 
 fn return_ty(t: Type) -> String {
@@ -882,7 +889,7 @@ impl Emitter<'_> {
             Type::Array(id) if operation != "retain" && self.mir.has_user_drop(type_) => {
                 format!("@nova_array_drop_{operation}_{}", id.index())
             }
-            Type::Array(_) => format!("@nova_array_element_{operation}"),
+            Type::StringBuilder | Type::Array(_) => format!("@nova_array_element_{operation}"),
             Type::Shared(_) => format!("@nova_shared_element_{operation}"),
             Type::Weak(_) => format!("@nova_weak_element_{operation}"),
             Type::String => format!("@nova_string_element_{operation}"),
@@ -1211,7 +1218,7 @@ impl Emitter<'_> {
 
     fn retain_owner(&mut self, type_: Type, value: &str) {
         match type_ {
-            Type::Array(_) => self.retain_array(value),
+            Type::StringBuilder | Type::Array(_) => self.retain_array(value),
             Type::Shared(_) => self.line(format!("call ptr @nova_shared_clone(ptr {value})")),
             Type::Weak(_) => self.line(format!("call ptr @nova_weak_clone(ptr {value})")),
             Type::Map(..) => self.line(format!("call void @nova_map_retain(ptr {value})")),
@@ -2396,6 +2403,7 @@ impl Emitter<'_> {
                         _,
                         Rvalue::StringReplace(..)
                             | Rvalue::StringFormat(..)
+                            | Rvalue::BuilderText(_)
                             | Rvalue::StringJoin(..)
                             | Rvalue::StringPad(..)
                             | Rvalue::StringRepeat(..)
@@ -3826,6 +3834,50 @@ impl Emitter<'_> {
                         };
                         Some((Type::UInt64, value))
                     }
+                    Rvalue::BuilderNew => Some((Type::StringBuilder, "zeroinitializer".into())),
+                    Rvalue::BuilderLength(op) | Rvalue::BuilderCapacity(op) => {
+                        let (_, builder) = self.operand(body, op);
+                        let index = if matches!(rvalue, Rvalue::BuilderLength(_)) {
+                            1
+                        } else {
+                            2
+                        };
+                        Some((
+                            Type::UInt64,
+                            self.instruction(format!("extractvalue %Array {builder}, {index}")),
+                        ))
+                    }
+                    Rvalue::BuilderWrite(place, op, arg) => {
+                        let (kind, value) = self.operand(body, arg);
+                        let (ptr, size) = match kind {
+                            Type::String => (
+                                self.instruction(format!("extractvalue %String {value}, 0")),
+                                self.instruction(format!("extractvalue %String {value}, 1")),
+                            ),
+                            Type::Char => (
+                                "null".to_owned(),
+                                self.instruction(format!("zext i32 {value} to i64")),
+                            ),
+                            Type::UInt64 => ("null".to_owned(), value),
+                            _ => unreachable!(),
+                        };
+                        self.line(format!(
+                            "call void @nova_builder_write(ptr %p{}, i32 {}, ptr {ptr}, i64 {size}, {})",
+                            place.0.0,*op as u32,Self::location(statement.source)
+                        ));
+                        None
+                    }
+                    Rvalue::BuilderText(op) => {
+                        let (_, builder) = self.operand(body, op);
+                        let handle = self.instruction(format!("extractvalue %Array {builder}, 0"));
+                        let count = self.instruction(format!("extractvalue %Array {builder}, 1"));
+                        let out = format!("%utf8.{bb}.{s}");
+                        self.line(format!("call void @nova_builder_text(ptr {out}, ptr {handle}, i64 {count}, {})",Self::location(statement.source)));
+                        Some((
+                            Type::String,
+                            self.instruction(format!("load %String, ptr {out}")),
+                        ))
+                    }
                     Rvalue::ArrayPush(receiver, value) => {
                         self.array_push(body, *receiver, value, statement.source);
                         None
@@ -4155,7 +4207,9 @@ impl Emitter<'_> {
                 if let Some((type_, value)) = result {
                     let creates_owner = matches!(
                         rvalue,
-                        Rvalue::MapUpdate(..)
+                        Rvalue::BuilderNew
+                            | Rvalue::BuilderText(_)
+                            | Rvalue::MapUpdate(..)
                             | Rvalue::StringReplace(..)
                             | Rvalue::StringFormat(..)
                             | Rvalue::StringJoin(..)

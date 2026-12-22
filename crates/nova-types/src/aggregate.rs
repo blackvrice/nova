@@ -38,6 +38,7 @@ pub fn needs_drop(ty: Type, types: &StructRegistry) -> bool {
         return matches!(
             ty,
             Type::Array(_)
+                | Type::StringBuilder
                 | Type::String
                 | Type::Map(..)
                 | Type::File
@@ -59,6 +60,7 @@ pub fn needs_drop(ty: Type, types: &StructRegistry) -> bool {
                 if matches!(
                     field.ty,
                     Type::Array(_)
+                        | Type::StringBuilder
                         | Type::String
                         | Type::Map(..)
                         | Type::File
@@ -237,7 +239,7 @@ pub fn layout(fields: &[StructField], types: &StructRegistry) -> Result<StructLa
             Type::Char | Type::Float32 => (4, 4, 0, 0),
             Type::Float64 => (8, 8, 0, 0),
             // Both private x64 layouts contain three 8-byte fields.
-            Type::Array(_) | Type::String => (24, 8, 0, 0),
+            Type::Array(_) | Type::StringBuilder | Type::String => (24, 8, 0, 0),
             // Both supported targets use one opaque 64-bit handle.
             Type::Shared(_)
             | Type::Weak(_)

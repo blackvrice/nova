@@ -34,6 +34,24 @@ pub enum StringSearch {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u32)]
+pub enum BuilderWrite {
+    Append = 0,
+    AppendLine = 1,
+    AppendChar = 2,
+    Reserve = 3,
+}
+impl BuilderWrite {
+    pub fn argument(self) -> Type {
+        match self {
+            Self::Append | Self::AppendLine => Type::String,
+            Self::AppendChar => Type::Char,
+            Self::Reserve => Type::UInt64,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(u32)]
 pub enum StringTransform {
     Upper = 0,
     Lower = 1,
@@ -78,6 +96,7 @@ pub enum Type {
     Bool,
     Char,
     String,
+    StringBuilder,
     File,
     Function,
     FunctionPointer(FunctionTypeId),

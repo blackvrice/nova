@@ -161,3 +161,5 @@ V3-TYPE-005-B와 V3-ERR-002-A/B의 [검증 기록](../development-v0.3/PROGRESS.
 - Nova 0.3 STD-005-K에서 toUtf8과 string::isValidUtf8을 구현하고 fromUtf8과의 일치 여부 및 배열 소유권을 검증했다. 다음은 STD-005-L 문자열 format이다.
 
 - Nova 0.3 STD-005-L에서 format의 동적 자리 표시자와 오류 위치 처리를 검증했다. 다음은 9.2 StringBuilder다.
+
+- Nova 0.3 STD-005-M에서 StringBuilder의 기본 연산, 소유권과 버퍼 재사용을 검증했다. 다음은 STD-005-N 편집 연산이다.

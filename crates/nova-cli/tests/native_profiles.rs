@@ -1083,3 +1083,66 @@ func main(){
     show(r"n={}".format([$"{n:04}"]))
 }"##, "{한} 🙂\nnew\n{}:ok\n{}\n\nerror 3\nerror 4\nerror 0\nerror 3\nerror 2\nerror 3\nab!\nn=0007\n");
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn unicode_string_builder_growth_and_snapshots() {
+    check_string_program(
+        r#"// nova: 0.2
+func main(){
+    var b: StringBuilder = StringBuilder::new()
+    println(b.length())
+    println(b.toString().isEmpty())
+    b.reserve(80)
+    let cap=b.capacity()
+    b.append("한🙂")
+    b.appendChar('日')
+    let first=b.toString()
+    b.appendLine("!")
+    println(first)
+    println(b.length())
+    print(b.toString())
+    for i in 0 until 64 { b.append("x") }
+    println(b.capacity()==cap)
+    println(b.length())
+    var c=b.clone()
+    c.append("y")
+    println(b.length())
+    println(c.length())
+    println(c.toString().endsWith("xy"))
+    c.appendLine()
+    println(c.length())
+    var moved=take c
+    moved.append("!")
+    println(moved.length())
+}"#,
+        "0\ntrue\n한🙂日\n5\n한🙂日!\ntrue\n69\n69\n70\ntrue\n71\n72\n",
+    );
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn unicode_string_builder_function_boundaries() {
+    check_string_program(
+        r#"// nova: 0.2
+func create()->StringBuilder {
+    var b=StringBuilder::new()
+    b.append("ab")
+    return b
+}
+func add(change b:StringBuilder){
+    b.appendChar('한')
+}
+func snapshot(b:StringBuilder)->string{return b.toString()}
+func finish(take b:StringBuilder)->string{return b.toString()}
+func main(){
+    var b=create()
+    let saved=snapshot(b)
+    add(change b)
+    println(saved)
+    println(snapshot(b))
+    println(finish(take b))
+}"#,
+        "ab\nab한\nab한\n",
+    );
+}

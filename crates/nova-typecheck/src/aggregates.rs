@@ -74,6 +74,9 @@ impl Checker<'_> {
             .failed_types
             .contains(self.module.symbol(name).expect("type symbol"))
         {
+            if self.module.symbol(name) == Some("StringBuilder") {
+                return Type::StringBuilder;
+            }
             if self.module.symbol(name) == Some("File") {
                 return Type::File;
             }
@@ -591,7 +594,10 @@ impl Checker<'_> {
             return;
         }
         if ty.numeric()
-            || matches!(ty, Type::String | Type::Char | Type::Bool | Type::File)
+            || matches!(
+                ty,
+                Type::StringBuilder | Type::String | Type::Char | Type::Bool | Type::File
+            )
             || matches!(ty, Type::Enum(id) if self.result.sums.contains_key(&id)
                 || self.result.lock_payloads.contains_key(&id)
                 || nova_types::atomic_kind(id).is_some())

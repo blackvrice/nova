@@ -248,6 +248,9 @@ pub fn lower(
                     .ok_or(LoweringError::InvalidAnalysis)?,
             );
         }
+        if ty == Type::StringBuilder {
+            array_source.get_or_insert(sources[index]);
+        }
         if let Type::Array(element) = ty {
             array_source.get_or_insert(sources[index]);
             let element_type = checked
@@ -1481,7 +1484,7 @@ impl Builder<'_> {
         let drop = match self.body.locals[place.0 .0].ty {
             Type::Array(_) => Rvalue::DropArray(place),
             Type::String => Rvalue::DropString(place),
-            Type::Shared(_) | Type::Weak(_) | Type::File | Type::Map(..) => {
+            Type::StringBuilder | Type::Shared(_) | Type::Weak(_) | Type::File | Type::Map(..) => {
                 Rvalue::DropHandle(place)
             }
             Type::Enum(id) => match self.checked.sums.get(&id).map(|sum| sum.family) {
@@ -2648,7 +2651,9 @@ impl Builder<'_> {
                                         .copied()
                                         .map(Work::Expression),
                                 );
-                                if !method.is_static() {
+                                if !method.is_static()
+                                    && !matches!(method, PrimitiveMethod::BuilderWrite(_))
+                                {
                                     let recv = self.hir.nodes()[node.children[0].0].children[0];
                                     work.push(Work::Expression(recv));
                                 }
@@ -3242,6 +3247,9 @@ impl Builder<'_> {
                                 argument,
                                 result,
                             ) {
+                                (PrimitiveMethod::BuilderNew, None, Some(Type::StringBuilder)) => {
+                                    Rvalue::BuilderNew
+                                }
                                 (PrimitiveMethod::MapNew, None, Some(Type::Map(k, v))) => {
                                     Rvalue::MapNew(k, v)
                                 }
@@ -3343,9 +3351,41 @@ impl Builder<'_> {
                                 .contains_key(&node.children[0]) =>
                         {
                             let head = node.children[0];
-                            let receiver = self.value(self.hir.nodes()[head.0].children[0])?;
+                            let receiver_id = self.hir.nodes()[head.0].children[0];
+                            if let PrimitiveMethod::BuilderWrite(op) =
+                                self.checked.primitive_methods[&head]
+                            {
+                                let Some(Resolution::Definition(def)) =
+                                    self.resolved.references[self.hir.ungroup(receiver_id).0]
+                                else {
+                                    return Err(LoweringError::InvalidAnalysis);
+                                };
+                                let place = Place(
+                                    *self
+                                        .declarations
+                                        .get(&def.0)
+                                        .ok_or(LoweringError::InvalidAnalysis)?,
+                                );
+                                let arg = if let Some(&arg) = node.children.get(1) {
+                                    self.value(arg)?
+                                } else {
+                                    Operand::Constant(Constant::String(String::new()))
+                                };
+                                self.assign(place, Rvalue::BuilderWrite(place, op, arg), id)?;
+                                self.values[id.0] = Some(Operand::Constant(Constant::Unit));
+                                continue;
+                            }
+                            let receiver = self.value(receiver_id)?;
                             match self.checked.primitive_methods[&head] {
-                                PrimitiveMethod::MapNew
+                                PrimitiveMethod::BuilderClone => Rvalue::Use(receiver),
+                                PrimitiveMethod::BuilderLength => Rvalue::BuilderLength(receiver),
+                                PrimitiveMethod::BuilderCapacity => {
+                                    Rvalue::BuilderCapacity(receiver)
+                                }
+                                PrimitiveMethod::BuilderText => Rvalue::BuilderText(receiver),
+                                PrimitiveMethod::BuilderNew
+                                | PrimitiveMethod::BuilderWrite(_)
+                                | PrimitiveMethod::MapNew
                                 | PrimitiveMethod::ArrayNew
                                 | PrimitiveMethod::AtomicNew
                                 | PrimitiveMethod::ThreadSpawn

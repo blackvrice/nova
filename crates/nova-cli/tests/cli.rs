@@ -8479,3 +8479,27 @@ fn split_once_preserves_owned_tuple_rules() {
         }
     }
 }
+
+#[test]
+fn builder_checks_types_mutability_and_moves() {
+    let file = directory().join("builder.nova");
+    for (body, code) in [
+        (r#"let b=StringBuilder::new();b.append("x")"#, "N3004"),
+        ("var b=StringBuilder::new();b.appendChar(1)", "N2101"),
+        ("var b=StringBuilder::new();b.reserve(false)", "N2101"),
+        ("var b=StringBuilder::new();b.append()", "N2201"),
+        ("var b=StringBuilder::new();b.appendLine(1)", "N2101"),
+        (
+            "var b=StringBuilder::new();let c=b;let n=b.length()",
+            "N4101",
+        ),
+        ("StringBuilder::new().reserve(10)", "N3004"),
+    ] {
+        std::fs::write(&file, format!("func main(){{{body}}}")).unwrap();
+        let output = run(&["check", file.to_str().unwrap()]);
+        assert!(
+            !output.status.success() && String::from_utf8_lossy(&output.stderr).contains(code),
+            "{body}: {output:?}"
+        );
+    }
+}

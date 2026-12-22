@@ -172,6 +172,22 @@ template.format(values)는 Array<string>을 빌려 Result<string, uint64>를 반
 
 오류 값은 템플릿의 0부터 시작하는 UTF-8 바이트 위치다. 닫히지 않은 중괄호, 지원하지 않는 {0} 같은 토큰 또는 인자가 부족한 {}는 해당 토큰의 첫 바이트를 가리킨다. 인자가 남으면 템플릿 바이트 길이를 반환한다. 빈 템플릿과 빈 배열의 조합은 빈 문자열로 성공한다. 서식과 결과 길이를 검사한 뒤 출력 공간을 할당하며 입력 배열과 결과는 독립적이다.
 
+## STD-005-M StringBuilder
+
+    var b: StringBuilder = StringBuilder::new()
+    b.reserve(64)
+    b.append("Nova")
+    b.appendChar('🙂')
+    let title = b.toString()
+    b.appendLine("!")
+    println(title) // Nova🙂
+
+빌더는 Unicode 스칼라를 32비트 단위로 보관한다. length()는 저장한 스칼라 수, capacity()는 버퍼에 보관할 수 있는 전체 스칼라 수를 uint64로 반환한다. reserve(n)은 현재 길이에 더해 n개를 담을 공간을 확보한다. 충분한 용량이 있으면 크기를 바꾸지 않는다. 버퍼 확장 시 최소 8개로 시작하고 기존 용량의 두 배와 필요한 용량 중 큰 값을 선택한다.
+
+append(string), appendChar(char), appendLine(string), appendLine(), reserve(uint64)는 변경 가능한 변수에 호출한다. appendLine은 마지막에 LF 한 개를 추가한다. toString()은 독립된 UTF-8 문자열을 반환한다.
+
+일반 대입은 소유권을 이동한다. 두 빌더를 계속 사용하려면 clone()을 호출한다. 복제 직후에는 버퍼를 공유하며 한쪽을 변경할 때 분리한다. 함수에 읽기 전용으로 전달하거나 change로 수정하고 take로 소유권을 이전할 수 있다.
+
 ## 목표 범위
 
 9. Phase 5 — 문자열 및 Unicode

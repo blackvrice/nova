@@ -230,7 +230,10 @@ impl Effects {
                 if !tracked[place.0 .0] {
                     continue;
                 }
-                if matches!(value, Rvalue::ArrayPush(..) | Rvalue::ArrayReserve(..)) {
+                if matches!(
+                    value,
+                    Rvalue::BuilderWrite(..) | Rvalue::ArrayPush(..) | Rvalue::ArrayReserve(..)
+                ) {
                     continue;
                 }
                 if owned.remove(&place.0) {
@@ -339,6 +342,7 @@ impl Effects {
                     }
                     Rvalue::ArrayPop(root, _)
                     | Rvalue::ArrayPush(root, _)
+                    | Rvalue::BuilderWrite(root, ..)
                     | Rvalue::ArrayReserve(root, _)
                     | Rvalue::WriteSpan(root, ..) => {
                         self.record(write(*root), statement.source);

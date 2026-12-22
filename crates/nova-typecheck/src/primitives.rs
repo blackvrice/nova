@@ -11,6 +11,12 @@ use nova_types::{
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PrimitiveMethod {
     ArrayNew,
+    BuilderNew,
+    BuilderClone,
+    BuilderWrite(nova_types::BuilderWrite),
+    BuilderLength,
+    BuilderCapacity,
+    BuilderText,
     MapNew,
     AtomicNew,
     CloneHandle,
@@ -102,6 +108,7 @@ impl PrimitiveMethod {
         matches!(
             self,
             Self::MapNew
+                | Self::BuilderNew
                 | Self::ArrayNew
                 | Self::AtomicNew
                 | Self::ThreadSpawn
@@ -140,6 +147,7 @@ impl PrimitiveMethod {
                 None,
                 None,
             ],
+            Self::BuilderWrite(op) => [Some(op.argument()), None, None, None],
             Self::StringFormat(element) | Self::StringJoin(element) => {
                 [Some(Type::Array(element)), None, None, None]
             }
@@ -305,6 +313,7 @@ impl Checker<'_> {
             "join" if owner == "Thread" => Some(PrimitiveMethod::ThreadJoin),
             "new" if owner == "Mutex" => Some(PrimitiveMethod::MutexNew),
             "isValidUtf8" if owner == "string" => Some(PrimitiveMethod::IsValidUtf8),
+            "new" if owner == "StringBuilder" => Some(PrimitiveMethod::BuilderNew),
             "fromUtf8" if owner == "string" => Some(PrimitiveMethod::FromUtf8),
             "get" if owner == "Env" => Some(PrimitiveMethod::EnvironmentGet),
             "monotonicNow" if owner == "Clock" => {
@@ -345,7 +354,9 @@ impl Checker<'_> {
 
     pub(super) fn static_argument_type(&mut self, method: PrimitiveMethod) -> Type {
         match method {
-            PrimitiveMethod::MapNew | PrimitiveMethod::ArrayNew => Type::Unit,
+            PrimitiveMethod::BuilderNew | PrimitiveMethod::MapNew | PrimitiveMethod::ArrayNew => {
+                Type::Unit
+            }
             PrimitiveMethod::AtomicNew
             | PrimitiveMethod::ThreadSpawn
             | PrimitiveMethod::MutexNew => Type::Error,
@@ -382,6 +393,20 @@ impl Checker<'_> {
         ty: Type,
     ) {
         let method = self.module.symbol(name).and_then(|name| {
+            if ty == Type::StringBuilder {
+                use nova_types::BuilderWrite as Op;
+                return Some(match name {
+                    "clone" => PrimitiveMethod::BuilderClone,
+                    "length" => PrimitiveMethod::BuilderLength,
+                    "capacity" => PrimitiveMethod::BuilderCapacity,
+                    "toString" => PrimitiveMethod::BuilderText,
+                    "append" => PrimitiveMethod::BuilderWrite(Op::Append),
+                    "appendLine" => PrimitiveMethod::BuilderWrite(Op::AppendLine),
+                    "appendChar" => PrimitiveMethod::BuilderWrite(Op::AppendChar),
+                    "reserve" => PrimitiveMethod::BuilderWrite(Op::Reserve),
+                    _ => return None,
+                });
+            }
             if ty == Type::File {
                 return match name {
                     "read" => Some(PrimitiveMethod::FileRead(
@@ -586,7 +611,11 @@ impl Checker<'_> {
         };
         let default_fill =
             matches!(method, PrimitiveMethod::Pad { .. }) && node.children.len() == 2;
-        if !default_fill && node.children.len() != 1 + arity {
+        let empty_line = matches!(
+            method,
+            PrimitiveMethod::BuilderWrite(nova_types::BuilderWrite::AppendLine)
+        ) && node.children.len() == 1;
+        if !default_fill && !empty_line && node.children.len() != 1 + arity {
             self.report(
                 2201,
                 node.span,
@@ -846,6 +875,25 @@ None,
                     Type::Error
                 }
             },
+            PrimitiveMethod::BuilderClone | PrimitiveMethod::BuilderNew => Type::StringBuilder,
+            PrimitiveMethod::BuilderLength | PrimitiveMethod::BuilderCapacity => Type::UInt64,
+            PrimitiveMethod::BuilderText => Type::String,
+            PrimitiveMethod::BuilderWrite(_) => {
+                let receiver = self.module.ungroup(self.module.nodes()[head.0].children[0]);
+                if !matches!(self.module.nodes()[receiver.0].kind, HirKind::Name(_)) {
+                    self.report(
+                        3004,
+                        node.span,
+                        "StringBuilder mutation requires a mutable variable",
+                        None,
+                    );
+                    Type::Error
+                } else if self.assignment_target(receiver) {
+                    Type::Unit
+                } else {
+                    Type::Error
+                }
+            }
             PrimitiveMethod::ArrayNew => {
                 self.empty_array_type(node.span, context.expected, context.expected_span)
             }
