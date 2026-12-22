@@ -87,6 +87,21 @@ split(separator)와 lines()는 각각 새 Array<string>을 반환한다. 두 메
 
 split은 겹치지 않는 구분자를 왼쪽부터 찾고 양 끝과 중간의 빈 필드를 유지한다. 빈 구분자는 양 끝을 포함한 모든 스칼라 경계에서 분리한다. lines는 LF 또는 CRLF를 제거하고 마지막 줄바꿈 뒤에 필드를 추가하지 않는다. 단독 CR은 본문에 남긴다.
 
+## STD-005-G 첫 구분자에서 분리
+
+splitOnce(separator)는 처음 일치하는 string 구분자만 제거한다. 결과 타입은 Option<(string, string)>이다. 구분자가 없으면 none이다. 빈 구분자는 첫 스칼라 앞에서 일치하므로 왼쪽은 빈 문자열이고 오른쪽은 원본 내용이다.
+
+    let result = "한::日::🙂".splitOnce("::")
+    match take result {
+        Option::Some(parts) => {
+            println(parts.0) // 한
+            println(parts.1) // 日::🙂
+        }
+        none => { println("missing") }
+    }
+
+두 필드는 원본과 독립적으로 소유된다. 소유하는 필드를 let (a, b) = parts로 분리하면 N4103이 발생한다. 튜플을 유지하고 parts.0과 parts.1로 읽는다.
+
 ## 목표 범위
 
 9. Phase 5 — 문자열 및 Unicode

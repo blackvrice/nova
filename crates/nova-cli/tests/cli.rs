@@ -823,6 +823,7 @@ fn utf8_string_methods_use_unsigned_indices_and_direct_read_calls() {
     assert!(text.contains("call i32 @nova_string_scalar_at"));
     let ok = "pure func f(s:string,n:uint8)->Option<char>{return s.scalarAt(n)}
 pure func size(s:string)->uint64{return s.length()}
+pure func pair(s:string,p:string)->Option<(string,string)>{return s.splitOnce(p)}
 pure func fields(s:string,p:string)->Array<string>{return s.split(p)}
 pure func rows(s:string)->Array<string>{return s.lines()}
 pure func edit(s:string,n:uint64)->string{return s.replace(s,s).replaceFirst(s,s).repeat(n)}
@@ -867,6 +868,9 @@ func values(s:string)->Array<char>{return s.chars()}";
         ("s.scalarAt", "N1102"),
         ("s.length(1)", "N2201"),
         ("s.chars(1)", "N2201"),
+        ("s.splitOnce()", "N2201"),
+        ("s.splitOnce(1)", "N2101"),
+        ("s.splitOnce(s,s)", "N2201"),
         ("s.split()", "N2201"),
         ("s.split(1)", "N2101"),
         ("s.split(s,s)", "N2201"),
@@ -8408,6 +8412,35 @@ fn core_prelude_import_priority_and_errors() {
         assert_eq!(out.status.success(), expected.is_none(), "{program} {err}");
         if let Some(code) = expected {
             assert!(err.contains(code), "{err}");
+        }
+    }
+}
+
+#[test]
+fn split_once_preserves_owned_tuple_rules() {
+    let root = directory();
+    let file = root.join("pair.nova");
+    for (read, ok) in [
+        ("print(parts.0);print(parts.1)", true),
+        ("let (a,b)=parts", false),
+    ] {
+        let source = format!(
+            r#"func f(s:string){{
+            let result=s.splitOnce(":")
+            match take result {{
+                Option::Some(parts)=>{{ {read} }}
+                none=>{{}}
+            }}
+        }}"#
+        );
+        std::fs::write(&file, source).unwrap();
+        let output = run(&["check", file.to_str().unwrap()]);
+        assert_eq!(output.status.success(), ok, "{output:?}");
+        if !ok {
+            assert!(
+                String::from_utf8_lossy(&output.stderr).contains("N4103"),
+                "{output:?}"
+            );
         }
     }
 }

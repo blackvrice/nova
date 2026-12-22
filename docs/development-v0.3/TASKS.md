@@ -74,4 +74,6 @@ V3-MEM-002-A · P0 · V2-TEST-001 이후. validate.rs에서 Module을 빌려 오
 
 - STD-005-F · 문자열 분리 구현. split과 lines가 소유하는 Array<string>을 반환하도록 구현한다. 빈 구분자와 빈 필드, CRLF, 마지막 줄바꿈, 배열 해제와 소유권 이전을 검증한다. 이후 splitOnce, join, substring, slice로 이어간다.
 
-- STD-005-G · 다음 작업. splitOnce의 첫 구분자 앞뒤를 Option<(string, string)>으로 반환하고 구분자 누락과 빈 구분자, 튜플 소유권을 검증한다. 이후 join, substring, slice를 구현한다.
+- STD-005-G · 첫 구분자 분리 구현. splitOnce의 첫 구분자 앞뒤를 Option<(string, string)>으로 반환하고 구분자 누락과 빈 구분자, 튜플 소유권을 검증한다. 이후 join, substring, slice를 구현한다.
+
+- STD-005-H · 다음 작업. 구분자 문자열의 join으로 Array<string>을 결합하고 빈 배열, 빈 필드, 임시 배열, 소유권, 길이 초과 검사를 검증한다. 이후 substring과 slice를 구현한다.

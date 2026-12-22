@@ -161,3 +161,11 @@ nova-typecheck의 블록별 빌림 검사와 nova-mir의 원본 위치 전달을
 - PASS · Windows workspace 955건, native_profiles unicode_string 6건 Debug·Release, 런타임 ABI, fmt, Clippy, git diff 검사.
 - FAIL 0건, BLOCKED 없음. NOT RUN · Linux, 나머지 ignored 시험, 성능·설치 검증.
 - 다음 STD-005-G · splitOnce의 선택적 튜플과 소유권.
+
+## STD-005-G · splitOnce
+
+- 첫 구분자를 기준으로 독립적인 두 문자열을 Option<(string, string)>으로 반환한다. 누락, 빈 구분자, NUL, 다국어, 임시 원본과 개별 해제를 검증했다.
+- 중간 실패 · 소유 필드의 패턴 분리가 N4103으로 거부됐다. 튜플 필드 접근으로 실행 시험을 수정하고 기존 거부 규칙을 CLI 회귀 시험에 추가했다.
+- PASS · Windows workspace 957건, native_profiles unicode_string 7건 Debug·Release, 런타임 ABI, fmt, Clippy, git diff 검사.
+- FAIL 0건, BLOCKED 없음. NOT RUN · Linux, 나머지 ignored 시험, 성능·설치 검증.
+- 다음 STD-005-H · join.

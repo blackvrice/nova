@@ -902,3 +902,39 @@ func main(){
         "4\n한\ntrue\n日\ntrue\n4\n🙂\n1\n0\n3\none\ntrue\n세\n2\n",
     );
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn unicode_string_split_once_returns_owned_pair() {
+    check_string_program(
+        r#"// nova: 0.2
+pure func pair(s:string,p:string)->Option<(string,string)>{return s.splitOnce(p)}
+func report(s:string,p:string){
+    let result=pair(s,p)
+    match take result {
+        Option::Some(parts) => {
+            println("[{parts.0}][{parts.1}]")
+        }
+        none => { println("missing") }
+    }
+}
+func main(){
+    report("한::日::🙂","::")
+    report("abc","x")
+    report("한🙂","")
+    report("","")
+    report("","x")
+    report(":a",":")
+    report("a:",":")
+    report("a\0b","\0")
+    let owned="A".concat("🙂B").splitOnce("🙂")
+    match take owned {
+        Option::Some(parts) => {
+            println(parts.0.concat(parts.1))
+        }
+        none => { println("unexpected") }
+    }
+}"#,
+        "[한][日::🙂]\nmissing\n[][한🙂]\n[][]\nmissing\n[][a]\n[a][]\n[a][b]\nAB\n",
+    );
+}

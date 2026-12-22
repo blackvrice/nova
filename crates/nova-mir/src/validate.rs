@@ -1086,6 +1086,7 @@ impl Validator<'_> {
                 )
             }
             Rvalue::StringCount(text, pattern)
+            | Rvalue::StringSplitOnce(text, pattern, _)
             | Rvalue::StringIndex(text, pattern, ..)
             | Rvalue::StringSearch(text, pattern, _) => {
                 if self.operand_type(body, text) != Some(Type::String)
@@ -1095,6 +1096,27 @@ impl Validator<'_> {
                 }
                 match value {
                     Rvalue::StringCount(..) => Some(Type::UInt64),
+                    Rvalue::StringSplitOnce(_, _, option) => {
+                        let valid = self.module.sums.get(option).is_some_and(|key| {
+                            let [Type::Tuple(pair)] = key.arguments.as_slice() else {
+                                return false;
+                            };
+                            key.family == nova_types::SumFamily::Option
+                                && self.module.tuple_ids.contains(pair)
+                                && self.module.structs.get(pair).is_some_and(|shape| {
+                                    shape
+                                        .fields
+                                        .iter()
+                                        .map(|f| f.ty)
+                                        .eq([Type::String, Type::String])
+                                })
+                        });
+                        if !valid {
+                            self.report(Violation::InvalidType);
+                            return None;
+                        }
+                        Some(Type::Enum(*option))
+                    }
                     Rvalue::StringIndex(_, _, _, option) => {
                         if !self.module.sums.get(option).is_some_and(|key| {
                             key.family == nova_types::SumFamily::Option
@@ -3172,6 +3194,7 @@ impl Validator<'_> {
                     | Rvalue::StringRepeat(left, right)
                     | Rvalue::StringSplit(left, Some(right), _)
                     | Rvalue::StringCount(left, right)
+                    | Rvalue::StringSplitOnce(left, right, _)
                     | Rvalue::StringIndex(left, right, ..)
                     | Rvalue::StringSearch(left, right, _)
                     | Rvalue::StringScalarAt(left, right, _)

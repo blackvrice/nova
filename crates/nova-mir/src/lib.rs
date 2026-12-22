@@ -262,6 +262,7 @@ pub enum Rvalue {
     StringTransform(Operand, nova_types::StringTransform),
     StringSearch(Operand, Operand, nova_types::StringSearch),
     StringIndex(Operand, Operand, bool, nova_types::EnumId),
+    StringSplitOnce(Operand, Operand, nova_types::EnumId),
     StringCount(Operand, Operand),
     StringReplace(Operand, Operand, Operand, bool),
     StringRepeat(Operand, Operand),

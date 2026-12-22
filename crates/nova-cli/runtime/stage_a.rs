@@ -1449,6 +1449,39 @@ pub unsafe extern "C" fn nova_string_replace(
     unsafe { out.write(own_string(result, file, start, end)) };
 }
 
+fn own_field(field: &str, file: u32, start: u32, end: u32) -> NovaString {
+    let mut buffer = allocate(field.len(), file, start, end);
+    buffer.extend_from_slice(field.as_bytes());
+    own_string(buffer, file, start, end)
+}
+
+/// Return 0 without touching either output when there is no match.
+///
+/// # Safety
+/// Inputs remain readable and both distinct output slots are writable.
+#[no_mangle]
+pub unsafe extern "C" fn nova_string_split_once(
+    left: *mut NovaString,
+    right: *mut NovaString,
+    ptr: *const u8,
+    len: u64,
+    separator: *const u8,
+    size: u64,
+    file: u32,
+    start: u32,
+    end: u32,
+) -> u32 {
+    let (text, sep) = unsafe { search_inputs(ptr, len, separator, size, file, start, end) };
+    let Some((before, after)) = text.split_once(sep) else {
+        return 0;
+    };
+    unsafe {
+        left.write(own_field(before, file, start, end));
+        right.write(own_field(after, file, start, end));
+    }
+    1
+}
+
 fn string_fields<'a>(
     fields: impl Iterator<Item = &'a str> + Clone,
     file: u32,
@@ -1456,11 +1489,7 @@ fn string_fields<'a>(
     end: u32,
 ) -> NovaArguments {
     let count = fields.clone().count() as u64;
-    let strings = fields.map(|field| {
-        let mut buffer = allocate(field.len(), file, start, end);
-        buffer.extend_from_slice(field.as_bytes());
-        own_string(buffer, file, start, end)
-    });
+    let strings = fields.map(|field| own_field(field, file, start, end));
     string_array(strings, count, file, start, end)
 }
 
@@ -2855,6 +2884,38 @@ mod tests {
             assert_eq!(observed, u64::MAX);
             nova_shared_release(handle);
         }
+    }
+
+    #[test]
+    fn split_once_leaves_misses_empty_and_returns_independent_owners() {
+        let input = own_string(b"a:b:c".to_vec(), 0, 0, 0);
+        let mut left = std::mem::MaybeUninit::uninit();
+        let mut right = std::mem::MaybeUninit::uninit();
+        unsafe {
+            let mut split = |sep: &[u8]| {
+                nova_string_split_once(
+                    left.as_mut_ptr(),
+                    right.as_mut_ptr(),
+                    input.ptr,
+                    input.len,
+                    sep.as_ptr(),
+                    sep.len() as u64,
+                    0,
+                    0,
+                    0,
+                )
+            };
+            assert_eq!(split(b"!"), 0);
+            assert_eq!(LIVE_STRINGS.get(), 1);
+            assert_eq!(split(b":"), 1);
+            nova_string_release(input.owner.cast());
+            let (a, b) = (left.assume_init(), right.assume_init());
+            assert_eq!(bytes(a, 0, 0, 0), b"a");
+            nova_string_release(a.owner.cast());
+            assert_eq!(bytes(b, 0, 0, 0), b"b:c");
+            nova_string_release(b.owner.cast());
+        }
+        assert_eq!(LIVE_STRINGS.get(), 0);
     }
 
     #[test]

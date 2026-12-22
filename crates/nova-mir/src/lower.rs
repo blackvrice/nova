@@ -3463,6 +3463,18 @@ impl Builder<'_> {
                                 PrimitiveMethod::StringCount => {
                                     Rvalue::StringCount(receiver, self.value(node.children[1])?)
                                 }
+                                PrimitiveMethod::SplitOnce => {
+                                    let Some(Type::Enum(option)) =
+                                        self.checked.types.get(self.checked.type_table[id.0])
+                                    else {
+                                        return Err(LoweringError::InvalidAnalysis);
+                                    };
+                                    Rvalue::StringSplitOnce(
+                                        receiver,
+                                        self.value(node.children[1])?,
+                                        option,
+                                    )
+                                }
                                 PrimitiveMethod::StringIndex { last } => {
                                     let Some(Type::Enum(option)) =
                                         self.checked.types.get(self.checked.type_table[id.0])

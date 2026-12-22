@@ -171,6 +171,22 @@ pub fn emit_ir(
         .iter()
         .flat_map(|b| &b.blocks)
         .flat_map(|b| &b.statements)
+        .any(|s| {
+            matches!(
+                s.kind,
+                StatementKind::Assign(_, Rvalue::StringSplitOnce(..))
+            )
+        })
+    {
+        emitter.output.push_str(
+            "declare i32 @nova_string_split_once(ptr, ptr, ptr, i64, ptr, i64, i32, i32, i32)\n",
+        );
+    }
+    if mir
+        .bodies
+        .iter()
+        .flat_map(|b| &b.blocks)
+        .flat_map(|b| &b.statements)
         .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::StringSplit(..))))
     {
         emitter.output.push_str(
@@ -2318,6 +2334,12 @@ impl Emitter<'_> {
                 ) {
                     self.line(format!("%chars.{bb}.{s} = alloca %Array"));
                 }
+                if let StatementKind::Assign(_, Rvalue::StringSplitOnce(_, _, option)) =
+                    &statement.kind
+                {
+                    let pair = ty(self.mir.sums[option].arguments[0]);
+                    self.line(format!("%split.{bb}.{s} = alloca {pair}"));
+                }
                 if matches!(
                     statement.kind,
                     StatementKind::Assign(_, Rvalue::IntegerParse(..))
@@ -3124,6 +3146,7 @@ impl Emitter<'_> {
                         ))
                     }
                     Rvalue::StringCount(text, pattern)
+                    | Rvalue::StringSplitOnce(text, pattern, _)
                     | Rvalue::StringIndex(text, pattern, ..)
                     | Rvalue::StringSearch(text, pattern, _) => {
                         let (_, text) = self.operand(body, text);
@@ -3132,7 +3155,35 @@ impl Emitter<'_> {
                         let len = self.instruction(format!("extractvalue %String {text}, 1"));
                         let needle = self.instruction(format!("extractvalue %String {pattern}, 0"));
                         let size = self.instruction(format!("extractvalue %String {pattern}, 1"));
-                        if let Rvalue::StringSearch(_, _, kind) = rvalue {
+                        if let Rvalue::StringSplitOnce(_, _, option) = rvalue {
+                            let pair = self.mir.sums[option].arguments[0];
+                            let layout = ty(pair);
+                            let out = format!("%split.{bb}.{s}");
+                            self.line(format!("store {layout} zeroinitializer, ptr {out}"));
+                            let right = self.instruction(format!(
+                                "getelementptr {layout}, ptr {out}, i32 0, i32 1"
+                            ));
+                            let status=self.instruction(format!(
+ "call i32 @nova_string_split_once(ptr {out}, ptr {right}, ptr {ptr}, i64 {len}, ptr {needle}, i64 {size}, {})",
+ Self::location(statement.source)
+ ));
+                            let found = self.instruction(format!("icmp ne i32 {status}, 0"));
+                            let value = self.instruction(format!("load {layout}, ptr {out}"));
+                            let variant = |index| nova_types::VariantId {
+                                enumeration: *option,
+                                index,
+                            };
+                            let some = self.enum_value(variant(0), vec![(pair, value)]);
+                            let none = self.enum_value(variant(1), vec![]);
+                            let result = Type::Enum(*option);
+                            let llvm = ty(result);
+                            Some((
+                                result,
+                                self.instruction(format!(
+                                    "select i1 {found}, {llvm} {some}, {llvm} {none}"
+                                )),
+                            ))
+                        } else if let Rvalue::StringSearch(_, _, kind) = rvalue {
                             let found=self.instruction(format!("call i32 @nova_string_search(ptr {ptr}, i64 {len}, ptr {needle}, i64 {size}, i32 {}, {})",*kind as u32,Self::location(statement.source)));
                             Some((
                                 Type::Bool,
@@ -3952,6 +4003,7 @@ impl Emitter<'_> {
                             | Rvalue::StringRepeat(..)
                             | Rvalue::StringTransform(..)
                             | Rvalue::MapNew(..)
+                            | Rvalue::StringSplitOnce(..)
                             | Rvalue::StringSplit(..)
                             | Rvalue::StringChars(..)
                             | Rvalue::Array(..)

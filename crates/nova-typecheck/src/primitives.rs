@@ -31,6 +31,7 @@ pub enum PrimitiveMethod {
     Transform(nova_types::StringTransform),
     Chars,
     Split,
+    SplitOnce,
     Lines,
     ScalarAt,
     SliceBytes,
@@ -128,6 +129,7 @@ impl PrimitiveMethod {
             Self::FileRead(byte) => [Some(Type::Span(byte)), None, None, None],
             Self::FileWrite(byte) => [Some(Type::ReadOnlySpan(byte)), None, None, None],
             Self::StringIndex { .. }
+            | Self::SplitOnce
             | Self::Split
             | Self::StringCount
             | Self::Search(_)
@@ -157,6 +159,7 @@ impl PrimitiveMethod {
             "graphemeLength" if ty == Type::String => Self::GraphemeLength,
             "byteLength" if ty == Type::String => Self::ByteLength,
             "bytes" if ty == Type::String => Self::Bytes,
+            "splitOnce" if ty == Type::String => Self::SplitOnce,
             "split" if ty == Type::String => Self::Split,
             "lines" if ty == Type::String => Self::Lines,
             "chars" if ty == Type::String => Self::Chars,
@@ -889,6 +892,17 @@ None,
             | PrimitiveMethod::ByteLength
             | PrimitiveMethod::ScalarLength
             | PrimitiveMethod::GraphemeLength => Type::UInt64,
+            PrimitiveMethod::SplitOnce => {
+                let pair = self.intern_tuple(id, vec![Type::String, Type::String], true);
+                self.intern_sum(
+                    id,
+                    SumKey {
+                        family: SumFamily::Option,
+                        arguments: vec![pair],
+                    },
+                    true,
+                )
+            }
             PrimitiveMethod::Split | PrimitiveMethod::Lines => {
                 Type::Array(self.result.types.intern(Type::String))
             }
