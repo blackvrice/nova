@@ -51,6 +51,10 @@ pub enum PrimitiveMethod {
         last: bool,
     },
     StringCount,
+    Repeat,
+    Replace {
+        first: bool,
+    },
     Checked(Symbol),
     Wrapping(Symbol),
     IsNan,
@@ -110,7 +114,8 @@ impl PrimitiveMethod {
                 [Some(argument), None, None, None]
             }
             Self::Atomic(operation, kind) => operation.arguments(kind),
-            Self::ScalarAt => [Some(Type::UInt64), None, None, None],
+            Self::Replace { .. } => [Some(Type::String), Some(Type::String), None, None],
+            Self::Repeat | Self::ScalarAt => [Some(Type::UInt64), None, None, None],
             Self::SliceBytes => [Some(Type::UInt64), Some(Type::UInt64), None, None],
             Self::FileOpen => [
                 Some(Type::String),
@@ -168,6 +173,10 @@ impl PrimitiveMethod {
             "sliceBytes" if ty == Type::String => Self::SliceBytes,
             "indexOf" | "lastIndexOf" if ty == Type::String => Self::StringIndex {
                 last: name == "lastIndexOf",
+            },
+            "repeat" if ty == Type::String => Self::Repeat,
+            "replace" | "replaceFirst" if ty == Type::String => Self::Replace {
+                first: name == "replaceFirst",
             },
             "count" if ty == Type::String => Self::StringCount,
             "contains" if ty == Type::String => Self::Search(StringSearch::Contains),
@@ -915,9 +924,11 @@ None,
                 },
                 true,
             ),
-            PrimitiveMethod::Transform(_) | PrimitiveMethod::Concat | PrimitiveMethod::ToString => {
-                Type::String
-            }
+            PrimitiveMethod::Replace { .. }
+            | PrimitiveMethod::Repeat
+            | PrimitiveMethod::Transform(_)
+            | PrimitiveMethod::Concat
+            | PrimitiveMethod::ToString => Type::String,
             PrimitiveMethod::SliceBytes | PrimitiveMethod::FromUtf8 => {
                 let error = self.prelude_enum(if method == PrimitiveMethod::SliceBytes {
                     nova_types::BOUNDARY_ERROR

@@ -1362,6 +1362,81 @@ pub unsafe extern "C" fn nova_string_transform(
     unsafe { out.write(own_string(result, file, start, end)) };
 }
 
+fn string_output_size(
+    base: usize,
+    unit: usize,
+    count: u64,
+    file: u32,
+    start: u32,
+    end: u32,
+) -> usize {
+    (unit as u64)
+        .checked_mul(count)
+        .and_then(|n| n.checked_add(base as u64))
+        .filter(|&n| n <= isize::MAX as u64)
+        .unwrap_or_else(|| fatal("String length overflow", file, start, end)) as usize
+}
+
+/// # Safety
+/// The input remains readable throughout the call and out is writable.
+#[no_mangle]
+pub unsafe extern "C" fn nova_string_repeat(
+    out: *mut NovaString,
+    ptr: *const u8,
+    len: u64,
+    count: u64,
+    file: u32,
+    start: u32,
+    end: u32,
+) {
+    let text = unsafe { string_input(ptr, len, file, start, end) };
+    let size = string_output_size(0, text.len(), count, file, start, end);
+    let mut result = allocate(size, file, start, end);
+    if size != 0 {
+        result.extend_from_slice(text.as_bytes());
+        while result.len() < size {
+            let copy = result.len().min(size - result.len());
+            result.extend_from_within(..copy);
+        }
+    }
+    unsafe { out.write(own_string(result, file, start, end)) };
+}
+
+/// # Safety
+/// The three inputs remain readable throughout the call and out is writable.
+#[no_mangle]
+pub unsafe extern "C" fn nova_string_replace(
+    out: *mut NovaString,
+    ptr: *const u8,
+    len: u64,
+    pattern: *const u8,
+    size: u64,
+    replacement: *const u8,
+    replacement_len: u64,
+    first: u32,
+    file: u32,
+    start: u32,
+    end: u32,
+) {
+    let (text, needle) = unsafe { search_inputs(ptr, len, pattern, size, file, start, end) };
+    let sub = unsafe { string_input(replacement, replacement_len, file, start, end) };
+    let limit = if first == 0 { usize::MAX } else { 1 };
+    let matches = text.match_indices(needle).take(limit);
+    let count = matches.clone().count();
+    // Non-overlapping matches cannot consume more than the original byte length.
+    let kept = text.len() - count * needle.len();
+    let output = string_output_size(kept, sub.len(), count as u64, file, start, end);
+    let mut result = allocate(output, file, start, end);
+    let mut cursor = 0;
+    for (index, matched) in matches {
+        result.extend_from_slice(&text.as_bytes()[cursor..index]);
+        result.extend_from_slice(sub.as_bytes());
+        cursor = index + matched.len();
+    }
+    result.extend_from_slice(&text.as_bytes()[cursor..]);
+    unsafe { out.write(own_string(result, file, start, end)) };
+}
+
 // Both buffers must remain readable for the lifetime of the returned slices.
 unsafe fn search_inputs<'a>(
     ptr: *const u8,

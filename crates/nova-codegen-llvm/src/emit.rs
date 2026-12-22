@@ -124,6 +124,26 @@ pub fn emit_ir(
         .iter()
         .flat_map(|b| &b.blocks)
         .flat_map(|b| &b.statements)
+        .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::StringRepeat(..))))
+    {
+        emitter
+            .output
+            .push_str("declare void @nova_string_repeat(ptr, ptr, i64, i64, i32, i32, i32)\n");
+    }
+    if mir
+        .bodies
+        .iter()
+        .flat_map(|b| &b.blocks)
+        .flat_map(|b| &b.statements)
+        .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::StringReplace(..))))
+    {
+        emitter.output.push_str("declare void @nova_string_replace(ptr, ptr, i64, ptr, i64, ptr, i64, i32, i32, i32, i32)\n");
+    }
+    if mir
+        .bodies
+        .iter()
+        .flat_map(|b| &b.blocks)
+        .flat_map(|b| &b.statements)
         .any(|s| {
             matches!(
                 s.kind,
@@ -2271,7 +2291,9 @@ impl Emitter<'_> {
                     statement.kind,
                     StatementKind::Assign(
                         _,
-                        Rvalue::StringTransform(..)
+                        Rvalue::StringReplace(..)
+                            | Rvalue::StringRepeat(..)
+                            | Rvalue::StringTransform(..)
                             | Rvalue::StringSliceBytes(..)
                             | Rvalue::StringFromUtf8(..)
                             | Rvalue::EnvironmentGet(..)
@@ -3118,12 +3140,45 @@ impl Emitter<'_> {
                             }
                         }
                     }
-                    Rvalue::StringTransform(op, kind) => {
+                    Rvalue::StringRepeat(op, _)
+                    | Rvalue::StringReplace(op, ..)
+                    | Rvalue::StringTransform(op, _) => {
                         let (_, string) = self.operand(body, op);
                         let ptr = self.instruction(format!("extractvalue %String {string}, 0"));
                         let len = self.instruction(format!("extractvalue %String {string}, 1"));
                         let out = format!("%utf8.{bb}.{s}");
-                        self.line(format!("call void @nova_string_transform(ptr {out}, ptr {ptr}, i64 {len}, i32 {}, {})",*kind as u32, Self::location(statement.source)));
+                        let location = Self::location(statement.source);
+                        match rvalue {
+                            Rvalue::StringRepeat(_, count) => {
+                                let (_, count) = self.operand(body, count);
+                                self.line(format!(
+                                    "call void @nova_string_repeat(ptr {out}, ptr {ptr}, i64 {len}, i64 {count}, {location})"
+                                ));
+                            }
+                            Rvalue::StringReplace(_, pattern, replacement, first) => {
+                                let (_, pattern) = self.operand(body, pattern);
+                                let (_, replacement) = self.operand(body, replacement);
+                                let needle =
+                                    self.instruction(format!("extractvalue %String {pattern}, 0"));
+                                let size =
+                                    self.instruction(format!("extractvalue %String {pattern}, 1"));
+                                let sub = self
+                                    .instruction(format!("extractvalue %String {replacement}, 0"));
+                                let sublen = self
+                                    .instruction(format!("extractvalue %String {replacement}, 1"));
+                                self.line(format!(
+                                    "call void @nova_string_replace(ptr {out}, ptr {ptr}, i64 {len}, ptr {needle}, i64 {size}, ptr {sub}, i64 {sublen}, i32 {}, {location})",
+                                    u32::from(*first)
+                                ));
+                            }
+                            Rvalue::StringTransform(_, kind) => {
+                                self.line(format!(
+                                    "call void @nova_string_transform(ptr {out}, ptr {ptr}, i64 {len}, i32 {}, {location})",
+                                    *kind as u32
+                                ));
+                            }
+                            _ => unreachable!(),
+                        }
                         Some((
                             Type::String,
                             self.instruction(format!("load %String, ptr {out}")),
@@ -3866,6 +3921,8 @@ impl Emitter<'_> {
                     let creates_owner = matches!(
                         rvalue,
                         Rvalue::MapUpdate(..)
+                            | Rvalue::StringReplace(..)
+                            | Rvalue::StringRepeat(..)
                             | Rvalue::StringTransform(..)
                             | Rvalue::MapNew(..)
                             | Rvalue::StringChars(..)

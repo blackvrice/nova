@@ -1025,6 +1025,23 @@ impl Validator<'_> {
                 }
                 Some(Type::Bool)
             }
+            Rvalue::StringReplace(text, pattern, replacement, _) => {
+                if [text, pattern, replacement]
+                    .into_iter()
+                    .any(|op| self.operand_type(body, op) != Some(Type::String))
+                {
+                    self.report(Violation::InvalidType);
+                }
+                Some(Type::String)
+            }
+            Rvalue::StringRepeat(text, count) => {
+                if self.operand_type(body, text) != Some(Type::String)
+                    || self.operand_type(body, count) != Some(Type::UInt64)
+                {
+                    self.report(Violation::InvalidType);
+                }
+                Some(Type::String)
+            }
             Rvalue::StringTransform(op, _) => {
                 if self.operand_type(body, op) != Some(Type::String) {
                     self.report(Violation::InvalidType);
@@ -3139,6 +3156,7 @@ impl Validator<'_> {
                     }
                     Rvalue::IntegerChecked(_, left, right, _)
                     | Rvalue::IntegerWrapping(_, left, right)
+                    | Rvalue::StringRepeat(left, right)
                     | Rvalue::StringCount(left, right)
                     | Rvalue::StringIndex(left, right, ..)
                     | Rvalue::StringSearch(left, right, _)
@@ -3166,7 +3184,8 @@ impl Validator<'_> {
                             read(self, &state, argument, before);
                         }
                     }
-                    Rvalue::StringSliceBytes(string, start, end, _) => {
+                    Rvalue::StringReplace(string, start, end, _)
+                    | Rvalue::StringSliceBytes(string, start, end, _) => {
                         read(self, &state, string, before);
                         read(self, &state, start, before);
                         read(self, &state, end, before);

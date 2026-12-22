@@ -59,6 +59,20 @@ indexOf(pattern)와 lastIndexOf(pattern)는 각각 첫 번째와 마지막 일�
 
 예를 들어 "Aé👩‍💻한".reverse()는 "한👩‍💻éA"를 반환한다. e 다음 결합 악센트와 이모지의 연결 문자가 보존된다. 빈 문자열에서 여섯 메서드 모두 빈 문자열을 반환한다.
 
+## STD-005-E 치환과 반복
+
+세 메서드는 원본을 유지하고 string 값을 반환한다. pure 함수에서도 사용할 수 있다.
+
+|호출|동작|
+|---|---|
+|replace(pattern, replacement)|왼쪽부터 겹치지 않는 모든 일치를 바꾼다. 새로 삽입한 문자열은 검색하지 않는다.|
+|replaceFirst(pattern, replacement)|첫 일치만 바꾼다.|
+|repeat(count)|uint64 횟수만큼 원본을 이어 붙인다. 0회 또는 빈 원본의 결과는 빈 문자열이다.|
+
+두 치환 인자는 string이다. 일치하지 않으면 원래 내용이 유지된다. 빈 패턴은 count와 같은 규칙으로 스칼라 경계에 일치한다. "한🙂".replace("", "-")는 "-한-🙂-"이고 replaceFirst의 결과는 "-한🙂"이다. "aaaaa".replace("aa", "b")는 "bba"가 된다.
+
+결과의 바이트 길이를 할당 전에 검사한다. 주소 지정 가능한 크기를 넘으면 String length overflow, 메모리 확보에 실패하면 String allocation failed로 실행을 중단한다.
+
 ## 목표 범위
 
 9. Phase 5 — 문자열 및 Unicode

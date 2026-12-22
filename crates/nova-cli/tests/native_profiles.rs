@@ -844,3 +844,28 @@ func main(){
         "  한SS  \n한ß  \n  한ß\nSS한\ni\u{307}\nＡ\n한👩‍💻e\u{301}A\ntrue\ntrue\nabｃ\n  한ß  \n",
     );
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn unicode_string_replacement_and_repetition() {
+    check_string_program(
+        r#"// nova: 0.2
+func main(){
+    let s="aaaaa"
+    println(s.replace("aa","b"))
+    println(s.replaceFirst("aa","b"))
+    println("한🙂".replace("","-"))
+    println("한🙂".replaceFirst("","-"))
+    println("".replace("","!"))
+    println("x".replace("x","xx"))
+    println("A\0B".replace("\0",""))
+    println("abc".replaceFirst("X","Y"))
+    println("한".concat("🙂").repeat(3))
+    println("x".repeat(0).isEmpty())
+    println("".repeat(1000000000).isEmpty())
+    println("a".repeat(5).replace("aa","한").reverse())
+    println(s)
+}"#,
+        "bba\nbaaa\n-한-🙂-\n-한🙂\n!\nxx\nAB\nabc\n한🙂한🙂한🙂\ntrue\ntrue\na한한\naaaaa\n",
+    );
+}

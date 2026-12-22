@@ -147,3 +147,10 @@ nova-typecheck의 블록별 빌림 검사와 nova-mir의 원본 위치 전달을
 - PASS · Windows workspace 954건, native_profiles unicode_string 4건 Debug·Release, fmt, Clippy, git diff 검사.
 - FAIL 0건, BLOCKED 없음. NOT RUN · Linux, 나머지 ignored 시험, 성능·설치 검증.
 - 다음 STD-005-E · 문자열 치환 및 반복.
+
+## STD-005-E · 문자열 치환과 반복
+
+- replace, replaceFirst, repeat를 구현했다. 빈 패턴과 겹치는 일치, NUL, 임시 문자열, 0회 반복을 검증했다. 두 종류의 길이 초과와 치환·반복의 할당 실패를 별도 프로세스에서 확인했다.
+- PASS · Windows workspace 954건(런타임 오류와 ABI 검사 포함), native_profiles unicode_string 5건 Debug·Release, fmt, Clippy, git diff 검사.
+- FAIL 0건, BLOCKED 없음. NOT RUN · Linux, 나머지 ignored 시험, 성능·설치 검증.
+- 다음 STD-005-F · split과 lines 및 문자열 배열의 소유권 검증.

@@ -135,6 +135,18 @@ fn main() {
                     original, 1, 1, capacity, 8, None, None, 7, 11, 19,
                 ));
             }
+            "repeat-overflow" | "repeat-limit" | "repeat-oom" => {
+                let count = match case.as_str() {
+                    "repeat-overflow" => u64::MAX,
+                    "repeat-limit" => 1 << 62,
+                    _ => { fail_next(); 3 }
+                };
+                nova_string_repeat(out.as_mut_ptr(), b"ab".as_ptr(), 2, count, 7, 11, 19);
+            }
+            "replace-oom" => {
+                fail_next();
+                nova_string_replace(out.as_mut_ptr(), b"ab".as_ptr(), 2, b"a".as_ptr(), 1, b"x".as_ptr(), 1, 0, 7, 11, 19);
+            }
             "overflow" => {
                 std::hint::black_box(nova_array_new(1 << 61, 16, 7, 11, 19));
             }

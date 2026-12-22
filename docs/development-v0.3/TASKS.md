@@ -70,4 +70,6 @@ V3-MEM-002-A · P0 · V2-TEST-001 이후. validate.rs에서 Module을 빌려 오
 
 - STD-005-D · 단항 문자열 변환 구현. toUpper, toLower, trim, trimStart, trimEnd와 reverse를 구현하고 다국어 대소문자 확장, 공백, 자소 경계를 검증한다.
 
-- STD-005-E · 다음 작업. replace, replaceFirst, repeat의 빈 패턴과 교체 순서, 반복 길이 오버플로 처리 및 네이티브 실행을 검증한다.
+- STD-005-E · 치환·반복 구현. replace, replaceFirst, repeat의 빈 패턴과 교체 순서, 반복 길이 오버플로 처리 및 네이티브 실행을 검증한다.
+
+- STD-005-F · 다음 작업. split과 lines가 소유하는 Array<string>을 반환하도록 구현한다. 빈 구분자와 빈 필드, CRLF, 마지막 줄바꿈, 배열 해제와 소유권 이전을 검증한다. 이후 splitOnce, join, substring, slice로 이어간다.

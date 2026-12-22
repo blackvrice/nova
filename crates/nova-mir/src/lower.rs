@@ -3439,6 +3439,15 @@ impl Builder<'_> {
                                 }
                                 PrimitiveMethod::IsBlank => Rvalue::StringIsBlank(receiver),
                                 PrimitiveMethod::IsEmpty => Rvalue::StringIsEmpty(receiver),
+                                PrimitiveMethod::Repeat => {
+                                    Rvalue::StringRepeat(receiver, self.value(node.children[1])?)
+                                }
+                                PrimitiveMethod::Replace { first } => Rvalue::StringReplace(
+                                    receiver,
+                                    self.value(node.children[1])?,
+                                    self.value(node.children[2])?,
+                                    first,
+                                ),
                                 PrimitiveMethod::StringCount => {
                                     Rvalue::StringCount(receiver, self.value(node.children[1])?)
                                 }
