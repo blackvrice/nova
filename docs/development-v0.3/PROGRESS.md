@@ -125,3 +125,11 @@ nova-typecheck의 블록별 빌림 검사와 nova-mir의 원본 위치 전달을
 - PASS · Windows workspace 954건, native_profiles의 unicode_string_queries Debug·Release, CLI utf8_string_methods 보강 후 재실행, 런타임 내보내기 검사, fmt, Clippy, git diff 검사.
 - FAIL 0건, BLOCKED 없음. NOT RUN · Linux, 이전 컴파일러와의 교차 링크 및 나머지 ignored 시험, 성능·설치 검증.
 - 다음 STD-005-B · contains, startsWith, endsWith와 빈 패턴 처리.
+
+## STD-005-B · 문자열 포함·접두사·접미사 검색
+
+- contains, startsWith, endsWith의 타입 검사와 MIR 검증, LLVM 호출 및 런타임을 연결했다. 빈 패턴, 결합 문자, 대소문자, NUL, 임시 문자열 등 11개 입력 쌍을 검증했다.
+- PASS · Windows workspace 954건, native_profiles의 unicode_string 2건 Debug·Release, 런타임 내보내기 검사, fmt, Clippy, git diff 검사.
+- 중간 실패 · Windows 링크 단계에서 LNK1181이 발생했다. 시험 폴더에 긴 스레드 이름 대신 프로세스 번호와 일련번호를 사용한 뒤 두 시험이 통과했다.
+- FAIL 0건, BLOCKED 없음. NOT RUN · Linux, 이전 컴파일러와의 교차 링크 및 나머지 ignored 시험, 성능·설치 검증.
+- 다음 STD-005-C · indexOf, lastIndexOf, count.

@@ -823,6 +823,7 @@ fn utf8_string_methods_use_unsigned_indices_and_direct_read_calls() {
     assert!(text.contains("call i32 @nova_string_scalar_at"));
     let ok = "pure func f(s:string,n:uint8)->Option<char>{return s.scalarAt(n)}
 pure func size(s:string)->uint64{return s.length()}
+pure func search(s:string,p:string)->bool{return s.contains(p) && s.startsWith(p) && s.endsWith(p)}
 pure func blank(s:string)->bool{return s.isBlank()}
 func values(s:string)->Array<char>{return s.chars()}";
     std::fs::write(&file, ok).unwrap();
@@ -842,6 +843,12 @@ func values(s:string)->Array<char>{return s.chars()}";
         ("s.sliceBytes(false, 2)", "N2101"),
         ("s.sliceBytes(0, false)", "N2101"),
         ("s.sliceBytes(0, last: 2)", "N1102"),
+        ("s.contains()", "N2201"),
+        ("s.contains(1)", "N2101"),
+        ("s.startsWith(false)", "N2101"),
+        ("s.startsWith(s,s)", "N2201"),
+        ("s.endsWith()", "N2201"),
+        ("s.endsWith(1)", "N2101"),
         ("s.concat(1)", "N2101"),
         ("s.concat()", "N2201"),
         ("s.scalarAt", "N1102"),

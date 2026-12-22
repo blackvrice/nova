@@ -25,6 +25,14 @@ pub use integer::{IntKind, IntegerOp, IntegerValue};
 pub use thread_safety::ThreadSafety;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(u32)]
+pub enum StringSearch {
+    Contains = 0,
+    StartsWith = 1,
+    EndsWith = 2,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum StreamOp {
     Read,
     Write { stderr: bool },

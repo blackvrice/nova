@@ -1050,6 +1050,14 @@ impl Validator<'_> {
                     },
                 )
             }
+            Rvalue::StringSearch(text, pattern, _) => {
+                if self.operand_type(body, text) != Some(Type::String)
+                    || self.operand_type(body, pattern) != Some(Type::String)
+                {
+                    self.report(Violation::InvalidType);
+                }
+                Some(Type::Bool)
+            }
             Rvalue::StringScalarAt(op, index, option) => {
                 if self.operand_type(body, op) != Some(Type::String)
                     || self.operand_type(body, index) != Some(Type::UInt64)
@@ -3109,6 +3117,7 @@ impl Validator<'_> {
                     }
                     Rvalue::IntegerChecked(_, left, right, _)
                     | Rvalue::IntegerWrapping(_, left, right)
+                    | Rvalue::StringSearch(left, right, _)
                     | Rvalue::StringScalarAt(left, right, _)
                     | Rvalue::Binary(_, left, right)
                     | Rvalue::FileOpen(left, right, _)

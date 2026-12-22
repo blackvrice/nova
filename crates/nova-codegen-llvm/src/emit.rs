@@ -97,6 +97,17 @@ pub fn emit_ir(
         .iter()
         .flat_map(|b| &b.blocks)
         .flat_map(|b| &b.statements)
+        .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::StringSearch(..))))
+    {
+        emitter
+            .output
+            .push_str("declare i32 @nova_string_search(ptr, i64, ptr, i64, i32, i32, i32, i32)\n");
+    }
+    if mir
+        .bodies
+        .iter()
+        .flat_map(|b| &b.blocks)
+        .flat_map(|b| &b.statements)
         .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::StringIsBlank(_))))
     {
         emitter
@@ -3028,6 +3039,19 @@ impl Emitter<'_> {
                         Some((
                             Type::Array(*element),
                             self.instruction(format!("load %Array, ptr {out}")),
+                        ))
+                    }
+                    Rvalue::StringSearch(text, pattern, kind) => {
+                        let (_, text) = self.operand(body, text);
+                        let (_, pattern) = self.operand(body, pattern);
+                        let ptr = self.instruction(format!("extractvalue %String {text}, 0"));
+                        let len = self.instruction(format!("extractvalue %String {text}, 1"));
+                        let needle = self.instruction(format!("extractvalue %String {pattern}, 0"));
+                        let size = self.instruction(format!("extractvalue %String {pattern}, 1"));
+                        let found=self.instruction(format!("call i32 @nova_string_search(ptr {ptr}, i64 {len}, ptr {needle}, i64 {size}, i32 {}, {})",*kind as u32,Self::location(statement.source)));
+                        Some((
+                            Type::Bool,
+                            self.instruction(format!("icmp ne i32 {found}, 0")),
                         ))
                     }
                     Rvalue::StringIsBlank(op) => {

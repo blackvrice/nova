@@ -3436,6 +3436,11 @@ impl Builder<'_> {
                                 }
                                 PrimitiveMethod::IsBlank => Rvalue::StringIsBlank(receiver),
                                 PrimitiveMethod::IsEmpty => Rvalue::StringIsEmpty(receiver),
+                                PrimitiveMethod::Search(kind) => Rvalue::StringSearch(
+                                    receiver,
+                                    self.value(node.children[1])?,
+                                    kind,
+                                ),
                                 PrimitiveMethod::Concat => Rvalue::Interpolate(vec![
                                     receiver,
                                     self.value(node.children[1])?,

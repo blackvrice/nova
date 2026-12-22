@@ -1315,6 +1315,42 @@ pub unsafe extern "C" fn nova_string_chars(
     };
 }
 
+/// Exact substring, prefix or suffix comparison without normalization.
+///
+/// # Safety
+/// Both input buffers must remain readable for the duration of the call.
+#[no_mangle]
+pub unsafe extern "C" fn nova_string_search(
+    ptr: *const u8,
+    len: u64,
+    pattern: *const u8,
+    size: u64,
+    operation: u32,
+    file: u32,
+    start: u32,
+    end: u32,
+) -> u32 {
+    let read = |ptr, len| {
+        let value = NovaString {
+            ptr,
+            len,
+            owner: std::ptr::null_mut(),
+        };
+        let data = unsafe { bytes(value, file, start, end) };
+        std::str::from_utf8(data)
+            .unwrap_or_else(|_| fatal("invalid UTF-8 string", file, start, end))
+    };
+    let text = read(ptr, len);
+    let needle = read(pattern, size);
+    // Discriminants are defined by nova_types::StringSearch.
+    u32::from(match operation {
+        0 => text.contains(needle),
+        1 => text.starts_with(needle),
+        2 => text.ends_with(needle),
+        _ => fatal("invalid string search operation", file, start, end),
+    })
+}
+
 /// True for the empty string and sequences of Unicode White_Space scalars.
 ///
 /// # Safety

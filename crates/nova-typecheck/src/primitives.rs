@@ -4,7 +4,8 @@ use nova_hir::{HirId, HirKind, SymbolId};
 use nova_source::Span;
 use nova_syntax::Symbol;
 use nova_types::{
-    AtomicOp, ClockOp, IntKind, LockKind, StreamOp, SumFamily, SumKey, Type, TypeId, VariantId,
+    AtomicOp, ClockOp, IntKind, LockKind, StreamOp, StringSearch, SumFamily, SumKey, Type, TypeId,
+    VariantId,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -44,6 +45,7 @@ pub enum PrimitiveMethod {
     FileFlush,
     Stream(StreamOp),
     Concat,
+    Search(StringSearch),
     Checked(Symbol),
     Wrapping(Symbol),
     IsNan,
@@ -113,7 +115,7 @@ impl PrimitiveMethod {
             ],
             Self::FileRead(byte) => [Some(Type::Span(byte)), None, None, None],
             Self::FileWrite(byte) => [Some(Type::ReadOnlySpan(byte)), None, None, None],
-            Self::Concat | Self::ParseInteger(_) | Self::EnvironmentGet => {
+            Self::Search(_) | Self::Concat | Self::ParseInteger(_) | Self::EnvironmentGet => {
                 [Some(Type::String), None, None, None]
             }
             Self::AtomicNew
@@ -144,6 +146,9 @@ impl PrimitiveMethod {
             "isEmpty" if ty == Type::String => Self::IsEmpty,
             "scalarAt" if ty == Type::String => Self::ScalarAt,
             "sliceBytes" if ty == Type::String => Self::SliceBytes,
+            "contains" if ty == Type::String => Self::Search(StringSearch::Contains),
+            "startsWith" if ty == Type::String => Self::Search(StringSearch::StartsWith),
+            "endsWith" if ty == Type::String => Self::Search(StringSearch::EndsWith),
             "concat" if ty == Type::String => Self::Concat,
             "toString" if ty.numeric() || matches!(ty, Type::Char | Type::Bool) => Self::ToString,
             "checkedAdd" if ty.integer().is_some() => Self::Checked(Symbol::Plus),
@@ -864,7 +869,8 @@ None,
                     Type::Error
                 }
             }
-            PrimitiveMethod::IsBlank
+            PrimitiveMethod::Search(_)
+            | PrimitiveMethod::IsBlank
             | PrimitiveMethod::IsEmpty
             | PrimitiveMethod::IsAscii
             | PrimitiveMethod::IsNan

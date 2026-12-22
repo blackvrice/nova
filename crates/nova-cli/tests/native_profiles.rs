@@ -697,16 +697,7 @@ fn qualified_module_calls_use_project_definitions() {
 #[test]
 #[ignore = "requires LLVM 21.1.8 and native linking"]
 fn unicode_string_queries_distinguish_units_and_whitespace() {
-    let sequence = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target/native-profile-tests")
-        .join(format!("unicode-{sequence}"));
-    std::fs::create_dir_all(&root).unwrap();
-    std::fs::write(
-        root.join("main.nova"),
+    check_string_program(
         r#"// nova: 0.2
 pure func blank(s:string)->bool{return s.isBlank()}
 pure func size(s:string)->uint64{return s.length()}
@@ -733,8 +724,23 @@ func main(){
     println(" ".isEmpty())
     println(" ".concat("\u{3000}").isBlank())
 }"#,
-    )
-    .unwrap();
+        "6\n한\n🙂\n0\n日\n6\n6\n14\n5\ntrue\ntrue\nfalse\nfalse\nfalse\n0\nfalse\ntrue\n",
+    );
+}
+
+fn check_string_program(source: &str, expected: &str) {
+    // Keep generated object paths below the Windows linker path limit.
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/native-profile-tests")
+        .join(format!(
+            "u-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("main.nova"), source).unwrap();
     for profile in ["debug", "release"] {
         let run = Command::new(env!("CARGO_BIN_EXE_nova"))
             .current_dir(&root)
@@ -753,9 +759,38 @@ func main(){
             "{}",
             String::from_utf8_lossy(&run.stderr)
         );
-        assert_eq!(
-            String::from_utf8(run.stdout).unwrap(),
-            "6\n한\n🙂\n0\n日\n6\n6\n14\n5\ntrue\ntrue\nfalse\nfalse\nfalse\n0\nfalse\ntrue\n"
-        );
+        assert_eq!(String::from_utf8(run.stdout).unwrap(), expected);
     }
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn unicode_string_search_matches_exact_sequences() {
+    check_string_program(
+        r#"// nova: 0.2
+pure func probe(s:string,p:string)->bool{return s.contains(p)}
+func report(s:string,p:string){
+    print(probe(s,p))
+    print(s.startsWith(p))
+    println(s.endsWith(p))
+}
+func main(){
+    report("한🙂日","🙂")
+    report("한🙂日","한🙂")
+    report("한🙂日","🙂日")
+    report("ABC","abc")
+    report("","")
+    report("🙂","")
+    report("","x")
+    report("e\u{301}","é")
+    report("e\u{301}","\u{301}")
+    report("A\0B","\0B")
+    report("한".concat("日"),"한".concat("日"))
+}"#,
+        concat!(
+            "truefalsefalse\ntruetruefalse\ntruefalsetrue\nfalsefalsefalse\n",
+            "truetruetrue\ntruetruetrue\nfalsefalsefalse\nfalsefalsefalse\n",
+            "truefalsetrue\ntruefalsetrue\ntruetruetrue\n"
+        ),
+    );
 }

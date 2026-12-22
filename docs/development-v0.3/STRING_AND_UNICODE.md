@@ -16,6 +16,23 @@
 
 A한日🙂é의 마지막 글자는 U+0065와 U+0301로 구성된다. 전체는 14바이트, 스칼라 6개, 자소 클러스터 5개다. chars()는 스칼라 개수를 센 뒤 한 번 할당하고 각 스칼라를 저장한다. 길이만 필요하면 length()로 배열 할당을 피할 수 있다.
 
+## STD-005-B 문자열 검색
+
+|호출|참이 되는 조건|
+|---|---|
+|text.contains(pattern)|pattern이 text 안에 연속해서 나타난다.|
+|text.startsWith(pattern)|text가 pattern으로 시작한다.|
+|text.endsWith(pattern)|text가 pattern으로 끝난다.|
+
+세 메서드는 string 인자 하나를 받아 bool을 반환하며 pure 함수에서도 호출할 수 있다. 빈 패턴은 빈 본문을 포함한 모든 문자열에 일치한다. 빈 본문에서 비어 있지 않은 패턴은 일치하지 않는다.
+
+UTF-8 문자열을 대소문자 변환이나 정규화 없이 비교한다. U+0065와 U+0301로 이루어진 문자열은 U+00E9를 포함하지 않지만 U+0301로 끝난다. U+0000도 검색 가능한 문자다. 입력 문자열을 빌려 읽으므로 새 문자열이나 문자 배열을 만들지 않는다.
+
+    let title = "한🙂日"
+    println(title.contains("🙂"))       // true
+    println(title.startsWith("한🙂"))  // true
+    println(title.endsWith("한"))      // false
+
 ## 목표 범위
 
 9. Phase 5 — 문자열 및 Unicode

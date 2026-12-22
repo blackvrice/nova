@@ -259,6 +259,7 @@ pub enum Rvalue {
     StringGraphemeLength(Operand),
     StringIsEmpty(Operand),
     StringIsBlank(Operand),
+    StringSearch(Operand, Operand, nova_types::StringSearch),
     StringChars(Operand, nova_types::TypeId),
     StringScalarAt(Operand, Operand, nova_types::EnumId),
     StringSliceBytes(Operand, Operand, Operand, nova_types::EnumId),

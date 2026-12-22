@@ -64,4 +64,6 @@ V3-MEM-002-A · P0 · V2-TEST-001 이후. validate.rs에서 Module을 빌려 오
 
 - STD-005-A · 기본 조회 구현. 9.1 string의 기본 조회 API를 점검하고 Unicode 문자 수와 UTF-8 바이트 수, 빈 문자열과 공백 판정의 차이를 시험한다.
 
-- STD-005-B · 다음 작업. 9.1 문자열 검색의 contains, startsWith, endsWith를 구현하고 빈 패턴과 다국어 경계를 검증한다.
+- STD-005-B · 문자열 검색 구현. 9.1 문자열 검색의 contains, startsWith, endsWith를 구현하고 빈 패턴과 다국어 경계를 검증한다.
+
+- STD-005-C · 다음 작업. indexOf, lastIndexOf, count의 인덱스 단위와 일치 실패, 겹치는 패턴, 빈 패턴 처리 규칙을 정하고 구현한다.
