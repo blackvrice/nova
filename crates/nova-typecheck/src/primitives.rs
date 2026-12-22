@@ -82,6 +82,11 @@ pub enum PrimitiveMethod {
     Checked(Symbol),
     Wrapping(Symbol),
     Saturating(Symbol),
+    BitCount(nova_types::BitCount),
+    SwapBytes,
+    Rotate {
+        left: bool,
+    },
     IsNan,
     IsInfinite,
     IsFinite,
@@ -157,6 +162,7 @@ impl PrimitiveMethod {
                 None,
                 None,
             ],
+            Self::Rotate { .. } => [Some(Type::UInt64), None, None, None],
             Self::BuilderInsert => [Some(Type::UInt64), Some(Type::String), None, None],
             Self::BuilderRemove => [Some(Type::UInt64), Some(Type::UInt64), None, None],
             Self::BuilderWrite(op) => [Some(op.argument()), None, None, None],
@@ -244,6 +250,17 @@ impl PrimitiveMethod {
             "checkedSub" if ty.integer().is_some() => Self::Checked(Symbol::Minus),
             "checkedMul" if ty.integer().is_some() => Self::Checked(Symbol::Star),
             "checkedDiv" if ty.integer().is_some() => Self::Checked(Symbol::Slash),
+            "countOnes" if ty.integer().is_some() => Self::BitCount(nova_types::BitCount::Ones),
+            "countZeros" if ty.integer().is_some() => Self::BitCount(nova_types::BitCount::Zeros),
+            "leadingZeros" if ty.integer().is_some() => {
+                Self::BitCount(nova_types::BitCount::LeadingZeros)
+            }
+            "trailingZeros" if ty.integer().is_some() => {
+                Self::BitCount(nova_types::BitCount::TrailingZeros)
+            }
+            "swapBytes" if ty.integer().is_some() => Self::SwapBytes,
+            "rotateLeft" if ty.integer().is_some() => Self::Rotate { left: true },
+            "rotateRight" if ty.integer().is_some() => Self::Rotate { left: false },
             "saturatingAdd" if ty.integer().is_some() => Self::Saturating(Symbol::Plus),
             "saturatingSub" if ty.integer().is_some() => Self::Saturating(Symbol::Minus),
             "saturatingMul" if ty.integer().is_some() => Self::Saturating(Symbol::Star),
@@ -1137,7 +1154,10 @@ None,
                     true,
                 )
             }
-            PrimitiveMethod::Saturating(_)
+            PrimitiveMethod::BitCount(_) => Type::UInt64,
+            PrimitiveMethod::SwapBytes
+            | PrimitiveMethod::Rotate { .. }
+            | PrimitiveMethod::Saturating(_)
             | PrimitiveMethod::Wrapping(_)
             | PrimitiveMethod::FloatRound(_)
             | PrimitiveMethod::Abs

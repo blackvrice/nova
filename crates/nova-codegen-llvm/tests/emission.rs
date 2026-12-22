@@ -423,6 +423,12 @@ fn integer_corpus() -> String {
         source.push_str(&format!(
             "func safe_div{i}(a:{ty},b:{ty})->Option<{ty}>{{return a.checkedDiv(b)}}"
         ));
+        for method in ["countOnes", "countZeros", "leadingZeros", "trailingZeros"] {
+            source.push_str(&format!(
+                "func {method}_{i}(a:{ty})->uint64{{return a.{method}()}}"
+            ));
+        }
+        source.push_str(&format!("func bits{i}(a:{ty},n:uint64)->{ty}{{return a.rotateLeft(n).swapBytes().rotateRight(n)}}"));
         for op in ["Add", "Sub", "Mul"] {
             source.push_str(&format!(
                 "func sat{op}{i}(a:{ty},b:{ty})->{ty}{{return a.saturating{op}(b)}}"

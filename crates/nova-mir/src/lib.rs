@@ -256,6 +256,13 @@ pub enum Rvalue {
     SharedGet(Operand),
     PointerIsNull(Operand),
     IntegerChecked(Symbol, Operand, Operand, nova_types::EnumId),
+    BitCount(Operand, nova_types::BitCount),
+    SwapBytes(Operand),
+    Rotate {
+        value: Operand,
+        amount: Operand,
+        left: bool,
+    },
     IntegerSaturating(Symbol, Operand, Operand),
     IntegerWrapping(Symbol, Operand, Operand),
     FloatIsNan(Operand),

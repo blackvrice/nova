@@ -22,7 +22,7 @@ pub use float::{
     float_host_supported, FloatComparison, FloatError, FloatKind, FloatOp, FloatRounding,
     FloatValue,
 };
-pub use integer::{IntKind, IntegerOp, IntegerValue};
+pub use integer::{BitCount, IntKind, IntegerOp, IntegerValue};
 pub use thread_safety::ThreadSafety;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

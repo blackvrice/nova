@@ -138,3 +138,11 @@ pub enum IntegerOp {
     Divide,
     Remainder,
 }
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub enum BitCount {
+    Ones,
+    Zeros,
+    LeadingZeros,
+    TrailingZeros,
+}

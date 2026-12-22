@@ -650,7 +650,34 @@ pub fn emit_ir(
             .unwrap();
         }
     }
+    let bit_ops = mir
+        .bodies
+        .iter()
+        .flat_map(|b| &b.blocks)
+        .flat_map(|b| &b.statements)
+        .any(|s| {
+            matches!(
+                &s.kind,
+                StatementKind::Assign(
+                    _,
+                    Rvalue::BitCount(..) | Rvalue::Rotate { .. } | Rvalue::SwapBytes(_)
+                )
+            )
+        });
     for width in [8, 16, 32, 64] {
+        if bit_ops {
+            let t = format!("i{width}");
+            writeln!(emitter.output, "declare {t} @llvm.ctpop.{t}({t})").unwrap();
+            if width != 8 {
+                writeln!(emitter.output, "declare {t} @llvm.bswap.{t}({t})").unwrap();
+            }
+            for op in ["ctlz", "cttz"] {
+                writeln!(emitter.output, "declare {t} @llvm.{op}.{t}({t}, i1 immarg)").unwrap();
+            }
+            for op in ["fshl", "fshr"] {
+                writeln!(emitter.output, "declare {t} @llvm.{op}.{t}({t}, {t}, {t})").unwrap();
+            }
+        }
         for op in ["sadd", "ssub", "smul", "uadd", "usub", "umul"] {
             if !expanded && (width != 32 || op.starts_with('u')) {
                 continue;
@@ -3224,6 +3251,70 @@ impl Emitter<'_> {
                                 )),
                             ))
                         }
+                    }
+                    Rvalue::BitCount(op, mode) => {
+                        use nova_types::BitCount;
+                        let (input, x) = self.operand(body, op);
+                        let t = ty(input);
+                        let count = match mode {
+                            BitCount::Ones | BitCount::Zeros => {
+                                let bits = if matches!(mode, BitCount::Zeros) {
+                                    self.instruction(format!("xor {t} {x}, -1"))
+                                } else {
+                                    x
+                                };
+                                self.instruction(format!("call {t} @llvm.ctpop.{t}({t} {bits})"))
+                            }
+                            BitCount::LeadingZeros | BitCount::TrailingZeros => {
+                                let name = if matches!(mode, BitCount::LeadingZeros) {
+                                    "ctlz"
+                                } else {
+                                    "cttz"
+                                };
+                                // false makes the count for zero equal to the operand width.
+                                self.instruction(format!(
+                                    "call {t} @llvm.{name}.{t}({t} {x}, i1 false)"
+                                ))
+                            }
+                        };
+                        let result = if t == "i64" {
+                            count
+                        } else {
+                            self.instruction(format!("zext {t} {count} to i64"))
+                        };
+                        Some((Type::UInt64, result))
+                    }
+                    Rvalue::SwapBytes(op) => {
+                        let (input, x) = self.operand(body, op);
+                        let t = ty(input);
+                        let result = if t == "i8" {
+                            x
+                        } else {
+                            self.instruction(format!("call {t} @llvm.bswap.{t}({t} {x})"))
+                        };
+                        Some((input, result))
+                    }
+                    Rvalue::Rotate {
+                        value,
+                        amount,
+                        left,
+                    } => {
+                        let (input, x) = self.operand(body, value);
+                        let (_, n) = self.operand(body, amount);
+                        let t = ty(input);
+                        // Funnel shifts reduce modulo the power-of-two width, so low bits suffice.
+                        let n = if t == "i64" {
+                            n
+                        } else {
+                            self.instruction(format!("trunc i64 {n} to {t}"))
+                        };
+                        let name = if *left { "fshl" } else { "fshr" };
+                        Some((
+                            input,
+                            self.instruction(format!(
+                                "call {t} @llvm.{name}.{t}({t} {x}, {t} {x}, {t} {n})"
+                            )),
+                        ))
                     }
                     Rvalue::FloatRound(op, mode) => {
                         use nova_types::FloatRounding;

@@ -8580,3 +8580,28 @@ fn checked_division_and_saturation_require_matching_operands() {
         }
     }
 }
+
+#[test]
+fn integer_bit_operations_reject_invalid_arguments_and_results() {
+    let file = directory().join("bits.nova");
+    for (body, code) in [
+        ("x.countOnes(1)", "N2201"),
+        ("x.countZeros(1)", "N2201"),
+        ("x.leadingZeros(1)", "N2201"),
+        ("x.trailingZeros(1)", "N2201"),
+        ("x.swapBytes(1)", "N2201"),
+        ("x.rotateLeft()", "N2201"),
+        ("x.rotateRight(1,2)", "N2201"),
+        ("x.rotateLeft(false)", "N2101"),
+        ("x.rotateRight(int64::minValue())", "N2101"),
+        ("let y:int8=x.countOnes()", "N2101"),
+        ("let y:bool=x.swapBytes()", "N2101"),
+    ] {
+        std::fs::write(&file, format!("func main(){{let x:int8=1;{body}}}")).unwrap();
+        let output = run(&["check", file.to_str().unwrap()]);
+        assert!(
+            !output.status.success() && String::from_utf8_lossy(&output.stderr).contains(code),
+            "{body}: {output:?}"
+        );
+    }
+}

@@ -136,3 +136,16 @@ floor, ceil, round, trunc는 무한대와 부호 있는 0을 보존한다. fract
     let quotient = x.checkedDiv(-1)  // none
     let product = x.saturatingMul(-1)  // 127
     let delta = x.saturatingSub(1)  // -128
+
+## Phase 6 · 정수 비트 연산
+
+모든 고정 폭 정수에서 부호 비트를 포함한 원래 폭을 사용한다. 음수는 2의 보수 비트열로 처리한다.
+
+- countOnes()와 countZeros()는 각각 1과 0인 비트 수를 uint64로 반환한다.
+- leadingZeros()와 trailingZeros()는 각각 최상위와 최하위부터 연속된 0의 수를 uint64로 반환한다. 입력이 0이면 원래 정수의 비트 폭을 반환한다.
+- rotateLeft(n)과 rotateRight(n)은 uint64 회전량 n을 비트 폭으로 나눈 나머지만큼 순환 이동한다. 결과는 입력과 같은 타입이다.
+- swapBytes()는 바이트 순서를 뒤집고 원래 타입을 유지한다. 8비트 정수에서는 값이 그대로다.
+
+    let x: uint16 = 4660  // 0x1234
+    let y = x.rotateLeft(20)  // 0x2341
+    let z = x.swapBytes()  // 0x3412

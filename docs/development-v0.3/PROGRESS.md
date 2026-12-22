@@ -240,3 +240,10 @@ nova-typecheck의 블록별 빌림 검사와 nova-mir의 원본 위치 전달을
 - PASS · Windows workspace 965건, Debug·Release native_profiles integer_checked 각 80쌍 × 4연산, LLVM emission p07_ 2건(COFF·ELF O0·O2), fmt, Clippy, git diff 검사.
 - FAIL 0건, BLOCKED 없음. NOT RUN · Linux 실행, 나머지 ignored 시험, 성능·설치 검증.
 - 다음 V3-NUM-E · 정수 비트 연산.
+
+## V3-NUM-E · 정수 비트 연산
+
+- 8개 정수 타입에서 비트 개수와 연속 0 개수, 좌우 회전, 바이트 순서 반전을 구현했다. 회전량과 개수 타입은 uint64다. MIR 검증에서 잘못된 입력 및 회전량 타입을 거부한다.
+- PASS · Windows workspace 967건, Debug·Release native_profiles integer_bit 각 2,016개 결과를 Rust 정수 메서드와 비교, emission p07_ 2건(COFF·ELF O0·O2), fmt, Clippy, git diff 검사. Clippy가 지적한 시험의 불필요한 else 제거 후 MIR 단위 시험과 Clippy를 재실행했다.
+- FAIL 0건, BLOCKED 없음. NOT RUN · Linux 실행, 나머지 ignored 시험, 성능·설치 검증.
+- 다음 V3-NUM-F · 절댓값과 부호.

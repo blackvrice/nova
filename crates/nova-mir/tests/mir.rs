@@ -5670,3 +5670,38 @@ fn forced_extraction_records_panic_edges_and_propagates_risk() {
     assert_eq!(count, 2);
     assert!(!validate(&module).is_empty());
 }
+
+#[test]
+fn bit_operations_validate_receiver_and_rotation_amount() {
+    for (source, bad_amount) in [
+        ("func f(x:int8)->uint64{return x.countZeros()}", false),
+        ("func f(x:int8)->int8{return x.swapBytes()}", false),
+        ("func f(x:int8)->int8{return x.rotateRight(3)}", false),
+        ("func f(x:int8)->int8{return x.rotateLeft(3)}", true),
+    ] {
+        let mut module = pass(source);
+        let operand = module.bodies[0]
+            .blocks
+            .iter_mut()
+            .flat_map(|b| &mut b.statements)
+            .find_map(|s| {
+                let StatementKind::Assign(_, rvalue) = &mut s.kind;
+                match rvalue {
+                    Rvalue::BitCount(x, _) | Rvalue::SwapBytes(x) => Some(x),
+                    Rvalue::Rotate { value, amount, .. } => {
+                        Some(if bad_amount { amount } else { value })
+                    }
+                    _ => None,
+                }
+            })
+            .unwrap();
+        *operand = Operand::Constant(if bad_amount {
+            Constant::Int32(1)
+        } else {
+            Constant::Bool(false)
+        });
+        assert!(validate(&module)
+            .iter()
+            .any(|e| e.violation == Violation::InvalidType));
+    }
+}

@@ -3486,6 +3486,13 @@ impl Builder<'_> {
                                         option,
                                     )
                                 }
+                                PrimitiveMethod::BitCount(mode) => Rvalue::BitCount(receiver, mode),
+                                PrimitiveMethod::SwapBytes => Rvalue::SwapBytes(receiver),
+                                PrimitiveMethod::Rotate { left } => Rvalue::Rotate {
+                                    value: receiver,
+                                    amount: self.value(node.children[1])?,
+                                    left,
+                                },
                                 PrimitiveMethod::Saturating(op) => Rvalue::IntegerSaturating(
                                     op,
                                     receiver,

@@ -1335,3 +1335,70 @@ func test_{t}(x:{t},y:{t}){{
     source.push_str(&format!("func main(){{\n{calls}}}"));
     check_native_program(&source, &expected);
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn integer_bit_operations_match_fixed_width_reference() {
+    use std::fmt::Write;
+    let mut source = String::from("// nova: 0.2\n");
+    let mut calls = String::new();
+    let mut expected = String::new();
+    macro_rules! cases {
+        ($rust:ty,$nova:literal) => {{
+            let t = $nova;
+            writeln!(
+                source,
+                r#"
+pure func left_{t}(x:{t},n:uint64)->{t}{{return x.rotateLeft(n)}}
+func test_{t}(x:{t},n:uint64){{
+    let ones:uint64=x.countOnes()
+    println(ones)
+    println(x.countZeros())
+    println(x.leadingZeros())
+    println(x.trailingZeros())
+    println(x.swapBytes())
+    println(left_{t}(x,n))
+    println(x.rotateRight(n))
+}}
+"#
+            )
+            .unwrap();
+            let width = u64::from(<$rust>::BITS);
+            for x in [
+                0 as $rust,
+                1,
+                <$rust>::MIN,
+                <$rust>::MAX,
+                !0,
+                0x8123456789abcdefu64 as $rust,
+            ] {
+                for n in [0, 1, width - 1, width, width + 3, u64::MAX] {
+                    writeln!(calls, "test_{t}({x},{n})").unwrap();
+                    let k = (n % width) as u32;
+                    writeln!(
+                        expected,
+                        "{}\n{}\n{}\n{}\n{}\n{}\n{}",
+                        x.count_ones(),
+                        x.count_zeros(),
+                        x.leading_zeros(),
+                        x.trailing_zeros(),
+                        x.swap_bytes(),
+                        x.rotate_left(k),
+                        x.rotate_right(k)
+                    )
+                    .unwrap();
+                }
+            }
+        }};
+    }
+    cases!(i8, "int8");
+    cases!(u8, "uint8");
+    cases!(i16, "int16");
+    cases!(u16, "uint16");
+    cases!(i32, "int32");
+    cases!(u32, "uint32");
+    cases!(i64, "int64");
+    cases!(u64, "uint64");
+    writeln!(source, "func main(){{\n{calls}}}").unwrap();
+    check_native_program(&source, &expected);
+}

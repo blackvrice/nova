@@ -980,6 +980,22 @@ impl Validator<'_> {
 
     fn operation_type(&mut self, body: &Body, value: &Rvalue) -> Option<Type> {
         match value {
+            Rvalue::BitCount(input, _)
+            | Rvalue::SwapBytes(input)
+            | Rvalue::Rotate { value: input, .. } => {
+                let ty = self.operand_type(body, input);
+                if ty.and_then(Type::integer).is_none()
+                    || matches!(value,Rvalue::Rotate{amount,..} if self.operand_type(body,amount)!=Some(Type::UInt64))
+                {
+                    self.report(Violation::InvalidType);
+                    return None;
+                }
+                if matches!(value, Rvalue::BitCount(..)) {
+                    Some(Type::UInt64)
+                } else {
+                    ty
+                }
+            }
             Rvalue::IntegerChecked(op, left, right, _)
             | Rvalue::IntegerSaturating(op, left, right)
             | Rvalue::IntegerWrapping(op, left, right) => {
@@ -3245,6 +3261,8 @@ impl Validator<'_> {
                     | Rvalue::FloatIsNan(op)
                     | Rvalue::FloatIsInfinite(op)
                     | Rvalue::FloatIsFinite(op)
+                    | Rvalue::BitCount(op, _)
+                    | Rvalue::SwapBytes(op)
                     | Rvalue::FloatRound(op, _)
                     | Rvalue::CharIsAscii(op)
                     | Rvalue::SumIsVariant(op, _)
@@ -3295,6 +3313,11 @@ impl Validator<'_> {
                         }
                     }
                     Rvalue::IntegerChecked(_, left, right, _)
+                    | Rvalue::Rotate {
+                        value: left,
+                        amount: right,
+                        ..
+                    }
                     | Rvalue::IntegerSaturating(_, left, right)
                     | Rvalue::IntegerWrapping(_, left, right)
                     | Rvalue::StringFormat(left, right, _)
