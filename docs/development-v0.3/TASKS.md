@@ -90,4 +90,6 @@ V3-MEM-002-A · P0 · V2-TEST-001 이후. validate.rs에서 Module을 빌려 오
 
 - STD-005-N · 빌더 편집 구현. StringBuilder.insert, remove, clear의 스칼라 범위와 실패 계약을 구현하고 빈 입력, 용량 재사용, 복제 후 분리와 다국어 편집을 검증한다.
 
-- V3-NUM-A · 다음 작업. 10장 고정 폭 정수의 minValue, maxValue를 구현하고 부호별·폭별 경계 및 기존 파싱·산술 동작과의 호환을 검증한다. 이어서 실수 경계와 연산, 정수 연산 및 Convert를 진행한다.
+- V3-NUM-A · 구현. 10장 고정 폭 정수의 minValue, maxValue를 구현하고 부호별·폭별 경계 및 기존 파싱·산술 동작과의 호환을 검증한다.
+- V3-NUM-B · 구현. float32와 float64의 minValue, maxValue, epsilon 및 별칭을 검증한다.
+- V3-NUM-C · 다음 작업. 실수 isFinite와 floor, ceil, round, trunc, fract의 연산 계약 및 특수값 동작을 구현한다. 이후 정수 연산과 파싱, Convert를 진행한다.

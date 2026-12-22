@@ -52,6 +52,8 @@ pub enum PrimitiveMethod {
     FromUtf8,
     IsValidUtf8,
     ToUtf8,
+    IntegerLimit(nova_types::IntegerValue),
+    FloatLimit(nova_types::FloatValue),
     ParseInteger(IntKind),
     EnvironmentGet,
     Clock(ClockOp),
@@ -119,6 +121,8 @@ impl PrimitiveMethod {
                 | Self::MutexNew
                 | Self::IsValidUtf8
                 | Self::FromUtf8
+                | Self::FloatLimit(_)
+                | Self::IntegerLimit(_)
                 | Self::ParseInteger(_)
                 | Self::EnvironmentGet
                 | Self::Clock(_)
@@ -342,26 +346,58 @@ impl Checker<'_> {
                     stderr: owner == "Stderr",
                 }))
             }
-            "parse" => Some(PrimitiveMethod::ParseInteger(match owner {
-                "int8" => IntKind::I8,
-                "int16" => IntKind::I16,
-                "int" | "int32" => IntKind::I32,
-                "int64" => IntKind::I64,
-                "uint8" => IntKind::U8,
-                "uint16" => IntKind::U16,
-                "uint32" => IntKind::U32,
-                "uint64" => IntKind::U64,
-                _ => return None,
-            })),
+            method @ ("minValue" | "maxValue" | "epsilon")
+                if matches!(owner, "float" | "float32" | "double" | "float64") =>
+            {
+                use nova_types::FloatValue;
+                let value = if matches!(owner, "float" | "float32") {
+                    FloatValue::from_f32(match method {
+                        "minValue" => f32::MIN,
+                        "maxValue" => f32::MAX,
+                        _ => f32::EPSILON,
+                    })
+                } else {
+                    FloatValue::from_f64(match method {
+                        "minValue" => f64::MIN,
+                        "maxValue" => f64::MAX,
+                        _ => f64::EPSILON,
+                    })
+                };
+                Some(PrimitiveMethod::FloatLimit(value))
+            }
+            method @ ("parse" | "minValue" | "maxValue") => {
+                let kind = match owner {
+                    "int8" => IntKind::I8,
+                    "int16" => IntKind::I16,
+                    "int" | "int32" => IntKind::I32,
+                    "int64" => IntKind::I64,
+                    "byte" | "uint8" => IntKind::U8,
+                    "uint16" => IntKind::U16,
+                    "uint" | "uint32" => IntKind::U32,
+                    "uint64" => IntKind::U64,
+                    _ => return None,
+                };
+                if method == "parse" {
+                    return Some(PrimitiveMethod::ParseInteger(kind));
+                }
+                let value = if method == "minValue" {
+                    kind.min()
+                } else {
+                    kind.max()
+                };
+                nova_types::IntegerValue::new(kind, value).map(PrimitiveMethod::IntegerLimit)
+            }
             _ => None,
         }
     }
 
     pub(super) fn static_argument_type(&mut self, method: PrimitiveMethod) -> Type {
         match method {
-            PrimitiveMethod::BuilderNew | PrimitiveMethod::MapNew | PrimitiveMethod::ArrayNew => {
-                Type::Unit
-            }
+            PrimitiveMethod::FloatLimit(_)
+            | PrimitiveMethod::IntegerLimit(_)
+            | PrimitiveMethod::BuilderNew
+            | PrimitiveMethod::MapNew
+            | PrimitiveMethod::ArrayNew => Type::Unit,
             PrimitiveMethod::AtomicNew
             | PrimitiveMethod::ThreadSpawn
             | PrimitiveMethod::MutexNew => Type::Error,
@@ -1131,6 +1167,8 @@ None,
                     true,
                 )
             }
+            PrimitiveMethod::FloatLimit(value) => value.kind().ty(),
+            PrimitiveMethod::IntegerLimit(value) => value.kind().ty(),
             PrimitiveMethod::ParseInteger(kind) => {
                 let error = self.prelude_enum(nova_types::PARSE_ERROR);
                 self.intern_sum(

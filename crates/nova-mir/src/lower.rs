@@ -3300,6 +3300,16 @@ impl Builder<'_> {
                                     Some(argument),
                                     Some(Type::Bool),
                                 ) => Rvalue::StringIsValidUtf8(argument),
+                                (PrimitiveMethod::FloatLimit(value), None, Some(ty))
+                                    if ty == value.kind().ty() =>
+                                {
+                                    Rvalue::Use(Operand::Constant(Constant::Float(value)))
+                                }
+                                (PrimitiveMethod::IntegerLimit(value), None, Some(ty))
+                                    if ty == value.kind().ty() =>
+                                {
+                                    Rvalue::Use(Operand::Constant(Constant::from_integer(value)))
+                                }
                                 (
                                     PrimitiveMethod::ParseInteger(kind),
                                     Some(argument),
@@ -3437,6 +3447,8 @@ impl Builder<'_> {
                                 | PrimitiveMethod::FileOpen
                                 | PrimitiveMethod::FileClose
                                 | PrimitiveMethod::Stream(_)
+                                | PrimitiveMethod::FloatLimit(_)
+                                | PrimitiveMethod::IntegerLimit(_)
                                 | PrimitiveMethod::ParseInteger(_) => {
                                     return Err(LoweringError::InvalidAnalysis);
                                 }

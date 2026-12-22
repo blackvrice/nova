@@ -8509,3 +8509,23 @@ fn builder_checks_types_mutability_and_moves() {
         );
     }
 }
+
+#[test]
+fn integer_limits_check_arguments_and_result_types() {
+    let file = directory().join("limits.nova");
+    for (body, code) in [
+        ("float32::epsilon(1)", "N2201"),
+        ("let f: float32 = float64::maxValue()", "N2101"),
+        ("int8::minValue(0)", "N2201"),
+        ("uint64::maxValue(1)", "N2201"),
+        ("let x: int8 = uint64::maxValue()", "N2101"),
+        ("let y: bool = int16::minValue()", "N2101"),
+    ] {
+        std::fs::write(&file, format!("func main(){{{body}}}")).unwrap();
+        let output = run(&["check", file.to_str().unwrap()]);
+        assert!(
+            !output.status.success() && String::from_utf8_lossy(&output.stderr).contains(code),
+            "{body}: {output:?}"
+        );
+    }
+}

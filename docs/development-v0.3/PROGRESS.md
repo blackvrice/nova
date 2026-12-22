@@ -219,3 +219,10 @@ nova-typecheck의 블록별 빌림 검사와 nova-mir의 원본 위치 전달을
 - PASS · Windows workspace 962건, native_profiles unicode_string 15건 Debug·Release, 런타임 ABI, fmt, Clippy, git diff 검사.
 - FAIL 0건, BLOCKED 없음. NOT RUN · Linux, 나머지 ignored 시험, 성능·설치 검증.
 - 다음 V3-NUM-A · 고정 폭 정수 경계.
+
+## V3-NUM-A · V3-NUM-B · 수치 타입 경계
+
+- 고정 폭 정수 8종과 실수 2종의 minValue, maxValue 및 실수 epsilon을 MIR 상수로 구현했다. 별칭, 최대·최소 리터럴, 파싱과 산술, 인수 개수 및 반환 타입 오류를 검증했다.
+- PASS · Windows workspace 963건, native_profiles _limits 2건 Debug·Release, fmt, Clippy, git diff 검사.
+- FAIL 0건, BLOCKED 없음. NOT RUN · Linux, 나머지 ignored 시험, 성능·설치 검증.
+- 다음 V3-NUM-C · 실수 유한성 검사 및 반올림 계열.

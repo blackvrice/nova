@@ -165,3 +165,5 @@ V3-TYPE-005-B와 V3-ERR-002-A/B의 [검증 기록](../development-v0.3/PROGRESS.
 - Nova 0.3 STD-005-M에서 StringBuilder의 기본 연산, 소유권과 버퍼 재사용을 검증했다. 다음은 STD-005-N 편집 연산이다.
 
 - Nova 0.3 STD-005-N에서 StringBuilder 편집 연산과 공유 버퍼 분리를 확인했다. 다음은 Phase 6 V3-NUM-A 정수 경계다.
+
+- Nova 0.3 Phase 6 V3-NUM-A/B · 정수·실수 경계와 실수 epsilon 구현. Windows workspace 963건과 Debug·Release 경계 시험 2건 통과. Linux 미실행. 다음 V3-NUM-C 실수 연산.

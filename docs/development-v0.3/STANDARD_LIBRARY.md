@@ -100,3 +100,13 @@ Result 또는 Option 기반의 일관된 API로 통합한다.
     func main(){println(math::twice(m::twice(twice(2))))}
 
 한 구간의 use는 모듈 이름이나 별칭만 연다. 두 구간 이상은 기존 경로의 마지막 항목을 가져온다. 모듈의 직접 선언 값만 한정 이름으로 찾고 기존 패키지 접근 규칙을 적용한다. 없는 항목은 N2001, 중복 이름은 N2002, 접근 제한은 N2004로 보고한다. 모듈로 가져오지 않은 경로의 열거형 해석은 유지한다. 한정 타입 문법이나 내장 math 패키지는 추가하지 않았다.
+
+## Phase 6 · 수치 타입 경계
+
+    let low: int8 = int8::minValue()
+    let high: uint64 = uint64::maxValue()
+    let step: float32 = float32::epsilon()
+
+minValue()와 maxValue()는 인수 없이 호출하며 해당 타입의 값을 반환한다. 컴파일러는 호출을 MIR 상수로 변환한다. 부호 있는 n비트 정수 범위는 −2^(n−1)부터 2^(n−1)−1까지이고 부호 없는 정수는 0부터 2^n−1까지다. n은 8, 16, 32, 64 중 하나다. int, uint, byte는 각각 int32, uint32, uint8과 같다. uint와 byte에서도 parse를 호출할 수 있다.
+
+float32(float)와 float64(double)의 양 끝값은 유한한 최솟값과 최댓값이다. minValue()는 −maxValue()와 같다. epsilon()은 1과 그보다 큰 다음 표현 가능 값의 차이로 각각 2^−23과 2^−52다.

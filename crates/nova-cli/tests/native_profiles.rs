@@ -697,7 +697,7 @@ fn qualified_module_calls_use_project_definitions() {
 #[test]
 #[ignore = "requires LLVM 21.1.8 and native linking"]
 fn unicode_string_queries_distinguish_units_and_whitespace() {
-    check_string_program(
+    check_native_program(
         r#"// nova: 0.2
 pure func blank(s:string)->bool{return s.isBlank()}
 pure func size(s:string)->uint64{return s.length()}
@@ -728,7 +728,7 @@ func main(){
     );
 }
 
-fn check_string_program(source: &str, expected: &str) {
+fn check_native_program(source: &str, expected: &str) {
     // Keep generated object paths below the Windows linker path limit.
     use std::sync::atomic::{AtomicUsize, Ordering};
     static NEXT: AtomicUsize = AtomicUsize::new(0);
@@ -766,7 +766,7 @@ fn check_string_program(source: &str, expected: &str) {
 #[test]
 #[ignore = "requires LLVM 21.1.8 and native linking"]
 fn unicode_string_search_matches_exact_sequences() {
-    check_string_program(
+    check_native_program(
         r#"// nova: 0.2
 pure func probe(s:string,p:string)->bool{return s.contains(p)}
 func report(s:string,p:string){
@@ -798,7 +798,7 @@ func main(){
 #[test]
 #[ignore = "requires LLVM 21.1.8 and native linking"]
 fn unicode_string_match_positions_and_counts() {
-    check_string_program(
+    check_native_program(
         r#"// nova: 0.2
 func report(s:string,p:string){
     let first=s.indexOf(p)
@@ -824,7 +824,7 @@ func main(){
 #[test]
 #[ignore = "requires LLVM 21.1.8 and native linking"]
 fn unicode_string_transforms_preserve_clusters() {
-    check_string_program(
+    check_native_program(
         r#"// nova: 0.2
 pure func flip(s:string)->string{return s.reverse()}
 func main(){
@@ -848,7 +848,7 @@ func main(){
 #[test]
 #[ignore = "requires LLVM 21.1.8 and native linking"]
 fn unicode_string_replacement_and_repetition() {
-    check_string_program(
+    check_native_program(
         r#"// nova: 0.2
 func main(){
     let s="aaaaa"
@@ -873,7 +873,7 @@ func main(){
 #[test]
 #[ignore = "requires LLVM 21.1.8 and native linking"]
 fn unicode_string_split_and_lines_own_their_fields() {
-    check_string_program(
+    check_native_program(
         r#"// nova: 0.2
 func parts()->Array<string>{return "한::".concat("::日::").split(":".concat(":"))}
 func main(){
@@ -906,7 +906,7 @@ func main(){
 #[test]
 #[ignore = "requires LLVM 21.1.8 and native linking"]
 fn unicode_string_split_once_returns_owned_pair() {
-    check_string_program(
+    check_native_program(
         r#"// nova: 0.2
 pure func pair(s:string,p:string)->Option<(string,string)>{return s.splitOnce(p)}
 func report(s:string,p:string){
@@ -942,7 +942,7 @@ func main(){
 #[test]
 #[ignore = "requires LLVM 21.1.8 and native linking"]
 fn unicode_string_join_borrows_fields() {
-    check_string_program(
+    check_native_program(
         r#"// nova: 0.2
 pure func combine(a:Array<string>)->string{return "🙂".join(a)}
 func main(){
@@ -966,7 +966,7 @@ func main(){
 #[test]
 #[ignore = "requires LLVM 21.1.8 and native linking"]
 fn unicode_string_scalar_ranges_distinguish_bytes_and_counts() {
-    check_string_program(r#"// nova: 0.2
+    check_native_program(r#"// nova: 0.2
 func show(result:Result<string,BoundaryError>){
     match result {
         Result::Success(value)=>{println("[{value}]")}
@@ -1001,7 +1001,7 @@ func main(){
 #[test]
 #[ignore = "requires LLVM 21.1.8 and native linking"]
 fn unicode_string_padding_counts_scalars() {
-    check_string_program(
+    check_native_program(
         r#"// nova: 0.2
 pure func pad(s:string,n:uint64,c:char)->string{return s.padRight(n,c)}
 func main(){
@@ -1025,7 +1025,7 @@ func main(){
 #[test]
 #[ignore = "requires LLVM 21.1.8 and native linking"]
 fn unicode_string_utf8_owned_roundtrip_and_invalid_bytes() {
-    check_string_program(r#"// nova: 0.2
+    check_native_program(r#"// nova: 0.2
 pure func valid(a:Array<uint8>)->bool{return string::isValidUtf8(a)}
 func main(){
     let text="한🙂"
@@ -1056,7 +1056,7 @@ func main(){
 #[test]
 #[ignore = "requires LLVM 21.1.8 and native linking"]
 fn unicode_string_format_validates_templates_and_borrows_arguments() {
-    check_string_program(r##"// nova: 0.2
+    check_native_program(r##"// nova: 0.2
 func show(result:Result<string,uint64>){
     match result {
         Result::Success(text)=>{println(text)}
@@ -1087,7 +1087,7 @@ func main(){
 #[test]
 #[ignore = "requires LLVM 21.1.8 and native linking"]
 fn unicode_string_builder_growth_and_snapshots() {
-    check_string_program(
+    check_native_program(
         r#"// nova: 0.2
 func main(){
     var b: StringBuilder = StringBuilder::new()
@@ -1123,7 +1123,7 @@ func main(){
 #[test]
 #[ignore = "requires LLVM 21.1.8 and native linking"]
 fn unicode_string_builder_function_boundaries() {
-    check_string_program(
+    check_native_program(
         r#"// nova: 0.2
 func create()->StringBuilder {
     var b=StringBuilder::new()
@@ -1150,7 +1150,7 @@ func main(){
 #[test]
 #[ignore = "requires LLVM 21.1.8 and native linking"]
 fn unicode_string_builder_edits_preserve_shared_values() {
-    check_string_program(r#"// nova: 0.2
+    check_native_program(r#"// nova: 0.2
 func edit(change b:StringBuilder)->bool{return b.insert(1,"한".concat("🙂"))}
 func main(){
     var b=StringBuilder::new()
@@ -1182,4 +1182,67 @@ func main(){
     println(b.remove(1,10))
     println(b.toString())
 }"#, "true\ntrue\ntrue\nA한🙂B\nAB\ntrue\nAB\nA한🙂B\ntrue\ntrue\nfalse\nfalse\nfalse\nAB!\n0\ntrue\nAB!\ntrue\n0123456789X\ntrue\n0\n");
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn integer_limits_preserve_width_and_sign() {
+    check_native_program(r#"// nova: 0.2
+pure func lower() -> int8 { return int8::minValue() }
+func main() {
+    println(lower())
+    println(int8::maxValue())
+    println(uint8::minValue())
+    println(uint8::maxValue())
+    println(int16::minValue())
+    println(int16::maxValue())
+    println(uint16::minValue())
+    println(uint16::maxValue())
+    println(int32::minValue())
+    println(int32::maxValue())
+    println(uint32::minValue())
+    println(uint32::maxValue())
+    println(int64::minValue())
+    println(int64::maxValue())
+    println(uint64::minValue())
+    println(uint64::maxValue())
+    match uint::parse("4294967295") {
+        Result::Success(value) => { println(value == uint::maxValue()) }
+        Result::Error(error) => { println(false) }
+    }
+    match byte::parse("255") {
+        Result::Success(value) => { println(value == byte::maxValue()) }
+        Result::Error(error) => { println(false) }
+    }
+    println(uint::maxValue() == uint32::maxValue())
+    println(byte::maxValue() == uint8::maxValue())
+    println(int::maxValue() - 1)
+    match int8::parse("-128") {
+        Result::Success(value) => { println(value == lower()) }
+        Result::Error(error) => { println(false) }
+    }
+}
+"#,"-128\n127\n0\n255\n-32768\n32767\n0\n65535\n-2147483648\n2147483647\n0\n4294967295\n-9223372036854775808\n9223372036854775807\n0\n18446744073709551615\ntrue\ntrue\ntrue\ntrue\n2147483646\ntrue\n");
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn float_limits_are_finite_and_epsilon_is_one_ulp_at_one() {
+    check_native_program(
+        r#"// nova: 0.2
+func main() {
+    let a: float32 = float32::maxValue()
+    let b: float64 = float64::maxValue()
+    println(!a.isInfinite() && a == 3.4028234663852886e38 && (a * 2.0).isInfinite())
+    println(!b.isInfinite() && b == 1.7976931348623157e308 && (b * 2.0).isInfinite())
+    println(float32::minValue() == -a && float::maxValue() == a)
+    println(float64::minValue() == -b && double::maxValue() == b)
+    let x: float32 = float32::epsilon()
+    let y: float64 = float64::epsilon()
+    println(x == 1.1920928955078125e-7)
+    println(y == 2.220446049250313e-16)
+}
+"#,
+        "true\ntrue\ntrue\ntrue\ntrue\ntrue\n",
+    );
 }
