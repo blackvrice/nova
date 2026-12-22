@@ -31,6 +31,15 @@ impl IntKind {
             Self::I64 | Self::U64 => 64,
         }
     }
+    /// The magnitude of MIN fits in the unsigned type of the same width.
+    pub const fn unsigned(self) -> Self {
+        match self {
+            Self::I8 | Self::U8 => Self::U8,
+            Self::I16 | Self::U16 => Self::U16,
+            Self::I32 | Self::U32 => Self::U32,
+            Self::I64 | Self::U64 => Self::U64,
+        }
+    }
     pub const fn signed(self) -> bool {
         matches!(self, Self::I8 | Self::I16 | Self::I32 | Self::I64)
     }

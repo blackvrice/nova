@@ -1402,3 +1402,61 @@ func test_{t}(x:{t},n:uint64){{
     writeln!(source, "func main(){{\n{calls}}}").unwrap();
     check_native_program(&source, &expected);
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn numeric_sign_and_absolute_value() {
+    use std::fmt::Write;
+    let mut source = String::from("// nova: 0.2\n");
+    let mut calls = String::new();
+    let mut expected = String::new();
+    for bits in [8, 16, 32, 64] {
+        for signed in [true, false] {
+            let prefix = if signed { "" } else { "u" };
+            let t = format!("{prefix}int{bits}");
+            writeln!(
+                source,
+                r#"
+pure func magnitude_{t}(x:{t})->uint{bits}{{return x.abs()}}
+func test_{t}(x:{t}){{
+    let s:{t}=x.sign()
+    println(s)
+    println(magnitude_{t}(x))
+}}
+"#
+            )
+            .unwrap();
+            let high = (1i128 << (bits - i32::from(signed))) - 1;
+            let mut values = vec![0, 1, high - 1, high];
+            if signed {
+                values.extend([-1, -high, -high - 1]);
+            }
+            for x in values {
+                writeln!(calls, "test_{t}({x})").unwrap();
+                writeln!(expected, "{}\n{}", x.signum(), x.unsigned_abs()).unwrap();
+            }
+        }
+    }
+    for t in ["float32", "float64"] {
+        writeln!(
+            source,
+            r#"
+pure func sign_{t}(x:{t})->{t}{{return x.sign()}}
+func test_{t}(){{
+    let neg:{t} = -1.0 / 0.0
+    let nan:{t} = 0.0 / 0.0
+    println(sign_{t}(-0.25) == -1.0 && sign_{t}(0.25) == 1.0)
+    println(sign_{t}(neg) == -1.0 && sign_{t}(-neg) == 1.0)
+    println(1.0 / sign_{t}(-0.0) == neg && 1.0 / sign_{t}(0.0) == -neg)
+    println(sign_{t}(nan).isNaN() && nan.abs().isNaN())
+    println(neg.abs() == -neg && sign_{t}(-0.0).abs() == 0.0)
+}}
+"#
+        )
+        .unwrap();
+        writeln!(calls, "test_{t}()").unwrap();
+        expected.push_str(&"true\n".repeat(5));
+    }
+    writeln!(source, "func main(){{\n{calls}}}").unwrap();
+    check_native_program(&source, &expected);
+}

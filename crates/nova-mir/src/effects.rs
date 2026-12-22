@@ -82,6 +82,8 @@ impl Module {
                             ..,
                         )
                         | Rvalue::IntegerChecked(..)
+                        | Rvalue::IntegerAbs(_)
+                        | Rvalue::Sign(_)
                         | Rvalue::BitCount(..)
                         | Rvalue::SwapBytes(_)
                         | Rvalue::Rotate { .. }

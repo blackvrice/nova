@@ -980,7 +980,16 @@ impl Validator<'_> {
 
     fn operation_type(&mut self, body: &Body, value: &Rvalue) -> Option<Type> {
         match value {
-            Rvalue::BitCount(input, _)
+            Rvalue::Sign(input) => {
+                let ty = self.operand_type(body, input);
+                if ty.and_then(Type::integer).is_none() && ty.and_then(Type::float).is_none() {
+                    self.report(Violation::InvalidType);
+                    return None;
+                }
+                ty
+            }
+            Rvalue::IntegerAbs(input)
+            | Rvalue::BitCount(input, _)
             | Rvalue::SwapBytes(input)
             | Rvalue::Rotate { value: input, .. } => {
                 let ty = self.operand_type(body, input);
@@ -990,7 +999,9 @@ impl Validator<'_> {
                     self.report(Violation::InvalidType);
                     return None;
                 }
-                if matches!(value, Rvalue::BitCount(..)) {
+                if matches!(value, Rvalue::IntegerAbs(_)) {
+                    ty.and_then(Type::integer).map(|kind| kind.unsigned().ty())
+                } else if matches!(value, Rvalue::BitCount(..)) {
                     Some(Type::UInt64)
                 } else {
                     ty
@@ -3257,6 +3268,8 @@ impl Validator<'_> {
                     | Rvalue::Upgrade(op, _)
                     | Rvalue::SharedGet(op)
                     | Rvalue::PointerIsNull(op)
+                    | Rvalue::IntegerAbs(op)
+                    | Rvalue::Sign(op)
                     | Rvalue::FloatAbs(op)
                     | Rvalue::FloatIsNan(op)
                     | Rvalue::FloatIsInfinite(op)

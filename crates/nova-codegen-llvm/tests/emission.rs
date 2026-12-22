@@ -423,6 +423,11 @@ fn integer_corpus() -> String {
         source.push_str(&format!(
             "func safe_div{i}(a:{ty},b:{ty})->Option<{ty}>{{return a.checkedDiv(b)}}"
         ));
+        source.push_str(&format!("func sign_{i}(a:{ty})->{ty}{{return a.sign()}}"));
+        let unsigned = ty.trim_start_matches('u');
+        source.push_str(&format!(
+            "func abs_{i}(a:{ty})->u{unsigned}{{return a.abs()}}"
+        ));
         for method in ["countOnes", "countZeros", "leadingZeros", "trailingZeros"] {
             source.push_str(&format!(
                 "func {method}_{i}(a:{ty})->uint64{{return a.{method}()}}"
@@ -461,7 +466,9 @@ fn float_corpus() -> String {
                 "func {ty}_{i}(a:{ty},b:{ty})->{result}{{return a{op}b}}"
             ));
         }
-        for method in ["floor", "ceil", "round", "trunc", "fract", "isFinite"] {
+        for method in [
+            "floor", "ceil", "round", "trunc", "fract", "sign", "isFinite",
+        ] {
             let result = if method == "isFinite" { "bool" } else { ty };
             source.push_str(&format!(
                 "func {method}_{ty}(a:{ty})->{result}{{return a.{method}()}}"

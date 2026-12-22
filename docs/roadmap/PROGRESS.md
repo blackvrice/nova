@@ -173,3 +173,5 @@ V3-TYPE-005-B와 V3-ERR-002-A/B의 [검증 기록](../development-v0.3/PROGRESS.
 - Nova 0.3 Phase 6 V3-NUM-D · 정수 checkedDiv와 포화 산술 구현. Windows workspace 965건, Debug·Release 각 320개 결과 및 COFF·ELF 생성 검증. Linux 실행 미검증. 다음 V3-NUM-E 정수 비트 연산.
 
 - Nova 0.3 Phase 6 V3-NUM-E · 정수 비트 연산 7종 구현. Windows workspace 967건, Debug·Release 각 2,016개 결과와 COFF·ELF 생성 검증. Linux 실행 미검증. 다음 V3-NUM-F 절댓값과 부호.
+
+- Nova 0.3 Phase 6 V3-NUM-F · 정수 abs 및 정수·실수 sign 구현. Windows workspace 968건, Debug·Release 실행과 COFF·ELF 생성 검증. Linux 실행 미검증. 다음 V3-NUM-G min, max, clamp.

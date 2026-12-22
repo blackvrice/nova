@@ -5672,8 +5672,11 @@ fn forced_extraction_records_panic_edges_and_propagates_risk() {
 }
 
 #[test]
-fn bit_operations_validate_receiver_and_rotation_amount() {
+fn numeric_operations_validate_receiver_and_rotation_amount() {
     for (source, bad_amount) in [
+        ("func f(x:int8)->uint8{return x.abs()}", false),
+        ("func f(x:int8)->int8{return x.sign()}", false),
+        ("func f(x:float64)->float64{return x.sign()}", false),
         ("func f(x:int8)->uint64{return x.countZeros()}", false),
         ("func f(x:int8)->int8{return x.swapBytes()}", false),
         ("func f(x:int8)->int8{return x.rotateRight(3)}", false),
@@ -5687,7 +5690,10 @@ fn bit_operations_validate_receiver_and_rotation_amount() {
             .find_map(|s| {
                 let StatementKind::Assign(_, rvalue) = &mut s.kind;
                 match rvalue {
-                    Rvalue::BitCount(x, _) | Rvalue::SwapBytes(x) => Some(x),
+                    Rvalue::IntegerAbs(x)
+                    | Rvalue::Sign(x)
+                    | Rvalue::BitCount(x, _)
+                    | Rvalue::SwapBytes(x) => Some(x),
                     Rvalue::Rotate { value, amount, .. } => {
                         Some(if bad_amount { amount } else { value })
                     }

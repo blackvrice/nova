@@ -8605,3 +8605,23 @@ fn integer_bit_operations_reject_invalid_arguments_and_results() {
         );
     }
 }
+
+#[test]
+fn numeric_sign_and_magnitude_check_types() {
+    let file = directory().join("sign.nova");
+    for (body, code) in [
+        ("x.abs(1)", "N2201"),
+        ("x.sign(1)", "N2201"),
+        ("float32::maxValue().sign(0)", "N2201"),
+        ("let y:int8=x.abs()", "N2101"),
+        ("let y:uint8=x.sign()", "N2101"),
+        ("let y:int8=float32::maxValue().sign()", "N2101"),
+    ] {
+        std::fs::write(&file, format!("func main(){{let x:int8=1;{body}}}")).unwrap();
+        let output = run(&["check", file.to_str().unwrap()]);
+        assert!(
+            !output.status.success() && String::from_utf8_lossy(&output.stderr).contains(code),
+            "{body}: {output:?}"
+        );
+    }
+}

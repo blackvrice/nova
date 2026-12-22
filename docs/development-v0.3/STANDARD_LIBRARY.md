@@ -149,3 +149,14 @@ floor, ceil, round, trunc는 무한대와 부호 있는 0을 보존한다. fract
     let x: uint16 = 4660  // 0x1234
     let y = x.rotateLeft(20)  // 0x2341
     let z = x.swapBytes()  // 0x3412
+
+## Phase 6 · 절댓값과 부호
+
+정수 x.abs()는 같은 비트 폭의 부호 없는 정수를 반환한다. 부호 없는 입력은 그대로 돌려준다. 부호 있는 최솟값의 크기도 손실 없이 표현한다. 실수 x.abs()는 기존처럼 입력 타입을 유지하고 부호 비트를 지운다.
+
+x.sign()은 입력과 같은 타입으로 음수에 −1, 양수에 1, 0에 0을 반환한다. 실수의 +0과 −0은 부호를 유지하고 양의 무한대는 1, 음의 무한대는 −1, NaN은 표준 NaN이 된다. 두 메서드는 인수를 받지 않으며 pure 함수에서 사용할 수 있다.
+
+    let x: int8 = -128
+    let magnitude: uint8 = x.abs()  // 128
+    let direction: int8 = x.sign()  // -1
+    let largest: uint64 = int64::minValue().abs()  // 9223372036854775808

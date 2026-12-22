@@ -247,3 +247,10 @@ nova-typecheck의 블록별 빌림 검사와 nova-mir의 원본 위치 전달을
 - PASS · Windows workspace 967건, Debug·Release native_profiles integer_bit 각 2,016개 결과를 Rust 정수 메서드와 비교, emission p07_ 2건(COFF·ELF O0·O2), fmt, Clippy, git diff 검사. Clippy가 지적한 시험의 불필요한 else 제거 후 MIR 단위 시험과 Clippy를 재실행했다.
 - FAIL 0건, BLOCKED 없음. NOT RUN · Linux 실행, 나머지 ignored 시험, 성능·설치 검증.
 - 다음 V3-NUM-F · 절댓값과 부호.
+
+## V3-NUM-F · 절댓값과 부호
+
+- 정수 abs는 같은 폭의 부호 없는 크기를 반환한다. sign은 정수와 실수의 입력 타입을 유지하며 실수의 부호 있는 0과 NaN을 처리한다.
+- PASS · Windows workspace 968건, native_profiles numeric_sign Debug·Release 각 98개 출력, emission p07_ 및 p09_ 4건(COFF·ELF O0·O2), 잘못된 MIR 피연산자 거부, fmt, Clippy, git diff 검사.
+- FAIL 0건, BLOCKED 없음. NOT RUN · Linux 실행, 나머지 ignored 시험, 성능·설치 검증.
+- 다음 V3-NUM-G · min, max, clamp.

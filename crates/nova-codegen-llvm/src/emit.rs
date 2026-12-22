@@ -3252,6 +3252,47 @@ impl Emitter<'_> {
                             ))
                         }
                     }
+                    Rvalue::IntegerAbs(op) => {
+                        let (input, x) = self.operand(body, op);
+                        let kind = input.integer().expect("validated integer");
+                        let t = ty(input);
+                        let magnitude = if kind.signed() {
+                            let negative = self.instruction(format!("icmp slt {t} {x}, 0"));
+                            // Modular negation keeps MIN's bit pattern as the unsigned magnitude.
+                            let neg = self.instruction(format!("sub {t} 0, {x}"));
+                            self.instruction(format!("select i1 {negative}, {t} {neg}, {t} {x}"))
+                        } else {
+                            x
+                        };
+                        Some((kind.unsigned().ty(), magnitude))
+                    }
+                    Rvalue::Sign(op) => {
+                        let (input, x) = self.operand(body, op);
+                        let t = ty(input);
+                        let result = if let Some(kind) = input.integer() {
+                            let nonzero = self.instruction(format!("icmp ne {t} {x}, 0"));
+                            let unit = self.instruction(format!("zext i1 {nonzero} to {t}"));
+                            if kind.signed() {
+                                let negative = self.instruction(format!("icmp slt {t} {x}, 0"));
+                                self.instruction(format!(
+                                    "select i1 {negative}, {t} -1, {t} {unit}"
+                                ))
+                            } else {
+                                unit
+                            }
+                        } else {
+                            // Ordered comparisons leave both signed zeros and NaN in the fallback.
+                            let positive = self.instruction(format!("fcmp ogt {t} {x}, 0.0"));
+                            let negative = self.instruction(format!("fcmp olt {t} {x}, 0.0"));
+                            let partial =
+                                self.instruction(format!("select i1 {positive}, {t} 1.0, {t} {x}"));
+                            let result = self.instruction(format!(
+                                "select i1 {negative}, {t} -1.0, {t} {partial}"
+                            ));
+                            self.canonical_float(input, result)
+                        };
+                        Some((input, result))
+                    }
                     Rvalue::BitCount(op, mode) => {
                         use nova_types::BitCount;
                         let (input, x) = self.operand(body, op);

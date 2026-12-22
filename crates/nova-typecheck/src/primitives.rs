@@ -92,6 +92,8 @@ pub enum PrimitiveMethod {
     IsFinite,
     FloatRound(nova_types::FloatRounding),
     Abs,
+    IntegerAbs,
+    Sign,
     IsAscii,
     ToString,
     SumIsVariant(VariantId),
@@ -275,6 +277,8 @@ impl PrimitiveMethod {
             "round" if ty.float().is_some() => Self::FloatRound(nova_types::FloatRounding::Round),
             "trunc" if ty.float().is_some() => Self::FloatRound(nova_types::FloatRounding::Trunc),
             "fract" if ty.float().is_some() => Self::FloatRound(nova_types::FloatRounding::Fract),
+            "abs" if ty.integer().is_some() => Self::IntegerAbs,
+            "sign" if ty.integer().is_some() || ty.float().is_some() => Self::Sign,
             "abs" if ty.float().is_some() => Self::Abs,
             "isAscii" if ty == Type::Char => Self::IsAscii,
             _ => return None,
@@ -1154,12 +1158,14 @@ None,
                     true,
                 )
             }
+            PrimitiveMethod::IntegerAbs => ty.integer().expect("integer receiver").unsigned().ty(),
             PrimitiveMethod::BitCount(_) => Type::UInt64,
             PrimitiveMethod::SwapBytes
             | PrimitiveMethod::Rotate { .. }
             | PrimitiveMethod::Saturating(_)
             | PrimitiveMethod::Wrapping(_)
             | PrimitiveMethod::FloatRound(_)
+            | PrimitiveMethod::Sign
             | PrimitiveMethod::Abs
             | PrimitiveMethod::CloneHandle => ty,
             PrimitiveMethod::MutexNew => self.finish_mutex_new(id, context),

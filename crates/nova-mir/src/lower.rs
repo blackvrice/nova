@@ -3505,6 +3505,8 @@ impl Builder<'_> {
                                 ),
                                 PrimitiveMethod::IsNan => Rvalue::FloatIsNan(receiver),
                                 PrimitiveMethod::IsInfinite => Rvalue::FloatIsInfinite(receiver),
+                                PrimitiveMethod::IntegerAbs => Rvalue::IntegerAbs(receiver),
+                                PrimitiveMethod::Sign => Rvalue::Sign(receiver),
                                 PrimitiveMethod::Abs => Rvalue::FloatAbs(receiver),
                                 PrimitiveMethod::IsFinite => Rvalue::FloatIsFinite(receiver),
                                 PrimitiveMethod::FloatRound(mode) => {

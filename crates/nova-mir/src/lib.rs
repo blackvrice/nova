@@ -267,6 +267,8 @@ pub enum Rvalue {
     IntegerWrapping(Symbol, Operand, Operand),
     FloatIsNan(Operand),
     FloatIsInfinite(Operand),
+    IntegerAbs(Operand),
+    Sign(Operand),
     FloatAbs(Operand),
     FloatIsFinite(Operand),
     FloatRound(Operand, nova_types::FloatRounding),
