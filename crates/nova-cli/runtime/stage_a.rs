@@ -2183,6 +2183,73 @@ pub unsafe extern "C" fn nova_integer_format_radix(
     0
 }
 
+// Parse directly at the requested precision to avoid double rounding.
+pub(crate) fn parse_float_bits(text: &str, width: u32) -> Result<u64, u32> {
+    if text == "NaN" {
+        return match width {
+            32 => Ok(0x7fc00000),
+            64 => Ok(0x7ff8000000000000),
+            _ => Err(1),
+        };
+    }
+    let special = matches!(text, "inf" | "+inf" | "-inf");
+    if !special
+        && !text
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'+' | b'-' | b'.' | b'e' | b'E'))
+    {
+        return Err(1);
+    }
+    let (bits, infinite, zero) = match width {
+        32 => {
+            let value = text.parse::<f32>().map_err(|_| 1u32)?;
+            (
+                u64::from(value.to_bits()),
+                value.is_infinite(),
+                value == 0.0,
+            )
+        }
+        64 => {
+            let value = text.parse::<f64>().map_err(|_| 1u32)?;
+            (value.to_bits(), value.is_infinite(), value == 0.0)
+        }
+        _ => return Err(1),
+    };
+    if !special
+        && (infinite
+            || (zero
+                && text
+                    .bytes()
+                    .take_while(|b| !matches!(b, b'e' | b'E'))
+                    .any(|b| matches!(b, b'1'..=b'9'))))
+    {
+        return Err(2);
+    }
+    Ok(bits)
+}
+
+/// # Safety
+/// Input is a live UTF-8 buffer. Output is writable and disjoint from it.
+#[no_mangle]
+pub unsafe extern "C" fn nova_float_parse(
+    out: *mut u64,
+    ptr: *const u8,
+    len: u64,
+    width: u32,
+    file: u32,
+    start: u32,
+    end: u32,
+) -> u32 {
+    let text = unsafe { string_input(ptr, len, file, start, end) };
+    match parse_float_bits(text, width) {
+        Ok(bits) => {
+            unsafe { out.write(bits) };
+            0
+        }
+        Err(error) => error,
+    }
+}
+
 /// Parse a full decimal value. One is invalid input and two is out of range.
 ///
 /// # Safety
@@ -3794,6 +3861,33 @@ mod tests {
     }
 
     #[test]
+    fn float_parse_rounds_once_and_distinguishes_range_from_syntax() {
+        // The second decimal rounds down to the exact midpoint if first read as f64.
+        assert_eq!(
+            parse_float_bits("1.000000059604644775390625", 32),
+            Ok(0x3f800000)
+        );
+        assert_eq!(
+            parse_float_bits("1.000000059604644775390626", 32),
+            Ok(0x3f800001)
+        );
+        for width in [32, 64] {
+            assert_eq!(
+                parse_float_bits("-0e+99999", width),
+                Ok(1u64 << (width - 1))
+            );
+            for invalid in [
+                "+", "-.", ".", "1e", "1e9999x", " 0", "0 ", "0x10", "1\0", "NaN!",
+            ] {
+                assert_eq!(parse_float_bits(invalid, width), Err(1));
+            }
+            for outside in ["1e9999", "-1e9999", "1e-9999", "-1e-9999"] {
+                assert_eq!(parse_float_bits(outside, width), Err(2));
+            }
+        }
+    }
+
+    #[test]
     fn p09_actual_formatters_match_independent_shortest_rational_oracle() {
         for row in include_str!("../../../tools/tests/fixtures/float-format.tsv").lines() {
             let row: Vec<_> = row.split('\t').collect();
@@ -3808,6 +3902,17 @@ mod tests {
                 let out = out.assume_init();
                 let value = bytes(out, 0, 1, 2);
                 assert_eq!(value, row[2].as_bytes(), "{row:?}");
+                let width = row[0].parse().unwrap();
+                let expected = match (row[2], width) {
+                    ("NaN", 32) => 0x7fc00000,
+                    ("NaN", 64) => 0x7ff8000000000000,
+                    _ => bits,
+                };
+                assert_eq!(
+                    parse_float_bits(std::str::from_utf8(value).unwrap(), width),
+                    Ok(expected),
+                    "{row:?}"
+                );
                 assert!(!value.contains(&b'e') && !value.contains(&b'E'));
                 nova_string_release(out.owner.cast());
             }

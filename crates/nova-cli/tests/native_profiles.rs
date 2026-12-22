@@ -1623,3 +1623,61 @@ func main(){
 }
 "#,"-128\n127\nrange\nrange\ninvalid\ninvalid\ninvalid\ninvalid\ninvalid\ninvalid\ninvalid\ntrue\ntrue\n");
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn float_parse_roundtrips_and_errors() {
+    for (width, alias, small, large) in [
+        ("float32", "float", "1e-45", "1e39"),
+        ("float64", "double", "5e-324", "1e309"),
+    ] {
+        let source = r#"// nova: 0.2
+pure func readNumber(text:string)->Result<WIDTH,ParseError>{
+    return ALIAS::parse(text)
+}
+func show(text:string){
+    match readNumber(text){
+        Result::Success(value) => {println(value)}
+        Result::Error(e) => {
+            match e {
+                ParseError::InvalidInput => {println("invalid")}
+                ParseError::OutOfRange => {println("range")}
+            }
+        }
+    }
+}
+func main(){
+    show("+12.5e-1")
+    show("-0.0")
+    show("0e-999")
+    show("inf")
+    show("-inf")
+    show("NaN")
+    show("LARGE")
+    show("-1e-999")
+    show(" 1")
+    show("1_0")
+    show("1e+")
+    show("1x")
+    show("nan")
+    show("")
+    show("１")
+    let text=WIDTH::maxValue().toString()
+    match WIDTH::parse(text){
+        Result::Success(n) => {println(n==WIDTH::maxValue())}
+        Result::Error(e) => {println(false)}
+    }
+    match WIDTH::parse("SMALL"){
+        Result::Success(n) => {println(n>0.0 && n.isFinite())}
+        Result::Error(e) => {println(false)}
+    }
+    println(text.length()>0)
+}
+"#
+        .replace("WIDTH", width)
+        .replace("ALIAS", alias)
+        .replace("LARGE", large)
+        .replace("SMALL", small);
+        check_native_program(&source,"1.25\n-0\n0\ninf\n-inf\nNaN\nrange\nrange\ninvalid\ninvalid\ninvalid\ninvalid\ninvalid\ninvalid\ninvalid\ntrue\ntrue\ntrue\n");
+    }
+}

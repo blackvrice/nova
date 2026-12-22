@@ -677,6 +677,17 @@ pub fn emit_ir(
             writeln!(emitter.output,"declare float @llvm.{name}.f32(float, float)\ndeclare double @llvm.{name}.f64(double, double)").unwrap();
         }
     }
+    if mir
+        .bodies
+        .iter()
+        .flat_map(|b| &b.blocks)
+        .flat_map(|b| &b.statements)
+        .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::FloatParse(..))))
+    {
+        emitter
+            .output
+            .push_str("declare i32 @nova_float_parse(ptr, ptr, i64, i32, i32, i32, i32)\n");
+    }
     let bit_ops = mir
         .bodies
         .iter()
@@ -2537,7 +2548,7 @@ impl Emitter<'_> {
                 }
                 if matches!(
                     statement.kind,
-                    StatementKind::Assign(_, Rvalue::IntegerParse(..))
+                    StatementKind::Assign(_, Rvalue::IntegerParse(..) | Rvalue::FloatParse(..))
                 ) {
                     self.line(format!("%integer.parse.{bb}.{s} = alloca i64"));
                 }
@@ -3840,6 +3851,27 @@ impl Emitter<'_> {
                         let ok = self.instruction(format!("icmp eq i32 {status}, 0"));
                         let value = self.instruction(format!("load %String, ptr {out}"));
                         Some(self.sum_value(*result, &ok, (Type::String, value), None))
+                    }
+                    Rvalue::FloatParse(text, kind, result) => {
+                        let (_, string) = self.operand(body, text);
+                        let ptr = self.instruction(format!("extractvalue %String {string}, 0"));
+                        let len = self.instruction(format!("extractvalue %String {string}, 1"));
+                        let out = format!("%integer.parse.{bb}.{s}");
+                        self.line(format!("store i64 0, ptr {out}"));
+                        let width = kind.bits();
+                        let status=self.instruction(format!("call i32 @nova_float_parse(ptr {out}, ptr {ptr}, i64 {len}, i32 {width}, {})",Self::location(statement.source)));
+                        let ok = self.instruction(format!("icmp eq i32 {status}, 0"));
+                        let raw = self.instruction(format!("load i64, ptr {out}"));
+                        let bits = if width == 32 {
+                            self.instruction(format!("trunc i64 {raw} to i32"))
+                        } else {
+                            raw
+                        };
+                        let value = self
+                            .instruction(format!("bitcast i{width} {bits} to {}", ty(kind.ty())));
+                        let value = self.canonical_float(kind.ty(), value);
+                        let error = self.empty_error_variant(&status, nova_types::PARSE_ERROR, 2);
+                        Some(self.sum_value(*result, &ok, (kind.ty(), value), Some(error)))
                     }
                     Rvalue::IntegerParse(text, base, kind, result) => {
                         let (_, string) = self.operand(body, text);

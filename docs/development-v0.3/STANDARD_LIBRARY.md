@@ -182,3 +182,14 @@ x.sign()은 입력과 같은 타입으로 음수에 −1, 양수에 1, 0에 0을
 T::parseRadix(text, base)는 ASCII 숫자와 대소문자를 구분하지 않는 영문자를 읽는다. 맨 앞의 + 또는 - 하나를 허용하며 그 뒤에는 적어도 한 자리 숫자가 필요하다. 공백과 구분자를 건너뛰거나 진법 접두사를 제거하지 않는다. 진법 또는 자릿값이 유효하지 않으면 ParseError::InvalidInput, 문법은 맞지만 T로 표현할 수 없으면 ParseError::OutOfRange다. 부호 없는 타입의 -0은 0으로 읽는다. 실패를 Result로 처리하므로 별도의 tryParse를 두지 않는다.
 
 x.toRadix(base)는 소문자 영문자를 사용하고 음수 앞에만 -를 붙인다. 접두사와 앞자리 채움 없이 0은 "0"으로 쓴다. 유효한 진법이면 변환한 문자열을 Some으로 감싸고 범위 밖이면 none을 반환한다.
+
+## Phase 6 · 실수 파싱
+
+float32::parse(text)와 float64::parse(text)는 각각 Result<float32, ParseError>와 Result<float64, ParseError>를 반환한다. float과 double 별칭에서도 호출할 수 있다. 정수 파싱처럼 실패 원인을 Result에 담으므로 tryParse는 별도로 제공하지 않는다.
+
+    let rate: Result<float32, ParseError> = float32::parse("+1.25e-2")
+    let limit: Result<float64, ParseError> = double::parse("-inf")
+
+- 선택적인 부호, ASCII 십진 숫자와 소수점, 선택적인 e 또는 E 지수부를 읽는다. 가수에 숫자가 적어도 하나 필요하고 지수부에는 부호 뒤에 숫자가 필요하다. 공백, 밑줄, 다른 문자가 있으면 InvalidInput이다.
+- 특수값은 대소문자를 구분해 NaN, inf, +inf, -inf를 받는다. NaN은 표준 비트 표현으로 정규화하며 음의 0은 부호를 유지한다.
+- 목표 정밀도로 직접 반올림한다. 유한한 십진 입력이 무한대로 넘치거나 0이 아닌 값이 0으로 반올림되면 OutOfRange다. 표현 가능한 비정규 수는 허용한다.

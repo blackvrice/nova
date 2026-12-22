@@ -3311,6 +3311,11 @@ impl Builder<'_> {
                                     Rvalue::Use(Operand::Constant(Constant::from_integer(value)))
                                 }
                                 (
+                                    PrimitiveMethod::ParseFloat(kind),
+                                    Some(argument),
+                                    Some(Type::Enum(result)),
+                                ) => Rvalue::FloatParse(argument, kind, result),
+                                (
                                     PrimitiveMethod::ParseInteger(kind),
                                     Some(argument),
                                     Some(Type::Enum(result)),
@@ -3460,6 +3465,7 @@ impl Builder<'_> {
                                 | PrimitiveMethod::FloatLimit(_)
                                 | PrimitiveMethod::IntegerLimit(_)
                                 | PrimitiveMethod::ParseRadix(_)
+                                | PrimitiveMethod::ParseFloat(_)
                                 | PrimitiveMethod::ParseInteger(_) => {
                                     return Err(LoweringError::InvalidAnalysis);
                                 }

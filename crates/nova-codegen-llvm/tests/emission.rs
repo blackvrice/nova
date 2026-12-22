@@ -462,6 +462,9 @@ fn float_corpus() -> String {
     let mut source = include_str!("../../../examples/floats.nova").to_owned();
     for ty in ["float", "double"] {
         source.push_str(&format!(
+            "func parse_{ty}(s:string)->Result<{ty},ParseError>{{return {ty}::parse(s)}}"
+        ));
+        source.push_str(&format!(
             "func bounds_{ty}(x:{ty},a:{ty},b:{ty})->{ty}{{return x.min(a).max(b).clamp(a,b)}}"
         ));
         for (i, op) in ["+", "-", "*", "/", "==", "!=", "<", "<=", ">", ">="]

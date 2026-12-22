@@ -268,3 +268,10 @@ nova-typecheck의 블록별 빌림 검사와 nova-mir의 원본 위치 전달을
 - PASS · Windows workspace 971건(기존 ABI 내보내기 포함), native_profiles integer_radix 2건 Debug·Release 각 560개 경계값 왕복 및 오류 검증, emission p07_ 2건(COFF·ELF O0·O2), fmt, Clippy, git diff 검사. 기존 10진 native integer_parse는 실행 파일 잠금 해제 후 재실행해 통과했다.
 - FAIL 0건, BLOCKED 없음. NOT RUN · Linux 실행, 나머지 ignored 시험, 이전 컴파일러 교차 링크, 성능·설치 검증.
 - 다음 V3-NUM-I · 실수 파싱.
+
+## V3-NUM-I · 실수 파싱
+
+- float32, float64와 별칭의 parse가 Result<T, ParseError>를 반환한다. 직접 반올림, 부호 있는 0, 비정규 수, 무한대, 표준 NaN, 문법·범위 오류를 검증했다.
+- PASS · Windows workspace 972건(ABI 포함), 추가 반올림 시험을 포함한 runtime::tests 18건 재실행, 2,474개 출력 표본 파싱 및 비트 검증(NaN 정규화), native_profiles float_parse Debug·Release, emission p09_ 2건(COFF·ELF O0·O2), fmt, Clippy, git diff 검사.
+- FAIL 0건, BLOCKED 없음. NOT RUN · Linux 실행, 나머지 ignored 시험, 이전 컴파일러 교차 링크, 성능·설치 검증.
+- 다음 V3-NUM-J · 숫자 변환 및 Convert.

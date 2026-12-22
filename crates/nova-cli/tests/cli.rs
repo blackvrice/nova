@@ -8670,3 +8670,24 @@ fn integer_radix_checks_arguments() {
         );
     }
 }
+
+#[test]
+fn float_parse_requires_string_and_typed_result() {
+    let file = directory().join("float_parse.nova");
+    for (body, code) in [
+        ("float32::parse()", "N2201"),
+        ("double::parse(1)", "N2101"),
+        (
+            r#"let x:Result<float32,ParseError> = float64::parse("1")"#,
+            "N2101",
+        ),
+        (r#"let y:float32=float::parse("1")"#, "N2101"),
+    ] {
+        std::fs::write(&file, format!("func main(){{{body}}}")).unwrap();
+        let output = run(&["check", file.to_str().unwrap()]);
+        assert!(
+            !output.status.success() && String::from_utf8_lossy(&output.stderr).contains(code),
+            "{body}: {output:?}"
+        );
+    }
+}

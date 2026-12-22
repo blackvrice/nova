@@ -55,6 +55,7 @@ pub enum PrimitiveMethod {
     IntegerLimit(nova_types::IntegerValue),
     FloatLimit(nova_types::FloatValue),
     ParseInteger(IntKind),
+    ParseFloat(nova_types::FloatKind),
     ParseRadix(IntKind),
     ToRadix,
     EnvironmentGet,
@@ -140,6 +141,7 @@ impl PrimitiveMethod {
                 | Self::FloatLimit(_)
                 | Self::IntegerLimit(_)
                 | Self::ParseRadix(_)
+                | Self::ParseFloat(_)
                 | Self::ParseInteger(_)
                 | Self::EnvironmentGet
                 | Self::Clock(_)
@@ -189,6 +191,7 @@ impl PrimitiveMethod {
             | Self::StringCount
             | Self::Search(_)
             | Self::Concat
+            | Self::ParseFloat(_)
             | Self::ParseInteger(_)
             | Self::EnvironmentGet => [Some(Type::String), None, None, None],
             Self::AtomicNew
@@ -414,6 +417,12 @@ impl Checker<'_> {
                 };
                 Some(PrimitiveMethod::FloatLimit(value))
             }
+            "parse" if matches!(owner, "float" | "float32") => {
+                Some(PrimitiveMethod::ParseFloat(nova_types::FloatKind::F32))
+            }
+            "parse" if matches!(owner, "double" | "float64") => {
+                Some(PrimitiveMethod::ParseFloat(nova_types::FloatKind::F64))
+            }
             method @ ("parseRadix" | "parse" | "minValue" | "maxValue") => {
                 let kind = match owner {
                     "int8" => IntKind::I8,
@@ -456,6 +465,7 @@ impl Checker<'_> {
             PrimitiveMethod::ThreadJoin => self.prelude_enum(nova_types::THREAD_HANDLE),
             PrimitiveMethod::IsValidUtf8 | PrimitiveMethod::FromUtf8 => self.byte_array_type(),
             PrimitiveMethod::ParseRadix(_)
+            | PrimitiveMethod::ParseFloat(_)
             | PrimitiveMethod::ParseInteger(_)
             | PrimitiveMethod::EnvironmentGet => Type::String,
             PrimitiveMethod::Clock(ClockOp::Elapsed) => self.prelude_enum(nova_types::INSTANT),
@@ -1235,13 +1245,22 @@ None,
             }
             PrimitiveMethod::FloatLimit(value) => value.kind().ty(),
             PrimitiveMethod::IntegerLimit(value) => value.kind().ty(),
-            PrimitiveMethod::ParseRadix(kind) | PrimitiveMethod::ParseInteger(kind) => {
+            PrimitiveMethod::ParseFloat(_)
+            | PrimitiveMethod::ParseRadix(_)
+            | PrimitiveMethod::ParseInteger(_) => {
+                let parsed = match method {
+                    PrimitiveMethod::ParseFloat(kind) => kind.ty(),
+                    PrimitiveMethod::ParseRadix(kind) | PrimitiveMethod::ParseInteger(kind) => {
+                        kind.ty()
+                    }
+                    _ => unreachable!(),
+                };
                 let error = self.prelude_enum(nova_types::PARSE_ERROR);
                 self.intern_sum(
                     id,
                     SumKey {
                         family: SumFamily::Result,
-                        arguments: vec![kind.ty(), error],
+                        arguments: vec![parsed, error],
                     },
                     true,
                 )

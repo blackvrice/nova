@@ -1278,6 +1278,18 @@ impl Validator<'_> {
                 }
                 Some(Type::Enum(*result))
             }
+            Rvalue::FloatParse(text, kind, result) => {
+                if self.operand_type(body, text) != Some(Type::String)
+                    || !self.module.sums.get(result).is_some_and(|key| {
+                        key.family == nova_types::SumFamily::Result
+                            && key.arguments == [kind.ty(), Type::Enum(nova_types::PARSE_ERROR)]
+                    })
+                {
+                    self.report(Violation::InvalidType);
+                    return None;
+                }
+                Some(Type::Enum(*result))
+            }
             Rvalue::IntegerParse(text, base, kind, result) => {
                 if let Some(base) = base {
                     if self.operand_type(body, base) != Some(Type::UInt64) {
@@ -3326,6 +3338,7 @@ impl Validator<'_> {
                     | Rvalue::StringIsBlank(op)
                     | Rvalue::StringIsEmpty(op)
                     | Rvalue::StringFromUtf8(op, _)
+                    | Rvalue::FloatParse(op, _, _)
                     | Rvalue::IntegerParse(op, None, _, _)
                     | Rvalue::EnvironmentGet(op, _)
                     | Rvalue::Clock(_, Some(op))
