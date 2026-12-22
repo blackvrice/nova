@@ -3454,6 +3454,15 @@ impl Builder<'_> {
                                 PrimitiveMethod::StringJoin(_) => {
                                     Rvalue::StringJoin(receiver, self.value(node.children[1])?)
                                 }
+                                PrimitiveMethod::Pad { left } => {
+                                    let width = self.value(node.children[1])?;
+                                    let fill = if let Some(&id) = node.children.get(2) {
+                                        self.value(id)?
+                                    } else {
+                                        Operand::Constant(Constant::Char(' '))
+                                    };
+                                    Rvalue::StringPad(receiver, width, fill, left)
+                                }
                                 PrimitiveMethod::Repeat => {
                                     Rvalue::StringRepeat(receiver, self.value(node.children[1])?)
                                 }

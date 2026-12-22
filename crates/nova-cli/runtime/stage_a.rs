@@ -1374,6 +1374,55 @@ pub unsafe extern "C" fn nova_string_transform(
     unsafe { out.write(own_string(result, file, start, end)) };
 }
 
+// The caller has checked the total size and reserved the whole output.
+fn append_repeated(result: &mut Vec<u8>, unit: &[u8], size: usize) {
+    if size == 0 {
+        return;
+    }
+    debug_assert!(!unit.is_empty() && size % unit.len() == 0);
+    let begin = result.len();
+    result.extend_from_slice(unit);
+    while result.len() - begin < size {
+        let written = result.len() - begin;
+        let copy = written.min(size - written);
+        result.extend_from_within(begin..begin + copy);
+    }
+}
+
+/// Pad to a minimum Unicode scalar count without truncating the input.
+///
+/// # Safety
+/// The input remains readable throughout the call and out is writable.
+#[no_mangle]
+pub unsafe extern "C" fn nova_string_pad(
+    out: *mut NovaString,
+    ptr: *const u8,
+    len: u64,
+    width: u64,
+    fill: u32,
+    left: u32,
+    file: u32,
+    start: u32,
+    end: u32,
+) {
+    let text = unsafe { string_input(ptr, len, file, start, end) };
+    let scalar =
+        char::from_u32(fill).unwrap_or_else(|| fatal("invalid char scalar", file, start, end));
+    let mut buffer = [0; 4];
+    let encoded = scalar.encode_utf8(&mut buffer).as_bytes();
+    let count = width.saturating_sub(text.chars().count() as u64);
+    let size = string_output_size(text.len(), encoded.len(), count, file, start, end);
+    let mut result = allocate(size, file, start, end);
+    if left == 0 {
+        result.extend_from_slice(text.as_bytes());
+    }
+    append_repeated(&mut result, encoded, size - text.len());
+    if left != 0 {
+        result.extend_from_slice(text.as_bytes());
+    }
+    unsafe { out.write(own_string(result, file, start, end)) };
+}
+
 pub(crate) fn string_output_size(
     base: usize,
     unit: usize,
@@ -1404,13 +1453,7 @@ pub unsafe extern "C" fn nova_string_repeat(
     let text = unsafe { string_input(ptr, len, file, start, end) };
     let size = string_output_size(0, text.len(), count, file, start, end);
     let mut result = allocate(size, file, start, end);
-    if size != 0 {
-        result.extend_from_slice(text.as_bytes());
-        while result.len() < size {
-            let copy = result.len().min(size - result.len());
-            result.extend_from_within(..copy);
-        }
-    }
+    append_repeated(&mut result, text.as_bytes(), size);
     unsafe { out.write(own_string(result, file, start, end)) };
 }
 

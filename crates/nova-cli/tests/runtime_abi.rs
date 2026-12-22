@@ -188,6 +188,7 @@ fn runtime_preserves_v01_exports_and_only_declared_additions() {
         .collect::<Vec<_>>();
     assert_eq!(expected.len(), 97);
     expected.extend([
+        "void @nova_string_pad(ptr, ptr, i64, i64, i32, i32, i32, i32, i32)".to_owned(),
         "i32 @nova_string_slice_scalars(ptr, ptr, i64, i64, i64, i32, i32, i32, i32)".to_owned(),
         "void @nova_string_join(ptr, ptr, i64, ptr, i64, i32, i32, i32)".to_owned(),
         "i32 @nova_string_split_once(ptr, ptr, ptr, i64, ptr, i64, i32, i32, i32)".to_owned(),

@@ -130,6 +130,18 @@ separator.join(fields)는 Array<string>을 읽어 원소 사이에만 구분자�
         return text.slice(1, 3)
     }
 
+## STD-005-J 문자열 패딩과 toString
+
+padLeft(width)와 padRight(width)는 앞 또는 뒤에 공백을 붙여 최소 너비에 맞춘다. 두 번째 인자로 char를 지정하면 그 문자로 채운다. width는 uint64이며 length()와 동일하게 Unicode 스칼라를 센다. 화면 열 너비나 자소 개수와 다를 수 있다. 너비가 현재 길이 이하면 원래 내용이 그대로 유지된다.
+
+    let label = "한🙂"
+    println(label.padLeft(4, '0')) // 00한🙂
+    println(label.padRight(3, '日')) // 한🙂日
+
+두 메서드는 pure 함수에서 쓸 수 있다. 결과의 UTF-8 크기를 할당 전에 검사한다. string.toString()은 같은 내용을 반환한다. 기존 숫자, char, bool의 toString()도 유지한다.
+
+0.2 판본의 보간식 $"{n:04}"는 정수의 앞을 0으로 채운다. 허용하는 자릿수는 1부터 64까지다. 이 보간 문법은 문자열 메서드 format의 구현 여부와 별도로 관리한다.
+
 ## 목표 범위
 
 9. Phase 5 — 문자열 및 Unicode

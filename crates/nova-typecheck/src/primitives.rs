@@ -59,6 +59,9 @@ pub enum PrimitiveMethod {
     },
     StringCount,
     Repeat,
+    Pad {
+        left: bool,
+    },
     Replace {
         first: bool,
     },
@@ -122,6 +125,7 @@ impl PrimitiveMethod {
             }
             Self::Atomic(operation, kind) => operation.arguments(kind),
             Self::Replace { .. } => [Some(Type::String), Some(Type::String), None, None],
+            Self::Pad { .. } => [Some(Type::UInt64), Some(Type::Char), None, None],
             Self::Repeat | Self::ScalarAt => [Some(Type::UInt64), None, None, None],
             Self::SliceScalars { .. } | Self::SliceBytes => {
                 [Some(Type::UInt64), Some(Type::UInt64), None, None]
@@ -192,6 +196,9 @@ impl PrimitiveMethod {
             "indexOf" | "lastIndexOf" if ty == Type::String => Self::StringIndex {
                 last: name == "lastIndexOf",
             },
+            "padLeft" | "padRight" if ty == Type::String => Self::Pad {
+                left: name == "padLeft",
+            },
             "repeat" if ty == Type::String => Self::Repeat,
             "replace" | "replaceFirst" if ty == Type::String => Self::Replace {
                 first: name == "replaceFirst",
@@ -201,7 +208,9 @@ impl PrimitiveMethod {
             "startsWith" if ty == Type::String => Self::Search(StringSearch::StartsWith),
             "endsWith" if ty == Type::String => Self::Search(StringSearch::EndsWith),
             "concat" if ty == Type::String => Self::Concat,
-            "toString" if ty.numeric() || matches!(ty, Type::Char | Type::Bool) => Self::ToString,
+            "toString" if ty.numeric() || matches!(ty, Type::Char | Type::Bool | Type::String) => {
+                Self::ToString
+            }
             "checkedAdd" if ty.integer().is_some() => Self::Checked(Symbol::Plus),
             "checkedSub" if ty.integer().is_some() => Self::Checked(Symbol::Minus),
             "checkedMul" if ty.integer().is_some() => Self::Checked(Symbol::Star),
@@ -561,7 +570,9 @@ impl Checker<'_> {
         } else {
             method.arguments(ty).into_iter().flatten().count()
         };
-        if node.children.len() != 1 + arity {
+        let default_fill =
+            matches!(method, PrimitiveMethod::Pad { .. }) && node.children.len() == 2;
+        if !default_fill && node.children.len() != 1 + arity {
             self.report(
                 2201,
                 node.span,
@@ -963,6 +974,7 @@ None,
             ),
             PrimitiveMethod::Replace { .. }
             | PrimitiveMethod::StringJoin(_)
+            | PrimitiveMethod::Pad { .. }
             | PrimitiveMethod::Repeat
             | PrimitiveMethod::Transform(_)
             | PrimitiveMethod::Concat

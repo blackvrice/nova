@@ -997,3 +997,27 @@ func main(){
     println((take nul).unwrap().byteLength())
 }"#, "[한🙂]\n[한🙂e]\nboundary\n[한🙂]\n[\u{301}]\n[]\n[]\n[]\nrange\nrange\nrange\nrange\n[🙂한]\n1\n");
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn unicode_string_padding_counts_scalars() {
+    check_string_program(
+        r#"// nova: 0.2
+pure func pad(s:string,n:uint64,c:char)->string{return s.padRight(n,c)}
+func main(){
+    let s="한🙂"
+    println(s.padLeft(4))
+    println(s.padRight(4).concat("!"))
+    println(s.padLeft(7,'日'))
+    println(pad(s,5,'🙂'))
+    println("e\u{301}".padLeft(3,'.'))
+    println("".padLeft(3,'x'))
+    println(s.padRight(0))
+    println(s.padLeft(2,'x'))
+    println("A".concat("B").padLeft(3,'0').toString())
+    println("x".padRight(4,'\0').byteLength())
+    println(s)
+}"#,
+        "  한🙂\n한🙂  !\n日日日日日한🙂\n한🙂🙂🙂🙂\n.e\u{301}\nxxx\n한🙂\n한🙂\n0AB\n4\n한🙂\n",
+    );
+}

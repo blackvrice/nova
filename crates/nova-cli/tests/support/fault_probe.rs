@@ -146,6 +146,15 @@ fn main() {
                 fail_next();
                 nova_string_join(out.as_mut_ptr(), b",".as_ptr(), 1, handle, 2, 7, 11, 19);
             }
+            "pad-overflow" | "pad-oom" => {
+                let width = if case == "pad-oom" {
+                    fail_next();
+                    7
+                } else {
+                    u64::MAX
+                };
+                nova_string_pad(out.as_mut_ptr(), b"x".as_ptr(), 1, width, 0x1f642, 1, 7, 11, 19);
+            }
             "repeat-overflow" | "repeat-limit" | "repeat-oom" => {
                 let count = match case.as_str() {
                     "repeat-overflow" => u64::MAX,

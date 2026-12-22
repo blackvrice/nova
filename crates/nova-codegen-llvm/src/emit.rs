@@ -135,6 +135,17 @@ pub fn emit_ir(
         .iter()
         .flat_map(|b| &b.blocks)
         .flat_map(|b| &b.statements)
+        .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::StringPad(..))))
+    {
+        emitter.output.push_str(
+            "declare void @nova_string_pad(ptr, ptr, i64, i64, i32, i32, i32, i32, i32)\n",
+        );
+    }
+    if mir
+        .bodies
+        .iter()
+        .flat_map(|b| &b.blocks)
+        .flat_map(|b| &b.statements)
         .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::StringRepeat(..))))
     {
         emitter
@@ -2347,6 +2358,7 @@ impl Emitter<'_> {
                         _,
                         Rvalue::StringReplace(..)
                             | Rvalue::StringJoin(..)
+                            | Rvalue::StringPad(..)
                             | Rvalue::StringRepeat(..)
                             | Rvalue::StringTransform(..)
                             | Rvalue::StringSliceScalars(..)
@@ -3248,6 +3260,7 @@ impl Emitter<'_> {
                         }
                     }
                     Rvalue::StringJoin(op, _)
+                    | Rvalue::StringPad(op, ..)
                     | Rvalue::StringRepeat(op, _)
                     | Rvalue::StringReplace(op, ..)
                     | Rvalue::StringTransform(op, _) => {
@@ -3265,6 +3278,14 @@ impl Emitter<'_> {
                                     self.instruction(format!("extractvalue %Array {array}, 1"));
                                 self.line(format!(
                                     "call void @nova_string_join(ptr {out}, ptr {ptr}, i64 {len}, ptr {handle}, i64 {count}, {location})"
+                                ));
+                            }
+                            Rvalue::StringPad(_, width, fill, left) => {
+                                let (_, width) = self.operand(body, width);
+                                let (_, fill) = self.operand(body, fill);
+                                self.line(format!(
+                                    "call void @nova_string_pad(ptr {out}, ptr {ptr}, i64 {len}, i64 {width}, i32 {fill}, i32 {}, {location})",
+                                    u32::from(*left)
                                 ));
                             }
                             Rvalue::StringRepeat(_, count) => {
@@ -4051,6 +4072,7 @@ impl Emitter<'_> {
                         Rvalue::MapUpdate(..)
                             | Rvalue::StringReplace(..)
                             | Rvalue::StringJoin(..)
+                            | Rvalue::StringPad(..)
                             | Rvalue::StringRepeat(..)
                             | Rvalue::StringTransform(..)
                             | Rvalue::MapNew(..)

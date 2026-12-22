@@ -80,4 +80,6 @@ V3-MEM-002-A · P0 · V2-TEST-001 이후. validate.rs에서 Module을 빌려 오
 
 - STD-005-I · 부분 문자열 구현. substring과 slice의 스칼라 범위 계약을 정의하고 기존 sliceBytes와 비교해 빈 범위, 역순, 범위 초과, 다국어 UTF-8 경계를 검증한다.
 
-- STD-005-J · 다음 작업. padLeft, padRight의 너비 단위와 채움 문자 계약을 정하고 기본 공백, 다국어, 이미 충분한 너비, 길이 초과를 검증한다. 기존 보간 서식과 toString 지원 범위를 점검한다.
+- STD-005-J · 문자열 패딩과 toString 구현. padLeft, padRight의 너비 단위와 채움 문자 계약을 정하고 기본 공백, 다국어, 이미 충분한 너비, 길이 초과를 검증한다. 기존 보간 서식과 toString 지원 범위를 점검한다.
+
+- STD-005-K · 다음 작업. toUtf8의 독립적인 Array<uint8> 반환과 isValidUtf8의 비소비 검사를 구현한다. fromUtf8 왕복 및 잘못된 바이트를 검증하고 이어서 format의 호출 계약과 구현을 진행한다.

@@ -1043,6 +1043,16 @@ impl Validator<'_> {
                 }
                 Some(Type::String)
             }
+            Rvalue::StringPad(text, width, fill, _) => {
+                if self.operand_type(body, text) != Some(Type::String)
+                    || self.operand_type(body, width) != Some(Type::UInt64)
+                    || self.operand_type(body, fill) != Some(Type::Char)
+                {
+                    self.report(Violation::InvalidType);
+                    return None;
+                }
+                Some(Type::String)
+            }
             Rvalue::StringRepeat(text, count) => {
                 if self.operand_type(body, text) != Some(Type::String)
                     || self.operand_type(body, count) != Some(Type::UInt64)
@@ -3232,7 +3242,8 @@ impl Validator<'_> {
                             read(self, &state, argument, before);
                         }
                     }
-                    Rvalue::StringReplace(string, start, end, _)
+                    Rvalue::StringPad(string, start, end, _)
+                    | Rvalue::StringReplace(string, start, end, _)
                     | Rvalue::StringSliceScalars(string, start, end, ..)
                     | Rvalue::StringSliceBytes(string, start, end, _) => {
                         read(self, &state, string, before);

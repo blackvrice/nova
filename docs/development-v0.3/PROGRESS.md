@@ -184,3 +184,10 @@ nova-typecheck의 블록별 빌림 검사와 nova-mir의 원본 위치 전달을
 - PASS · Windows workspace 958건, native_profiles unicode_string 9건 Debug·Release, 런타임 ABI, fmt, Clippy, git diff 검사.
 - FAIL 0건, BLOCKED 없음. NOT RUN · Linux, 나머지 ignored 시험, 성능·설치 검증.
 - 다음 STD-005-J · padLeft와 padRight.
+
+## STD-005-J · 문자열 패딩과 toString
+
+- padLeft, padRight에 최소 스칼라 너비와 선택적인 char 채움을 지원한다. 문자열의 toString을 추가하고 기존 정수 보간과 구분해 문서화했다. 다국어 채움, 결합 문자, NUL, 너비 초과와 할당 실패를 검증했다.
+- PASS · Windows workspace 958건, native_profiles unicode_string 10건 Debug·Release, 런타임 ABI 및 오류 처리, fmt, Clippy, git diff 검사.
+- FAIL 0건, BLOCKED 없음. NOT RUN · Linux, 나머지 ignored 시험, 성능·설치 검증.
+- 다음 STD-005-K · UTF-8 변환과 유효성 검사. format 구현은 후속 작업이다.
