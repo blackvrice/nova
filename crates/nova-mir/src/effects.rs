@@ -82,6 +82,7 @@ impl Module {
                             ..,
                         )
                         | Rvalue::IntegerChecked(..)
+                        | Rvalue::IntegerSaturating(..)
                         | Rvalue::IntegerWrapping(..)
                         | Rvalue::Widen(..)
                         | Rvalue::NumericConvert(..)

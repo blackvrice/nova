@@ -256,6 +256,7 @@ pub enum Rvalue {
     SharedGet(Operand),
     PointerIsNull(Operand),
     IntegerChecked(Symbol, Operand, Operand, nova_types::EnumId),
+    IntegerSaturating(Symbol, Operand, Operand),
     IntegerWrapping(Symbol, Operand, Operand),
     FloatIsNan(Operand),
     FloatIsInfinite(Operand),

@@ -420,6 +420,14 @@ fn integer_corpus() -> String {
     .iter()
     .enumerate()
     {
+        source.push_str(&format!(
+            "func safe_div{i}(a:{ty},b:{ty})->Option<{ty}>{{return a.checkedDiv(b)}}"
+        ));
+        for op in ["Add", "Sub", "Mul"] {
+            source.push_str(&format!(
+                "func sat{op}{i}(a:{ty},b:{ty})->{ty}{{return a.saturating{op}(b)}}"
+            ));
+        }
         source.push_str(&format!("func calc{i}(a:{ty},b:{ty})->{ty}{{return a/b+a%b+a*b-a+b}} func compare{i}(a:{ty},b:{ty})->bool{{return a<b}}"));
     }
     source

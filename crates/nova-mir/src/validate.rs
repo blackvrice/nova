@@ -981,13 +981,13 @@ impl Validator<'_> {
     fn operation_type(&mut self, body: &Body, value: &Rvalue) -> Option<Type> {
         match value {
             Rvalue::IntegerChecked(op, left, right, _)
+            | Rvalue::IntegerSaturating(op, left, right)
             | Rvalue::IntegerWrapping(op, left, right) => {
                 let ty = self.operand_type(body, left);
                 let other = self.operand_type(body, right);
-                if !matches!(op, Symbol::Plus | Symbol::Minus | Symbol::Star)
-                    || ty.and_then(Type::integer).is_none()
-                    || ty != other
-                {
+                let valid_op = matches!(op, Symbol::Plus | Symbol::Minus | Symbol::Star)
+                    || matches!(value, Rvalue::IntegerChecked(Symbol::Slash, ..));
+                if !valid_op || ty.and_then(Type::integer).is_none() || ty != other {
                     self.report(Violation::InvalidType);
                     return None;
                 }
@@ -3295,6 +3295,7 @@ impl Validator<'_> {
                         }
                     }
                     Rvalue::IntegerChecked(_, left, right, _)
+                    | Rvalue::IntegerSaturating(_, left, right)
                     | Rvalue::IntegerWrapping(_, left, right)
                     | Rvalue::StringFormat(left, right, _)
                     | Rvalue::StringJoin(left, right)

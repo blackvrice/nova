@@ -219,13 +219,21 @@ fn dropping_a_guard_while_its_view_is_live_is_a_borrow_conflict() {
 
 #[test]
 fn integer_intrinsics_require_matching_operands_and_an_arithmetic_operation() {
-    for checked in [true, false] {
+    for (source, invalid) in [
+        (
+            "func f(x:int8)->Option<int8>{return x.checkedDiv(1)}",
+            Symbol::Percent,
+        ),
+        (
+            "func f(x:int8)->int8{return x.wrappingMul(2)}",
+            Symbol::Slash,
+        ),
+        (
+            "func f(x:int8)->int8{return x.saturatingSub(2)}",
+            Symbol::Slash,
+        ),
+    ] {
         for invalid_op in [true, false] {
-            let source = if checked {
-                "func f(x:int8)->Option<int8>{return x.checkedAdd(1)}"
-            } else {
-                "func f(x:int8)->int8{return x.wrappingMul(2)}"
-            };
             let mut module = pass(source);
             let (op, rhs) = module.bodies[0]
                 .blocks
@@ -234,13 +242,15 @@ fn integer_intrinsics_require_matching_operands_and_an_arithmetic_operation() {
                 .find_map(|s| match &mut s.kind {
                     StatementKind::Assign(
                         _,
-                        Rvalue::IntegerChecked(op, _, rhs, _) | Rvalue::IntegerWrapping(op, _, rhs),
+                        Rvalue::IntegerChecked(op, _, rhs, _)
+                        | Rvalue::IntegerSaturating(op, _, rhs)
+                        | Rvalue::IntegerWrapping(op, _, rhs),
                     ) => Some((op, rhs)),
                     _ => None,
                 })
                 .unwrap();
             if invalid_op {
-                *op = Symbol::Slash;
+                *op = invalid;
             } else {
                 *rhs = Operand::Constant(Constant::Int32(1));
             }

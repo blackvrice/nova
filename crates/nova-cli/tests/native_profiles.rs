@@ -1273,3 +1273,65 @@ func main() {
         check_native_program(&source, &"true\n".repeat(6));
     }
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn integer_checked_division_and_saturation() {
+    let mut source = String::from("// nova: 0.2\n");
+    let mut calls = String::new();
+    let mut expected = String::new();
+    for bits in [8, 16, 32, 64] {
+        for signed in [true, false] {
+            let prefix = if signed { "" } else { "u" };
+            let t = format!("{prefix}int{bits}");
+            let min = if signed { -(1i128 << (bits - 1)) } else { 0 };
+            let max = (1i128 << (bits - i32::from(signed))) - 1;
+            source.push_str(&format!(
+                r#"
+pure func div_{t}(x:{t},y:{t})->Option<{t}>{{return x.checkedDiv(y)}}
+func test_{t}(x:{t},y:{t}){{
+    match div_{t}(x,y){{
+        Option::Some(n) => {{println(n)}}
+        none => {{println("none")}}
+    }}
+    println(x.saturatingAdd(y))
+    println(x.saturatingSub(y))
+    println(x.saturatingMul(y))
+}}
+"#
+            ));
+            let mut cases = vec![
+                (max, 0),
+                (max, 2),
+                (max, max),
+                (min, 1),
+                (min, 2),
+                (0, max),
+                (7, 3),
+            ];
+            if signed {
+                cases.extend([
+                    (min, -1),
+                    (min, min),
+                    (max, -2),
+                    (max, -1),
+                    (-7, 3),
+                    (-7, -3),
+                    (-2, min),
+                ]);
+            }
+            for (x, y) in cases {
+                calls.push_str(&format!("test_{t}({x},{y})\n"));
+                match x.checked_div(y).filter(|n| (min..=max).contains(n)) {
+                    Some(n) => expected.push_str(&format!("{n}\n")),
+                    None => expected.push_str("none\n"),
+                }
+                for n in [x + y, x - y, x.saturating_mul(y)] {
+                    expected.push_str(&format!("{}\n", n.clamp(min, max)));
+                }
+            }
+        }
+    }
+    source.push_str(&format!("func main(){{\n{calls}}}"));
+    check_native_program(&source, &expected);
+}

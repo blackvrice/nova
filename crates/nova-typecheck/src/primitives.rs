@@ -81,6 +81,7 @@ pub enum PrimitiveMethod {
     },
     Checked(Symbol),
     Wrapping(Symbol),
+    Saturating(Symbol),
     IsNan,
     IsInfinite,
     IsFinite,
@@ -177,6 +178,7 @@ impl PrimitiveMethod {
             | Self::ThreadJoin
             | Self::MutexNew
             | Self::Checked(_)
+            | Self::Saturating(_)
             | Self::Wrapping(_)
             | Self::IsValidUtf8
             | Self::FromUtf8
@@ -241,6 +243,10 @@ impl PrimitiveMethod {
             "checkedAdd" if ty.integer().is_some() => Self::Checked(Symbol::Plus),
             "checkedSub" if ty.integer().is_some() => Self::Checked(Symbol::Minus),
             "checkedMul" if ty.integer().is_some() => Self::Checked(Symbol::Star),
+            "checkedDiv" if ty.integer().is_some() => Self::Checked(Symbol::Slash),
+            "saturatingAdd" if ty.integer().is_some() => Self::Saturating(Symbol::Plus),
+            "saturatingSub" if ty.integer().is_some() => Self::Saturating(Symbol::Minus),
+            "saturatingMul" if ty.integer().is_some() => Self::Saturating(Symbol::Star),
             "wrappingAdd" if ty.integer().is_some() => Self::Wrapping(Symbol::Plus),
             "wrappingSub" if ty.integer().is_some() => Self::Wrapping(Symbol::Minus),
             "wrappingMul" if ty.integer().is_some() => Self::Wrapping(Symbol::Star),
@@ -1131,7 +1137,8 @@ None,
                     true,
                 )
             }
-            PrimitiveMethod::Wrapping(_)
+            PrimitiveMethod::Saturating(_)
+            | PrimitiveMethod::Wrapping(_)
             | PrimitiveMethod::FloatRound(_)
             | PrimitiveMethod::Abs
             | PrimitiveMethod::CloneHandle => ty,

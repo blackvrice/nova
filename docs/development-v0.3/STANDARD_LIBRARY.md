@@ -124,3 +124,15 @@ float32와 float64의 다음 메서드는 인수를 받지 않는다. isFinite()
 | x.fract() | x − x.trunc() | −0.5 |
 
 floor, ceil, round, trunc는 무한대와 부호 있는 0을 보존한다. fract는 무한대에서 NaN, 유한한 정수에서 +0을 반환한다. 다섯 메서드 모두 NaN 입력에는 Nova의 표준 NaN을 반환한다.
+
+## Phase 6 · 정수 나눗셈과 포화 산술
+
+8·16·32·64비트 부호 있는 정수와 부호 없는 정수 T에서 다음 메서드는 T 타입 인수 하나를 받는다. 모두 pure 함수 안에서 쓸 수 있다.
+
+- x.checkedDiv(y)는 0 방향으로 잘라낸 몫을 Option<T>의 Some으로 반환한다. y가 0이거나 부호 있는 최솟값을 −1로 나누면 none이다.
+- x.saturatingAdd(y), x.saturatingSub(y), x.saturatingMul(y)는 각 계산 결과가 T 범위를 벗어나면 가까운 경계값을 반환한다. 부호 없는 정수의 뺄셈은 0에서 멈춘다.
+
+    let x: int8 = -128
+    let quotient = x.checkedDiv(-1)  // none
+    let product = x.saturatingMul(-1)  // 127
+    let delta = x.saturatingSub(1)  // -128

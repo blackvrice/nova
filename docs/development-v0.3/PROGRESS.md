@@ -233,3 +233,10 @@ nova-typecheck의 블록별 빌림 검사와 nova-mir의 원본 위치 전달을
 - PASS · Windows workspace 964건, native_profiles float_ 2건 Debug·Release, LLVM emission p09_ 2건(Windows COFF 및 Linux ELF O0·O2), fmt, Clippy, git diff 검사.
 - FAIL 0건, BLOCKED 없음. NOT RUN · Linux의 libm 링크 및 실행, 나머지 ignored 시험, 성능·설치 검증. Linux 링크 순서 보완 후 fmt와 Clippy를 재검사했다.
 - 다음 V3-NUM-D · 정수 checkedDiv 및 포화 연산.
+
+## V3-NUM-D · 정수 checkedDiv 및 포화 산술
+
+- 8개 정수 타입의 checkedDiv와 saturatingAdd/Sub/Mul 구현. LLVM 나눗셈 전에 무효 제수를 1로 치환하고 오류 결과는 none으로 선택한다. MIR에서 wrapping 및 saturating 나눗셈은 거부한다.
+- PASS · Windows workspace 965건, Debug·Release native_profiles integer_checked 각 80쌍 × 4연산, LLVM emission p07_ 2건(COFF·ELF O0·O2), fmt, Clippy, git diff 검사.
+- FAIL 0건, BLOCKED 없음. NOT RUN · Linux 실행, 나머지 ignored 시험, 성능·설치 검증.
+- 다음 V3-NUM-E · 정수 비트 연산.

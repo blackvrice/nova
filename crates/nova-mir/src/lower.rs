@@ -3486,6 +3486,11 @@ impl Builder<'_> {
                                         option,
                                     )
                                 }
+                                PrimitiveMethod::Saturating(op) => Rvalue::IntegerSaturating(
+                                    op,
+                                    receiver,
+                                    self.value(node.children[1])?,
+                                ),
                                 PrimitiveMethod::Wrapping(op) => Rvalue::IntegerWrapping(
                                     op,
                                     receiver,

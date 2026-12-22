@@ -8552,3 +8552,31 @@ fn float_methods_check_arity_and_preserve_result_types() {
         }
     }
 }
+
+#[test]
+fn checked_division_and_saturation_require_matching_operands() {
+    let file = directory().join("saturate.nova");
+    for method in [
+        "checkedDiv",
+        "saturatingAdd",
+        "saturatingSub",
+        "saturatingMul",
+    ] {
+        for (args, code) in [
+            ("", "N2201"),
+            ("true", "N2101"),
+            ("uint64::maxValue()", "N2101"),
+        ] {
+            std::fs::write(
+                &file,
+                format!("func main(){{let x: int8 = 1;let y=x.{method}({args})}}"),
+            )
+            .unwrap();
+            let output = run(&["check", file.to_str().unwrap()]);
+            assert!(
+                !output.status.success() && String::from_utf8_lossy(&output.stderr).contains(code),
+                "{method}({args}): {output:?}"
+            );
+        }
+    }
+}

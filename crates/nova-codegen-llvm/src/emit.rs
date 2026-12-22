@@ -579,7 +579,7 @@ pub fn emit_ir(
         .chain(mir.bodies.iter().flat_map(|b| b.locals.iter().map(|l| l.ty)))
         .any(|ty| ty != Type::Int32 && ty.integer().is_some())
         || mir.bodies.iter().flat_map(|b| &b.blocks).flat_map(|b| &b.statements).any(|s| {
-            matches!(&s.kind, StatementKind::Assign(_, Rvalue::IntegerChecked(..))) ||
+            matches!(&s.kind, StatementKind::Assign(_, Rvalue::IntegerChecked(..) | Rvalue::IntegerSaturating(..))) ||
             matches!(&s.kind, StatementKind::Assign(_, Rvalue::Interpolate(parts) | Rvalue::FormattedInterpolate(parts, _)) if parts.iter().any(|p| matches!(p, Operand::Constant(Constant::Integer(_)))))
         });
     emitter.output.push_str("declare void @nova_panic(i32, i32, i32, i32) noreturn\ndeclare void @nova_print(ptr, i64, i32, i32, i32)\ndeclare void @nova_format_int(ptr, i32, i32, i32, i32)\n");
@@ -2093,6 +2093,26 @@ impl Emitter<'_> {
         self.guard(&overflow, if type_ == Type::Int32 { 1 } else { 3 }, source);
         value
     }
+    fn checked_division(&mut self, input: Type, left: &str, right: &str) -> (String, String) {
+        let kind = input.integer().expect("validated integer");
+        let t = ty(input);
+        let zero = self.instruction(format!("icmp eq {t} {right}, 0"));
+        let invalid = if kind.signed() {
+            let min = self.instruction(format!("icmp eq {t} {left}, {}", kind.min()));
+            let minus_one = self.instruction(format!("icmp eq {t} {right}, -1"));
+            let overflow = self.instruction(format!("and i1 {min}, {minus_one}"));
+            self.instruction(format!("or i1 {zero}, {overflow}"))
+        } else {
+            zero
+        };
+        // Select before division so even a discarded quotient is defined in LLVM.
+        let divisor = self.instruction(format!("select i1 {invalid}, {t} 1, {t} {right}"));
+        let op = if kind.signed() { "sdiv" } else { "udiv" };
+        (
+            self.instruction(format!("{op} {t} {left}, {divisor}")),
+            invalid,
+        )
+    }
     fn overflowing(&mut self, op: &str, type_: Type, left: &str, right: &str) -> (String, String) {
         let kind = type_.integer().expect("verified integer arithmetic");
         let llvm = ty(type_);
@@ -3134,6 +3154,7 @@ impl Emitter<'_> {
                         ))
                     }
                     Rvalue::IntegerChecked(op, left, right, _)
+                    | Rvalue::IntegerSaturating(op, left, right)
                     | Rvalue::IntegerWrapping(op, left, right) => {
                         let (input, left) = self.operand(body, left);
                         let (_, right) = self.operand(body, right);
@@ -3141,11 +3162,15 @@ impl Emitter<'_> {
                             Symbol::Plus => "add",
                             Symbol::Minus => "sub",
                             Symbol::Star => "mul",
+                            Symbol::Slash => "div",
                             _ => unreachable!("validated integer method"),
                         };
                         if let Rvalue::IntegerChecked(_, _, _, option) = rvalue {
-                            let (value, overflow) =
-                                self.overflowing(instruction, input, &left, &right);
+                            let (value, overflow) = if *op == Symbol::Slash {
+                                self.checked_division(input, &left, &right)
+                            } else {
+                                self.overflowing(instruction, input, &left, &right)
+                            };
                             let variant = |index| nova_types::VariantId {
                                 enumeration: *option,
                                 index,
@@ -3158,6 +3183,35 @@ impl Emitter<'_> {
                                 result,
                                 self.instruction(format!(
                                     "select i1 {overflow}, {llvm} {none}, {llvm} {some}"
+                                )),
+                            ))
+                        } else if matches!(rvalue, Rvalue::IntegerSaturating(..)) {
+                            let (value, overflow) =
+                                self.overflowing(instruction, input, &left, &right);
+                            let kind = input.integer().expect("validated integer");
+                            let t = ty(input);
+                            let bound = if kind.signed() {
+                                // On overflow, add/sub follow the left sign. Products use both signs.
+                                let sign = if *op == Symbol::Star {
+                                    self.instruction(format!("xor {t} {left}, {right}"))
+                                } else {
+                                    left
+                                };
+                                let negative = self.instruction(format!("icmp slt {t} {sign}, 0"));
+                                self.instruction(format!(
+                                    "select i1 {negative}, {t} {}, {t} {}",
+                                    kind.min(),
+                                    kind.max()
+                                ))
+                            } else if *op == Symbol::Minus {
+                                "0".into()
+                            } else {
+                                kind.max().to_string()
+                            };
+                            Some((
+                                input,
+                                self.instruction(format!(
+                                    "select i1 {overflow}, {t} {bound}, {t} {value}"
                                 )),
                             ))
                         } else {
