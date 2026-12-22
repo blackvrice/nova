@@ -88,4 +88,6 @@ V3-MEM-002-A · P0 · V2-TEST-001 이후. validate.rs에서 Module을 빌려 오
 
 - STD-005-M · 버퍼와 기본 연산 구현. 9.2 StringBuilder의 버퍼 소유권과 생성, append, appendLine, appendChar, length, capacity, reserve, toString을 구현한다. 반복 추가의 용량 재사용과 스냅샷 독립성을 검증하고 insert, remove, clear로 이어간다.
 
-- STD-005-N · 다음 작업. StringBuilder.insert, remove, clear의 스칼라 범위와 실패 계약을 구현하고 빈 입력, 용량 재사용, 복제 후 분리와 다국어 편집을 검증한다.
+- STD-005-N · 빌더 편집 구현. StringBuilder.insert, remove, clear의 스칼라 범위와 실패 계약을 구현하고 빈 입력, 용량 재사용, 복제 후 분리와 다국어 편집을 검증한다.
+
+- V3-NUM-A · 다음 작업. 10장 고정 폭 정수의 minValue, maxValue를 구현하고 부호별·폭별 경계 및 기존 파싱·산술 동작과의 호환을 검증한다. 이어서 실수 경계와 연산, 정수 연산 및 Convert를 진행한다.

@@ -212,3 +212,10 @@ nova-typecheck의 블록별 빌림 검사와 nova-mir의 원본 위치 전달을
 - PASS · Windows workspace 961건, native_profiles unicode_string 13건 Debug·Release 및 함수 경계 시험 추가 후 builder 2건 재확인, 런타임 ABI와 용량 초과, fmt, Clippy, git diff 검사.
 - FAIL 0건, BLOCKED 없음. NOT RUN · Linux, 나머지 ignored 시험, 성능·설치 검증.
 - 다음 STD-005-N · 삽입, 삭제, 초기화.
+
+## STD-005-N · StringBuilder 편집
+
+- insert, remove와 clear를 구현했다. 스칼라 위치·개수 49개 조합을 참조 벡터와 비교하고 예약 버퍼 재사용, 공유 후 수정, 길이 초과 시 내용 보존, change 매개변수를 검증했다.
+- PASS · Windows workspace 962건, native_profiles unicode_string 15건 Debug·Release, 런타임 ABI, fmt, Clippy, git diff 검사.
+- FAIL 0건, BLOCKED 없음. NOT RUN · Linux, 나머지 ignored 시험, 성능·설치 검증.
+- 다음 V3-NUM-A · 고정 폭 정수 경계.

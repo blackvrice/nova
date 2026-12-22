@@ -188,6 +188,26 @@ append(string), appendChar(char), appendLine(string), appendLine(), reserve(uint
 
 일반 대입은 소유권을 이동한다. 두 빌더를 계속 사용하려면 clone()을 호출한다. 복제 직후에는 버퍼를 공유하며 한쪽을 변경할 때 분리한다. 함수에 읽기 전용으로 전달하거나 change로 수정하고 take로 소유권을 이전할 수 있다.
 
+## STD-005-N StringBuilder 편집
+
+모든 위치와 개수는 0부터 시작하는 Unicode 스칼라 단위의 uint64 값이다. 변경 가능한 빌더에서 호출한다.
+
+|호출|반환값과 동작|
+|---|---|
+|insert(index, text)|index 앞에 string을 삽입하면 true다. 길이와 같은 위치는 맨 끝이다.|
+|remove(start, count)|start부터 count개를 삭제하면 true다.|
+|clear()|길이를 0으로 만들고 기존 용량을 유지한다. 반환 타입은 Unit이다.|
+
+위치가 길이보다 크거나 삭제 개수가 남은 길이보다 크면 false를 반환하며 빌더를 바꾸지 않는다. 유효한 위치에서 빈 문자열 삽입과 0개 삭제는 성공한다. 뒤쪽 내용이 이동할 때는 겹치는 메모리 영역을 안전하게 복사한다. 공유된 빌더의 끝 부분 삭제와 clear()는 길이만 변경하며 이후 버퍼 쓰기 시 다른 복제본을 보호한다.
+
+    var b = StringBuilder::new()
+    b.append("AB")
+    println(b.insert(1, "한🙂")) // true
+    println(b.toString())       // A한🙂B
+    println(b.remove(1, 2))     // true
+    println(b.toString())       // AB
+    b.clear()
+
 ## 목표 범위
 
 9. Phase 5 — 문자열 및 Unicode

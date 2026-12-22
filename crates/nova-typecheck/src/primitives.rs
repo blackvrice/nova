@@ -12,6 +12,9 @@ use nova_types::{
 pub enum PrimitiveMethod {
     ArrayNew,
     BuilderNew,
+    BuilderInsert,
+    BuilderRemove,
+    BuilderClear,
     BuilderClone,
     BuilderWrite(nova_types::BuilderWrite),
     BuilderLength,
@@ -147,6 +150,8 @@ impl PrimitiveMethod {
                 None,
                 None,
             ],
+            Self::BuilderInsert => [Some(Type::UInt64), Some(Type::String), None, None],
+            Self::BuilderRemove => [Some(Type::UInt64), Some(Type::UInt64), None, None],
             Self::BuilderWrite(op) => [Some(op.argument()), None, None, None],
             Self::StringFormat(element) | Self::StringJoin(element) => {
                 [Some(Type::Array(element)), None, None, None]
@@ -400,6 +405,9 @@ impl Checker<'_> {
                     "length" => PrimitiveMethod::BuilderLength,
                     "capacity" => PrimitiveMethod::BuilderCapacity,
                     "toString" => PrimitiveMethod::BuilderText,
+                    "insert" => PrimitiveMethod::BuilderInsert,
+                    "remove" => PrimitiveMethod::BuilderRemove,
+                    "clear" => PrimitiveMethod::BuilderClear,
                     "append" => PrimitiveMethod::BuilderWrite(Op::Append),
                     "appendLine" => PrimitiveMethod::BuilderWrite(Op::AppendLine),
                     "appendChar" => PrimitiveMethod::BuilderWrite(Op::AppendChar),
@@ -878,7 +886,10 @@ None,
             PrimitiveMethod::BuilderClone | PrimitiveMethod::BuilderNew => Type::StringBuilder,
             PrimitiveMethod::BuilderLength | PrimitiveMethod::BuilderCapacity => Type::UInt64,
             PrimitiveMethod::BuilderText => Type::String,
-            PrimitiveMethod::BuilderWrite(_) => {
+            PrimitiveMethod::BuilderInsert
+            | PrimitiveMethod::BuilderRemove
+            | PrimitiveMethod::BuilderClear
+            | PrimitiveMethod::BuilderWrite(_) => {
                 let receiver = self.module.ungroup(self.module.nodes()[head.0].children[0]);
                 if !matches!(self.module.nodes()[receiver.0].kind, HirKind::Name(_)) {
                     self.report(
@@ -889,7 +900,14 @@ None,
                     );
                     Type::Error
                 } else if self.assignment_target(receiver) {
-                    Type::Unit
+                    if matches!(
+                        method,
+                        PrimitiveMethod::BuilderInsert | PrimitiveMethod::BuilderRemove
+                    ) {
+                        Type::Bool
+                    } else {
+                        Type::Unit
+                    }
                 } else {
                     Type::Error
                 }

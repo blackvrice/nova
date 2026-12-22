@@ -232,7 +232,10 @@ impl Effects {
                 }
                 if matches!(
                     value,
-                    Rvalue::BuilderWrite(..) | Rvalue::ArrayPush(..) | Rvalue::ArrayReserve(..)
+                    Rvalue::BuilderClear(_)
+                        | Rvalue::BuilderWrite(..)
+                        | Rvalue::ArrayPush(..)
+                        | Rvalue::ArrayReserve(..)
                 ) {
                     continue;
                 }
@@ -342,6 +345,9 @@ impl Effects {
                     }
                     Rvalue::ArrayPop(root, _)
                     | Rvalue::ArrayPush(root, _)
+                    | Rvalue::BuilderClear(root)
+                    | Rvalue::BuilderInsert(root, ..)
+                    | Rvalue::BuilderRemove(root, ..)
                     | Rvalue::BuilderWrite(root, ..)
                     | Rvalue::ArrayReserve(root, _)
                     | Rvalue::WriteSpan(root, ..) => {

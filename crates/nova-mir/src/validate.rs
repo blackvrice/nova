@@ -716,6 +716,7 @@ impl Validator<'_> {
         | Rvalue::ArrayUpdatePath(root, _, _)
         | Rvalue::UpdatePlace(root, _, _)
         | Rvalue::ArrayPush(root, _)
+        | Rvalue::BuilderClear(root)
         | Rvalue::BuilderWrite(root, ..)
         | Rvalue::ArrayReserve(root, _) = value
         {
@@ -729,7 +730,11 @@ impl Validator<'_> {
                 self.report(Violation::InvalidLocal);
             }
         }
-        if let Rvalue::MapUpdate(root, ..) | Rvalue::ArrayPop(root, _) = value {
+        if let Rvalue::BuilderInsert(root, ..)
+        | Rvalue::BuilderRemove(root, ..)
+        | Rvalue::MapUpdate(root, ..)
+        | Rvalue::ArrayPop(root, _) = value
+        {
             if !body
                 .locals
                 .get(root.0 .0)
@@ -1552,6 +1557,25 @@ impl Validator<'_> {
                 result
             }
             Rvalue::BuilderNew => Some(Type::StringBuilder),
+            Rvalue::BuilderClear(root) => {
+                let actual = self.place_type(body, *root);
+                self.same_type(Some(Type::StringBuilder), actual);
+                actual
+            }
+            Rvalue::BuilderInsert(root, index, arg) | Rvalue::BuilderRemove(root, index, arg) => {
+                let receiver = self.place_type(body, *root);
+                self.same_type(Some(Type::StringBuilder), receiver);
+                let position = self.operand_type(body, index);
+                self.same_type(Some(Type::UInt64), position);
+                let actual = self.operand_type(body, arg);
+                let expected = if matches!(value, Rvalue::BuilderInsert(..)) {
+                    Type::String
+                } else {
+                    Type::UInt64
+                };
+                self.same_type(Some(expected), actual);
+                Some(Type::Bool)
+            }
             Rvalue::BuilderWrite(place, op, arg) => {
                 let receiver = self.place_type(body, *place);
                 self.same_type(Some(Type::StringBuilder), receiver);
@@ -2983,6 +3007,8 @@ impl Validator<'_> {
                 let changed = match value {
                     Rvalue::Take(source)
                     | Rvalue::MapUpdate(source, ..)
+                    | Rvalue::BuilderInsert(source, ..)
+                    | Rvalue::BuilderRemove(source, ..)
                     | Rvalue::ArrayPop(source, _)
                     | Rvalue::BorrowChange(source, _)
                     | Rvalue::BorrowArrayMut(source)
@@ -3344,6 +3370,12 @@ impl Validator<'_> {
                         read(self, &state, index, before);
                         read(self, &state, value, before);
                     }
+                    Rvalue::BuilderInsert(root, index, arg)
+                    | Rvalue::BuilderRemove(root, index, arg) => {
+                        read(self, &state, &Operand::Place(*root), before);
+                        read(self, &state, index, before);
+                        read(self, &state, arg, before);
+                    }
                     Rvalue::MapUpdate(root, key, item, _) => {
                         read(self, &state, &Operand::Place(*root), before);
                         read(self, &state, key, before);
@@ -3351,7 +3383,8 @@ impl Validator<'_> {
                             read(self, &state, op, before);
                         }
                     }
-                    Rvalue::ArrayPop(array, _)
+                    Rvalue::BuilderClear(array)
+                    | Rvalue::ArrayPop(array, _)
                     | Rvalue::BorrowArray(array)
                     | Rvalue::BorrowGuard(array, _, _)
                     | Rvalue::BorrowString(array, _)

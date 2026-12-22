@@ -782,6 +782,97 @@ pub struct NovaArguments {
     capacity: u64,
 }
 
+// The caller owns a valid mutable builder and has checked the new scalar count.
+unsafe fn builder_prepare(
+    builder: &mut NovaArguments,
+    required: u64,
+    file: u32,
+    start: u32,
+    end: u32,
+) {
+    let capacity = if required <= builder.capacity {
+        builder.capacity
+    } else {
+        required.max(
+            builder
+                .capacity
+                .saturating_mul(2)
+                .clamp(8, isize::MAX as u64 / 4),
+        )
+    };
+    builder.handle = unsafe {
+        nova_array_prepare_write(
+            builder.handle,
+            builder.length,
+            builder.capacity,
+            capacity,
+            4,
+            None,
+            None,
+            file,
+            start,
+            end,
+        )
+    };
+    builder.capacity = capacity;
+}
+
+/// Return zero for an invalid range without changing the builder.
+///
+/// # Safety
+/// The slot holds a live builder and insertion text is readable and disjoint.
+#[no_mangle]
+pub unsafe extern "C" fn nova_builder_edit(
+    slot: *mut NovaArguments,
+    insert: u32,
+    index: u64,
+    ptr: *const u8,
+    size: u64,
+    file: u32,
+    start: u32,
+    end: u32,
+) -> u32 {
+    let builder = unsafe { &mut *slot };
+    if index > builder.length {
+        return 0;
+    }
+    let tail = builder.length - index;
+    let (text, added, removed) = if insert != 0 {
+        let text = unsafe { string_input(ptr, size, file, start, end) };
+        (text, text.chars().count() as u64, 0)
+    } else if size <= tail {
+        ("", 0, size)
+    } else {
+        return 0;
+    };
+    if added == 0 && removed == 0 {
+        return 1;
+    }
+    let required = (builder.length - removed)
+        .checked_add(added)
+        .filter(|&n| n <= isize::MAX as u64 / 4)
+        .unwrap_or_else(|| fatal("StringBuilder capacity overflow", file, start, end));
+    // Removing a suffix only changes this owner's length, even for shared buffers.
+    if tail != removed || added != 0 {
+        unsafe {
+            builder_prepare(builder, required, file, start, end);
+            let at = nova_array_data(builder.handle)
+                .cast::<u32>()
+                .add(index as usize);
+            std::ptr::copy(
+                at.add(removed as usize),
+                at.add(added as usize),
+                (tail - removed) as usize,
+            );
+            for (i, ch) in text.chars().enumerate() {
+                at.add(i).write(ch as u32);
+            }
+        }
+    }
+    builder.length = required;
+    1
+}
+
 /// Grow or detach a scalar buffer. The caller passes a mutable builder slot.
 ///
 /// # Safety
@@ -816,31 +907,7 @@ pub unsafe extern "C" fn nova_builder_write(
     if extra == 0 || (op == 3 && required <= builder.capacity) {
         return;
     }
-    let capacity = if required <= builder.capacity {
-        builder.capacity
-    } else {
-        required.max(
-            builder
-                .capacity
-                .saturating_mul(2)
-                .clamp(8, isize::MAX as u64 / 4),
-        )
-    };
-    builder.handle = unsafe {
-        nova_array_prepare_write(
-            builder.handle,
-            builder.length,
-            builder.capacity,
-            capacity,
-            4,
-            None,
-            None,
-            file,
-            start,
-            end,
-        )
-    };
-    builder.capacity = capacity;
+    unsafe { builder_prepare(builder, required, file, start, end) };
     if op == 3 {
         return;
     }
@@ -3241,6 +3308,73 @@ mod tests {
             assert_eq!(nova_atomic_load(handle, 4, &mut observed), 0);
             assert_eq!(observed, u64::MAX);
             nova_shared_release(handle);
+        }
+    }
+
+    #[test]
+    fn builder_edit_ranges_match_scalar_vector() {
+        let sample = "A한🙂e\u{301}";
+        let mut builder = NovaArguments {
+            handle: std::ptr::null_mut(),
+            length: 0,
+            capacity: 0,
+        };
+        unsafe {
+            nova_builder_write(&mut builder, 3, std::ptr::null(), 32, 0, 0, 0);
+            let reserved = builder.handle;
+            for index in 0..=6 {
+                for remove in 0..=6 {
+                    builder.length = 0;
+                    nova_builder_write(
+                        &mut builder,
+                        0,
+                        sample.as_ptr(),
+                        sample.len() as u64,
+                        0,
+                        0,
+                        0,
+                    );
+                    let mut reference: Vec<_> = sample.chars().collect();
+                    let ok = nova_builder_edit(
+                        &mut builder,
+                        0,
+                        index,
+                        std::ptr::null(),
+                        remove,
+                        0,
+                        0,
+                        0,
+                    );
+                    let valid = index + remove <= reference.len() as u64;
+                    assert_eq!(ok, u32::from(valid));
+                    if valid {
+                        reference.drain(index as usize..(index + remove) as usize);
+                    }
+                    let inserted = "가🙂";
+                    let ok = nova_builder_edit(
+                        &mut builder,
+                        1,
+                        index,
+                        inserted.as_ptr(),
+                        inserted.len() as u64,
+                        0,
+                        0,
+                        0,
+                    );
+                    let at = index as usize;
+                    assert_eq!(ok, u32::from(at <= reference.len()));
+                    if at <= reference.len() {
+                        reference.splice(at..at, inserted.chars());
+                    }
+                    assert_eq!(builder.handle, reserved);
+                    assert_eq!(builder.length as usize, reference.len());
+                    let data = nova_array_data(builder.handle).cast::<u32>();
+                    for (i, ch) in reference.iter().enumerate() {
+                        assert_eq!(data.add(i).read(), *ch as u32);
+                    }
+                }
+            }
+            nova_array_release(builder.handle);
         }
     }
 

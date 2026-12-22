@@ -2652,7 +2652,13 @@ impl Builder<'_> {
                                         .map(Work::Expression),
                                 );
                                 if !method.is_static()
-                                    && !matches!(method, PrimitiveMethod::BuilderWrite(_))
+                                    && !matches!(
+                                        method,
+                                        PrimitiveMethod::BuilderInsert
+                                            | PrimitiveMethod::BuilderRemove
+                                            | PrimitiveMethod::BuilderClear
+                                            | PrimitiveMethod::BuilderWrite(_)
+                                    )
                                 {
                                     let recv = self.hir.nodes()[node.children[0].0].children[0];
                                     work.push(Work::Expression(recv));
@@ -3352,9 +3358,14 @@ impl Builder<'_> {
                         {
                             let head = node.children[0];
                             let receiver_id = self.hir.nodes()[head.0].children[0];
-                            if let PrimitiveMethod::BuilderWrite(op) =
-                                self.checked.primitive_methods[&head]
-                            {
+                            let method = self.checked.primitive_methods[&head];
+                            if matches!(
+                                method,
+                                PrimitiveMethod::BuilderInsert
+                                    | PrimitiveMethod::BuilderRemove
+                                    | PrimitiveMethod::BuilderClear
+                                    | PrimitiveMethod::BuilderWrite(_)
+                            ) {
                                 let Some(Resolution::Definition(def)) =
                                     self.resolved.references[self.hir.ungroup(receiver_id).0]
                                 else {
@@ -3366,12 +3377,32 @@ impl Builder<'_> {
                                         .get(&def.0)
                                         .ok_or(LoweringError::InvalidAnalysis)?,
                                 );
-                                let arg = if let Some(&arg) = node.children.get(1) {
-                                    self.value(arg)?
+                                if matches!(
+                                    method,
+                                    PrimitiveMethod::BuilderInsert | PrimitiveMethod::BuilderRemove
+                                ) {
+                                    let index = self.value(node.children[1])?;
+                                    let arg = self.value(node.children[2])?;
+                                    let edit = if method == PrimitiveMethod::BuilderInsert {
+                                        Rvalue::BuilderInsert(place, index, arg)
+                                    } else {
+                                        Rvalue::BuilderRemove(place, index, arg)
+                                    };
+                                    let destination = Place(self.local(id, None)?);
+                                    self.assign(destination, edit, id)?;
+                                    self.values[id.0] = Some(Operand::Place(destination));
+                                    continue;
+                                }
+                                if let PrimitiveMethod::BuilderWrite(op) = method {
+                                    let arg = if let Some(&arg) = node.children.get(1) {
+                                        self.value(arg)?
+                                    } else {
+                                        Operand::Constant(Constant::String(String::new()))
+                                    };
+                                    self.assign(place, Rvalue::BuilderWrite(place, op, arg), id)?;
                                 } else {
-                                    Operand::Constant(Constant::String(String::new()))
-                                };
-                                self.assign(place, Rvalue::BuilderWrite(place, op, arg), id)?;
+                                    self.assign(place, Rvalue::BuilderClear(place), id)?;
+                                }
                                 self.values[id.0] = Some(Operand::Constant(Constant::Unit));
                                 continue;
                             }
@@ -3384,6 +3415,9 @@ impl Builder<'_> {
                                 }
                                 PrimitiveMethod::BuilderText => Rvalue::BuilderText(receiver),
                                 PrimitiveMethod::BuilderNew
+                                | PrimitiveMethod::BuilderInsert
+                                | PrimitiveMethod::BuilderRemove
+                                | PrimitiveMethod::BuilderClear
                                 | PrimitiveMethod::BuilderWrite(_)
                                 | PrimitiveMethod::MapNew
                                 | PrimitiveMethod::ArrayNew

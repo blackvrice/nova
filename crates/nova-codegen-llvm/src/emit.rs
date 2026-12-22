@@ -495,7 +495,7 @@ pub fn emit_ir(
             .iter()
             .any(|local| local.ty == Type::StringBuilder)
     }) {
-        emitter.output.push_str("declare void @nova_builder_write(ptr, i32, ptr, i64, i32, i32, i32)\ndeclare void @nova_builder_text(ptr, ptr, i64, i32, i32, i32)\n");
+        emitter.output.push_str("declare i32 @nova_builder_edit(ptr, i32, i64, ptr, i64, i32, i32, i32)\ndeclare void @nova_builder_write(ptr, i32, ptr, i64, i32, i32, i32)\ndeclare void @nova_builder_text(ptr, ptr, i64, i32, i32, i32)\n");
     }
     if mir.array_source().is_some() {
         emitter.output.push_str(concat!(
@@ -3845,6 +3845,36 @@ impl Emitter<'_> {
                         Some((
                             Type::UInt64,
                             self.instruction(format!("extractvalue %Array {builder}, {index}")),
+                        ))
+                    }
+                    Rvalue::BuilderClear(place) => {
+                        let length = self.instruction(format!(
+                            "getelementptr %Array, ptr %p{}, i32 0, i32 1",
+                            place.0 .0
+                        ));
+                        self.line(format!("store i64 0, ptr {length}"));
+                        None
+                    }
+                    Rvalue::BuilderInsert(place, index, arg)
+                    | Rvalue::BuilderRemove(place, index, arg) => {
+                        let (_, index) = self.operand(body, index);
+                        let (_, value) = self.operand(body, arg);
+                        let (insert, ptr, size) = if matches!(rvalue, Rvalue::BuilderInsert(..)) {
+                            (
+                                1,
+                                self.instruction(format!("extractvalue %String {value}, 0")),
+                                self.instruction(format!("extractvalue %String {value}, 1")),
+                            )
+                        } else {
+                            (0, "null".to_owned(), value)
+                        };
+                        let status=self.instruction(format!(
+                            "call i32 @nova_builder_edit(ptr %p{}, i32 {insert}, i64 {index}, ptr {ptr}, i64 {size}, {})",
+                            place.0.0,Self::location(statement.source)
+                        ));
+                        Some((
+                            Type::Bool,
+                            self.instruction(format!("icmp ne i32 {status}, 0")),
                         ))
                     }
                     Rvalue::BuilderWrite(place, op, arg) => {

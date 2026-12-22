@@ -8485,6 +8485,12 @@ fn builder_checks_types_mutability_and_moves() {
     let file = directory().join("builder.nova");
     for (body, code) in [
         (r#"let b=StringBuilder::new();b.append("x")"#, "N3004"),
+        ("let b=StringBuilder::new();b.clear()", "N3004"),
+        ("var b=StringBuilder::new();b.clear(1)", "N2201"),
+        ("var b=StringBuilder::new();b.insert(1)", "N2201"),
+        ("var b=StringBuilder::new();b.insert(0,1)", "N2101"),
+        ("var b=StringBuilder::new();b.remove(false,0)", "N2101"),
+        ("var b=StringBuilder::new();b.remove(0,false)", "N2101"),
         ("var b=StringBuilder::new();b.appendChar(1)", "N2101"),
         ("var b=StringBuilder::new();b.reserve(false)", "N2101"),
         ("var b=StringBuilder::new();b.append()", "N2201"),

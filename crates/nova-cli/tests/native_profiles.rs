@@ -1146,3 +1146,40 @@ func main(){
         "ab\nab한\nab한\n",
     );
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn unicode_string_builder_edits_preserve_shared_values() {
+    check_string_program(r#"// nova: 0.2
+func edit(change b:StringBuilder)->bool{return b.insert(1,"한".concat("🙂"))}
+func main(){
+    var b=StringBuilder::new()
+    println(b.remove(0,0))
+    println(b.insert(0,"AB"))
+    let original=b.clone()
+    println(edit(change b))
+    println(b.toString())
+    println(original.toString())
+    let saved=b.clone()
+    println(b.remove(1,2))
+    println(b.toString())
+    println(saved.toString())
+    println(b.insert(2,"!"))
+    println(b.insert(3,""))
+    println(b.insert(4,"?"))
+    println(b.remove(1,18446744073709551615))
+    println(b.remove(4,0))
+    println(b.toString())
+    let before=b.capacity()
+    let other=b.clone()
+    b.clear()
+    println(b.length())
+    b.append("X")
+    println(b.capacity()==before)
+    println(other.toString())
+    println(b.insert(0,"0123456789"))
+    println(b.toString())
+    println(b.remove(1,10))
+    println(b.toString())
+}"#, "true\ntrue\ntrue\nA한🙂B\nAB\ntrue\nAB\nA한🙂B\ntrue\ntrue\nfalse\nfalse\nfalse\nAB!\n0\ntrue\nAB!\ntrue\n0123456789X\ntrue\n0\n");
+}
