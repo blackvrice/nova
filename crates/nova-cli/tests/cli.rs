@@ -8691,3 +8691,24 @@ fn float_parse_requires_string_and_typed_result() {
         );
     }
 }
+
+#[test]
+fn exact_conversion_checks_arity_source_and_destination() {
+    let file = directory().join("convert.nova");
+    for (body, code) in [
+        ("Convert::toInt8()", "N2201"),
+        ("Convert::toDouble(1,2)", "N2201"),
+        ("Convert::toUInt32(true)", "N2101"),
+        (r#"Convert::toInt("7")"#, "N2101"),
+        ("let n:Option<int8> = Convert::toUInt8(1)", "N2101"),
+        ("let x:int8=Convert::toInt8(1)", "N2101"),
+        ("let x:float32=int64::maxValue()", "N2101"),
+    ] {
+        std::fs::write(&file, format!("func main(){{{body}}}")).unwrap();
+        let output = run(&["check", file.to_str().unwrap()]);
+        assert!(
+            !output.status.success() && String::from_utf8_lossy(&output.stderr).contains(code),
+            "{body}: {output:?}"
+        );
+    }
+}

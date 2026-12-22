@@ -304,6 +304,7 @@ pub enum Rvalue {
     StringSliceScalars(Operand, Operand, Operand, nova_types::EnumId, bool),
     StringFromUtf8(Operand, nova_types::EnumId),
     IntegerFormat(Operand, Operand, nova_types::EnumId),
+    ExactConvert(Operand, Type, nova_types::EnumId),
     FloatParse(Operand, nova_types::FloatKind, nova_types::EnumId),
     IntegerParse(
         Operand,

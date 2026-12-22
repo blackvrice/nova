@@ -3263,6 +3263,11 @@ impl Builder<'_> {
                                     Rvalue::Array(element, vec![])
                                 }
                                 (
+                                    PrimitiveMethod::Convert(dest),
+                                    Some(value),
+                                    Some(Type::Enum(result)),
+                                ) => Rvalue::ExactConvert(value, dest, result),
+                                (
                                     PrimitiveMethod::AtomicNew,
                                     Some(value),
                                     Some(Type::Enum(result)),
@@ -3446,6 +3451,7 @@ impl Builder<'_> {
                                 | PrimitiveMethod::BuilderWrite(_)
                                 | PrimitiveMethod::MapNew
                                 | PrimitiveMethod::ArrayNew
+                                | PrimitiveMethod::Convert(_)
                                 | PrimitiveMethod::AtomicNew
                                 | PrimitiveMethod::ThreadSpawn
                                 | PrimitiveMethod::ThreadJoin

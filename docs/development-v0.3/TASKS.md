@@ -99,4 +99,5 @@ V3-MEM-002-A · P0 · V2-TEST-001 이후. validate.rs에서 Module을 빌려 오
 - V3-NUM-G · 구현. 정수와 실수 min, max, clamp의 타입 일치, 경계 순서, NaN 및 부호 있는 0 규칙을 구현하고 검증한다.
 - V3-NUM-H · 구현. 기존 정수 parse의 Result 계약과 10진 동작을 유지하고 진법 지정 파싱과 형식화를 구현한다.
 - V3-NUM-I · 구현. float32와 float64의 Result 기반 parse와 형식·범위 오류, 특수값 및 문자열 왕복을 검증한다.
-- V3-NUM-J · 다음 작업. 기존 숫자 변환과 Convert 요구사항을 대조하고 손실·범위 초과·특수값에 대한 명시적 변환 및 호환성 시험을 완성한다.
+- V3-NUM-J · 구현. 기존 숫자 변환과 Convert 요구사항을 대조하고 손실·범위 초과·특수값에 대한 명시적 변환 및 호환성 시험을 완성한다.
+- STD-003-A · 다음 작업. Phase 7 기존 Array의 판본별 호환성과 소유권·뷰 계약을 조사하고 세 가지 대안을 비교한다. 동적 Array와 List의 별칭을 유지하고 두 타입 및 Span, ReadOnlySpan의 isEmpty 조회와 회귀 시험을 구현한다.

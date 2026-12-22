@@ -275,3 +275,10 @@ nova-typecheck의 블록별 빌림 검사와 nova-mir의 원본 위치 전달을
 - PASS · Windows workspace 972건(ABI 포함), 추가 반올림 시험을 포함한 runtime::tests 18건 재실행, 2,474개 출력 표본 파싱 및 비트 검증(NaN 정규화), native_profiles float_parse Debug·Release, emission p09_ 2건(COFF·ELF O0·O2), fmt, Clippy, git diff 검사.
 - FAIL 0건, BLOCKED 없음. NOT RUN · Linux 실행, 나머지 ignored 시험, 이전 컴파일러 교차 링크, 성능·설치 검증.
 - 다음 V3-NUM-J · 숫자 변환 및 Convert.
+
+## V3-NUM-J · Convert 정확 변환
+
+- 10개 숫자 타입의 Convert::toX가 정확히 표현할 수 있는 경우에만 Some을 반환한다. 기존 as와 암묵적 확대 규칙은 유지했다. LLVM 실수→정수 변환은 범위 검사 후 안전한 피연산자로 수행한다.
+- PASS · Windows workspace 975건, native_profiles exact_numeric Debug·Release 100개 타입 조합 및 16개 경계 검사, 기존 native p10_cast 3건, emission p10_ 2건(COFF·ELF O0·O2), fmt, Clippy, git diff 검사. 기본 실수 리터럴이 float32임을 반영해 float64 축소 시험의 입력 타입을 명시하고 재검증했다.
+- FAIL 0건, BLOCKED 없음. NOT RUN · Linux 실행, 나머지 ignored 시험, 성능·설치 검증.
+- Phase 7 준비 · COLLECTIONS.md에 세 대안을 비교하고 동적 Array/List 구현 공유를 유지했다. 다음 STD-003-A 조회 연산.

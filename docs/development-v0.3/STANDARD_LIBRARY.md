@@ -193,3 +193,25 @@ float32::parse(text)와 float64::parse(text)는 각각 Result<float32, ParseErro
 - 선택적인 부호, ASCII 십진 숫자와 소수점, 선택적인 e 또는 E 지수부를 읽는다. 가수에 숫자가 적어도 하나 필요하고 지수부에는 부호 뒤에 숫자가 필요하다. 공백, 밑줄, 다른 문자가 있으면 InvalidInput이다.
 - 특수값은 대소문자를 구분해 NaN, inf, +inf, -inf를 받는다. NaN은 표준 비트 표현으로 정규화하며 음의 0은 부호를 유지한다.
 - 목표 정밀도로 직접 반올림한다. 유한한 십진 입력이 무한대로 넘치거나 0이 아닌 값이 0으로 반올림되면 OutOfRange다. 표현 가능한 비정규 수는 허용한다.
+
+## Phase 6 · Convert 숫자 변환
+
+Convert의 정적 메서드는 정수 또는 실수 값 하나를 받아 지정한 타입 T로 값이 정확히 표현되면 Option<T>의 Some, 그렇지 않으면 none을 반환한다. pure 함수에서 호출할 수 있다.
+
+| 메서드 | 대상 타입 |
+| --- | --- |
+| toInt8, toInt16, toInt32, toInt64 | int8, int16, int32, int64 |
+| toUInt8, toUInt16, toUInt32, toUInt64 | uint8, uint16, uint32, uint64 |
+| toFloat32, toFloat64 | float32, float64 |
+| toByte, toInt, toUInt, toFloat, toDouble | uint8, int32, uint32, float32, float64 |
+
+    let wide: int64 = 16777217
+    let exact = Convert::toFloat32(wide)  // none
+    let rounded = wide as float32  // 16777216
+    let whole = Convert::toInt8(127.0)  // Some(127)
+    let fraction = Convert::toInt8(127.5)  // none
+
+- 정수 대상에서는 대상 범위를 벗어나거나 소수부가 있는 값, NaN 및 무한대를 거부한다. 양쪽 부호의 0은 정수 0이 된다.
+- 실수 대상에서는 반올림으로 값이 달라지면 실패한다. 실수 사이의 변환은 부호 있는 0과 무한대를 보존하고 NaN을 표준화한다.
+- 입력은 변환 전 자체 타입으로 평가한다. 예를 들어 타입 지정이 없는 0.1은 이미 float32다. float64에서 축소할 때의 정밀도 손실을 검사하려면 float64 값을 전달한다.
+- 기존 as의 명시적 반올림, 소수부 절삭 및 범위 오류 처리와 암묵적 확대 규칙은 유지한다.

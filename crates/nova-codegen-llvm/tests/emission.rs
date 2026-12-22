@@ -945,7 +945,7 @@ fn real_llvm_rejects_invalid_ir() {
     assert!(matches!(result, Err(CodegenError::ToolFailure { .. })));
 }
 
-fn cast_corpus() -> String {
+fn cast_corpus(exact: bool) -> String {
     let mut source = include_str!("../../../examples/casts.nova").to_owned();
     for (i, s) in [
         "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64", "float", "double",
@@ -961,13 +961,22 @@ fn cast_corpus() -> String {
         .enumerate()
         {
             source.push_str(&format!("func c{i}_{j}(v:{s})->{d}{{return v as {d}}}"));
+            if exact {
+                let name = [
+                    "Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16", "UInt32", "UInt64",
+                    "Float32", "Float64",
+                ][j];
+                source.push_str(&format!(
+                    "func exact{i}_{j}(v:{s})->Option<{d}>{{return Convert::to{name}(v)}}"
+                ));
+            }
         }
     }
     source
 }
 #[test]
 fn p10_cast_ir_guards_fptoi_before_conversion_and_uses_direct_rounding() {
-    let text = emit_ir(&unit(&cast_corpus()), TargetSpec::WindowsX64Msvc, true)
+    let text = emit_ir(&unit(&cast_corpus(false)), TargetSpec::WindowsX64Msvc, true)
         .unwrap()
         .text;
     assert!(text.contains("sitofp i64") && text.contains("uitofp i64"));
@@ -991,7 +1000,7 @@ fn p10_real_llvm_verifies_all_cast_pairs_coff_elf_o0_o2() {
     let backend = LlvmBackend {
         clang: ClangTool::new(std::env::var_os("NOVA_CLANG").expect("NOVA_CLANG")),
     };
-    let corpus = unit(&cast_corpus());
+    let corpus = unit(&cast_corpus(true));
     let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../target/llvm-cast-tests")
         .join(test_run_directory());

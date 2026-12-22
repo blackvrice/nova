@@ -22,6 +22,7 @@ pub enum PrimitiveMethod {
     BuilderText,
     MapNew,
     AtomicNew,
+    Convert(Type),
     CloneHandle,
     Atomic(AtomicOp, IntKind),
     ThreadSpawn,
@@ -132,6 +133,7 @@ impl PrimitiveMethod {
             Self::MapNew
                 | Self::BuilderNew
                 | Self::ArrayNew
+                | Self::Convert(_)
                 | Self::AtomicNew
                 | Self::ThreadSpawn
                 | Self::ThreadJoin
@@ -194,7 +196,8 @@ impl PrimitiveMethod {
             | Self::ParseFloat(_)
             | Self::ParseInteger(_)
             | Self::EnvironmentGet => [Some(Type::String), None, None, None],
-            Self::AtomicNew
+            Self::Convert(_)
+            | Self::AtomicNew
             | Self::ThreadSpawn
             | Self::ThreadJoin
             | Self::MutexNew
@@ -360,13 +363,29 @@ impl Checker<'_> {
         }
         let owner_symbol = owner;
         let owner = self.module.symbol(owner_symbol)?;
-        if matches!(owner, "Thread" | "Mutex")
+        if matches!(owner, "Thread" | "Mutex" | "Convert")
             && self
                 .module
                 .owner(id)
                 .is_some_and(|unit| self.foreign_modules.contains(&(unit, owner_symbol)))
         {
             return None;
+        }
+        if owner == "Convert" {
+            let dest = match self.module.symbol(name)? {
+                "toInt8" => Type::Int8,
+                "toInt16" => Type::Int16,
+                "toInt32" | "toInt" => Type::Int32,
+                "toInt64" => Type::Int64,
+                "toUInt8" | "toByte" => Type::UInt8,
+                "toUInt16" => Type::UInt16,
+                "toUInt32" | "toUInt" => Type::UInt32,
+                "toUInt64" => Type::UInt64,
+                "toFloat32" | "toFloat" => Type::Float32,
+                "toFloat64" | "toDouble" => Type::Float64,
+                _ => return None,
+            };
+            return Some(PrimitiveMethod::Convert(dest));
         }
         match self.module.symbol(name)? {
             "new" if owner == "Atomic" => Some(PrimitiveMethod::AtomicNew),
@@ -459,7 +478,8 @@ impl Checker<'_> {
             | PrimitiveMethod::BuilderNew
             | PrimitiveMethod::MapNew
             | PrimitiveMethod::ArrayNew => Type::Unit,
-            PrimitiveMethod::AtomicNew
+            PrimitiveMethod::Convert(_)
+            | PrimitiveMethod::AtomicNew
             | PrimitiveMethod::ThreadSpawn
             | PrimitiveMethod::MutexNew => Type::Error,
             PrimitiveMethod::ThreadJoin => self.prelude_enum(nova_types::THREAD_HANDLE),
@@ -1014,6 +1034,30 @@ None,
             }
             PrimitiveMethod::ArrayNew => {
                 self.empty_array_type(node.span, context.expected, context.expected_span)
+            }
+            PrimitiveMethod::Convert(dest) => {
+                let arg = node.children[1];
+                let source = self.ty(self.result.type_table[arg.0]);
+                if !source.numeric() {
+                    if source != Type::Error {
+                        self.report(
+                            2101,
+                            self.module.nodes()[arg.0].span,
+                            "Convert requires a numeric value",
+                            None,
+                        );
+                    }
+                    Type::Error
+                } else {
+                    self.intern_sum(
+                        id,
+                        SumKey {
+                            family: SumFamily::Option,
+                            arguments: vec![dest],
+                        },
+                        true,
+                    )
+                }
             }
             PrimitiveMethod::AtomicNew => {
                 let value = node.children[1];

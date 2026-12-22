@@ -5742,3 +5742,31 @@ fn extrema_reject_mismatched_numeric_operands() {
         }
     }
 }
+
+#[test]
+fn exact_conversion_requires_numeric_input_and_matching_option_payload() {
+    for corrupt_input in [true, false] {
+        let mut module = pass("func f(x:float64)->Option<int16>{return Convert::toInt16(x)}");
+        let (input, dest) = module.bodies[0]
+            .blocks
+            .iter_mut()
+            .flat_map(|b| &mut b.statements)
+            .find_map(|s| {
+                let StatementKind::Assign(_, rvalue) = &mut s.kind;
+                if let Rvalue::ExactConvert(input, dest, _) = rvalue {
+                    Some((input, dest))
+                } else {
+                    None
+                }
+            })
+            .unwrap();
+        if corrupt_input {
+            *input = Operand::Constant(Constant::Bool(false));
+        } else {
+            *dest = Type::UInt16;
+        }
+        assert!(validate(&module)
+            .iter()
+            .any(|e| e.violation == Violation::InvalidType));
+    }
+}

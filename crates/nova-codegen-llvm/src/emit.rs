@@ -2202,6 +2202,101 @@ impl Emitter<'_> {
         let overflow = self.instruction(format!("extractvalue {{ {llvm}, i1 }} {pair}, 1"));
         (value, overflow)
     }
+    fn float_in_integer_range(
+        &mut self,
+        source: Type,
+        d: nova_types::IntKind,
+        truncated: &str,
+    ) -> String {
+        let kind = source.float().expect("numeric cast");
+        let width = kind.bits();
+        let (fraction, bias) = if width == 32 { (23, 127) } else { (52, 1023) };
+        let power = |exponent: u32| ((bias + exponent) as u64) << fraction;
+        let upper = power(d.bits() - u32::from(d.signed()));
+        let lower = if d.signed() {
+            upper | (1u64 << (width - 1))
+        } else {
+            0
+        };
+        let low = self.instruction(format!(
+            "fcmp oge {} {truncated}, bitcast (i{width} {lower} to {})",
+            ty(source),
+            ty(source)
+        ));
+        let high = self.instruction(format!(
+            "fcmp olt {} {truncated}, bitcast (i{width} {upper} to {})",
+            ty(source),
+            ty(source)
+        ));
+        self.instruction(format!("and i1 {low}, {high}"))
+    }
+    fn exact_convert(&mut self, source: Type, dest: Type, x: &str) -> (String, String) {
+        let from = ty(source);
+        let to = ty(dest);
+        if source == dest {
+            return ("true".into(), x.into());
+        }
+        if let (Some(s), Some(d)) = (source.integer(), dest.integer()) {
+            let extend = if s.signed() { "sext" } else { "zext" };
+            let wide = self.instruction(format!("{extend} {from} {x} to i128"));
+            let low = self.instruction(format!("icmp sge i128 {wide}, {}", d.min()));
+            let high = self.instruction(format!("icmp sle i128 {wide}, {}", d.max()));
+            let ok = self.instruction(format!("and i1 {low}, {high}"));
+            return (ok, self.instruction(format!("trunc i128 {wide} to {to}")));
+        }
+        if let Some(kind) = source.integer().or_else(|| dest.integer()) {
+            let (int, fp) = if source.integer().is_some() {
+                (source, dest)
+            } else {
+                (dest, source)
+            };
+            let it = ty(int);
+            let ft = ty(fp);
+            let (to_fp, to_int) = if kind.signed() {
+                ("sitofp", "fptosi")
+            } else {
+                ("uitofp", "fptoui")
+            };
+            let value = if source == int {
+                self.instruction(format!("{to_fp} {it} {x} to {ft}"))
+            } else {
+                x.to_owned()
+            };
+            let valid = self.float_in_integer_range(fp, kind, &value);
+            // A rounded integer can reach the exclusive upper bound. Never execute
+            // fptoi on an out-of-range value, even when the Option will be empty.
+            let safe = self.instruction(format!("select i1 {valid}, {ft} {value}, {ft} 0.0"));
+            let integer = self.instruction(format!("{to_int} {ft} {safe} to {it}"));
+            let (same, result) = if source == int {
+                (
+                    self.instruction(format!("icmp eq {it} {integer}, {x}")),
+                    value,
+                )
+            } else {
+                let back = self.instruction(format!("{to_fp} {it} {integer} to {ft}"));
+                (
+                    self.instruction(format!("fcmp oeq {ft} {back}, {x}")),
+                    integer,
+                )
+            };
+            return (self.instruction(format!("and i1 {valid}, {same}")), result);
+        }
+        let (ok, result) = if dest == Type::Float64 {
+            (
+                "true".to_owned(),
+                self.instruction(format!("fpext float {x} to double")),
+            )
+        } else {
+            let single = self.instruction(format!("fptrunc double {x} to float"));
+            let back = self.instruction(format!("fpext float {single} to double"));
+            // NaN is one canonical value in Nova.
+            (
+                self.instruction(format!("fcmp ueq double {back}, {x}")),
+                single,
+            )
+        };
+        (ok, self.canonical_float(dest, result))
+    }
     fn checked_cast(
         &mut self,
         source: Type,
@@ -2228,32 +2323,13 @@ impl Emitter<'_> {
             return self.canonical_float(dest, result);
         }
         if let Some(d) = dest.integer() {
-            let kind = source.float().expect("numeric cast");
-            let width = kind.bits();
-            let (fraction, bias) = if width == 32 { (23, 127) } else { (52, 1023) };
-            let power = |exponent: u32| ((bias + exponent) as u64) << fraction;
-            let upper = power(d.bits() - u32::from(d.signed()));
-            let lower = if d.signed() {
-                upper | (1u64 << (width - 1))
-            } else {
-                0
-            };
+            let width = source.float().expect("numeric cast").bits();
             let truncated = self.instruction(format!(
                 "call {} @llvm.trunc.f{width}({} {value})",
                 ty(source),
                 ty(source)
             ));
-            let low = self.instruction(format!(
-                "fcmp oge {} {truncated}, bitcast (i{width} {lower} to {})",
-                ty(source),
-                ty(source)
-            ));
-            let high = self.instruction(format!(
-                "fcmp olt {} {truncated}, bitcast (i{width} {upper} to {})",
-                ty(source),
-                ty(source)
-            ));
-            let valid = self.instruction(format!("and i1 {low}, {high}"));
+            let valid = self.float_in_integer_range(source, d, &truncated);
             let invalid = self.instruction(format!("xor i1 {valid}, true"));
             // Ordered comparisons reject NaN. fptoi only exists on the valid edge.
             self.guard(&invalid, 4, location);
@@ -2693,6 +2769,11 @@ impl Emitter<'_> {
                             ty(ft)
                         ));
                         Some((t, result))
+                    }
+                    Rvalue::ExactConvert(input, dest, result) => {
+                        let (source, x) = self.operand(body, input);
+                        let (ok, value) = self.exact_convert(source, *dest, &x);
+                        Some(self.sum_value(*result, &ok, (*dest, value), None))
                     }
                     Rvalue::CheckedCast(value, dest) => {
                         let (source, value) = self.operand(body, value);

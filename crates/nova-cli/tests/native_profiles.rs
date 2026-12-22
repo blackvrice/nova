@@ -1681,3 +1681,66 @@ func main(){
         check_native_program(&source,"1.25\n-0\n0\ninf\n-inf\nNaN\nrange\nrange\ninvalid\ninvalid\ninvalid\ninvalid\ninvalid\ninvalid\ninvalid\ntrue\ntrue\ntrue\n");
     }
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn exact_numeric_conversion_matrix() {
+    use std::fmt::Write;
+    let types = [
+        "Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16", "UInt32", "UInt64", "Float32",
+        "Float64",
+    ];
+    let mut source = String::from("// nova: 0.2\nfunc main(){\n");
+    for from in types {
+        let one = if from.starts_with("Float") {
+            "1.0"
+        } else {
+            "1"
+        };
+        writeln!(source, "let x{from}:{}={one}", from.to_lowercase()).unwrap();
+        for to in types {
+            let want = if to.starts_with("Float") { "1.0" } else { "1" };
+            writeln!(
+                source,
+                "println(Convert::to{to}(x{from}).unwrap() == {want})"
+            )
+            .unwrap();
+        }
+    }
+    source.push_str("}\n");
+    check_native_program(&source, &"true\n".repeat(100));
+}
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn exact_numeric_conversion_boundaries() {
+    check_native_program(
+        r#"// nova: 0.2
+pure func narrow(x:int64)->Option<int8>{return Convert::toInt8(x)}
+func main(){
+    println(narrow(-128).unwrap() == -128 && narrow(128).isNone())
+    println(Convert::toByte(-1).isNone() && Convert::toByte(255).unwrap() == 255)
+    println(Convert::toInt64(uint64::maxValue()).isNone())
+    println(Convert::toUInt64(int64::minValue()).isNone())
+    let n:int64=16777217
+    println(Convert::toFloat(n).isNone() && Convert::toFloat(n-1).isSome())
+    println(Convert::toDouble(uint64::maxValue()).isNone())
+    println(Convert::toDouble(int64::minValue()).isSome())
+    let nan:float64=0.0/0.0
+    let inf:float64=1.0/0.0
+    let zero:float64 = -0.0
+    println(Convert::toInt(nan).isNone() && Convert::toUInt(inf).isNone())
+    println(Convert::toUInt64(zero).unwrap() == 0)
+    println(Convert::toInt8(1.5).isNone() && Convert::toInt8(-128.0).isSome())
+    println(Convert::toUInt64(18446744073709551616.0).isNone())
+    println(Convert::toInt64(-9223372036854775808.0).isSome())
+    let tenth:float64=0.1
+    let half:float64=0.5
+    println(Convert::toFloat32(tenth).isNone() && Convert::toFloat32(half).isSome() && Convert::toFloat32(0.1).isSome())
+    println(Convert::toFloat32(float64::maxValue()).isNone())
+    println(Convert::toFloat32(nan).unwrap().isNaN() && Convert::toFloat32(inf).unwrap().isInfinite())
+    println(1.0 / Convert::toFloat32(zero).unwrap() < 0.0)
+}
+"#,
+        &"true\n".repeat(16),
+    );
+}

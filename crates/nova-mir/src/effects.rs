@@ -92,6 +92,7 @@ impl Module {
                         | Rvalue::IntegerSaturating(..)
                         | Rvalue::IntegerWrapping(..)
                         | Rvalue::Widen(..)
+                        | Rvalue::ExactConvert(..)
                         | Rvalue::NumericConvert(..)
                         | Rvalue::ArrayLength(_)
                         | Rvalue::ArrayCapacity(_)
