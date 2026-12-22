@@ -693,3 +693,69 @@ fn qualified_module_calls_use_project_definitions() {
         assert_eq!(run.stdout, b"16\n");
     }
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn unicode_string_queries_distinguish_units_and_whitespace() {
+    let sequence = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/native-profile-tests")
+        .join(format!("unicode-{sequence}"));
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(
+        root.join("main.nova"),
+        r#"// nova: 0.2
+pure func blank(s:string)->bool{return s.isBlank()}
+pure func size(s:string)->uint64{return s.length()}
+func main(){
+    let s="A\u{d55c}\u{65e5}\u{1f642}e\u{301}"
+    let scalars: Array<char> = s.chars()
+    println(scalars.length())
+    println(scalars[1])
+    println(scalars[3])
+    let empty = "".chars()
+    println(empty.length())
+    let owned = "日".concat("A").chars()
+    println(owned[0])
+    println(size(s))
+    println(s.scalarLength())
+    println(s.byteLength())
+    println(s.graphemeLength())
+    println(blank(""))
+    println(blank(" \u{3000}\u{a0}"))
+    println(blank("  \u{d55c} "))
+    println(blank("\u{200b}"))
+    println(blank("\0"))
+    println("".length())
+    println(" ".isEmpty())
+    println(" ".concat("\u{3000}").isBlank())
+}"#,
+    )
+    .unwrap();
+    for profile in ["debug", "release"] {
+        let run = Command::new(env!("CARGO_BIN_EXE_nova"))
+            .current_dir(&root)
+            .args([
+                "run",
+                "main.nova",
+                "--source-root",
+                ".",
+                "--profile",
+                profile,
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            run.status.success(),
+            "{}",
+            String::from_utf8_lossy(&run.stderr)
+        );
+        assert_eq!(
+            String::from_utf8(run.stdout).unwrap(),
+            "6\n한\n🙂\n0\n日\n6\n6\n14\n5\ntrue\ntrue\nfalse\nfalse\nfalse\n0\nfalse\ntrue\n"
+        );
+    }
+}

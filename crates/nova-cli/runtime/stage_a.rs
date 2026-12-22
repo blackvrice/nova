@@ -1271,6 +1271,79 @@ pub unsafe extern "C" fn nova_string_count(
     }
 }
 
+/// Materialize one Nova char per Unicode scalar in a fresh array.
+///
+/// # Safety
+/// The input stays live for this call. The output points to writable array storage.
+#[no_mangle]
+pub unsafe extern "C" fn nova_string_chars(
+    out: *mut NovaArguments,
+    ptr: *const u8,
+    len: u64,
+    file: u32,
+    start: u32,
+    end: u32,
+) {
+    let data = unsafe {
+        bytes(
+            NovaString {
+                ptr,
+                len,
+                owner: std::ptr::null_mut(),
+            },
+            file,
+            start,
+            end,
+        )
+    };
+    let text = std::str::from_utf8(data)
+        .unwrap_or_else(|_| fatal("invalid UTF-8 string", file, start, end));
+    let length = text.chars().count() as u64;
+    let handle = nova_array_new(length, 4, file, start, end);
+    if length != 0 {
+        let scalars = unsafe { nova_array_data(handle).cast::<u32>() };
+        for (i, scalar) in text.chars().enumerate() {
+            unsafe { scalars.add(i).write(scalar as u32) };
+        }
+    }
+    unsafe {
+        out.write(NovaArguments {
+            handle,
+            length,
+            capacity: length,
+        })
+    };
+}
+
+/// True for the empty string and sequences of Unicode White_Space scalars.
+///
+/// # Safety
+/// The caller keeps the immutable string buffer live for this call.
+#[no_mangle]
+pub unsafe extern "C" fn nova_string_is_blank(
+    ptr: *const u8,
+    len: u64,
+    file: u32,
+    start: u32,
+    end: u32,
+) -> u32 {
+    let data = unsafe {
+        bytes(
+            NovaString {
+                ptr,
+                len,
+                owner: std::ptr::null_mut(),
+            },
+            file,
+            start,
+            end,
+        )
+    };
+    let text = std::str::from_utf8(data)
+        .unwrap_or_else(|_| fatal("invalid UTF-8 string", file, start, end));
+    u32::from(text.chars().all(char::is_whitespace))
+}
+
 /// Return a Unicode scalar, or u32::MAX for an out-of-range index.
 ///
 /// # Safety

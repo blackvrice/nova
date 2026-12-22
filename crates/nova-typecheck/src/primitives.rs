@@ -26,6 +26,8 @@ pub enum PrimitiveMethod {
     GraphemeLength,
     Bytes,
     IsEmpty,
+    IsBlank,
+    Chars,
     ScalarAt,
     SliceBytes,
     FromUtf8,
@@ -133,10 +135,12 @@ impl PrimitiveMethod {
 
     fn lookup(ty: Type, name: &str) -> Option<Self> {
         Some(match name {
-            "scalarLength" if ty == Type::String => Self::ScalarLength,
+            "length" | "scalarLength" if ty == Type::String => Self::ScalarLength,
             "graphemeLength" if ty == Type::String => Self::GraphemeLength,
             "byteLength" if ty == Type::String => Self::ByteLength,
             "bytes" if ty == Type::String => Self::Bytes,
+            "chars" if ty == Type::String => Self::Chars,
+            "isBlank" if ty == Type::String => Self::IsBlank,
             "isEmpty" if ty == Type::String => Self::IsEmpty,
             "scalarAt" if ty == Type::String => Self::ScalarAt,
             "sliceBytes" if ty == Type::String => Self::SliceBytes,
@@ -841,6 +845,7 @@ None,
             PrimitiveMethod::ByteLength
             | PrimitiveMethod::ScalarLength
             | PrimitiveMethod::GraphemeLength => Type::UInt64,
+            PrimitiveMethod::Chars => Type::Array(self.result.types.intern(Type::Char)),
             PrimitiveMethod::Bytes => {
                 use nova_resolve::{DefinitionKind, Resolution};
                 let receiver = self.module.ungroup(self.module.nodes()[head.0].children[0]);
@@ -859,7 +864,8 @@ None,
                     Type::Error
                 }
             }
-            PrimitiveMethod::IsEmpty
+            PrimitiveMethod::IsBlank
+            | PrimitiveMethod::IsEmpty
             | PrimitiveMethod::IsAscii
             | PrimitiveMethod::IsNan
             | PrimitiveMethod::IsInfinite

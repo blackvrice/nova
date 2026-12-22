@@ -1025,18 +1025,30 @@ impl Validator<'_> {
                 }
                 Some(Type::Bool)
             }
+            Rvalue::StringChars(op, element) => {
+                if self.operand_type(body, op) != Some(Type::String)
+                    || self.module.array_element(*element) != Some(Type::Char)
+                {
+                    self.report(Violation::InvalidType);
+                    return None;
+                }
+                Some(Type::Array(*element))
+            }
             Rvalue::StringScalarLength(op)
             | Rvalue::StringGraphemeLength(op)
             | Rvalue::StringByteLength(op)
+            | Rvalue::StringIsBlank(op)
             | Rvalue::StringIsEmpty(op) => {
                 if self.operand_type(body, op) != Some(Type::String) {
                     self.report(Violation::InvalidType);
                 }
-                Some(if matches!(value, Rvalue::StringIsEmpty(_)) {
-                    Type::Bool
-                } else {
-                    Type::UInt64
-                })
+                Some(
+                    if matches!(value, Rvalue::StringIsBlank(_) | Rvalue::StringIsEmpty(_)) {
+                        Type::Bool
+                    } else {
+                        Type::UInt64
+                    },
+                )
             }
             Rvalue::StringScalarAt(op, index, option) => {
                 if self.operand_type(body, op) != Some(Type::String)
@@ -3056,9 +3068,11 @@ impl Validator<'_> {
                     | Rvalue::FloatIsInfinite(op)
                     | Rvalue::CharIsAscii(op)
                     | Rvalue::SumIsVariant(op, _)
+                    | Rvalue::StringChars(op, _)
                     | Rvalue::StringScalarLength(op)
                     | Rvalue::StringGraphemeLength(op)
                     | Rvalue::StringByteLength(op)
+                    | Rvalue::StringIsBlank(op)
                     | Rvalue::StringIsEmpty(op)
                     | Rvalue::StringFromUtf8(op, _)
                     | Rvalue::IntegerParse(op, _, _)

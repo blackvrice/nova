@@ -97,6 +97,28 @@ pub fn emit_ir(
         .iter()
         .flat_map(|b| &b.blocks)
         .flat_map(|b| &b.statements)
+        .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::StringIsBlank(_))))
+    {
+        emitter
+            .output
+            .push_str("declare i32 @nova_string_is_blank(ptr, i64, i32, i32, i32)\n");
+    }
+    if mir
+        .bodies
+        .iter()
+        .flat_map(|b| &b.blocks)
+        .flat_map(|b| &b.statements)
+        .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::StringChars(..))))
+    {
+        emitter
+            .output
+            .push_str("declare void @nova_string_chars(ptr, ptr, i64, i32, i32, i32)\n");
+    }
+    if mir
+        .bodies
+        .iter()
+        .flat_map(|b| &b.blocks)
+        .flat_map(|b| &b.statements)
         .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::StringScalarAt(..))))
     {
         emitter
@@ -2215,6 +2237,12 @@ impl Emitter<'_> {
                 }
                 if matches!(
                     statement.kind,
+                    StatementKind::Assign(_, Rvalue::StringChars(..))
+                ) {
+                    self.line(format!("%chars.{bb}.{s} = alloca %Array"));
+                }
+                if matches!(
+                    statement.kind,
                     StatementKind::Assign(_, Rvalue::IntegerParse(..))
                 ) {
                     self.line(format!("%integer.parse.{bb}.{s} = alloca i64"));
@@ -2988,6 +3016,33 @@ impl Emitter<'_> {
                             self.instruction(format!("icmp eq i32 {tag}, {}", variant.index)),
                         ))
                     }
+                    Rvalue::StringChars(op, element) => {
+                        let (_, string) = self.operand(body, op);
+                        let ptr = self.instruction(format!("extractvalue %String {string}, 0"));
+                        let len = self.instruction(format!("extractvalue %String {string}, 1"));
+                        let out = format!("%chars.{bb}.{s}");
+                        self.line(format!(
+                            "call void @nova_string_chars(ptr {out}, ptr {ptr}, i64 {len}, {})",
+                            Self::location(statement.source)
+                        ));
+                        Some((
+                            Type::Array(*element),
+                            self.instruction(format!("load %Array, ptr {out}")),
+                        ))
+                    }
+                    Rvalue::StringIsBlank(op) => {
+                        let (_, string) = self.operand(body, op);
+                        let ptr = self.instruction(format!("extractvalue %String {string}, 0"));
+                        let len = self.instruction(format!("extractvalue %String {string}, 1"));
+                        let blank = self.instruction(format!(
+                            "call i32 @nova_string_is_blank(ptr {ptr}, i64 {len}, {})",
+                            Self::location(statement.source)
+                        ));
+                        Some((
+                            Type::Bool,
+                            self.instruction(format!("icmp ne i32 {blank}, 0")),
+                        ))
+                    }
                     Rvalue::StringByteLength(op) | Rvalue::StringIsEmpty(op) => {
                         let (_, string) = self.operand(body, op);
                         let len = self.instruction(format!("extractvalue %String {string}, 1"));
@@ -3713,6 +3768,7 @@ impl Emitter<'_> {
                         rvalue,
                         Rvalue::MapUpdate(..)
                             | Rvalue::MapNew(..)
+                            | Rvalue::StringChars(..)
                             | Rvalue::Array(..)
                             | Rvalue::Enum(..)
                             | Rvalue::Aggregate(..)

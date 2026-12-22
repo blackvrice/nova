@@ -118,3 +118,10 @@ nova-typecheck의 블록별 빌림 검사와 nova-mir의 원본 위치 전달을
 - PASS · Windows workspace 954건, qualified_module 네이티브 debug·release 출력 16. 이후 편집기 수정 후 LSP 20건과 Clippy 재검증. fmt와 git diff 검사 통과.
 - FAIL 0건, BLOCKED 없음. NOT RUN · Linux, 나머지 ignored 시험, 성능과 설치 검증.
 - 다음 STD-005-A · 문자열 기본 조회와 Unicode 경계 검증.
+
+## STD-005-A · 문자열 기본 조회
+
+- length는 scalarLength와 같은 uint64 결과를 사용한다. isBlank는 빈 문자열과 Unicode 공백을 판정하며 chars는 원본과 독립된 Array<char>를 만든다.
+- PASS · Windows workspace 954건, native_profiles의 unicode_string_queries Debug·Release, CLI utf8_string_methods 보강 후 재실행, 런타임 내보내기 검사, fmt, Clippy, git diff 검사.
+- FAIL 0건, BLOCKED 없음. NOT RUN · Linux, 이전 컴파일러와의 교차 링크 및 나머지 ignored 시험, 성능·설치 검증.
+- 다음 STD-005-B · contains, startsWith, endsWith와 빈 패턴 처리.

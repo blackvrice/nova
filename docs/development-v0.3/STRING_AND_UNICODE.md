@@ -2,6 +2,20 @@
 
 바이트 오프셋을 문자 개수와 구분한다. 기존 scalarLength와 graphemeLength는 서로 다른 단위를 센다. [기존 예제](../../examples/graphemes.nova), [Unicode 18 경계 시험](../../crates/nova-cli/tests/graphemes.rs)과 [런타임](../../crates/nova-cli/runtime/grapheme.rs)을 재사용한다. scalarAt은 스칼라 순서, sliceBytes는 바이트 경계를 사용한다.
 
+## STD-005-A 기본 조회
+
+|호출|결과|기준|
+|---|---|---|
+|length(), scalarLength()|uint64|Unicode 스칼라 개수. scalarAt의 인덱스와 같은 단위이며 정규화하지 않는다.|
+|byteLength()|uint64|UTF-8 바이트 수|
+|graphemeLength()|uint64|확장 자소 클러스터 수|
+|isEmpty()|bool|바이트 수가 0인지 검사한다.|
+|isBlank()|bool|비어 있거나 모든 스칼라가 Unicode White_Space에 해당하면 true다. U+00A0과 U+3000은 공백이며 U+200B와 U+0000은 공백이 아니다.|
+|chars()|Array<char>|스칼라 순서로 새 배열을 만든다. 원본이 해제되어도 배열은 유효하다.|
+|bytes()|ReadOnlySpan<uint8>|기존 지역 소유자의 UTF-8 버퍼를 빌린다.|
+
+A한日🙂é의 마지막 글자는 U+0065와 U+0301로 구성된다. 전체는 14바이트, 스칼라 6개, 자소 클러스터 5개다. chars()는 스칼라 개수를 센 뒤 한 번 할당하고 각 스칼라를 저장한다. 길이만 필요하면 length()로 배열 할당을 피할 수 있다.
+
 ## 목표 범위
 
 9. Phase 5 — 문자열 및 Unicode
