@@ -1772,6 +1772,58 @@ impl Emitter<'_> {
         buffer
     }
 
+    fn find_span_index(
+        &mut self,
+        body: &Body,
+        view: Type,
+        span: &str,
+        len: &str,
+        predicate: &Operand,
+        reverse: bool,
+    ) -> String {
+        let item = self
+            .mir
+            .array_element(view.span_element().expect("verified view"))
+            .expect("verified element");
+        let (_, function) = self.operand(body, predicate);
+        let data = self.instruction(format!("extractvalue %Span {span}, 0"));
+        let p = self.next();
+        let _ = writeln!(
+            self.output,
+            "  br label %{p}.start
+{p}.start:
+  br label %{p}.check
+{p}.check:
+  %{p}.i = phi i64 [ 0, %{p}.start ], [ %{p}.next, %{p}.step ]
+  %{p}.end = icmp eq i64 %{p}.i, {len}
+  br i1 %{p}.end, label %{p}.exit, label %{p}.test
+{p}.test:"
+        );
+        let index = if reverse {
+            let remaining = self.instruction(format!("sub i64 {len}, %{p}.i"));
+            self.instruction(format!("sub i64 {remaining}, 1"))
+        } else {
+            format!("%{p}.i")
+        };
+        let slot = self.instruction(format!(
+            "getelementptr {}, ptr {data}, i64 {index}",
+            ty(item)
+        ));
+        let arg = self.visitor_argument(item, slot);
+        let yes = self.instruction(format!("call fastcc i1 {function}({arg})"));
+        let _ = writeln!(
+            self.output,
+            "  br i1 {yes}, label %{p}.exit, label %{p}.step
+{p}.step:
+  %{p}.next = add i64 %{p}.i, 1
+  br label %{p}.check
+{p}.exit:"
+        );
+        // Exhaustion returns the one-past-end index for SpanGet's normal none case.
+        self.instruction(format!(
+            "phi i64 [ {len}, %{p}.check ], [ {index}, %{p}.test ]"
+        ))
+    }
     fn collection_predicate(
         &mut self,
         body: &Body,
@@ -3905,6 +3957,8 @@ impl Emitter<'_> {
                         let (receiver, span) = self.operand(body, span);
                         let len = self.instruction(format!("extractvalue %Span {span}, 1"));
                         let index = match index {
+                            SpanIndex::Find { predicate, reverse } => self
+                                .find_span_index(body, receiver, &span, &len, predicate, *reverse),
                             SpanIndex::At(i) => self.index_as_i64(body, i),
                             // Empty spans wrap to u64::MAX and fail the unsigned bounds check.
                             SpanIndex::Last => self.instruction(format!("sub i64 {len}, 1")),

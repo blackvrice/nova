@@ -45,6 +45,8 @@ pub enum ArrayMethod {
     MapLength,
     Any,
     All,
+    Find,
+    FindLast,
     Count,
     Retain,
     ForEach,
@@ -107,6 +109,8 @@ impl ArrayMethod {
             | Self::MapInsert => 2,
             Self::Any
             | Self::All
+            | Self::Find
+            | Self::FindLast
             | Self::Count
             | Self::Retain
             | Self::ForEach
@@ -162,6 +166,8 @@ impl Checker<'_> {
             Some("insertRange") if !is_span => ArrayMethod::InsertRange,
             Some("any") => ArrayMethod::Any,
             Some("all") => ArrayMethod::All,
+            Some("find") => ArrayMethod::Find,
+            Some("findLast") => ArrayMethod::FindLast,
             Some("count") => ArrayMethod::Count,
             Some("retain") if !is_span => ArrayMethod::Retain,
             Some("resize") if !is_span => ArrayMethod::Resize,
@@ -211,7 +217,14 @@ impl Checker<'_> {
         };
         if matches!(
             self.result.array_methods[self.module.nodes()[id.0].children[0].0],
-            Some(ArrayMethod::Retain | ArrayMethod::Any | ArrayMethod::All | ArrayMethod::Count)
+            Some(
+                ArrayMethod::Find
+                    | ArrayMethod::FindLast
+                    | ArrayMethod::Retain
+                    | ArrayMethod::Any
+                    | ArrayMethod::All
+                    | ArrayMethod::Count
+            )
         ) {
             let result = self.result.types.intern(Type::Bool);
             return self.intern_function_pointer(
@@ -261,7 +274,12 @@ impl Checker<'_> {
         let receiver = self.module.nodes()[node.children[0].0].children[0];
         if matches!(
             method,
-            ArrayMethod::Retain | ArrayMethod::Any | ArrayMethod::All | ArrayMethod::Count
+            ArrayMethod::Find
+                | ArrayMethod::FindLast
+                | ArrayMethod::Retain
+                | ArrayMethod::Any
+                | ArrayMethod::All
+                | ArrayMethod::Count
         ) {
             let mutating = method == ArrayMethod::Retain;
             let callback = self.visitor_type(id, receiver);
@@ -295,6 +313,15 @@ impl Checker<'_> {
                 };
             let result = match method {
                 ArrayMethod::Retain => Type::Unit,
+                ArrayMethod::Find | ArrayMethod::FindLast if valid => {
+                    let receiver_ty = self.ty(self.result.type_table[receiver.0]);
+                    let view = if let Some(element) = receiver_ty.span_element() {
+                        Type::ReadOnlySpan(element)
+                    } else {
+                        self.array_span_type(receiver, false, node.span)
+                    };
+                    self.intern_span_option(id, view)
+                }
                 ArrayMethod::Count => Type::UInt64,
                 _ => Type::Bool,
             };
@@ -1474,6 +1501,8 @@ impl Checker<'_> {
                                     | ArrayMethod::Sort
                                     | ArrayMethod::Any
                                     | ArrayMethod::All
+                                    | ArrayMethod::Find
+                                    | ArrayMethod::FindLast
                                     | ArrayMethod::Count
                                     | ArrayMethod::ForEach
                                     | ArrayMethod::Slice

@@ -335,7 +335,8 @@ impl Effects {
                         self.record(write(*root), statement.source);
                         self.record(Effect::Io(caller), statement.source);
                     }
-                    Rvalue::CollectionPredicate(..)
+                    Rvalue::SpanGet(_, crate::SpanIndex::Find { .. }, _)
+                    | Rvalue::CollectionPredicate(..)
                     | Rvalue::ForEach(..)
                     | Rvalue::ForeignCall(..)
                     | Rvalue::EnvironmentGet(..)

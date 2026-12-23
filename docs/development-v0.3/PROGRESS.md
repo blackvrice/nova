@@ -391,3 +391,9 @@ Linux Docker LLVM 21.1.8에서 문자열 프로필 18건, runtime_float 42건, c
 - 배열과 두 종류의 뷰에서 앞쪽부터 조건을 검사한다. 부수 효과가 있는 함수로 호출 순서를 확인했고 빈 배열, 문자열, 캡처 없는 람다 및 잘못된 타입을 검사했다.
 - Windows workspace 996건과 별도 collection_ 네이티브 15건 통과. fmt, Clippy 및 diff 검사 통과.
 - [STD-003-M CI](https://github.com/blackvrice/nova/actions/runs/51341312661)의 check, 최소 Rust, Miri, TSan 통과. 나머지 작업은 확인 시점에 실행 중이었다.
+
+## STD-003-O · find, findLast
+
+- 양방향 단락 검색과 길이 1의 읽기 전용 뷰 반환 구현. 빈 입력, 미일치, 문자열, 공유 대여와 쓰기 충돌, 반환 뷰 변경 거부 및 조건 함수 타입을 검사했다.
+- Windows workspace 997건 통과. MIR 조건 함수 검사 통합 후 MIR 146건과 collection_ CLI 16건, 별도 네이티브 16건 재실행 통과. fmt, Clippy 및 diff 검사 통과.
+- [STD-003-L CI](https://github.com/blackvrice/nova/actions/runs/51340236676)의 Linux 네이티브와 [STD-003-N CI](https://github.com/blackvrice/nova/actions/runs/51342018076)의 check 및 안전성 검사 통과. N 네이티브 결과는 확인 시점에 대기 중이었다.

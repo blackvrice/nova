@@ -564,6 +564,24 @@ impl Validator<'_> {
         })
     }
 
+    fn valid_predicate(&mut self, body: &Body, receiver: Option<Type>, callback: &Operand) -> bool {
+        match (receiver, self.operand_type(body, callback)) {
+            (
+                Some(Type::Array(id) | Type::Span(id) | Type::ReadOnlySpan(id)),
+                Some(Type::FunctionPointer(sig)),
+            ) => self
+                .module
+                .array_element(id)
+                .zip(self.module.pointer_signature(sig))
+                .is_some_and(|(item, s)| {
+                    s.parameters == [item]
+                        && s.take_parameters.is_empty()
+                        && s.change_parameters.is_empty()
+                        && s.return_type == Type::Bool
+                }),
+            _ => false,
+        }
+    }
     fn byte_span(&mut self, body: &Body, value: &Operand, mutable: bool) -> bool {
         let element = match self.operand_type(body, value) {
             Some(Type::Span(element)) if mutable => element,
@@ -1903,6 +1921,10 @@ impl Validator<'_> {
                     SpanIndex::At(i) => {
                         self.operand_type(body, i).and_then(Type::integer).is_some()
                     }
+                    SpanIndex::Find { predicate, .. } => {
+                        matches!(view, Some(Type::ReadOnlySpan(_)))
+                            && self.valid_predicate(body, span, predicate)
+                    }
                     SpanIndex::Last => matches!(view, Some(Type::ReadOnlySpan(_))),
                 };
                 if !valid_index
@@ -2085,22 +2107,7 @@ impl Validator<'_> {
                     Rvalue::CollectionPredicate(array, ..) => self.operand_type(body, array),
                     _ => unreachable!(),
                 };
-                let valid = match (receiver, self.operand_type(body, callback)) {
-                    (
-                        Some(Type::Array(id) | Type::Span(id) | Type::ReadOnlySpan(id)),
-                        Some(Type::FunctionPointer(sig)),
-                    ) => self
-                        .module
-                        .array_element(id)
-                        .zip(self.module.pointer_signature(sig))
-                        .is_some_and(|(item, s)| {
-                            s.parameters == [item]
-                                && s.take_parameters.is_empty()
-                                && s.change_parameters.is_empty()
-                                && s.return_type == Type::Bool
-                        }),
-                    _ => false,
-                };
+                let valid = self.valid_predicate(body, receiver, callback);
                 if let Rvalue::CollectionPredicate(_, _, mode) = value {
                     if !valid {
                         self.report(Violation::InvalidArguments);
@@ -3782,6 +3789,13 @@ impl Validator<'_> {
                     }
                     Rvalue::SpanSplit(span, index, _)
                     | Rvalue::SpanAt(span, index, _)
+                    | Rvalue::SpanGet(
+                        span,
+                        SpanIndex::Find {
+                            predicate: index, ..
+                        },
+                        _,
+                    )
                     | Rvalue::SpanGet(span, SpanIndex::At(index), _) => {
                         read(self, &state, span, before);
                         read(self, &state, index, before);

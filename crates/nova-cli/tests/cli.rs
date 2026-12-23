@@ -9265,3 +9265,36 @@ fn collection_predicates_check_argument_and_result_types() {
         );
     }
 }
+
+#[test]
+fn collection_find_checks_borrowed_results_and_predicates() {
+    let file = directory().join("find.nova");
+    for (body, code) in [
+        (
+            "match a.find(odd){Option::Some(slot)=>{a.clear();let x=slot[0]}, none=>{}}",
+            "N4201",
+        ),
+        (
+            "match a.findLast(odd){Option::Some(slot)=>{slot.set(0,1)}, none=>{}}",
+            "N2001",
+        ),
+        (
+            "let bad=a.find(odd);a.clear();match bad{Option::Some(slot)=>{let x=slot[0]},none=>{}}",
+            "N4201",
+        ),
+        (
+            "match a.findLast(lambda(n:int)=>n+1){Option::Some(slot)=>{}, none=>{}}",
+            "N2101",
+        ),
+    ] {
+        let source = format!(
+            "// nova: 0.2\nfunc odd(n:int)->bool{{return true}}func main(){{var a=[1];{body}}}"
+        );
+        std::fs::write(&file, &source).unwrap();
+        let out = run(&["check", file.to_str().unwrap()]);
+        assert!(
+            !out.status.success() && String::from_utf8_lossy(&out.stderr).contains(code),
+            "{source}: {out:?}"
+        );
+    }
+}

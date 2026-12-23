@@ -206,6 +206,7 @@ pub enum SearchMode {
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum SpanIndex {
+    Find { predicate: Operand, reverse: bool },
     At(Operand),
     Last,
 }

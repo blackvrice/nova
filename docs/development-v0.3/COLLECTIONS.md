@@ -154,6 +154,18 @@ Array<T>, List<T>, Span<T>, ReadOnlySpan<T>에서 원소 하나를 읽고 bool�
 
 예를 들어 [1, 2, 3, 4]를 담은 배열 a에서 a.any(lambda(n:int)=>n%2==0)은 두 번째 원소에서 멈춘다. 같은 조건을 count에 넘기면 네 원소를 모두 검사해 2를 반환한다.
 
+## STD-003-O · 조건으로 원소 빌리기
+
+Array<T>, List<T>, Span<T>, ReadOnlySpan<T>에서 find(predicate)는 앞에서부터, findLast(predicate)는 뒤에서부터 검사한다. 조건 함수는 원소 하나를 읽고 bool을 반환한다. 두 메서드는 조건을 처음 만족하는 원소에서 멈추며 즉시 평가한다. 빈 입력이나 일치하는 원소가 없으면 none을 반환한다.
+
+반환 타입은 first 및 last와 같은 Option<ReadOnlySpan<T>>다. 원소를 복사하거나 결과 배열을 할당하지 않는다. 길이 1의 뷰를 사용하는 동안 원본을 변경할 수 없다. none 분기에서는 대여가 유지되지 않는다. 최대 n회 조건을 평가한다.
+
+    var data: List<int> = [1, 2, 3, 4]
+    match data.findLast(lambda(n:int)=>n%2==0) {
+        Option::Some(slot) => { println(slot[0]) }
+        none => { data.push(2) }
+    }
+
 ## 목표 범위
 
 11. Phase 7 — Collections

@@ -2781,6 +2781,8 @@ impl Builder<'_> {
                                         | ArrayMethod::ReadAt
                                         | ArrayMethod::ChangeAt
                                         | ArrayMethod::First
+                                        | ArrayMethod::Find
+                                        | ArrayMethod::FindLast
                                         | ArrayMethod::Last
                                         | ArrayMethod::Get
                                         | ArrayMethod::GetChange
@@ -3932,6 +3934,8 @@ impl Builder<'_> {
                                     }
                                 }
                                 method @ (ArrayMethod::First
+                                | ArrayMethod::Find
+                                | ArrayMethod::FindLast
                                 | ArrayMethod::Last
                                 | ArrayMethod::Get
                                 | ArrayMethod::GetChange) => {
@@ -3943,6 +3947,12 @@ impl Builder<'_> {
                                     let index = match method {
                                         ArrayMethod::First => {
                                             SpanIndex::At(Operand::Constant(Constant::Int32(0)))
+                                        }
+                                        ArrayMethod::Find | ArrayMethod::FindLast => {
+                                            SpanIndex::Find {
+                                                predicate: self.value(node.children[1])?,
+                                                reverse: method == ArrayMethod::FindLast,
+                                            }
                                         }
                                         ArrayMethod::Last => SpanIndex::Last,
                                         _ => SpanIndex::At(self.value(node.children[1])?),

@@ -2444,3 +2444,38 @@ func main(){
         "1\n2\ntrue\n1\nfalse\n2\n3\nfalse\n1\n2\n3\n4\n2\n2\n2\nfalse\ntrue\n0\n",
     );
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn collection_find_borrows_first_and_last_matching_slots() {
+    check_native_program(
+        r#"// nova: 0.2
+func even(n:int)->bool{println(n);return n%2==0}
+func main(){
+    var a:List<int> = [1,2,3,4,5]
+    match a.find(even){
+        Option::Some(slot)=>{println(slot[0])}
+        none=>{println("missing")}
+    }
+    match a.slice(1,5).findLast(even){
+        Option::Some(slot)=>{println(slot[0])}
+        none=>{println("missing")}
+    }
+    match a.asSpan().find(lambda(n:int)=>n>9){
+        Option::Some(slot)=>{println(slot[0])}
+        none=>{println("none")}
+    }
+    a.clear()
+    match a.findLast(even){
+        Option::Some(slot)=>{println(slot[0])}
+        none=>{println("none")}
+    }
+    let b=["red","ab","ok"]
+    match b.findLast(lambda(s:string)=>s.length()==2){
+        Option::Some(slot)=>{println(slot.contains("ok"))}
+        none=>{println("missing")}
+    }
+}"#,
+        "1\n2\n2\n5\n4\n4\nnone\nnone\ntrue\n",
+    );
+}
