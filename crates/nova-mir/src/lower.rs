@@ -4027,12 +4027,14 @@ impl Builder<'_> {
                                 ArrayMethod::Clone => Rvalue::Use(self.value(receiver)?),
                                 method @ (ArrayMethod::Any
                                 | ArrayMethod::All
+                                | ArrayMethod::Filter
                                 | ArrayMethod::Count) => Rvalue::CollectionPredicate(
                                     self.value(receiver)?,
                                     self.value(node.children[1])?,
                                     match method {
                                         ArrayMethod::Any => PredicateMode::Any,
                                         ArrayMethod::All => PredicateMode::All,
+                                        ArrayMethod::Filter => PredicateMode::Filter,
                                         _ => PredicateMode::Count,
                                     },
                                 ),

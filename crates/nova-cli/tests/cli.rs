@@ -9325,3 +9325,21 @@ fn collection_take_skip_check_loans_and_keep_take_reserved() {
         );
     }
 }
+
+#[test]
+fn collection_filter_checks_predicate_and_move_only_elements() {
+    let file = directory().join("filter.nova");
+    for (body,code) in [
+("struct R{let id:int;drop{println(self.id)}}func f(){var a:Array<R> = Array::new();let b=a.filter(lambda(r:R)=>true)}","N2101"),
+("func f(){var a=[1];let b=a.filter(lambda(n:int)=>n)}","N2101"),
+("func f(){var a=[1];let b=a.filter()}","N2201"),
+]{
+let source=format!("// nova: 0.2\n{body}");
+std::fs::write(&file,&source).unwrap();
+        let out = run(&["check", file.to_str().unwrap()]);
+        assert!(
+            !out.status.success() && String::from_utf8_lossy(&out.stderr).contains(code),
+            "{source}: {out:?}"
+        );
+    }
+}

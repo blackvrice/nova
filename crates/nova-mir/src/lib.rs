@@ -193,6 +193,7 @@ pub enum PlaceProjection {
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PredicateMode {
+    Filter,
     Any,
     All,
     Count,

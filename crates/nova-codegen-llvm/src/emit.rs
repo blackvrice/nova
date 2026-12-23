@@ -1868,6 +1868,7 @@ impl Emitter<'_> {
         collection: &Operand,
         callback: &Operand,
         mode: PredicateMode,
+        site: SourceInfo,
     ) -> (Type, String) {
         let (receiver, array) = self.operand(body, collection);
         let (Type::Array(id) | Type::Span(id) | Type::ReadOnlySpan(id)) = receiver else {
@@ -1891,7 +1892,13 @@ impl Emitter<'_> {
 {p}.check:
   %{p}.i = phi i64 [ 0, %{p}.start ], [ %{p}.next, %{p}.step ]"
         );
-        if mode == PredicateMode::Count {
+        if mode == PredicateMode::Filter {
+            let _ = writeln!(
+                self.output,
+                "  %{p}.buffer = phi ptr [ null, %{p}.start ], [ %{p}.updated, %{p}.step ]"
+            );
+        }
+        if matches!(mode, PredicateMode::Filter | PredicateMode::Count) {
             let _ = writeln!(
                 self.output,
                 "  %{p}.count = phi i64 [ 0, %{p}.start ], [ %{p}.sum, %{p}.step ]"
@@ -1907,7 +1914,7 @@ impl Emitter<'_> {
             "getelementptr {}, ptr {data}, i64 %{p}.i",
             ty(item)
         ));
-        let arg = self.visitor_argument(item, slot);
+        let arg = self.visitor_argument(item, slot.clone());
         let yes = self.instruction(format!("call fastcc i1 {function}({arg})"));
         match mode {
             PredicateMode::Any => {
@@ -1916,16 +1923,54 @@ impl Emitter<'_> {
             PredicateMode::All => {
                 self.line(format!("br i1 {yes}, label %{p}.step, label %{p}.exit"))
             }
+            PredicateMode::Filter => {
+                // Reserve once at the first match. A wholly rejected input allocates nothing.
+                let _ = writeln!(
+                    self.output,
+                    "  br i1 {yes}, label %{p}.accept, label %{p}.step
+{p}.accept:
+  %{p}.first = icmp eq i64 %{p}.count, 0
+  br i1 %{p}.first, label %{p}.allocate, label %{p}.copy
+{p}.allocate:"
+                );
+                let fresh =
+                    self.array_write_handle("zeroinitializer", "0", ("0", &len), item, false, site);
+                let _ = writeln!(
+                    self.output,
+                    "  br label %{p}.copy
+{p}.copy:
+  %{p}.dest = phi ptr [ {fresh}, %{p}.allocate ], [ %{p}.buffer, %{p}.accept ]"
+                );
+                let llvm = ty(item);
+                let to = self.array_slot(&format!("%{p}.dest"), &format!("%{p}.count"), &llvm);
+                if self.mir.needs_drop(item) {
+                    self.adjust_owner_at(item, &slot, "retain");
+                }
+                let value = self.instruction(format!("load {llvm}, ptr {slot}"));
+                self.line(format!("store {llvm} {value}, ptr {to}"));
+                self.line(format!("%{p}.inc = add i64 %{p}.count, 1"));
+                if self.mir.needs_drop(item) {
+                    self.set_initialized(&format!("%{p}.dest"), &format!("%{p}.inc"));
+                }
+                self.line(format!("br label %{p}.step"));
+            }
             PredicateMode::Count => {
                 let bit = self.instruction(format!("zext i1 {yes} to i64"));
                 self.line(format!("%{p}.sum = add i64 %{p}.count, {bit}"));
                 self.line(format!("br label %{p}.step"));
             }
         }
+        let _ = writeln!(self.output, "{p}.step:");
+        if mode == PredicateMode::Filter {
+            let _ = writeln!(
+                self.output,
+                "  %{p}.sum = phi i64 [ %{p}.count, %{p}.test ], [ %{p}.inc, %{p}.copy ]
+  %{p}.updated = phi ptr [ %{p}.buffer, %{p}.test ], [ %{p}.dest, %{p}.copy ]"
+            );
+        }
         let _ = writeln!(
             self.output,
-            "{p}.step:
-  %{p}.next = add i64 %{p}.i, 1
+            "  %{p}.next = add i64 %{p}.i, 1
   br label %{p}.check
 {p}.exit:"
         );
@@ -1937,6 +1982,18 @@ impl Emitter<'_> {
             ),
             PredicateMode::All => (Type::Bool, format!("%{p}.end")),
             PredicateMode::Count => (Type::UInt64, format!("%{p}.count")),
+            PredicateMode::Filter => {
+                let empty = self.instruction(format!("icmp eq i64 %{p}.count, 0"));
+                let cap = self.instruction(format!("select i1 {empty}, i64 0, i64 {len}"));
+                let out = self.instruction(format!(
+                    "insertvalue %Array zeroinitializer, ptr %{p}.buffer, 0"
+                ));
+                let out = self.instruction(format!("insertvalue %Array {out}, i64 %{p}.count, 1"));
+                (
+                    Type::Array(id),
+                    self.instruction(format!("insertvalue %Array {out}, i64 {cap}, 2")),
+                )
+            }
         }
     }
 
@@ -3714,7 +3771,13 @@ impl Emitter<'_> {
                         Some((*dest, result))
                     }
                     Rvalue::CollectionPredicate(collection, callback, mode) => {
-                        Some(self.collection_predicate(body, collection, callback, *mode))
+                        Some(self.collection_predicate(
+                            body,
+                            collection,
+                            callback,
+                            *mode,
+                            statement.source,
+                        ))
                     }
                     Rvalue::ArrayRetain(root, predicate) => {
                         self.array_retain(body, *root, predicate, statement.source);

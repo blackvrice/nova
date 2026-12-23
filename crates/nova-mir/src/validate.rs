@@ -2124,6 +2124,21 @@ impl Validator<'_> {
                     if !valid {
                         self.report(Violation::InvalidArguments);
                     }
+                    if *mode == PredicateMode::Filter {
+                        let Some(Type::Array(id) | Type::Span(id) | Type::ReadOnlySpan(id)) =
+                            receiver
+                        else {
+                            return None;
+                        };
+                        if !self
+                            .module
+                            .array_element(id)
+                            .is_some_and(|t| !self.module.requires_move(t))
+                        {
+                            self.report(Violation::InvalidType);
+                        }
+                        return Some(Type::Array(id));
+                    }
                     return Some(if *mode == PredicateMode::Count {
                         Type::UInt64
                     } else {

@@ -2509,3 +2509,37 @@ func main(){
         "once\n2\n2\n2\n3\ntrue\n4\ntrue\n4\ntrue\n9\ntrue\ntrue\n",
     );
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn collection_filter_evaluates_once_and_keeps_independent_owners() {
+    check_native_program(
+        r#"// nova: 0.2
+func even(n:int)->bool{println(n);return n%2==0}
+func main(){
+    var a:List<int> = [1,2,3,4]
+    var b=a.filter(even)
+    println(b.length())
+    println(b[0])
+    println(b[1])
+    b.clear()
+    println(a[1])
+    let noneFound=a.skip(1).filter(lambda(n:int)=>n<0)
+    println(noneFound.capacity())
+    let all=a.asSpan().filter(lambda(n:int)=>n>0)
+    a.clear()
+    println(all[3])
+    println(a.filter(even).isEmpty())
+    var names=["a","long","ok"]
+    let kept=names.filter(lambda(s:string)=>s.length()>1)
+    names.clear()
+    println(kept[0])
+    println(kept[1])
+    var rows=[[1],[2],[3]]
+    let good=rows.filter(lambda(row:Array<int>)=>row[0]>1)
+    rows.clear()
+    println(good[1][0])
+}"#,
+        "1\n2\n3\n4\n2\n2\n4\n2\n0\n4\ntrue\nlong\nok\n3\n",
+    );
+}

@@ -403,3 +403,9 @@ Linux Docker LLVM 21.1.8에서 문자열 프로필 18건, runtime_float 42건, c
 - 배열과 뷰에서 원소 복사 없이 구간을 선택한다. 음수, uint64 최댓값, 빈 배열, 한 번만 평가되는 인수, 중첩 대여와 변경 가능성, take 예약어를 검사했다.
 - Windows workspace 998건과 별도 collection_ 네이티브 17건 통과. fmt, Clippy 및 diff 검사 통과.
 - [STD-003-O CI](https://github.com/blackvrice/nova/actions/runs/51343053934)의 check, 최소 Rust, Miri, TSan 통과. 나머지 결과는 확인 시점에 대기 중이었다.
+
+## STD-003-Q · filter
+
+- 배열과 두 종류의 뷰에서 순서를 보존하며 한 번 순회한다. 첫 일치 시 버퍼를 확보하며 빈 입력과 미일치 시 결과 저장소를 할당하지 않는다. 원본과 결과를 각각 먼저 비우는 경우, 문자열과 중첩 배열, 이동 전용 원소 거부를 검사했다.
+- Windows workspace 999건과 별도 collection_ 네이티브 18건 통과. fmt, Clippy 및 diff 검사 통과.
+- [STD-003-O CI](https://github.com/blackvrice/nova/actions/runs/51343053934)의 Linux 네이티브와 [STD-003-P CI](https://github.com/blackvrice/nova/actions/runs/51344179613)의 check, 최소 Rust, Miri 및 TSan 통과. P의 네이티브 결과는 확인 시점에 대기 중이었다.

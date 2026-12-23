@@ -49,6 +49,7 @@ pub enum ArrayMethod {
     All,
     Find,
     FindLast,
+    Filter,
     Count,
     Retain,
     ForEach,
@@ -115,6 +116,7 @@ impl ArrayMethod {
             | Self::All
             | Self::Find
             | Self::FindLast
+            | Self::Filter
             | Self::Count
             | Self::Retain
             | Self::ForEach
@@ -174,6 +176,7 @@ impl Checker<'_> {
             Some("all") => ArrayMethod::All,
             Some("find") => ArrayMethod::Find,
             Some("findLast") => ArrayMethod::FindLast,
+            Some("filter") => ArrayMethod::Filter,
             Some("count") => ArrayMethod::Count,
             Some("retain") if !is_span => ArrayMethod::Retain,
             Some("resize") if !is_span => ArrayMethod::Resize,
@@ -229,6 +232,7 @@ impl Checker<'_> {
                     | ArrayMethod::Retain
                     | ArrayMethod::Any
                     | ArrayMethod::All
+                    | ArrayMethod::Filter
                     | ArrayMethod::Count
             )
         ) {
@@ -285,6 +289,7 @@ impl Checker<'_> {
                 | ArrayMethod::Retain
                 | ArrayMethod::Any
                 | ArrayMethod::All
+                | ArrayMethod::Filter
                 | ArrayMethod::Count
         ) {
             let mutating = method == ArrayMethod::Retain;
@@ -327,6 +332,19 @@ impl Checker<'_> {
                         self.array_span_type(receiver, false, node.span)
                     };
                     self.intern_span_option(id, view)
+                }
+                ArrayMethod::Filter if valid => {
+                    let (Type::Array(id) | Type::Span(id) | Type::ReadOnlySpan(id)) =
+                        self.ty(self.result.type_table[receiver.0])
+                    else {
+                        unreachable!()
+                    };
+                    if self.result.requires_move(self.ty(id)) {
+                        self.report(2101, node.span, "filter requires clonable elements", None);
+                        Type::Error
+                    } else {
+                        Type::Array(id)
+                    }
                 }
                 ArrayMethod::Count => Type::UInt64,
                 _ => Type::Bool,
@@ -1513,6 +1531,7 @@ impl Checker<'_> {
                                     | ArrayMethod::All
                                     | ArrayMethod::Find
                                     | ArrayMethod::FindLast
+                                    | ArrayMethod::Filter
                                     | ArrayMethod::Count
                                     | ArrayMethod::ForEach
                                     | ArrayMethod::Take

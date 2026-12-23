@@ -1556,6 +1556,7 @@ impl Checker<'_> {
                                         | ArrayMethod::All
                                         | ArrayMethod::Find
                                         | ArrayMethod::FindLast
+                                        | ArrayMethod::Filter
                                         | ArrayMethod::Count
                                 )
                             ) && index == 0
