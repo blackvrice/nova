@@ -397,3 +397,9 @@ Linux Docker LLVM 21.1.8에서 문자열 프로필 18건, runtime_float 42건, c
 - 양방향 단락 검색과 길이 1의 읽기 전용 뷰 반환 구현. 빈 입력, 미일치, 문자열, 공유 대여와 쓰기 충돌, 반환 뷰 변경 거부 및 조건 함수 타입을 검사했다.
 - Windows workspace 997건 통과. MIR 조건 함수 검사 통합 후 MIR 146건과 collection_ CLI 16건, 별도 네이티브 16건 재실행 통과. fmt, Clippy 및 diff 검사 통과.
 - [STD-003-L CI](https://github.com/blackvrice/nova/actions/runs/51340236676)의 Linux 네이티브와 [STD-003-N CI](https://github.com/blackvrice/nova/actions/runs/51342018076)의 check 및 안전성 검사 통과. N 네이티브 결과는 확인 시점에 대기 중이었다.
+
+## STD-003-P · take, skip
+
+- 배열과 뷰에서 원소 복사 없이 구간을 선택한다. 음수, uint64 최댓값, 빈 배열, 한 번만 평가되는 인수, 중첩 대여와 변경 가능성, take 예약어를 검사했다.
+- Windows workspace 998건과 별도 collection_ 네이티브 17건 통과. fmt, Clippy 및 diff 검사 통과.
+- [STD-003-O CI](https://github.com/blackvrice/nova/actions/runs/51343053934)의 check, 최소 Rust, Miri, TSan 통과. 나머지 결과는 확인 시점에 대기 중이었다.

@@ -1560,6 +1560,9 @@ impl Emitter<'_> {
 
     fn index_as_i64(&mut self, body: &Body, index: &Operand) -> String {
         let (index_type, index) = self.operand(body, index);
+        self.widen_index(index_type, index)
+    }
+    fn widen_index(&mut self, index_type: Type, index: String) -> String {
         let kind = index_type.integer().expect("verified index");
         if kind.bits() == 64 {
             index
@@ -1569,6 +1572,41 @@ impl Emitter<'_> {
         }
     }
 
+    fn span_window(
+        &mut self,
+        body: &Body,
+        receiver: &Operand,
+        count: &Operand,
+        kind: &WindowKind,
+    ) -> (Type, String) {
+        let (view, span) = self.operand(body, receiver);
+        let (count_ty, raw) = self.operand(body, count);
+        let count = self.widen_index(count_ty, raw);
+        // Clamp signed negatives before comparing as unsigned, preserving uint64::MAX.
+        let count = if count_ty.integer().expect("verified count").signed() {
+            let negative = self.instruction(format!("icmp slt i64 {count}, 0"));
+            self.instruction(format!("select i1 {negative}, i64 0, i64 {count}"))
+        } else {
+            count
+        };
+        let len = self.instruction(format!("extractvalue %Span {span}, 1"));
+        let within = self.instruction(format!("icmp ult i64 {count}, {len}"));
+        let n = self.instruction(format!("select i1 {within}, i64 {count}, i64 {len}"));
+        let data = self.instruction(format!("extractvalue %Span {span}, 0"));
+        match kind {
+            WindowKind::Take => (view, self.span_value(&data, &n)),
+            WindowKind::Skip => {
+                let item = self
+                    .mir
+                    .array_element(view.span_element().expect("verified span"))
+                    .expect("verified item");
+                let base =
+                    self.instruction(format!("getelementptr {}, ptr {data}, i64 {n}", ty(item)));
+                let remaining = self.instruction(format!("sub i64 {len}, {n}"));
+                (view, self.span_value(&base, &remaining))
+            }
+        }
+    }
     fn span_slice(
         &mut self,
         body: &Body,
@@ -3998,6 +4036,9 @@ impl Emitter<'_> {
                     }
                     Rvalue::SpanSplit(span, index, pair) => {
                         Some(self.span_split(body, span, index, *pair, statement.source))
+                    }
+                    Rvalue::SpanWindow(span, count, kind) => {
+                        Some(self.span_window(body, span, count, kind))
                     }
                     Rvalue::SpanSlice(span, start, end) => {
                         Some(self.span_slice(body, span, start, end, statement.source))

@@ -20,6 +20,8 @@ pub enum ArrayMethod {
     AsReadOnlySpan,
     AsSpan,
     CopyTo,
+    Take,
+    Skip,
     Slice,
     SplitAt,
     ReadAt,
@@ -94,6 +96,8 @@ impl ArrayMethod {
             | Self::SwapRemove
             | Self::Extend
             | Self::CopyTo
+            | Self::Take
+            | Self::Skip
             | Self::SplitAt
             | Self::ReadAt
             | Self::ChangeAt
@@ -149,6 +153,8 @@ impl Checker<'_> {
             Some("clone") if !is_span => ArrayMethod::Clone,
             Some("asReadOnlySpan") if !is_span => ArrayMethod::AsReadOnlySpan,
             Some("copyTo") => ArrayMethod::CopyTo,
+            Some("take") => ArrayMethod::Take,
+            Some("skip") => ArrayMethod::Skip,
             Some("slice") => ArrayMethod::Slice,
             Some("splitAt") if is_span => ArrayMethod::SplitAt,
             Some("first") => ArrayMethod::First,
@@ -425,7 +431,9 @@ impl Checker<'_> {
         }
         if matches!(
             method,
-            ArrayMethod::Slice
+            ArrayMethod::Take
+                | ArrayMethod::Skip
+                | ArrayMethod::Slice
                 | ArrayMethod::SplitAt
                 | ArrayMethod::ReadAt
                 | ArrayMethod::ChangeAt
@@ -487,7 +495,9 @@ impl Checker<'_> {
                             view
                         }
                     }
-                    ArrayMethod::Slice if matches!(receiver_ty, Type::Array(_)) => {
+                    ArrayMethod::Take | ArrayMethod::Skip | ArrayMethod::Slice
+                        if matches!(receiver_ty, Type::Array(_)) =>
+                    {
                         self.array_span_type(receiver, false, node.span)
                     }
                     _ => receiver_ty,
@@ -1505,6 +1515,8 @@ impl Checker<'_> {
                                     | ArrayMethod::FindLast
                                     | ArrayMethod::Count
                                     | ArrayMethod::ForEach
+                                    | ArrayMethod::Take
+                                    | ArrayMethod::Skip
                                     | ArrayMethod::Slice
                                     | ArrayMethod::SplitAt
                                     | ArrayMethod::ReadAt
@@ -1546,6 +1558,8 @@ impl Checker<'_> {
                                     Some(
                                         ArrayMethod::AsReadOnlySpan
                                             | ArrayMethod::AsSpan
+                                            | ArrayMethod::Take
+                                            | ArrayMethod::Skip
                                             | ArrayMethod::Slice
                                             | ArrayMethod::ReadAt
                                             | ArrayMethod::ChangeAt

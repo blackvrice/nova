@@ -1965,6 +1965,18 @@ impl Validator<'_> {
                 }
                 Some(ty)
             }
+            Rvalue::SpanWindow(receiver, count, _) => {
+                let ty = self.operand_type(body, receiver);
+                if ty.and_then(Type::span_element).is_none()
+                    || self
+                        .operand_type(body, count)
+                        .and_then(Type::integer)
+                        .is_none()
+                {
+                    self.report(Violation::InvalidType);
+                }
+                ty
+            }
             Rvalue::SpanSlice(receiver, start, end) => {
                 let ty = self.operand_type(body, receiver);
                 if !ty.is_some_and(|ty| ty.span_element().is_some()) {
@@ -3168,7 +3180,8 @@ impl Validator<'_> {
                         break;
                     }
                     Rvalue::Use(Operand::Place(alias)) => cursor = alias.0,
-                    Rvalue::SpanSlice(Operand::Place(alias), _, _)
+                    Rvalue::SpanWindow(Operand::Place(alias), ..)
+                    | Rvalue::SpanSlice(Operand::Place(alias), _, _)
                     | Rvalue::SpanSplit(Operand::Place(alias), _, _)
                     | Rvalue::SpanAt(Operand::Place(alias), _, _)
                     | Rvalue::SpanGet(Operand::Place(alias), _, _)
@@ -3227,6 +3240,7 @@ impl Validator<'_> {
             | Rvalue::ArrayInsertRange(Operand::Place(place), ..)
             | Rvalue::ArrayCopyTo(Operand::Place(place), _)
             | Rvalue::CheckedIndex(Operand::Place(place), _)
+            | Rvalue::SpanWindow(Operand::Place(place), ..)
             | Rvalue::SpanSlice(Operand::Place(place), _, _)
             | Rvalue::SpanSplit(Operand::Place(place), _, _)
             | Rvalue::SpanAt(Operand::Place(place), _, _)
@@ -3799,6 +3813,10 @@ impl Validator<'_> {
                     | Rvalue::SpanGet(span, SpanIndex::At(index), _) => {
                         read(self, &state, span, before);
                         read(self, &state, index, before);
+                    }
+                    Rvalue::SpanWindow(span, count, _) => {
+                        read(self, &state, span, before);
+                        read(self, &state, count, before);
                     }
                     Rvalue::SpanSlice(span, start, end) => {
                         read(self, &state, span, before);

@@ -2777,7 +2777,9 @@ impl Builder<'_> {
                                 let receiver = self.hir.nodes()[node.children[0].0].children[0];
                                 if matches!(
                                     method,
-                                    ArrayMethod::Slice
+                                    ArrayMethod::Take
+                                        | ArrayMethod::Skip
+                                        | ArrayMethod::Slice
                                         | ArrayMethod::ReadAt
                                         | ArrayMethod::ChangeAt
                                         | ArrayMethod::First
@@ -4005,6 +4007,17 @@ impl Builder<'_> {
                                         place
                                     };
                                     Rvalue::ArrayCopyTo(self.value(receiver)?, dest)
+                                }
+                                method @ (ArrayMethod::Take | ArrayMethod::Skip) => {
+                                    Rvalue::SpanWindow(
+                                        self.value(receiver)?,
+                                        self.value(node.children[1])?,
+                                        if method == ArrayMethod::Take {
+                                            WindowKind::Take
+                                        } else {
+                                            WindowKind::Skip
+                                        },
+                                    )
                                 }
                                 ArrayMethod::Slice => Rvalue::SpanSlice(
                                     self.value(receiver)?,

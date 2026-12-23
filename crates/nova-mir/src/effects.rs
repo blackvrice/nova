@@ -410,6 +410,7 @@ impl Effects {
                     // an owned argument must never turn a local update into an effect.
                     Rvalue::BorrowChange(root, _)
                     | Rvalue::BorrowArrayMut(root)
+                    | Rvalue::SpanWindow(Operand::Place(root), ..)
                     | Rvalue::SpanSlice(Operand::Place(root), ..)
                     | Rvalue::SpanSplit(Operand::Place(root), ..)
                     | Rvalue::SpanAt(Operand::Place(root), ..)

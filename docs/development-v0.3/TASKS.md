@@ -123,7 +123,8 @@ V3-MEM-002-A · P0 · V2-TEST-001 이후. validate.rs에서 Module을 빌려 오
 - STD-003-M · retain 조건 함수와 순서 보존, 제거 원소 해제 구현. 캡처 람다는 후속 과제.
 - STD-003-N · any, all의 단락 평가와 count 집계 구현.
 - STD-003-O · find, findLast의 양방향 조건 평가와 읽기 전용 뷰 대여 구현.
-- STD-003-P · 다음 작업. take, skip의 경계와 부분 뷰의 원본 대여를 검증한다.
+- STD-003-P · take, skip의 개수 제한 및 부분 뷰 대여 구현.
+- STD-003-Q · 다음 작업. filter의 즉시 평가, 결과 배열 소유권과 원본 보존을 검증한다.
 
 ## Phase 5.5 · STD-003-B보다 먼저 진행
 

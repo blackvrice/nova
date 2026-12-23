@@ -2479,3 +2479,33 @@ func main(){
         "1\n2\n2\n5\n4\n4\nnone\nnone\ntrue\n",
     );
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn collection_take_skip_clamp_once_and_preserve_mutability() {
+    check_native_program(
+        r#"// nova: 0.2
+func amount()->int{println("once");return 2}
+func main(){
+    var a:List<int> = [1,2,3,4]
+    let b=a.take(amount())
+    println(b.length())
+    println(b[1])
+    let c=a.skip(1).take(2)
+    println(c[0])
+    println(c[1])
+    let huge:uint64=18446744073709551615
+    println(a.skip(huge).isEmpty())
+    println(a.take(huge).length())
+    println(a.take(-1).isEmpty())
+    println(a.skip(-1).length())
+    let w=a.asSpan().skip(1).take(2)
+    println(w.set(1,9))
+    println(a[2])
+    a.clear()
+    println(a.take(2).isEmpty())
+    println(a.skip(0).isEmpty())
+}"#,
+        "once\n2\n2\n2\n3\ntrue\n4\ntrue\n4\ntrue\n9\ntrue\ntrue\n",
+    );
+}

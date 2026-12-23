@@ -1447,10 +1447,18 @@ pub fn lower(
         | NodeKind::Binder { name }
         | NodeKind::PatternStruct { name }
         | NodeKind::SafeField { name }
-        | NodeKind::Projection { name }
         | NodeKind::GenericType { name } = node.kind
         {
             if !inside(node.span, name) || !identifier(sources.slice(name)?) {
+                return Err(LoweringError::MalformedAst);
+            }
+        }
+        if let NodeKind::Projection { name } = node.kind {
+            if !inside(node.span, name) {
+                return Err(LoweringError::MalformedAst);
+            }
+            let text = sources.slice(name)?;
+            if text != "take" && !identifier(text) {
                 return Err(LoweringError::MalformedAst);
             }
         }

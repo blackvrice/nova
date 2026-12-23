@@ -1091,7 +1091,12 @@ impl<'a> Parser<'a> {
             }
             return self.node(NodeKind::Error, start, vec![receiver]);
         }
-        let name = self.expect(TokenKind::Identifier).span;
+        // The ownership prefix is a method name only after a dot.
+        let name = if self.kind() == TokenKind::Keyword(Keyword::Take) {
+            self.bump().span
+        } else {
+            self.expect(TokenKind::Identifier).span
+        };
         self.node(NodeKind::Projection { name }, start, vec![receiver])
     }
     fn current(&self) -> Token {

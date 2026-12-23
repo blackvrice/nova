@@ -9298,3 +9298,30 @@ fn collection_find_checks_borrowed_results_and_predicates() {
         );
     }
 }
+
+#[test]
+fn collection_take_skip_check_loans_and_keep_take_reserved() {
+    let file = directory().join("window.nova");
+    for (body, code) in [
+        (
+            "let b=a.take(1);let c=b.skip(0);a.clear();let x=c[0]",
+            "N4201",
+        ),
+        ("let b=a.skip(1);b.set(0,9)", "N2001"),
+        ("let b=a.take(false)", "N2101"),
+        ("let b=a.skip()", "N2201"),
+        (
+            "let w=a.asSpan();let b=w.skip(1);w.set(0,0);let x=b[0]",
+            "N4201",
+        ),
+        ("let take=1", "N1101"),
+    ] {
+        let source = format!("// nova: 0.2\nfunc main(){{var a=[1,2];{body}}}");
+        std::fs::write(&file, &source).unwrap();
+        let out = run(&["check", file.to_str().unwrap()]);
+        assert!(
+            !out.status.success() && String::from_utf8_lossy(&out.stderr).contains(code),
+            "{source}: {out:?}"
+        );
+    }
+}

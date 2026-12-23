@@ -205,6 +205,11 @@ pub enum SearchMode {
     Binary,
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
+pub enum WindowKind {
+    Take,
+    Skip,
+}
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum SpanIndex {
     Find { predicate: Operand, reverse: bool },
     At(Operand),
@@ -237,6 +242,7 @@ pub enum Rvalue {
     BorrowArrayMut(Place),
     WriteSpan(Place, Operand, Operand),
     SpanSlice(Operand, Operand, Operand),
+    SpanWindow(Operand, Operand, WindowKind),
     SpanSplit(Operand, Operand, StructId),
     SpanAt(Operand, Operand, bool),
     SpanGet(Operand, SpanIndex, nova_types::EnumId),

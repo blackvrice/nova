@@ -166,6 +166,21 @@ Array<T>, List<T>, Span<T>, ReadOnlySpan<T>에서 find(predicate)는 앞에서�
         none => { data.push(2) }
     }
 
+## STD-003-P · 앞부분 선택과 건너뛰기
+
+take(n)은 앞에서 최대 n개를 선택하고 skip(n)은 앞에서 최대 n개를 건너뛴 나머지를 반환한다. 정수 인수는 한 번 평가한다. 음수는 0으로, 길이를 넘는 값은 현재 길이로 제한한다. uint64 최댓값도 길이로 제한한다. 빈 입력은 두 경우 모두 빈 뷰를 반환한다.
+
+두 메서드는 즉시 O(1)에 뷰를 만들고 원소를 복사하거나 별도 저장소를 할당하지 않는다. Array<T>, List<T>, ReadOnlySpan<T>에서는 읽기 전용 뷰가 나오고 Span<T>에서는 가변 뷰가 나온다. slice와 마찬가지로 하위 뷰의 대여가 끝나기 전에는 충돌하는 원본 접근을 거부한다.
+
+    var a: List<int> = [1, 2, 3, 4]
+    let middle = a.skip(1).take(2)
+    println(middle[0])
+    let writable = a.asSpan().skip(1).take(2)
+    writable.set(1, 9)
+    println(a[2])
+
+점 뒤의 take는 메서드 이름이다. 소유권 이전을 나타내는 take 표현식의 의미는 유지되며 지역 변수 이름으로는 사용할 수 없다.
+
 ## 목표 범위
 
 11. Phase 7 — Collections

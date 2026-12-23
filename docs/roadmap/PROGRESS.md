@@ -215,3 +215,5 @@ V3-TYPE-005-B와 V3-ERR-002-A/B의 [검증 기록](../development-v0.3/PROGRESS.
 - Nova 0.3 Phase 7 STD-003-N · any, all, count 구현. Windows workspace 996건 통과. 다음 STD-003-O.
 
 - Nova 0.3 Phase 7 STD-003-O · find, findLast 구현. Windows workspace 997건 통과. 다음 STD-003-P.
+
+- Nova 0.3 Phase 7 STD-003-P · take, skip 구현. Windows workspace 998건 통과. 다음 STD-003-Q.
