@@ -324,3 +324,9 @@ Linux Docker LLVM 21.1.8에서 문자열 프로필 18건, runtime_float 42건, c
 - Array, List, Span 및 ReadOnlySpan의 contains, indexOf, lastIndexOf를 타입 검사에서 LLVM까지 구현했다. 앞뒤 순회 중 첫 일치에서 멈춘다. 문자열은 기존 Map의 UTF-8 비교를 사용한다.
 - Windows workspace 983건, collection_ Debug·Release 3건, fmt, Clippy 및 diff 검사 통과. 빈 입력, 중복, 음의 0, NaN, UTF-8 바이트 뷰, 동적 문자열과 리터럴, 5개 실패 진단을 검증했다. 별도 Release 실행에서 Map과 문자열 읽기 뷰 검색 및 pure 숫자 검색을 함께 확인했다.
 - Linux 검색 시험 NOT RUN. 이전 Docker 실행 지연 중. 다음 STD-003-D fill 및 reverse.
+
+## STD-003-D · fill과 reverse
+
+- Array, List, 가변 Span의 전체 채우기 및 순서 뒤집기 구현. 실제 쓰기가 필요할 때만 한 번 공유를 분리한다. fill은 이동 전용 원소를 거부하며 reverse는 소멸 없이 두 칸의 소유권을 교환한다.
+- Windows workspace 984건, collection_ Debug·Release 4건, fmt, Clippy, diff 검사 통과. CLI에서 불변성, 대여 충돌, 이동 전용 원소 등 실패 10건 검증. 빈 배열에서도 인수 1회 평가, 문자열 자기 참조와 공유본 독립성 및 소멸 순서를 검증했다. 별도 Release 실행에서 중첩 배열을 채운 뒤 원본과 각 행이 분리되는 것을 확인했다.
+- Linux NOT RUN. 이전 Docker 실행 응답 지연 중. 다음 STD-003-E 정렬과 이진 검색.

@@ -3984,6 +3984,8 @@ impl Builder<'_> {
                                 }
                                 method @ (ArrayMethod::MapInsert
                                 | ArrayMethod::MapRemove
+                                | ArrayMethod::Fill
+                                | ArrayMethod::Reverse
                                 | ArrayMethod::Set
                                 | ArrayMethod::Push
                                 | ArrayMethod::Reserve
@@ -3999,6 +4001,16 @@ impl Builder<'_> {
                                             .get(&definition.0)
                                             .ok_or(LoweringError::InvalidAnalysis)?,
                                     );
+                                    if matches!(method, ArrayMethod::Fill | ArrayMethod::Reverse) {
+                                        let edit = if method == ArrayMethod::Fill {
+                                            Rvalue::ArrayFill(place, self.value(node.children[1])?)
+                                        } else {
+                                            Rvalue::ArrayReverse(place)
+                                        };
+                                        self.assign(place, edit, id)?;
+                                        self.values[id.0] = Some(Operand::Constant(Constant::Unit));
+                                        continue;
+                                    }
                                     if method == ArrayMethod::Set {
                                         let destination = Place(self.local(id, None)?);
                                         self.assign(

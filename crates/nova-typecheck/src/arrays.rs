@@ -22,6 +22,8 @@ pub enum ArrayMethod {
     ChangeAt,
     Get,
     GetChange,
+    Fill,
+    Reverse,
     Set,
     Push,
     Reserve,
@@ -35,12 +37,20 @@ impl ArrayMethod {
     pub fn mutates(self) -> bool {
         matches!(
             self,
-            Self::Set | Self::Push | Self::Reserve | Self::Pop | Self::MapInsert | Self::MapRemove
+            Self::Fill
+                | Self::Reverse
+                | Self::Set
+                | Self::Push
+                | Self::Reserve
+                | Self::Pop
+                | Self::MapInsert
+                | Self::MapRemove
         )
     }
     pub fn argument_count(self) -> usize {
         match self {
-            Self::Contains
+            Self::Fill
+            | Self::Contains
             | Self::IndexOf
             | Self::LastIndexOf
             | Self::Push
@@ -89,6 +99,10 @@ impl Checker<'_> {
             Some("splitAt") if is_span => ArrayMethod::SplitAt,
             Some("first") => ArrayMethod::First,
             Some("last") => ArrayMethod::Last,
+            Some("fill") if !matches!(receiver_type, Type::ReadOnlySpan(_)) => ArrayMethod::Fill,
+            Some("reverse") if !matches!(receiver_type, Type::ReadOnlySpan(_)) => {
+                ArrayMethod::Reverse
+            }
             Some("set") if !matches!(receiver_type, Type::ReadOnlySpan(_)) => ArrayMethod::Set,
             Some("contains") => ArrayMethod::Contains,
             Some("indexOf") => ArrayMethod::IndexOf,
@@ -373,6 +387,43 @@ impl Checker<'_> {
                 )
             };
             self.set(id, ty);
+            return;
+        }
+        if matches!(method, ArrayMethod::Fill | ArrayMethod::Reverse) {
+            let receiver_ty = self.ty(self.result.type_table[receiver.0]);
+            let mut valid = if !matches!(self.module.nodes()[receiver.0].kind, HirKind::Name(_)) {
+                self.report(
+                    3004,
+                    node.span,
+                    "bulk mutation requires a local Array or Span",
+                    None,
+                );
+                false
+            } else {
+                matches!(receiver_ty, Type::Span(_)) || self.assignment_target(receiver)
+            };
+            if let Some(&arg) = args.first() {
+                if matches!(
+                    self.module.nodes()[arg.0].kind,
+                    HirKind::NamedArgument { .. }
+                ) || self.result.requires_move(receiver_ty)
+                {
+                    self.report(
+                        2101,
+                        node.span,
+                        "fill requires one positional value that can be copied without moving",
+                        None,
+                    );
+                    valid = false;
+                }
+                self.check_receiver_loan(
+                    receiver,
+                    arg,
+                    true,
+                    "cannot move or change the collection while evaluating fill",
+                );
+            }
+            self.set(id, if valid { Type::Unit } else { Type::Error });
             return;
         }
         if method == ArrayMethod::Set {
@@ -1104,6 +1155,8 @@ impl Checker<'_> {
                                     | ArrayMethod::First
                                     | ArrayMethod::Last
                                     | ArrayMethod::Get
+                                    | ArrayMethod::Fill
+                                    | ArrayMethod::Reverse
                                     | ArrayMethod::Set
                                     | ArrayMethod::GetChange
                             )

@@ -1515,7 +1515,8 @@ impl Checker<'_> {
                                 || (matches!(
                                     array,
                                     Some(
-                                        ArrayMethod::Contains
+                                        ArrayMethod::Fill
+                                            | ArrayMethod::Contains
                                             | ArrayMethod::IndexOf
                                             | ArrayMethod::LastIndexOf
                                     )

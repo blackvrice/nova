@@ -1959,3 +1959,45 @@ func main(){
 }
 "#,"true\n0\n2\nmissing\ntrue\n3\nmissing\nfalse\ntrue\n3\n한🙂\ntrue\n1\ntrue\nfalse\n3\ntrue\n");
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn collection_fill_reverse_preserve_owners_and_views() {
+    check_native_program(
+        r#"// nova: 0.2
+struct Item { let x:int
+    drop {println(self.x)}
+}
+func once()->int{println("once");return 8}
+func main(){
+    var a:List<int> = [1,2,3]
+    let original=a.clone()
+    a.reverse()
+    println(a[0])
+    println(original[0])
+    let slots=a.asSpan()
+    slots.reverse()
+    println(slots[0])
+    slots.fill(once())
+    println(a[2])
+    var empty:Array<int> = Array::new()
+    empty.reverse()
+    empty.fill(once())
+    println(empty.length())
+    var text=["no".concat("va"),"other"]
+    text.fill(text[0])
+    println(text[1])
+    let before=text.clone()
+    var name="a".concat("b")
+    text.fill(name)
+    name.append("c")
+    println(text[0])
+    println(before[1])
+    var items=[Item(10),Item(20)]
+    items.reverse()
+    println("done")
+}
+"#,
+        "3\n1\n1\nonce\n8\nonce\n0\nnova\nab\nnova\ndone\n10\n20\n",
+    );
+}

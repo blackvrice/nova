@@ -1686,6 +1686,82 @@ impl Emitter<'_> {
         ))
     }
 
+    fn array_bulk_edit(
+        &mut self,
+        body: &Body,
+        root: Place,
+        fill: Option<&Operand>,
+        source: SourceInfo,
+    ) {
+        let (receiver, array) = self.operand(body, &Operand::Place(root));
+        let (Type::Span(id) | Type::Array(id)) = receiver else {
+            unreachable!("verified mutable collection")
+        };
+        let item = self.mir.array_element(id).expect("verified array element");
+        let llvm = ty(item);
+        let replacement = fill.map(|arg| self.operand(body, arg).1);
+        let length = self.instruction(format!("extractvalue {} {array}, 1", ty(receiver)));
+        let limit = if fill.is_some() {
+            length.clone()
+        } else {
+            self.instruction(format!("lshr i64 {length}, 1"))
+        };
+        let skip = self.instruction(format!("icmp eq i64 {limit}, 0"));
+        let p = self.next();
+        self.line(format!("br i1 {skip}, label %{p}.done, label %{p}.prepare"));
+        let _ = writeln!(self.output, "{p}.prepare:");
+        // Detach once, and only when there is at least one write.
+        let data = if receiver.span_element().is_some() {
+            self.instruction(format!("extractvalue %Span {array}, 0"))
+        } else {
+            let capacity = self.array_capacity(&array, self.mir.has_user_drop(item));
+            let handle = self.array_write_handle(
+                &array,
+                &length,
+                (&capacity, &capacity),
+                item,
+                false,
+                source,
+            );
+            let updated = self.instruction(format!("insertvalue %Array {array}, ptr {handle}, 0"));
+            self.line(format!("store %Array {updated}, ptr %p{}", root.0 .0));
+            self.instruction(format!("call ptr @nova_array_data(ptr {handle})"))
+        };
+        let _ = writeln!(
+            self.output,
+            "  br label %{p}.loop
+{p}.loop:
+  %{p}.i = phi i64 [ 0, %{p}.prepare ], [ %{p}.next, %{p}.loop ]"
+        );
+        let slot = self.instruction(format!("getelementptr {llvm}, ptr {data}, i64 %{p}.i"));
+        if let Some(value) = replacement {
+            let owned = self.mir.needs_drop(item);
+            if owned {
+                self.adjust_owner_at(item, &slot, "release");
+            }
+            self.line(format!("store {llvm} {value}, ptr {slot}"));
+            if owned {
+                self.adjust_owner_at(item, &slot, "retain");
+            }
+        } else {
+            // Swapping transfers both slots without running element destructors.
+            let remaining = self.instruction(format!("sub i64 {length}, %{p}.i"));
+            let back = self.instruction(format!("sub i64 {remaining}, 1"));
+            let other = self.instruction(format!("getelementptr {llvm}, ptr {data}, i64 {back}"));
+            let a = self.instruction(format!("load {llvm}, ptr {slot}"));
+            let b = self.instruction(format!("load {llvm}, ptr {other}"));
+            self.line(format!("store {llvm} {b}, ptr {slot}"));
+            self.line(format!("store {llvm} {a}, ptr {other}"));
+        }
+        let _ = writeln!(
+            self.output,
+            "  %{p}.next = add i64 %{p}.i, 1
+  %{p}.end = icmp eq i64 %{p}.next, {limit}
+  br i1 %{p}.end, label %{p}.done, label %{p}.loop
+{p}.done:"
+        );
+    }
+
     fn array_push(&mut self, body: &Body, receiver: Place, value: &Operand, source: SourceInfo) {
         let (_, array) = self.operand(body, &Operand::Place(receiver));
         let operand = value;
@@ -4572,6 +4648,14 @@ impl Emitter<'_> {
                         self.line(format!("br label %set.done.{label}"));
                         let _ = writeln!(self.output, "set.done.{label}:");
                         Some((Type::Bool, valid))
+                    }
+                    Rvalue::ArrayFill(receiver, value) => {
+                        self.array_bulk_edit(body, *receiver, Some(value), statement.source);
+                        None
+                    }
+                    Rvalue::ArrayReverse(receiver) => {
+                        self.array_bulk_edit(body, *receiver, None, statement.source);
+                        None
                     }
                     Rvalue::ArrayPush(receiver, value) => {
                         self.array_push(body, *receiver, value, statement.source);

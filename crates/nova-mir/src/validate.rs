@@ -707,7 +707,7 @@ impl Validator<'_> {
             }
         }
         if dropped_owner(value).is_some_and(|source| source != *place)
-            || matches!(value, Rvalue::WriteSpan(source, _, _) if source != place)
+            || matches!(value, Rvalue::ArrayFill(source,_)|Rvalue::ArrayReverse(source)|Rvalue::WriteSpan(source, _, _) if source != place)
         {
             self.report(Violation::InvalidLocal);
         }
@@ -1722,6 +1722,35 @@ impl Validator<'_> {
                     other => other,
                 };
                 self.indexed_type(body, receiver, index)
+            }
+            Rvalue::ArrayFill(root, _) | Rvalue::ArrayReverse(root) => {
+                let receiver = self.place_type(body, *root);
+                let element = match receiver {
+                    Some(Type::Span(e)) => self.module.array_element(e),
+                    Some(Type::Array(e)) => {
+                        if !body
+                            .locals
+                            .get(root.0 .0)
+                            .and_then(|l| l.definition)
+                            .is_some_and(|d| self.module.mutable_definitions.contains(&d.0))
+                        {
+                            self.report(Violation::InvalidLocal);
+                        }
+                        self.module.array_element(e)
+                    }
+                    _ => None,
+                };
+                if element.is_none() {
+                    self.report(Violation::InvalidType);
+                }
+                if let Rvalue::ArrayFill(_, arg) = value {
+                    if element.is_some_and(|ty| self.module.requires_move(ty)) {
+                        self.report(Violation::InvalidType);
+                    }
+                    let actual = self.operand_type(body, arg);
+                    self.same_type(element, actual);
+                }
+                receiver
             }
             Rvalue::ArraySet(array, index, value) => {
                 let receiver = self.place_type(body, *array);
@@ -2878,7 +2907,10 @@ impl Validator<'_> {
             for statement in &block.statements {
                 let StatementKind::Assign(place, value) = &statement.kind;
                 if is_span(place.0)
-                    && !matches!(value, Rvalue::WriteSpan(..))
+                    && !matches!(
+                        value,
+                        Rvalue::WriteSpan(..) | Rvalue::ArrayFill(..) | Rvalue::ArrayReverse(..)
+                    )
                     && definitions
                         .insert(place.0, (value, statement.source))
                         .is_some()
@@ -3054,6 +3086,8 @@ impl Validator<'_> {
             | Rvalue::FileRead(_, Operand::Place(place), _)
             | Rvalue::FileWrite(_, Operand::Place(place), _)
             | Rvalue::Stream(_, Some(Operand::Place(place)), _)
+            | Rvalue::ArrayFill(place, ..)
+            | Rvalue::ArrayReverse(place)
             | Rvalue::ArraySet(place, ..)
             | Rvalue::WriteSpan(place, _, _)
                 if is_span(place.0) =>
@@ -3553,6 +3587,7 @@ impl Validator<'_> {
                         }
                     }
                     Rvalue::BuilderWrite(array, _, value)
+                    | Rvalue::ArrayFill(array, value)
                     | Rvalue::ArrayPush(array, value)
                     | Rvalue::ArrayReserve(array, value) => {
                         read(self, &state, &Operand::Place(*array), before);
@@ -3595,6 +3630,7 @@ impl Validator<'_> {
                         }
                     }
                     Rvalue::BuilderClear(array)
+                    | Rvalue::ArrayReverse(array)
                     | Rvalue::ArrayPop(array, _)
                     | Rvalue::BorrowArray(array)
                     | Rvalue::BorrowGuard(array, _, _)

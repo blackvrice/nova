@@ -8875,3 +8875,45 @@ fn collection_search_checks_types_arity_and_receiver_loans() {
         assert!(!out.status.success() && String::from_utf8_lossy(&out.stderr).contains(code),"{source}: {out:?}");
     }
 }
+
+#[test]
+fn collection_bulk_mutation_checks_ownership_and_borrows() {
+    let file = directory().join("bulk.nova");
+    for (source, code) in [
+        (r#"func f(){let a=[1];a.reverse()}"#, "N3004"),
+        (r#"func f(){let a=[1];a.fill(0)}"#, "N3004"),
+        (
+            r#"func f(){var a=[1];let s=a.asReadOnlySpan();s.fill(1)}"#,
+            "N2001",
+        ),
+        (
+            r#"func f(){var a=[1];let s=a.asReadOnlySpan();s.reverse()}"#,
+            "N2001",
+        ),
+        (
+            r#"func f(){var a=[1];let s=a.asReadOnlySpan();a.fill(2);let x=s[0]}"#,
+            "N4201",
+        ),
+        (
+            r#"func f(){var a=[1];let s=a.asSpan();let b=s.readAt(0);s.reverse();let x=b[0]}"#,
+            "N4201",
+        ),
+        (
+            r#"struct R{let x:int;drop{print("d")}}func f(){var a=[R(1)];a.fill(R(2))}"#,
+            "N2101",
+        ),
+        (r#"func f(){var a=[1];a.fill(false)}"#, "N2101"),
+        (r#"func f(){var a=[1];a.reverse(1)}"#, "N2201"),
+        (
+            r#"func f(){var a=[1];let s=a.asSpan();let b=s.readAt(0);s.fill(2);let x=b[0]}"#,
+            "N4201",
+        ),
+    ] {
+        std::fs::write(&file, source).unwrap();
+        let out = run(&["check", file.to_str().unwrap()]);
+        assert!(
+            !out.status.success() && String::from_utf8_lossy(&out.stderr).contains(code),
+            "{source}: {out:?}"
+        );
+    }
+}
