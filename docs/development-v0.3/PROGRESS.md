@@ -343,3 +343,9 @@ Linux Docker LLVM 21.1.8에서 문자열 프로필 18건, runtime_float 42건, c
 - 배열과 뷰의 copyTo, Array와 List의 읽기 전용 slice를 구현했다. MIR에서 목적지와 원본 뷰 모두를 역방향 생존 분석에 포함했다. 길이 부족 시 쓰기와 분리를 생략하며 소유 원소는 공유 분리 후 보유 및 해제한다.
 - Windows workspace 987건, Debug·Release collection_ 7건, CLI의 오류 진단 15개, fmt, Clippy 및 diff 검사 통과. 길이 2인 배열을 Release에서 확인한 결과 (0,0)과 (2,2)는 길이 0, (-1,0), (2,1), (0,3)은 Span slice out of bounds를 보고했다.
 - [이전 STD-003-E CI](https://github.com/blackvrice/nova/actions/runs/51262755231)에서 check, minimum-rust, Miri, TSan, ownership-sanitizer 작업 통과 확인. 이 커밋의 Linux 실행 결과는 아직 확인하지 않았다. 다음 STD-003-G.
+
+## STD-003-G · swap, clear, shrinkToFit
+
+- 배열과 가변 뷰의 swap은 범위를 확인한 뒤 다른 두 슬롯의 소유권을 교환한다. 배열 clear는 용량을 유지하고 소유 원소를 역순으로 해제한다. shrinkToFit은 기존 용량 조정 경로에서 길이를 새 용량으로 사용한다.
+- Windows workspace 988건, Debug·Release collection_ 8건, CLI 거부 13개 사례, fmt, Clippy, diff 검사 통과. 인덱스 평가 순서, 최대 uint64, 복제본 유지, 빈 배열 재사용, 사용자 소멸자의 순서와 pure 위반을 확인했다.
+- [STD-003-E Linux 실행](https://github.com/blackvrice/nova/actions/runs/51262755231/job/158348520193)에서 정렬·검색 2건 및 ABI 교차 연결 통과 확인. 이번 단계의 Linux 실행은 아직 확인하지 않았다. 다음 STD-003-H.

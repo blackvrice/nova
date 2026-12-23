@@ -9035,3 +9035,48 @@ fn collection_copy_to_checks_types_and_both_loans() {
         );
     }
 }
+
+#[test]
+fn collection_swap_clear_shrink_check_views_and_drop_effects() {
+    let file = directory().join("swap.nova");
+    for (source, code) in [
+        (r#"func f(){let a=[1];a.clear()}"#, "N3004"),
+        (r#"func f(){let a=[1];a.shrinkToFit()}"#, "N3004"),
+        (r#"func f(){let a=[1];a.swap(0,0)}"#, "N3004"),
+        (r#"func f(){var a=[1];a.swap(0,false)}"#, "N2101"),
+        (r#"func f(){var a=[1];a.swap(0)}"#, "N2201"),
+        (r#"func f(){var a=[1];let s=a.asSpan();s.clear()}"#, "N2001"),
+        (
+            r#"func f(){var a=[1];let s=a.asReadOnlySpan();s.swap(0,0)}"#,
+            "N2001",
+        ),
+        (
+            r#"func f(){var a=[1];let s=a.asSpan();a.clear();let x=s[0]}"#,
+            "N4201",
+        ),
+        (
+            r#"func f(){var a=[1];let s=a.asReadOnlySpan();a.shrinkToFit();let x=s[0]}"#,
+            "N4201",
+        ),
+        (
+            r#"func f(){var a=[1];let s=a.asSpan();let t=s.readAt(0);s.swap(0,0);let x=t[0]}"#,
+            "N4201",
+        ),
+        (
+            r#"struct R{let x:int;drop{print("d")}}pure func f(take a:Array<R>)->Array<R>{var b=take a;b.clear();return take b}"#,
+            "N3301",
+        ),
+        (r#"func f(){var a=[1];a.clear(0)}"#, "N2201"),
+        (
+            r#"func f(){var a=[1];let s=a.asSpan();s.shrinkToFit()}"#,
+            "N2001",
+        ),
+    ] {
+        std::fs::write(&file, source).unwrap();
+        let out = run(&["check", file.to_str().unwrap()]);
+        assert!(
+            !out.status.success() && String::from_utf8_lossy(&out.stderr).contains(code),
+            "{source}: {out:?}"
+        );
+    }
+}

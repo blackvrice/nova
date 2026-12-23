@@ -1546,6 +1546,7 @@ impl Builder<'_> {
                 | Rvalue::BorrowChange(root, _)
                 | Rvalue::StringEdit(root, ..)
                 | Rvalue::ArrayCopyTo(_, root)
+                | Rvalue::ArraySwap(root, ..)
                 | Rvalue::ArraySet(root, ..)
                 | Rvalue::MapUpdate(root, ..)
                 | Rvalue::ArrayPop(root, _)
@@ -2733,8 +2734,11 @@ impl Builder<'_> {
                                     ));
                                     continue;
                                 }
-                                if matches!(method, ArrayMethod::MapInsert | ArrayMethod::Set) {
-                                    // Evaluate and save the key before the value can change its source.
+                                if matches!(
+                                    method,
+                                    ArrayMethod::MapInsert | ArrayMethod::Swap | ArrayMethod::Set
+                                ) {
+                                    // Preserve the first argument before evaluating the second.
                                     let key = node.children[1];
                                     work.push(Work::Expression(node.children[2]));
                                     work.push(Work::SnapshotArgument {
@@ -4032,6 +4036,9 @@ impl Builder<'_> {
                                 | ArrayMethod::Fill
                                 | ArrayMethod::Sort
                                 | ArrayMethod::Reverse
+                                | ArrayMethod::Swap
+                                | ArrayMethod::Clear
+                                | ArrayMethod::ShrinkToFit
                                 | ArrayMethod::Set
                                 | ArrayMethod::Push
                                 | ArrayMethod::Reserve
@@ -4064,11 +4071,29 @@ impl Builder<'_> {
                                         self.values[id.0] = Some(Operand::Constant(Constant::Unit));
                                         continue;
                                     }
-                                    if method == ArrayMethod::Set {
+                                    if matches!(
+                                        method,
+                                        ArrayMethod::Clear | ArrayMethod::ShrinkToFit
+                                    ) {
+                                        let edit = if method == ArrayMethod::Clear {
+                                            Rvalue::ArrayClear(place)
+                                        } else {
+                                            Rvalue::ArrayShrink(place)
+                                        };
+                                        self.assign(place, edit, id)?;
+                                        self.values[id.0] = Some(Operand::Constant(Constant::Unit));
+                                        continue;
+                                    }
+                                    if matches!(method, ArrayMethod::Set | ArrayMethod::Swap) {
+                                        let make = if method == ArrayMethod::Set {
+                                            Rvalue::ArraySet
+                                        } else {
+                                            Rvalue::ArraySwap
+                                        };
                                         let destination = Place(self.local(id, None)?);
                                         self.assign(
                                             destination,
-                                            Rvalue::ArraySet(
+                                            make(
                                                 place,
                                                 self.value(node.children[1])?,
                                                 self.value(node.children[2])?,

@@ -111,7 +111,9 @@ V3-MEM-002-A · P0 · V2-TEST-001 이후. validate.rs에서 Module을 빌려 오
 
 - STD-003-F · 구현. copyTo와 기존 slice의 범위, 복제, 겹침 및 대여 규칙을 검증한다.
 
-- STD-003-G · 다음 작업. 동적 컬렉션의 swap, clear 및 shrinkToFit에서 범위 실패, 원소 해제 및 공유 버퍼 정책을 검증한다.
+- STD-003-G · 구현. 동적 컬렉션의 swap, clear 및 shrinkToFit에서 범위 실패, 원소 해제 및 공유 버퍼 정책을 검증한다.
+
+- STD-003-H · 다음 작업. removeAt과 swapRemove의 반환 소유권, 원소 순서, 범위 실패와 소멸 순서를 검증한다.
 
 ## Phase 5.5 · STD-003-B보다 먼저 진행
 

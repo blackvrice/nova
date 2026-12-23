@@ -718,6 +718,8 @@ impl Validator<'_> {
         | Rvalue::ArrayPush(root, _)
         | Rvalue::BuilderClear(root)
         | Rvalue::BuilderWrite(root, ..)
+        | Rvalue::ArrayClear(root)
+        | Rvalue::ArrayShrink(root)
         | Rvalue::ArrayReserve(root, _) = value
         {
             if *root != *place
@@ -1784,7 +1786,14 @@ impl Validator<'_> {
                 }
                 Some(Type::Bool)
             }
-            Rvalue::ArraySet(array, index, value) => {
+            Rvalue::ArrayClear(root) | Rvalue::ArrayShrink(root) => {
+                let receiver = self.place_type(body, *root);
+                if !matches!(receiver, Some(Type::Array(_))) {
+                    self.report(Violation::InvalidType);
+                }
+                receiver
+            }
+            Rvalue::ArraySet(array, index, arg) | Rvalue::ArraySwap(array, index, arg) => {
                 let receiver = self.place_type(body, *array);
                 let element = match receiver {
                     Some(Type::Span(e)) => self.indexed_type(body, Some(Type::Array(e)), index),
@@ -1800,8 +1809,14 @@ impl Validator<'_> {
                         self.indexed_type(body, receiver, index)
                     }
                 };
-                let actual = self.operand_type(body, value);
-                self.same_type(element, actual);
+                let actual = self.operand_type(body, arg);
+                if matches!(value, Rvalue::ArraySwap(..)) {
+                    if actual.and_then(Type::integer).is_none() {
+                        self.report(Violation::InvalidType);
+                    }
+                } else {
+                    self.same_type(element, actual);
+                }
                 Some(Type::Bool)
             }
             Rvalue::ArrayUpdate(array, index, value) => {
@@ -3129,6 +3144,7 @@ impl Validator<'_> {
             | Rvalue::ArrayFill(place, ..)
             | Rvalue::ArraySort(place)
             | Rvalue::ArrayReverse(place)
+            | Rvalue::ArraySwap(place, ..)
             | Rvalue::ArraySet(place, ..)
             | Rvalue::WriteSpan(place, _, _)
                 if is_span(place.0) =>
@@ -3256,6 +3272,7 @@ impl Validator<'_> {
                 let changed = match value {
                     Rvalue::Take(source)
                     | Rvalue::ArrayCopyTo(_, source)
+                    | Rvalue::ArraySwap(source, ..)
                     | Rvalue::ArraySet(source, ..)
                     | Rvalue::MapUpdate(source, ..)
                     | Rvalue::StringEdit(source, ..)
@@ -3660,7 +3677,8 @@ impl Validator<'_> {
                         read(self, &state, src, before);
                         read(self, &state, &Operand::Place(*dest), before);
                     }
-                    Rvalue::ArraySet(span, index, value)
+                    Rvalue::ArraySwap(span, index, value)
+                    | Rvalue::ArraySet(span, index, value)
                     | Rvalue::WriteSpan(span, index, value) => {
                         read(self, &state, &Operand::Place(*span), before);
                         read(self, &state, index, before);
@@ -3687,6 +3705,8 @@ impl Validator<'_> {
                     }
                     Rvalue::BuilderClear(array)
                     | Rvalue::ArraySort(array)
+                    | Rvalue::ArrayClear(array)
+                    | Rvalue::ArrayShrink(array)
                     | Rvalue::ArrayReverse(array)
                     | Rvalue::ArrayPop(array, _)
                     | Rvalue::BorrowArray(array)

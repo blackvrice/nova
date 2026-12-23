@@ -1809,6 +1809,106 @@ impl Emitter<'_> {
         fits
     }
 
+    fn writable_collection_data(
+        &mut self,
+        root: Place,
+        receiver: Type,
+        array: &str,
+        length: &str,
+        item: Type,
+        source: SourceInfo,
+    ) -> String {
+        if receiver.span_element().is_some() {
+            self.instruction(format!("extractvalue %Span {array}, 0"))
+        } else {
+            let capacity = self.array_capacity(array, self.mir.has_user_drop(item));
+            let handle =
+                self.array_write_handle(array, length, (&capacity, &capacity), item, false, source);
+            let updated = self.instruction(format!("insertvalue %Array {array}, ptr {handle}, 0"));
+            self.line(format!("store %Array {updated}, ptr %p{}", root.0 .0));
+            self.instruction(format!("call ptr @nova_array_data(ptr {handle})"))
+        }
+    }
+
+    fn swap_slots(&mut self, llvm: &str, slot: &str, other: &str) {
+        let a = self.instruction(format!("load {llvm}, ptr {slot}"));
+        let b = self.instruction(format!("load {llvm}, ptr {other}"));
+        self.line(format!("store {llvm} {b}, ptr {slot}"));
+        self.line(format!("store {llvm} {a}, ptr {other}"));
+    }
+
+    fn array_swap(
+        &mut self,
+        body: &Body,
+        root: Place,
+        first: &Operand,
+        second: &Operand,
+        source: SourceInfo,
+    ) -> String {
+        let (receiver, array) = self.operand(body, &Operand::Place(root));
+        let (Type::Array(id) | Type::Span(id)) = receiver else {
+            unreachable!("verified swap")
+        };
+        let item = self.mir.array_element(id).expect("verified element");
+        let length = self.instruction(format!("extractvalue {} {array}, 1", ty(receiver)));
+        let i = self.index_as_i64(body, first);
+        let j = self.index_as_i64(body, second);
+        let left = self.instruction(format!("icmp ult i64 {i}, {length}"));
+        let right = self.instruction(format!("icmp ult i64 {j}, {length}"));
+        let valid = self.instruction(format!("and i1 {left}, {right}"));
+        let distinct = self.instruction(format!("icmp ne i64 {i}, {j}"));
+        let write = self.instruction(format!("and i1 {valid}, {distinct}"));
+        let p = self.next();
+        self.line(format!("br i1 {write}, label %{p}.swap, label %{p}.done"));
+        let _ = writeln!(self.output, "{p}.swap:");
+        let data = self.writable_collection_data(root, receiver, &array, &length, item, source);
+        let llvm = ty(item);
+        let a = self.instruction(format!("getelementptr {llvm}, ptr {data}, i64 {i}"));
+        let b = self.instruction(format!("getelementptr {llvm}, ptr {data}, i64 {j}"));
+        self.swap_slots(&llvm, &a, &b);
+        let _ = writeln!(self.output, "  br label %{p}.done\n{p}.done:");
+        valid
+    }
+
+    fn array_clear(&mut self, body: &Body, root: Place, source: SourceInfo) {
+        let (Type::Array(id), array) = self.operand(body, &Operand::Place(root)) else {
+            unreachable!("verified array")
+        };
+        let item = self.mir.array_element(id).expect("verified element");
+        let slot = root.0 .0;
+        if self.mir.needs_drop(item) {
+            let length = self.instruction(format!("extractvalue %Array {array}, 1"));
+            let empty = self.instruction(format!("icmp eq i64 {length}, 0"));
+            let p = self.next();
+            self.line(format!("br i1 {empty}, label %{p}.done, label %{p}.clear"));
+            let _ = writeln!(self.output, "{p}.clear:");
+            let data =
+                self.writable_collection_data(root, Type::Array(id), &array, &length, item, source);
+            let handle = self.instruction(format!("load ptr, ptr %p{slot}"));
+            let _ = writeln!(
+                self.output,
+                "  br label %{p}.loop
+{p}.loop:
+  %{p}.n = phi i64 [ {length}, %{p}.clear ], [ %{p}.prev, %{p}.loop ]
+  %{p}.prev = sub i64 %{p}.n, 1"
+            );
+            self.set_initialized(&handle, &format!("%{p}.prev"));
+            let ptr = self.instruction(format!(
+                "getelementptr {}, ptr {data}, i64 %{p}.prev",
+                ty(item)
+            ));
+            self.adjust_owner_at(item, &ptr, "release");
+            let _ = writeln!(
+                self.output,
+                "  %{p}.end = icmp eq i64 %{p}.prev, 0
+  br i1 %{p}.end, label %{p}.done, label %{p}.loop
+{p}.done:"
+            );
+        }
+        let len = self.instruction(format!("getelementptr %Array, ptr %p{slot}, i32 0, i32 1"));
+        self.line(format!("store i64 0, ptr {len}"));
+    }
+
     fn array_bulk_edit(
         &mut self,
         body: &Body,
@@ -1835,22 +1935,7 @@ impl Emitter<'_> {
         self.line(format!("br i1 {skip}, label %{p}.done, label %{p}.prepare"));
         let _ = writeln!(self.output, "{p}.prepare:");
         // Detach once, and only when there is at least one write.
-        let data = if receiver.span_element().is_some() {
-            self.instruction(format!("extractvalue %Span {array}, 0"))
-        } else {
-            let capacity = self.array_capacity(&array, self.mir.has_user_drop(item));
-            let handle = self.array_write_handle(
-                &array,
-                &length,
-                (&capacity, &capacity),
-                item,
-                false,
-                source,
-            );
-            let updated = self.instruction(format!("insertvalue %Array {array}, ptr {handle}, 0"));
-            self.line(format!("store %Array {updated}, ptr %p{}", root.0 .0));
-            self.instruction(format!("call ptr @nova_array_data(ptr {handle})"))
-        };
+        let data = self.writable_collection_data(root, receiver, &array, &length, item, source);
         if sort {
             let tag = collection_order_tag(item);
             self.line(format!(
@@ -1880,10 +1965,7 @@ impl Emitter<'_> {
             let remaining = self.instruction(format!("sub i64 {length}, %{p}.i"));
             let back = self.instruction(format!("sub i64 {remaining}, 1"));
             let other = self.instruction(format!("getelementptr {llvm}, ptr {data}, i64 {back}"));
-            let a = self.instruction(format!("load {llvm}, ptr {slot}"));
-            let b = self.instruction(format!("load {llvm}, ptr {other}"));
-            self.line(format!("store {llvm} {b}, ptr {slot}"));
-            self.line(format!("store {llvm} {a}, ptr {other}"));
+            self.swap_slots(&llvm, &slot, &other);
         }
         let _ = writeln!(
             self.output,
@@ -1946,11 +2028,11 @@ impl Emitter<'_> {
         ));
     }
 
-    fn array_reserve(
+    fn array_capacity_change(
         &mut self,
         body: &Body,
         receiver: Place,
-        additional: &Operand,
+        additional: Option<&Operand>,
         source: SourceInfo,
     ) {
         let (Type::Array(element), array) = self.operand(body, &Operand::Place(receiver)) else {
@@ -1961,16 +2043,19 @@ impl Emitter<'_> {
             .array_element(element)
             .expect("verified element type");
         let logical = self.mir.has_user_drop(element);
-        let (_, additional) = self.operand(body, additional);
         let length = self.instruction(format!("extractvalue %Array {array}, 1"));
         let capacity = self.array_capacity(&array, logical);
-        let available = self.instruction(format!("sub i64 {}, {length}", i64::MAX));
-        let overflow = self.instruction(format!("icmp ugt i64 {additional}, {available}"));
-        self.guard(&overflow, 6, source);
-        let needed = self.instruction(format!("add i64 {length}, {additional}"));
-        let grow = self.instruction(format!("icmp ugt i64 {needed}, {capacity}"));
-        let new_capacity =
-            self.instruction(format!("select i1 {grow}, i64 {needed}, i64 {capacity}"));
+        let new_capacity = if let Some(additional) = additional {
+            let (_, additional) = self.operand(body, additional);
+            let available = self.instruction(format!("sub i64 {}, {length}", i64::MAX));
+            let overflow = self.instruction(format!("icmp ugt i64 {additional}, {available}"));
+            self.guard(&overflow, 6, source);
+            let needed = self.instruction(format!("add i64 {length}, {additional}"));
+            let grow = self.instruction(format!("icmp ugt i64 {needed}, {capacity}"));
+            self.instruction(format!("select i1 {grow}, i64 {needed}, i64 {capacity}"))
+        } else {
+            length.clone()
+        };
         let handle = self.array_write_handle(
             &array,
             &length,
@@ -4827,12 +4912,29 @@ impl Emitter<'_> {
                         );
                         None
                     }
+                    Rvalue::ArrayClear(root) => {
+                        self.array_clear(body, *root, statement.source);
+                        None
+                    }
+                    Rvalue::ArrayShrink(root) => {
+                        self.array_capacity_change(body, *root, None, statement.source);
+                        None
+                    }
+                    Rvalue::ArraySwap(root, i, j) => Some((
+                        Type::Bool,
+                        self.array_swap(body, *root, i, j, statement.source),
+                    )),
                     Rvalue::ArrayPush(receiver, value) => {
                         self.array_push(body, *receiver, value, statement.source);
                         None
                     }
                     Rvalue::ArrayReserve(receiver, additional) => {
-                        self.array_reserve(body, *receiver, additional, statement.source);
+                        self.array_capacity_change(
+                            body,
+                            *receiver,
+                            Some(additional),
+                            statement.source,
+                        );
                         None
                     }
                     Rvalue::DropArray(Place(local)) => {

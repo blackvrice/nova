@@ -197,3 +197,5 @@ V3-TYPE-005-B와 V3-ERR-002-A/B의 [검증 기록](../development-v0.3/PROGRESS.
 - Nova 0.3 Phase 7 STD-003-E · sort와 binarySearch 구현. Windows workspace 986건 및 퍼징 69건 통과. 다음 STD-003-F.
 
 - Nova 0.3 Phase 7 STD-003-F · copyTo, Array 및 List의 slice 구현. Windows workspace 987건 통과. 다음 STD-003-G.
+
+- Nova 0.3 Phase 7 STD-003-G · swap, clear, shrinkToFit 구현. Windows workspace 988건 통과. 다음 STD-003-H.

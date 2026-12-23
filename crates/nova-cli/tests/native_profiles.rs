@@ -2125,3 +2125,65 @@ func main(){
         "false\n4\ntrue\n1\n6\n4\ntrue\n1\n2\ntrue\n1\ntrue\nabcd\n한\ntrue\ntrue\n2\n8\ntrue\n",
     );
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn collection_swap_clear_shrink_preserve_capacity_and_drop_order() {
+    check_native_program(r#"// nova: 0.2
+struct Item { let id:int
+    drop {println(self.id)}
+}
+func second(change index:int)->int{index=1;return 1}
+func main(){
+    var a:List<int> = [1,2,3]
+    a.reserve(10)
+    let copy=a.clone()
+    println(a.swap(2,0))
+    println(a.swap(-1,0))
+    println(a.swap(0,3))
+    println(a.swap(2,2))
+    println(a[0])
+    println(copy[0])
+    let s=a.asSpan()
+    println(s.swap(0,1))
+    println(a[0])
+    a.shrinkToFit()
+    println(a.capacity())
+    a.clear()
+    println(a.capacity())
+    println(a.isEmpty())
+    println(a.swap(0,0))
+    a.shrinkToFit()
+    println(a.capacity())
+    a.push(5)
+    println(a[0])
+    var order=[4,9]
+    var index=0
+    println(order.swap(index,second(change index)))
+    println(order[0])
+    let big:uint64=18446744073709551615
+    println(order.swap(big,1))
+    var text=["a".concat("b"),"c"]
+    text.reserve(10)
+    let old=text.clone()
+    var other=text.clone()
+    other.clear()
+    println(other.capacity()==old.capacity())
+    println(other.isEmpty())
+    text.shrinkToFit()
+    text.clear()
+    text.clear()
+    println(text.capacity())
+    println(old[0])
+    var items=[Item(10),Item(20),Item(30)]
+    items.reserve(10)
+    items.shrinkToFit()
+    println(items.swap(0,2))
+    println("clear")
+    items.clear()
+    println("cleared")
+    var x=Item(40)
+    items.push(take x)
+}
+"#,"true\nfalse\nfalse\ntrue\n3\n1\ntrue\n2\n3\n3\ntrue\nfalse\n0\n5\ntrue\n9\nfalse\ntrue\ntrue\n2\nab\ntrue\nclear\n10\n20\n30\ncleared\n40\n");
+}

@@ -243,6 +243,10 @@ impl Effects {
                     }
                     owned.remove(&operand.0);
                 }
+                if matches!(value, Rvalue::ArrayClear(_)) {
+                    release(*place, statement.source);
+                    continue;
+                }
                 if !tracked[place.0 .0] {
                     continue;
                 }
@@ -252,6 +256,7 @@ impl Effects {
                         | Rvalue::BuilderWrite(..)
                         | Rvalue::ArrayFill(..)
                         | Rvalue::ArraySort(..)
+                        | Rvalue::ArrayShrink(..)
                         | Rvalue::ArrayReverse(..)
                         | Rvalue::ArrayPush(..)
                         | Rvalue::ArrayReserve(..)
@@ -367,6 +372,9 @@ impl Effects {
                     | Rvalue::ArraySort(root)
                     | Rvalue::ArrayReverse(root)
                     | Rvalue::ArrayCopyTo(_, root)
+                    | Rvalue::ArrayClear(root)
+                    | Rvalue::ArrayShrink(root)
+                    | Rvalue::ArraySwap(root, ..)
                     | Rvalue::ArraySet(root, ..)
                     | Rvalue::ArrayPush(root, _)
                     | Rvalue::BuilderClear(root)

@@ -27,6 +27,9 @@ pub enum ArrayMethod {
     GetChange,
     Fill,
     Reverse,
+    Swap,
+    Clear,
+    ShrinkToFit,
     Set,
     Push,
     Reserve,
@@ -43,6 +46,9 @@ impl ArrayMethod {
             Self::Fill
                 | Self::Sort
                 | Self::Reverse
+                | Self::Swap
+                | Self::Clear
+                | Self::ShrinkToFit
                 | Self::Set
                 | Self::Push
                 | Self::Reserve
@@ -66,7 +72,7 @@ impl ArrayMethod {
             | Self::ChangeAt
             | Self::Get
             | Self::GetChange => 1,
-            Self::Set | Self::Slice | Self::MapInsert => 2,
+            Self::Swap | Self::Set | Self::Slice | Self::MapInsert => 2,
             Self::ForEach | Self::MapRemove => 1,
             _ => 0,
         }
@@ -112,6 +118,9 @@ impl Checker<'_> {
             Some("reverse") if !matches!(receiver_type, Type::ReadOnlySpan(_)) => {
                 ArrayMethod::Reverse
             }
+            Some("clear") if !is_span => ArrayMethod::Clear,
+            Some("shrinkToFit") if !is_span => ArrayMethod::ShrinkToFit,
+            Some("swap") if !matches!(receiver_type, Type::ReadOnlySpan(_)) => ArrayMethod::Swap,
             Some("set") if !matches!(receiver_type, Type::ReadOnlySpan(_)) => ArrayMethod::Set,
             Some("contains") => ArrayMethod::Contains,
             Some("indexOf") => ArrayMethod::IndexOf,
@@ -494,7 +503,7 @@ impl Checker<'_> {
             self.set(id, if valid { Type::Unit } else { Type::Error });
             return;
         }
-        if method == ArrayMethod::Set {
+        if matches!(method, ArrayMethod::Set | ArrayMethod::Swap) {
             let receiver_ty = self.ty(self.result.type_table[receiver.0]);
             let (element, span) = match receiver_ty {
                 Type::Array(e) => (e, false),
@@ -504,6 +513,17 @@ impl Checker<'_> {
             let index = args[0];
             let value = args[1];
             let mut valid = true;
+            if method == ArrayMethod::Swap
+                && self.ty(self.result.type_table[value.0]).integer().is_none()
+            {
+                self.report(
+                    2101,
+                    node.span,
+                    "swap requires two positional integer indices",
+                    None,
+                );
+                valid = false;
+            }
             if args
                 .iter()
                 .any(|a| matches!(self.module.nodes()[a.0].kind, HirKind::NamedArgument { .. }))
@@ -512,18 +532,28 @@ impl Checker<'_> {
                 self.report(
                     2101,
                     node.span,
-                    "set requires a positional integer index and a positional value",
+                    if method == ArrayMethod::Swap {
+                        "swap requires two positional integer indices"
+                    } else {
+                        "set requires a positional integer index and a positional value"
+                    },
                     None,
                 );
                 valid = false;
             }
             if !matches!(self.module.nodes()[receiver.0].kind, HirKind::Name(_)) {
-                self.report(3004, node.span, "set requires a local Array or Span", None);
+                self.report(
+                    3004,
+                    node.span,
+                    "element mutation requires a local Array or Span",
+                    None,
+                );
                 valid = false;
             } else if !span {
                 valid &= self.assignment_target(receiver);
             }
-            if self.needs_drop(self.ty(element))
+            if method == ArrayMethod::Set
+                && self.needs_drop(self.ty(element))
                 && !matches!(
                     self.module.nodes()[self.module.ungroup(value).0].kind,
                     HirKind::Take { .. }
@@ -1242,6 +1272,7 @@ impl Checker<'_> {
                                     | ArrayMethod::Get
                                     | ArrayMethod::Fill
                                     | ArrayMethod::Reverse
+                                    | ArrayMethod::Swap
                                     | ArrayMethod::Set
                                     | ArrayMethod::GetChange
                             )
