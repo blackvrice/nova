@@ -1915,3 +1915,47 @@ func main(){
         "false\ntrue\nfalse\nfalse\n3\n1\ntrue\nfalse\n6\n10\ntrue\n30\nfalse\n20\n",
     );
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn collection_search_equality_positions_and_borrowed_views() {
+    check_native_program(r#"// nova: 0.2
+func show(x:Option<uint64>){
+    match x {
+        Option::Some(i)=>{println(i)}
+        none=>{println("missing")}
+    }
+}
+func main(){
+    var a:List<int> = [2,7,2,4]
+    println(a.contains(a[0]))
+    show(a.indexOf(2))
+    show(a.lastIndexOf(2))
+    let r=a.asReadOnlySpan()
+    show(r.indexOf(9))
+    println(r.contains(7))
+    let w=a.asSpan()
+    show(w.lastIndexOf(4))
+    var empty:Array<int> = Array::new()
+    show(empty.lastIndexOf(0))
+    println(empty.contains(0))
+    let words=["a","한🙂","b","한🙂"]
+    let key="한".concat("🙂")
+    println(words.contains(key))
+    show(words.lastIndexOf(key))
+    println(key)
+    let flags=[true,false]
+    println(flags.contains(false))
+    let chars=['a','🙂']
+    show(chars.indexOf('🙂'))
+    let nums=[-0.0,2.0]
+    println(nums.contains(0.0))
+    let nan:float64=0.0/0.0
+    let other=[nan]
+    println(other.contains(nan))
+    let bytes=key.bytes()
+    show(bytes.indexOf(240))
+    println(words.contains("a"))
+}
+"#,"true\n0\n2\nmissing\ntrue\n3\nmissing\nfalse\ntrue\n3\n한🙂\ntrue\n1\ntrue\nfalse\n3\ntrue\n");
+}

@@ -412,6 +412,36 @@ pub fn emit_ir(
             "declare i32 @nova_atomic_exchange(ptr, i64, i64, i32, i32, ptr)\n",
         ));
     }
+    if mir.bodies.iter().any(|body| {
+        body.blocks.iter().flat_map(|b| &b.statements).any(|s| {
+            let StatementKind::Assign(_, Rvalue::CollectionSearch(_, needle, ..)) = &s.kind else {
+                return false;
+            };
+            match needle {
+                Operand::Constant(Constant::String(_)) => true,
+                Operand::Place(Place(local)) => body.locals[local.0].ty == Type::String,
+                _ => false,
+            }
+        })
+    }) {
+        if !mir.has_maps() {
+            emitter
+                .output
+                .push_str("declare i32 @nova_map_equal_string(ptr, ptr)\n");
+        }
+        // Keep scratch storage in a separate frame, outside the caller's loop.
+        emitter.output.push_str(
+            "define internal i1 @nova_search_string(ptr %slot, %String %needle) {
+entry:
+  %temp = alloca %String
+  store %String %needle, ptr %temp
+  %eq = call i32 @nova_map_equal_string(ptr %slot, ptr %temp)
+  %found = icmp ne i32 %eq, 0
+  ret i1 %found
+}
+",
+        );
+    }
     if mir.has_maps() {
         emitter.output.push_str(concat!(
             "declare ptr @nova_map_new(i64, i64, ptr, ptr, ptr, ptr, i32, i32, i32)\n",
@@ -1747,6 +1777,84 @@ impl Emitter<'_> {
         self.line(format!("store %Array {array}, ptr %p{}", receiver.0 .0));
     }
 
+    fn collection_search(
+        &mut self,
+        body: &Body,
+        array: &Operand,
+        needle: &Operand,
+        reverse: bool,
+        option: Option<nova_types::EnumId>,
+    ) -> (Type, String) {
+        let (receiver, array) = self.operand(body, array);
+        let (item, needle) = self.operand(body, needle);
+        let llvm = ty(item);
+        let length = self.instruction(format!("extractvalue {} {array}, 1", ty(receiver)));
+        let handle = self.instruction(format!("extractvalue {} {array}, 0", ty(receiver)));
+        let data = if receiver.span_element().is_some() {
+            handle
+        } else {
+            self.instruction(format!("call ptr @nova_array_data(ptr {handle})"))
+        };
+        let p = self.next();
+        // The header guards the load even for an empty, null-backed view.
+        let _ = writeln!(
+            self.output,
+            "  br label %{p}.entry
+{p}.entry:
+  br label %{p}.check
+{p}.check:
+  %{p}.pos = phi i64 [ 0, %{p}.entry ], [ %{p}.next, %{p}.step ]
+  %{p}.end = icmp eq i64 %{p}.pos, {length}
+  br i1 %{p}.end, label %{p}.exit, label %{p}.test
+{p}.test:"
+        );
+        let index = if reverse {
+            let remaining = self.instruction(format!("sub i64 {length}, %{p}.pos"));
+            self.instruction(format!("sub i64 {remaining}, 1"))
+        } else {
+            format!("%{p}.pos")
+        };
+        let slot = self.instruction(format!("getelementptr {llvm}, ptr {data}, i64 {index}"));
+        let equal = if item == Type::String {
+            self.instruction(format!(
+                "call i1 @nova_search_string(ptr {slot}, %String {needle})"
+            ))
+        } else {
+            let current = self.instruction(format!("load {llvm}, ptr {slot}"));
+            let compare = if item.float().is_some() {
+                "fcmp oeq"
+            } else {
+                "icmp eq"
+            };
+            self.instruction(format!("{compare} {llvm} {current}, {needle}"))
+        };
+        let _ = writeln!(
+            self.output,
+            "  br i1 {equal}, label %{p}.exit, label %{p}.step
+{p}.step:
+  %{p}.next = add i64 %{p}.pos, 1
+  br label %{p}.check
+{p}.exit:"
+        );
+        let offset = option.map(|_| {
+            self.instruction(format!("phi i64 [ 0, %{p}.check ], [ {index}, %{p}.test ]"))
+        });
+        let found = self.instruction(format!("xor i1 %{p}.end, true"));
+        if let (Some(enumeration), Some(offset)) = (option, offset) {
+            let variant = |index| nova_types::VariantId { enumeration, index };
+            let some = self.enum_value(variant(0), vec![(Type::UInt64, offset)]);
+            let none = self.enum_value(variant(1), vec![]);
+            let result = Type::Enum(enumeration);
+            let llvm = ty(result);
+            (
+                result,
+                self.instruction(format!("select i1 {found}, {llvm} {some}, {llvm} {none}")),
+            )
+        } else {
+            (Type::Bool, found)
+        }
+    }
+
     fn checked_index(
         &mut self,
         body: &Body,
@@ -2907,6 +3015,9 @@ impl Emitter<'_> {
                         self.line(format!("br label %visit.next.{id}"));
                         let _ = writeln!(self.output, "visit.done.{id}:");
                         Some((Type::Unit, "zeroinitializer".into()))
+                    }
+                    Rvalue::CollectionSearch(op, needle, reverse, option) => {
+                        Some(self.collection_search(body, op, needle, *reverse, *option))
                     }
                     Rvalue::CollectionIsEmpty(op) => {
                         let (receiver, x) = self.operand(body, op);

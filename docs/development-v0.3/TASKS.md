@@ -103,7 +103,9 @@ V3-MEM-002-A · P0 · V2-TEST-001 이후. validate.rs에서 Module을 빌려 오
 - STD-003-A · 구현. Phase 7 기존 Array의 판본별 호환성과 소유권·뷰 계약을 조사하고 세 가지 대안을 비교한다. 동적 Array와 List의 별칭을 유지하고 두 타입 및 Span, ReadOnlySpan의 isEmpty, first, last와 Map.isEmpty 조회를 구현한다.
 - STD-003-B · 구현. 기존 인덱스 대입과 getChange를 대조하고 Array, List, 가변 Span의 set 호출에서 범위 실패와 값 소유권, 읽기 전용 뷰 및 대여 충돌을 검증한다.
 
-- STD-003-C · 다음 작업. Array, List, Span, ReadOnlySpan의 contains, indexOf 및 lastIndexOf에 기존 동등성 규칙을 적용한다.
+- STD-003-C · 구현. Array, List, Span, ReadOnlySpan의 contains, indexOf 및 lastIndexOf에 기존 동등성 규칙을 적용한다.
+
+- STD-003-D · 다음 작업. fill, reverse의 쓰기 대여 검사, 공유 분리 및 요소 소유권 검증.
 
 ## Phase 5.5 · STD-003-B보다 먼저 진행
 

@@ -318,3 +318,9 @@ Linux Docker LLVM 21.1.8에서 문자열 프로필 18건, runtime_float 42건, c
 - Array, List, Span의 set 구현. 인덱스와 값을 순차 평가하고 실패 시 저장소 변경 없이 false를 반환한다. 기존 인덱스 대입의 공유 분리와 해제 경로를 사용한다.
 - Windows workspace 982건, Debug·Release collection_ 프로필 2건, fmt와 Clippy 통과. 빈 배열, 음수, 최대 uint64, 복제본 유지, Span 쓰기, 성공과 실패의 소멸 순서를 확인했다. CLI는 살아 있는 하위 뷰, 이동 후 사용, pure 함수 내 소멸자 효과 등 10개 실패 사례를 확인한다.
 - Linux Docker 실행 지연으로 이 커밋의 Linux 결과는 미확인. 다음 STD-003-C 검색 연산.
+
+## STD-003-C · 동등성 기반 검색
+
+- Array, List, Span 및 ReadOnlySpan의 contains, indexOf, lastIndexOf를 타입 검사에서 LLVM까지 구현했다. 앞뒤 순회 중 첫 일치에서 멈춘다. 문자열은 기존 Map의 UTF-8 비교를 사용한다.
+- Windows workspace 983건, collection_ Debug·Release 3건, fmt, Clippy 및 diff 검사 통과. 빈 입력, 중복, 음의 0, NaN, UTF-8 바이트 뷰, 동적 문자열과 리터럴, 5개 실패 진단을 검증했다. 별도 Release 실행에서 Map과 문자열 읽기 뷰 검색 및 pure 숫자 검색을 함께 확인했다.
+- Linux 검색 시험 NOT RUN. 이전 Docker 실행 지연 중. 다음 STD-003-D fill 및 reverse.

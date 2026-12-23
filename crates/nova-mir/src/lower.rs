@@ -3958,6 +3958,23 @@ impl Builder<'_> {
                                         .collect::<Result<Vec<_>, _>>()?,
                                 ),
                                 ArrayMethod::MapLength => Rvalue::MapLength(self.value(receiver)?),
+                                method @ (ArrayMethod::Contains
+                                | ArrayMethod::IndexOf
+                                | ArrayMethod::LastIndexOf) => {
+                                    let option =
+                                        match self.checked.types.get(self.checked.type_table[id.0])
+                                        {
+                                            Some(Type::Bool) => None,
+                                            Some(Type::Enum(e)) => Some(e),
+                                            _ => return Err(LoweringError::InvalidAnalysis),
+                                        };
+                                    Rvalue::CollectionSearch(
+                                        self.value(receiver)?,
+                                        self.value(node.children[1])?,
+                                        method == ArrayMethod::LastIndexOf,
+                                        option,
+                                    )
+                                }
                                 ArrayMethod::IsEmpty => {
                                     Rvalue::CollectionIsEmpty(self.value(receiver)?)
                                 }

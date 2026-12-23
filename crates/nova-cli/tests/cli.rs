@@ -8859,3 +8859,19 @@ func main(){var a=["a"];let b="b";a.set(9,take b);println(b)}"#,
         );
     }
 }
+
+#[test]
+fn collection_search_checks_types_arity_and_receiver_loans() {
+    let file = directory().join("search.nova");
+    for (source,code) in [
+("func f(){let a=[1];a.contains(true)}","N2101"),
+("func f(){let a=[1];a.indexOf()}","N2201"),
+("func f(){let a=[1];a.lastIndexOf(1,2)}","N2201"),
+("struct R{let x:int}func f(){let a=[R(1)];a.contains(R(1))}","N2101"),
+("func g(change a:Array<int>)->int{a.push(2);return 1}func f(){var a=[1];a.contains(g(change a))}","N4201"),
+    ]{
+        std::fs::write(&file,source).unwrap();
+        let out=run(&["check",file.to_str().unwrap()]);
+        assert!(!out.status.success() && String::from_utf8_lossy(&out.stderr).contains(code),"{source}: {out:?}");
+    }
+}

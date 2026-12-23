@@ -1919,6 +1919,34 @@ impl Validator<'_> {
                     None
                 }
             }
+            Rvalue::CollectionSearch(op, needle, reverse, option) => {
+                let element = match self.operand_type(body, op) {
+                    Some(Type::Array(e) | Type::Span(e) | Type::ReadOnlySpan(e)) => {
+                        self.module.array_element(e)
+                    }
+                    _ => None,
+                };
+                if !element.is_some_and(|e| e.map_key() || e.float().is_some())
+                    || self.operand_type(body, needle) != element
+                {
+                    self.report(Violation::InvalidType);
+                }
+                match option {
+                    Some(e)
+                        if self.module.sums.get(e).is_some_and(|key| {
+                            key.family == nova_types::SumFamily::Option
+                                && key.arguments == [Type::UInt64]
+                        }) =>
+                    {
+                        Some(Type::Enum(*e))
+                    }
+                    None if !reverse => Some(Type::Bool),
+                    _ => {
+                        self.report(Violation::InvalidType);
+                        None
+                    }
+                }
+            }
             Rvalue::CollectionIsEmpty(op) => {
                 if !matches!(
                     self.operand_type(body, op),
@@ -3019,6 +3047,7 @@ impl Validator<'_> {
             | Rvalue::Project(Operand::Place(place), _)
             | Rvalue::ForEach(Operand::Place(place), _, _)
             | Rvalue::MapLength(Operand::Place(place))
+            | Rvalue::CollectionSearch(Operand::Place(place), ..)
             | Rvalue::CollectionIsEmpty(Operand::Place(place))
             | Rvalue::ArrayLength(Operand::Place(place))
             | Rvalue::RandomFillSecure(Operand::Place(place), _)
@@ -3166,6 +3195,7 @@ impl Validator<'_> {
                     | Rvalue::CheckedIndex(Operand::Place(place), _)
                     | Rvalue::ForEach(Operand::Place(place), _, _)
                     | Rvalue::MapLength(Operand::Place(place))
+                    | Rvalue::CollectionSearch(Operand::Place(place), ..)
                     | Rvalue::CollectionIsEmpty(Operand::Place(place))
                     | Rvalue::ArrayLength(Operand::Place(place))
                     | Rvalue::ArrayCapacity(Operand::Place(place))
@@ -3470,6 +3500,7 @@ impl Validator<'_> {
                     | Rvalue::StringCount(left, right)
                     | Rvalue::StringSplitOnce(left, right, _)
                     | Rvalue::StringIndex(left, right, ..)
+                    | Rvalue::CollectionSearch(left, right, ..)
                     | Rvalue::StringSearch(left, right, _)
                     | Rvalue::StringScalarAt(left, right, _)
                     | Rvalue::Binary(_, left, right)

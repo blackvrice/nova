@@ -231,6 +231,7 @@ pub enum Rvalue {
     MapLength(Operand),
     MapUpdate(Place, Operand, Option<Operand>, nova_types::EnumId),
     CollectionIsEmpty(Operand),
+    CollectionSearch(Operand, Operand, bool, Option<nova_types::EnumId>),
     ArrayLength(Operand),
     ArrayCapacity(Operand),
     /// Append an evaluated element, consuming an Array operand.

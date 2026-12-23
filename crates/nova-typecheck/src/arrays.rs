@@ -7,6 +7,9 @@ use nova_types::{IntKind, SumFamily, SumKey, Type, TypeId};
 pub enum ArrayMethod {
     Length,
     IsEmpty,
+    Contains,
+    IndexOf,
+    LastIndexOf,
     First,
     Last,
     Capacity,
@@ -37,7 +40,10 @@ impl ArrayMethod {
     }
     pub fn argument_count(self) -> usize {
         match self {
-            Self::Push
+            Self::Contains
+            | Self::IndexOf
+            | Self::LastIndexOf
+            | Self::Push
             | Self::Reserve
             | Self::SplitAt
             | Self::ReadAt
@@ -84,6 +90,9 @@ impl Checker<'_> {
             Some("first") => ArrayMethod::First,
             Some("last") => ArrayMethod::Last,
             Some("set") if !matches!(receiver_type, Type::ReadOnlySpan(_)) => ArrayMethod::Set,
+            Some("contains") => ArrayMethod::Contains,
+            Some("indexOf") => ArrayMethod::IndexOf,
+            Some("lastIndexOf") => ArrayMethod::LastIndexOf,
             Some("get") => ArrayMethod::Get,
             Some("getChange") if !matches!(receiver_type, Type::ReadOnlySpan(_)) => {
                 ArrayMethod::GetChange
@@ -323,6 +332,46 @@ impl Checker<'_> {
         }
         if matches!(method, ArrayMethod::AsReadOnlySpan | ArrayMethod::AsSpan) {
             let ty = self.array_span_type(receiver, method == ArrayMethod::AsSpan, node.span);
+            self.set(id, ty);
+            return;
+        }
+        if matches!(
+            method,
+            ArrayMethod::Contains | ArrayMethod::IndexOf | ArrayMethod::LastIndexOf
+        ) {
+            let arg = args[0];
+            let element = match self.ty(self.result.type_table[receiver.0]) {
+                Type::Array(e) | Type::Span(e) | Type::ReadOnlySpan(e) => self.ty(e),
+                _ => unreachable!(),
+            };
+            if !(element.map_key() || element.float().is_some())
+                || matches!(
+                    self.module.nodes()[arg.0].kind,
+                    HirKind::NamedArgument { .. }
+                )
+            {
+                self.report(2101,node.span,"collection search requires one positional scalar or string with built-in equality",None);
+                self.set(id, Type::Error);
+                return;
+            }
+            self.check_receiver_loan(
+                receiver,
+                arg,
+                true,
+                "cannot move or change the collection while evaluating a search argument",
+            );
+            let ty = if method == ArrayMethod::Contains {
+                Type::Bool
+            } else {
+                self.intern_sum(
+                    id,
+                    SumKey {
+                        family: SumFamily::Option,
+                        arguments: vec![Type::UInt64],
+                    },
+                    true,
+                )
+            };
             self.set(id, ty);
             return;
         }
@@ -635,6 +684,24 @@ impl Checker<'_> {
     }
 
     pub(super) fn check_update_loan(&mut self, target: HirId, value: HirId, compound: bool) {
+        self.check_receiver_loan(
+            target,
+            value,
+            compound,
+            if compound {
+                "cannot move or change the target during compound assignment"
+            } else {
+                "cannot move or change the array during indexed assignment"
+            },
+        );
+    }
+    fn check_receiver_loan(
+        &mut self,
+        target: HirId,
+        value: HirId,
+        include_root: bool,
+        message: &'static str,
+    ) {
         if self.ty(self.result.type_table[target.0]) == Type::Error
             || self.ty(self.result.type_table[value.0]) == Type::Error
         {
@@ -651,7 +718,7 @@ impl Checker<'_> {
             }
             receiver = node.children[0];
         }
-        if !compound && pending.len() == 1 {
+        if !include_root && pending.len() == 1 {
             return;
         }
         let Some(destination) = self.loan_place(target) else {
@@ -668,16 +735,7 @@ impl Checker<'_> {
                     .loan_place(place)
                     .is_some_and(|place| destination.overlaps(&place))
                 {
-                    self.report(
-                        4201,
-                        node.span,
-                        if compound {
-                            "cannot move or change the target during compound assignment"
-                        } else {
-                            "cannot move or change the array during indexed assignment"
-                        },
-                        Some(origin),
-                    );
+                    self.report(4201, node.span, message, Some(origin));
                     return;
                 }
             }
@@ -1035,6 +1093,9 @@ impl Checker<'_> {
                             Some(
                                 ArrayMethod::Length
                                     | ArrayMethod::IsEmpty
+                                    | ArrayMethod::Contains
+                                    | ArrayMethod::IndexOf
+                                    | ArrayMethod::LastIndexOf
                                     | ArrayMethod::ForEach
                                     | ArrayMethod::Slice
                                     | ArrayMethod::SplitAt

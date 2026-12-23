@@ -189,3 +189,5 @@ V3-TYPE-005-B와 V3-ERR-002-A/B의 [검증 기록](../development-v0.3/PROGRESS.
 - Nova 0.3 Phase 5.5 V3-STR-001~011 완료 · [문자열 편집, 측정과 검증 범위](../development-v0.3/PROGRESS.md). Phase 7 STD-003-B 재개 가능.
 
 - Nova 0.3 Phase 7 STD-003-B · Array, List, Span의 set 구현과 Windows 검증 완료. 다음 STD-003-C 검색 연산.
+
+- Nova 0.3 Phase 7 STD-003-C · 배열 및 뷰의 contains, indexOf, lastIndexOf 구현. Windows workspace 983건 통과. 다음 STD-003-D.

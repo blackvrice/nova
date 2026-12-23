@@ -94,6 +94,7 @@ impl Module {
                         | Rvalue::Widen(..)
                         | Rvalue::ExactConvert(..)
                         | Rvalue::NumericConvert(..)
+                        | Rvalue::CollectionSearch(..)
                         | Rvalue::CollectionIsEmpty(_)
                         | Rvalue::ArrayLength(_)
                         | Rvalue::ArrayCapacity(_)
