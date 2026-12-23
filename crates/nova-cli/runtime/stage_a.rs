@@ -3,6 +3,75 @@
 use std::io::{self, Write};
 use std::sync::atomic::{fence, AtomicUsize, Ordering};
 
+// The ABI tags are emitted by collection_order_tag in nova-codegen-llvm.
+// A null needle requests in-place sorting. Search only borrows the input.
+unsafe fn order_slice<T>(
+    data: *mut u8,
+    len: usize,
+    needle: *const u8,
+    compare: fn(&T, &T) -> std::cmp::Ordering,
+) -> u64 {
+    if needle.is_null() {
+        let values = unsafe { std::slice::from_raw_parts_mut(data.cast::<T>(), len) };
+        values.sort_unstable_by(compare);
+        return u64::MAX;
+    }
+    let key = unsafe { &*needle.cast::<T>() };
+    let values = unsafe { std::slice::from_raw_parts(data.cast::<T>(), len) };
+    let first = values.partition_point(|v| compare(v, key).is_lt());
+    if values.get(first).is_some_and(|v| compare(v, key).is_eq()) {
+        first as u64
+    } else {
+        u64::MAX
+    }
+}
+
+fn ordered_float<T: PartialOrd>(a: &T, b: &T) -> std::cmp::Ordering {
+    // All NaNs sort after numbers. Signed zeros compare equal.
+    a.partial_cmp(b)
+        .unwrap_or_else(|| a.partial_cmp(a).is_none().cmp(&b.partial_cmp(b).is_none()))
+}
+
+/// # Safety
+/// For nonempty inputs data contains len aligned, initialized elements of
+/// the indicated kind. Sorting requires exclusive access. A non-null needle
+/// points to one live value of the same type. String buffers remain live.
+#[no_mangle]
+pub unsafe extern "C" fn nova_collection_order(
+    data: *mut u8,
+    len: u64,
+    kind: u32,
+    needle: *const u8,
+) -> u64 {
+    if len == 0 {
+        return u64::MAX;
+    }
+    let len = len as usize;
+    unsafe {
+        match kind {
+            0 => order_slice::<u8>(data, len, needle, |a, b| (a & 1).cmp(&(b & 1))),
+            1 => order_slice::<i8>(data, len, needle, Ord::cmp),
+            2 => order_slice::<i16>(data, len, needle, Ord::cmp),
+            3 => order_slice::<i32>(data, len, needle, Ord::cmp),
+            4 => order_slice::<i64>(data, len, needle, Ord::cmp),
+            5 => order_slice::<u8>(data, len, needle, Ord::cmp),
+            6 => order_slice::<u16>(data, len, needle, Ord::cmp),
+            7 => order_slice::<u32>(data, len, needle, Ord::cmp),
+            8 => order_slice::<u64>(data, len, needle, Ord::cmp),
+            9 if needle.is_null() || !(*needle.cast::<f32>()).is_nan() => {
+                order_slice::<f32>(data, len, needle, ordered_float)
+            }
+            10 if needle.is_null() || !(*needle.cast::<f64>()).is_nan() => {
+                order_slice::<f64>(data, len, needle, ordered_float)
+            }
+            11 => order_slice::<NovaString>(data, len, needle, |a, b| {
+                bytes(*a, 0, 0, 0).cmp(bytes(*b, 0, 0, 0))
+            }),
+            _ => u64::MAX,
+        }
+    }
+}
+
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct NovaString {

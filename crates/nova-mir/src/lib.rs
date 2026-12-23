@@ -191,6 +191,12 @@ pub enum PlaceProjection {
     Field(FieldId, SourceInfo),
     Index(Operand, SourceInfo),
 }
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SearchMode {
+    First,
+    Last,
+    Binary,
+}
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum SpanIndex {
     At(Operand),
@@ -231,11 +237,12 @@ pub enum Rvalue {
     MapLength(Operand),
     MapUpdate(Place, Operand, Option<Operand>, nova_types::EnumId),
     CollectionIsEmpty(Operand),
-    CollectionSearch(Operand, Operand, bool, Option<nova_types::EnumId>),
+    CollectionSearch(Operand, Operand, SearchMode, Option<nova_types::EnumId>),
     ArrayLength(Operand),
     ArrayCapacity(Operand),
     /// Append an evaluated element, consuming an Array operand.
     ArrayFill(Place, Operand),
+    ArraySort(Place),
     ArrayReverse(Place),
     ArraySet(Place, Operand, Operand),
     ArrayPush(Place, Operand),

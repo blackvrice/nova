@@ -8917,3 +8917,59 @@ fn collection_bulk_mutation_checks_ownership_and_borrows() {
         );
     }
 }
+
+#[test]
+fn collection_order_rejects_invalid_calls() {
+    let file = directory().join("order.nova");
+    for (source, code) in [
+        ("func f(){let a=[1];a.sort()}", "N3004"),
+        (
+            "func f(){var a=[1];let s=a.asReadOnlySpan();s.sort()}",
+            "N2001",
+        ),
+        (
+            "func f(){var a=[1];let s=a.asReadOnlySpan();a.sort();let x=s[0]}",
+            "N4201",
+        ),
+        ("func f(){var a=[1];a.binarySearch(false)}", "N2101"),
+        (
+            "struct X{let x:int}func f(){var a=[X(1)];a.sort()}",
+            "N2101",
+        ),
+        (
+            "struct X{let x:int}func f(){let a=[X(1)];a.binarySearch(X(1))}",
+            "N2101",
+        ),
+        ("func f(){var a=[1];a.sort(1)}", "N2201"),
+        ("func f(){var a=[1];a.binarySearch()}", "N2201"),
+    ] {
+        std::fs::write(&file, source).unwrap();
+        let out = run(&["check", file.to_str().unwrap()]);
+        assert!(
+            !out.status.success() && String::from_utf8_lossy(&out.stderr).contains(code),
+            "{source}: {out:?}"
+        );
+    }
+}
+
+#[test]
+fn parser_depth_limit_is_a_cli_diagnostic() {
+    let file = directory().join("depth.nova");
+    let source = format!(
+        "func f()->int{{return {}1{}}}",
+        "(".repeat(180),
+        ")".repeat(180)
+    );
+    std::fs::write(&file, source).unwrap();
+    let out = run(&[
+        "check",
+        file.to_str().unwrap(),
+        "--diagnostic-format",
+        "json",
+    ]);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("N1102"),
+        "{out:?}"
+    );
+}

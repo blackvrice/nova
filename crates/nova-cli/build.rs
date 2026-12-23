@@ -38,6 +38,15 @@ fn field(hash: &mut Sha256, bytes: &[u8]) {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // Reserve enough stack for the parser to reach its 128-level diagnostic
+    // in unoptimized Windows builds. Only the CLI binary needs this reserve.
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        match env::var("CARGO_CFG_TARGET_ENV").as_deref() {
+            Ok("msvc") => println!("cargo:rustc-link-arg-bin=nova=/STACK:8388608"),
+            Ok("gnu") => println!("cargo:rustc-link-arg-bin=nova=-Wl,--stack,8388608"),
+            _ => {}
+        }
+    }
     let root = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("Cargo manifest directory"))
         .join("../..");
     // The installed compiler emits a standalone Rust runtime for rustc.

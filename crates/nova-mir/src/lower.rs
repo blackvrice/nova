@@ -3960,6 +3960,7 @@ impl Builder<'_> {
                                 ArrayMethod::MapLength => Rvalue::MapLength(self.value(receiver)?),
                                 method @ (ArrayMethod::Contains
                                 | ArrayMethod::IndexOf
+                                | ArrayMethod::BinarySearch
                                 | ArrayMethod::LastIndexOf) => {
                                     let option =
                                         match self.checked.types.get(self.checked.type_table[id.0])
@@ -3971,7 +3972,11 @@ impl Builder<'_> {
                                     Rvalue::CollectionSearch(
                                         self.value(receiver)?,
                                         self.value(node.children[1])?,
-                                        method == ArrayMethod::LastIndexOf,
+                                        match method {
+                                            ArrayMethod::BinarySearch => SearchMode::Binary,
+                                            ArrayMethod::LastIndexOf => SearchMode::Last,
+                                            _ => SearchMode::First,
+                                        },
                                         option,
                                     )
                                 }
@@ -3985,6 +3990,7 @@ impl Builder<'_> {
                                 method @ (ArrayMethod::MapInsert
                                 | ArrayMethod::MapRemove
                                 | ArrayMethod::Fill
+                                | ArrayMethod::Sort
                                 | ArrayMethod::Reverse
                                 | ArrayMethod::Set
                                 | ArrayMethod::Push
@@ -4001,8 +4007,15 @@ impl Builder<'_> {
                                             .get(&definition.0)
                                             .ok_or(LoweringError::InvalidAnalysis)?,
                                     );
-                                    if matches!(method, ArrayMethod::Fill | ArrayMethod::Reverse) {
-                                        let edit = if method == ArrayMethod::Fill {
+                                    if matches!(
+                                        method,
+                                        ArrayMethod::Sort
+                                            | ArrayMethod::Fill
+                                            | ArrayMethod::Reverse
+                                    ) {
+                                        let edit = if method == ArrayMethod::Sort {
+                                            Rvalue::ArraySort(place)
+                                        } else if method == ArrayMethod::Fill {
                                             Rvalue::ArrayFill(place, self.value(node.children[1])?)
                                         } else {
                                             Rvalue::ArrayReverse(place)

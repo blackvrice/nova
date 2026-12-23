@@ -14,3 +14,7 @@ Windows x64에서 이전 0.1.0과 0.2.0의 release 실행 파일, 이번 개발 
 ## Phase 5.5 · UTF-8 문자열 편집
 
 기존 3필드 string 레이아웃과 C FFI 허용 타입을 유지한다. 새 내부 심볼을 사용하는 코드는 컴파일러와 런타임을 함께 갱신한다. 기존 concat 및 보간과 StringBuilder를 유지한다.
+
+## STD-003-E · 정렬 런타임
+
+sort와 binarySearch는 내부 심볼 nova_collection_order를 사용한다. 기존 Array와 Span의 필드와 공개 FFI 타입은 유지한다. 새 메서드를 사용하는 프로그램은 같은 빌드의 런타임과 연결한다.

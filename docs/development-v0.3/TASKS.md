@@ -107,7 +107,9 @@ V3-MEM-002-A · P0 · V2-TEST-001 이후. validate.rs에서 Module을 빌려 오
 
 - STD-003-D · 구현. fill, reverse의 쓰기 대여 검사, 공유 분리 및 요소 소유권 검증.
 
-- STD-003-E · 다음 작업. 정렬과 binarySearch의 비교 규칙, 빈 입력 및 중복 경계, 공유 배열 분리를 검증한다.
+- STD-003-E · 구현. 정렬과 binarySearch의 비교 규칙, 빈 입력 및 중복 경계, 공유 배열 분리를 검증한다.
+
+- STD-003-F · 다음 작업. copyTo와 기존 slice의 범위, 복제, 겹침 및 대여 규칙을 검증한다.
 
 ## Phase 5.5 · STD-003-B보다 먼저 진행
 

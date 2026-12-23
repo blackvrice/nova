@@ -193,3 +193,5 @@ V3-TYPE-005-B와 V3-ERR-002-A/B의 [검증 기록](../development-v0.3/PROGRESS.
 - Nova 0.3 Phase 7 STD-003-C · 배열 및 뷰의 contains, indexOf, lastIndexOf 구현. Windows workspace 983건 통과. 다음 STD-003-D.
 
 - Nova 0.3 Phase 7 STD-003-D · 배열과 가변 Span의 fill, reverse 구현. Windows workspace 984건 통과. 다음 STD-003-E.
+
+- Nova 0.3 Phase 7 STD-003-E · sort와 binarySearch 구현. Windows workspace 986건 및 퍼징 69건 통과. 다음 STD-003-F.

@@ -330,3 +330,10 @@ Linux Docker LLVM 21.1.8에서 문자열 프로필 18건, runtime_float 42건, c
 - Array, List, 가변 Span의 전체 채우기 및 순서 뒤집기 구현. 실제 쓰기가 필요할 때만 한 번 공유를 분리한다. fill은 이동 전용 원소를 거부하며 reverse는 소멸 없이 두 칸의 소유권을 교환한다.
 - Windows workspace 984건, collection_ Debug·Release 4건, fmt, Clippy, diff 검사 통과. CLI에서 불변성, 대여 충돌, 이동 전용 원소 등 실패 10건 검증. 빈 배열에서도 인수 1회 평가, 문자열 자기 참조와 공유본 독립성 및 소멸 순서를 검증했다. 별도 Release 실행에서 중첩 배열을 채운 뒤 원본과 각 행이 분리되는 것을 확인했다.
 - Linux NOT RUN. 이전 Docker 실행 응답 지연 중. 다음 STD-003-E 정렬과 이진 검색.
+
+## STD-003-E · 정렬과 이진 검색
+
+- 가변 배열과 Span의 sort, 읽기 전용 뷰를 포함한 binarySearch를 구현했다. 런타임은 같은 비교 함수로 오름차순 정렬하고 중복 구간의 첫 위치를 찾는다. 정수 8종, 실수 2종, bool, char, UTF-8 string을 검증했다.
+- Windows workspace 986건, collection_ Debug·Release 6건, 실패 진단 8건, 런타임 ABI 내보내기 및 오류 주입 시험 통과. 별도 Release 시험에서 slice(1,5) 정렬 후 양 끝 보존과 부분 뷰 기준 위치를 확인했다. fmt, 단독 rustfmt, Clippy, 전체 기능 check, 문서 팩 검사, Node 시험 9건, diff 검사 통과.
+- Windows Debug CLI에서 180중 괄호가 진단 전에 스택을 소진했다. CLI 스택 예약을 8 MiB로 조정하고 N1102 및 종료 코드 1 회귀 시험을 추가했다. 시드 421031 퍼징 69건 통과. 이전 CI에서 발견한 fault_probe.rs의 rustfmt 차이도 정리했다.
+- [3bf09b7 Linux 실행 기록](https://github.com/blackvrice/nova/actions/runs/51261193960/job/158343482103)에서 STD-003-A~D 네이티브 시험 4건과 ABI 교차 연결 통과 확인. 로컬 Docker 요청은 여전히 응답 대기 중이다. STD-003-E의 Linux 결과는 아직 확인하지 않았다. 다음 STD-003-F.

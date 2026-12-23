@@ -142,13 +142,22 @@ fn main() {
             "format-oom" => {
                 fail_next();
                 nova_string_format(
-                    out.as_mut_ptr(), b"{{}}".as_ptr(), 4, std::ptr::null_mut(), 0, 7, 11, 19,
+                    out.as_mut_ptr(),
+                    b"{{}}".as_ptr(),
+                    4,
+                    std::ptr::null_mut(),
+                    0,
+                    7,
+                    11,
+                    19,
                 );
             }
             "join-oom" => {
                 let handle = nova_array_new(2, std::mem::size_of::<NovaString>() as u64, 7, 11, 19);
                 // Two empty strings combine to the non-empty separator.
-                nova_array_data(handle).cast::<NovaString>().write_bytes(0, 2);
+                nova_array_data(handle)
+                    .cast::<NovaString>()
+                    .write_bytes(0, 2);
                 fail_next();
                 nova_string_join(out.as_mut_ptr(), b",".as_ptr(), 1, handle, 2, 7, 11, 19);
             }
@@ -163,19 +172,44 @@ fn main() {
                 } else {
                     u64::MAX
                 };
-                nova_string_pad(out.as_mut_ptr(), b"x".as_ptr(), 1, width, 0x1f642, 1, 7, 11, 19);
+                nova_string_pad(
+                    out.as_mut_ptr(),
+                    b"x".as_ptr(),
+                    1,
+                    width,
+                    0x1f642,
+                    1,
+                    7,
+                    11,
+                    19,
+                );
             }
             "repeat-overflow" | "repeat-limit" | "repeat-oom" => {
                 let count = match case.as_str() {
                     "repeat-overflow" => u64::MAX,
                     "repeat-limit" => 1 << 62,
-                    _ => { fail_next(); 3 }
+                    _ => {
+                        fail_next();
+                        3
+                    }
                 };
                 nova_string_repeat(out.as_mut_ptr(), b"ab".as_ptr(), 2, count, 7, 11, 19);
             }
             "replace-oom" => {
                 fail_next();
-                nova_string_replace(out.as_mut_ptr(), b"ab".as_ptr(), 2, b"a".as_ptr(), 1, b"x".as_ptr(), 1, 0, 7, 11, 19);
+                nova_string_replace(
+                    out.as_mut_ptr(),
+                    b"ab".as_ptr(),
+                    2,
+                    b"a".as_ptr(),
+                    1,
+                    b"x".as_ptr(),
+                    1,
+                    0,
+                    7,
+                    11,
+                    19,
+                );
             }
             "overflow" => {
                 std::hint::black_box(nova_array_new(1 << 61, 16, 7, 11, 19));

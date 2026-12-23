@@ -10,6 +10,8 @@ pub enum ArrayMethod {
     Contains,
     IndexOf,
     LastIndexOf,
+    BinarySearch,
+    Sort,
     First,
     Last,
     Capacity,
@@ -38,6 +40,7 @@ impl ArrayMethod {
         matches!(
             self,
             Self::Fill
+                | Self::Sort
                 | Self::Reverse
                 | Self::Set
                 | Self::Push
@@ -52,6 +55,7 @@ impl ArrayMethod {
             Self::Fill
             | Self::Contains
             | Self::IndexOf
+            | Self::BinarySearch
             | Self::LastIndexOf
             | Self::Push
             | Self::Reserve
@@ -100,6 +104,8 @@ impl Checker<'_> {
             Some("first") => ArrayMethod::First,
             Some("last") => ArrayMethod::Last,
             Some("fill") if !matches!(receiver_type, Type::ReadOnlySpan(_)) => ArrayMethod::Fill,
+            Some("binarySearch") => ArrayMethod::BinarySearch,
+            Some("sort") if !matches!(receiver_type, Type::ReadOnlySpan(_)) => ArrayMethod::Sort,
             Some("reverse") if !matches!(receiver_type, Type::ReadOnlySpan(_)) => {
                 ArrayMethod::Reverse
             }
@@ -351,7 +357,10 @@ impl Checker<'_> {
         }
         if matches!(
             method,
-            ArrayMethod::Contains | ArrayMethod::IndexOf | ArrayMethod::LastIndexOf
+            ArrayMethod::BinarySearch
+                | ArrayMethod::Contains
+                | ArrayMethod::IndexOf
+                | ArrayMethod::LastIndexOf
         ) {
             let arg = args[0];
             let element = match self.ty(self.result.type_table[receiver.0]) {
@@ -389,8 +398,27 @@ impl Checker<'_> {
             self.set(id, ty);
             return;
         }
-        if matches!(method, ArrayMethod::Fill | ArrayMethod::Reverse) {
+        if matches!(
+            method,
+            ArrayMethod::Sort | ArrayMethod::Fill | ArrayMethod::Reverse
+        ) {
             let receiver_ty = self.ty(self.result.type_table[receiver.0]);
+            if method == ArrayMethod::Sort {
+                let element = match receiver_ty {
+                    Type::Array(e) | Type::Span(e) => self.ty(e),
+                    _ => unreachable!(),
+                };
+                if !(element.map_key() || element.float().is_some()) {
+                    self.report(
+                        2101,
+                        node.span,
+                        "sort requires elements with built-in ordering",
+                        None,
+                    );
+                    self.set(id, Type::Error);
+                    return;
+                }
+            }
             let mut valid = if !matches!(self.module.nodes()[receiver.0].kind, HirKind::Name(_)) {
                 self.report(
                     3004,
@@ -1147,6 +1175,8 @@ impl Checker<'_> {
                                     | ArrayMethod::Contains
                                     | ArrayMethod::IndexOf
                                     | ArrayMethod::LastIndexOf
+                                    | ArrayMethod::BinarySearch
+                                    | ArrayMethod::Sort
                                     | ArrayMethod::ForEach
                                     | ArrayMethod::Slice
                                     | ArrayMethod::SplitAt

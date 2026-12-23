@@ -2001,3 +2001,83 @@ func main(){
         "3\n1\n1\nonce\n8\nonce\n0\nnova\nab\nnova\ndone\n10\n20\n",
     );
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn collection_order_search_first_and_preserve_shared_values() {
+    check_native_program(
+        r#"// nova: 0.2
+func show(x:Option<uint64>){
+    match x {
+        Option::Some(i)=>{println(i)}
+        none=>{println("missing")}
+    }
+}
+func main(){
+    var a:List<int> = [7,-3,7,4]
+    let before=a.clone()
+    a.sort()
+    println(a[0])
+    println(before[0])
+    show(a.binarySearch(7))
+    show(a.binarySearch(8))
+    let r=a.asReadOnlySpan()
+    show(r.binarySearch(-3))
+    let w=a.asSpan()
+    w.reverse()
+    w.sort()
+    show(w.binarySearch(4))
+    var empty:Array<int> = Array::new()
+    empty.sort()
+    show(empty.binarySearch(2))
+    var text=["🙂","나".concat("비"),"A","나비"]
+    let snap=text.clone()
+    text.sort()
+    println(text[0])
+    println(text[3])
+    println(snap[0])
+    show(text.binarySearch("나비"))
+    let nan:float64=0.0/0.0
+    var nums=[nan,-0.0,0.0,-2.0]
+    nums.sort()
+    println(nums[3].isNaN())
+    show(nums.binarySearch(0.0))
+    show(nums.binarySearch(nan))
+    var flags=[true,false]
+    flags.sort()
+    show(flags.binarySearch(false))
+    var chars=['🙂','b','한']
+    chars.sort()
+    show(chars.binarySearch('한'))
+    var big:Array<uint64> = [18446744073709551615,0,1]
+    big.sort()
+    show(big.binarySearch(18446744073709551615))
+}
+"#,
+        "-3\n7\n2\nmissing\n0\n1\nmissing\nA\n🙂\n🙂\n1\ntrue\n1\nmissing\n0\n1\n2\n",
+    );
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn collection_order_all_numeric_widths() {
+    let mut program = String::from("// nova: 0.2\nfunc main(){\n");
+    let mut expected = String::new();
+    for (ty, lo, hi) in [
+        ("int8", "-128", "127"),
+        ("int16", "-32768", "32767"),
+        ("int32", "-2147483648", "2147483647"),
+        ("int64", "-9223372036854775808", "9223372036854775807"),
+        ("uint8", "0", "255"),
+        ("uint16", "0", "65535"),
+        ("uint32", "0", "4294967295"),
+        ("uint64", "0", "18446744073709551615"),
+        ("float32", "-2.0", "2.0"),
+        ("float64", "-2.0", "2.0"),
+    ] {
+        program.push_str(&format!("var a_{ty}:Array<{ty}> = [{hi},{lo},{hi}]\na_{ty}.sort()\nprintln(a_{ty}[0]=={lo})\nmatch a_{ty}.binarySearch({hi}) {{Option::Some(i)=>{{println(i)}}, none=>{{println(false)}}}}\n"));
+        expected.push_str("true\n1\n");
+    }
+    program.push_str("}\n");
+    check_native_program(&program, &expected);
+}

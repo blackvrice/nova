@@ -707,7 +707,7 @@ impl Validator<'_> {
             }
         }
         if dropped_owner(value).is_some_and(|source| source != *place)
-            || matches!(value, Rvalue::ArrayFill(source,_)|Rvalue::ArrayReverse(source)|Rvalue::WriteSpan(source, _, _) if source != place)
+            || matches!(value, Rvalue::ArrayFill(source,_)|Rvalue::ArraySort(source) | Rvalue::ArrayReverse(source)|Rvalue::WriteSpan(source, _, _) if source != place)
         {
             self.report(Violation::InvalidLocal);
         }
@@ -1723,7 +1723,7 @@ impl Validator<'_> {
                 };
                 self.indexed_type(body, receiver, index)
             }
-            Rvalue::ArrayFill(root, _) | Rvalue::ArrayReverse(root) => {
+            Rvalue::ArrayFill(root, _) | Rvalue::ArraySort(root) | Rvalue::ArrayReverse(root) => {
                 let receiver = self.place_type(body, *root);
                 let element = match receiver {
                     Some(Type::Span(e)) => self.module.array_element(e),
@@ -1741,6 +1741,11 @@ impl Validator<'_> {
                     _ => None,
                 };
                 if element.is_none() {
+                    self.report(Violation::InvalidType);
+                }
+                if matches!(value, Rvalue::ArraySort(_))
+                    && !element.is_some_and(|e| e.map_key() || e.float().is_some())
+                {
                     self.report(Violation::InvalidType);
                 }
                 if let Rvalue::ArrayFill(_, arg) = value {
@@ -1948,7 +1953,7 @@ impl Validator<'_> {
                     None
                 }
             }
-            Rvalue::CollectionSearch(op, needle, reverse, option) => {
+            Rvalue::CollectionSearch(op, needle, mode, option) => {
                 let element = match self.operand_type(body, op) {
                     Some(Type::Array(e) | Type::Span(e) | Type::ReadOnlySpan(e)) => {
                         self.module.array_element(e)
@@ -1969,7 +1974,7 @@ impl Validator<'_> {
                     {
                         Some(Type::Enum(*e))
                     }
-                    None if !reverse => Some(Type::Bool),
+                    None if *mode == SearchMode::First => Some(Type::Bool),
                     _ => {
                         self.report(Violation::InvalidType);
                         None
@@ -2909,7 +2914,10 @@ impl Validator<'_> {
                 if is_span(place.0)
                     && !matches!(
                         value,
-                        Rvalue::WriteSpan(..) | Rvalue::ArrayFill(..) | Rvalue::ArrayReverse(..)
+                        Rvalue::WriteSpan(..)
+                            | Rvalue::ArrayFill(..)
+                            | Rvalue::ArraySort(..)
+                            | Rvalue::ArrayReverse(..)
                     )
                     && definitions
                         .insert(place.0, (value, statement.source))
@@ -3087,6 +3095,7 @@ impl Validator<'_> {
             | Rvalue::FileWrite(_, Operand::Place(place), _)
             | Rvalue::Stream(_, Some(Operand::Place(place)), _)
             | Rvalue::ArrayFill(place, ..)
+            | Rvalue::ArraySort(place)
             | Rvalue::ArrayReverse(place)
             | Rvalue::ArraySet(place, ..)
             | Rvalue::WriteSpan(place, _, _)
@@ -3630,6 +3639,7 @@ impl Validator<'_> {
                         }
                     }
                     Rvalue::BuilderClear(array)
+                    | Rvalue::ArraySort(array)
                     | Rvalue::ArrayReverse(array)
                     | Rvalue::ArrayPop(array, _)
                     | Rvalue::BorrowArray(array)

@@ -538,6 +538,25 @@ entry:
     }) {
         emitter.output.push_str("declare i32 @nova_builder_edit(ptr, i32, i64, ptr, i64, i32, i32, i32)\ndeclare void @nova_builder_write(ptr, i32, ptr, i64, i32, i32, i32)\ndeclare void @nova_builder_text(ptr, ptr, i64, i32, i32, i32)\n");
     }
+    if mir
+        .bodies
+        .iter()
+        .flat_map(|b| &b.blocks)
+        .flat_map(|b| &b.statements)
+        .any(|s| {
+            matches!(
+                s.kind,
+                StatementKind::Assign(
+                    _,
+                    Rvalue::ArraySort(_) | Rvalue::CollectionSearch(_, _, SearchMode::Binary, _)
+                )
+            )
+        })
+    {
+        emitter
+            .output
+            .push_str("declare i64 @nova_collection_order(ptr, i64, i32, ptr)\n");
+    }
     if mir.array_source().is_some() {
         emitter.output.push_str(concat!(
             "%Array = type { ptr, i64, i64 }\n",
@@ -854,6 +873,24 @@ entry:
         sources: mir.sources.clone(),
     })
 }
+fn collection_order_tag(item: Type) -> u32 {
+    match item {
+        Type::Bool => 0,
+        Type::Int8 => 1,
+        Type::Int16 => 2,
+        Type::Int32 => 3,
+        Type::Int64 => 4,
+        Type::UInt8 => 5,
+        Type::UInt16 => 6,
+        Type::UInt32 | Type::Char => 7,
+        Type::UInt64 => 8,
+        Type::Float32 => 9,
+        Type::Float64 => 10,
+        Type::String => 11,
+        _ => unreachable!("verified orderable element"),
+    }
+}
+
 fn ty(ty: Type) -> String {
     match ty {
         Type::Enum(id) => format!("%nova_enum_{}", id.0),
@@ -1691,6 +1728,7 @@ impl Emitter<'_> {
         body: &Body,
         root: Place,
         fill: Option<&Operand>,
+        sort: bool,
         source: SourceInfo,
     ) {
         let (receiver, array) = self.operand(body, &Operand::Place(root));
@@ -1727,6 +1765,14 @@ impl Emitter<'_> {
             self.line(format!("store %Array {updated}, ptr %p{}", root.0 .0));
             self.instruction(format!("call ptr @nova_array_data(ptr {handle})"))
         };
+        if sort {
+            let tag = collection_order_tag(item);
+            self.line(format!(
+                "call i64 @nova_collection_order(ptr {data}, i64 {length}, i32 {tag}, ptr null)"
+            ));
+            let _ = writeln!(self.output, "  br label %{p}.done\n{p}.done:");
+            return;
+        }
         let _ = writeln!(
             self.output,
             "  br label %{p}.loop
@@ -1860,6 +1906,7 @@ impl Emitter<'_> {
         needle: &Operand,
         reverse: bool,
         option: Option<nova_types::EnumId>,
+        scratch: Option<String>,
     ) -> (Type, String) {
         let (receiver, array) = self.operand(body, array);
         let (item, needle) = self.operand(body, needle);
@@ -1871,11 +1918,20 @@ impl Emitter<'_> {
         } else {
             self.instruction(format!("call ptr @nova_array_data(ptr {handle})"))
         };
-        let p = self.next();
-        // The header guards the load even for an empty, null-backed view.
-        let _ = writeln!(
-            self.output,
-            "  br label %{p}.entry
+        let (offset, found) = if let Some(key) = scratch {
+            let tag = collection_order_tag(item);
+            self.line(format!("store {llvm} {needle}, ptr {key}"));
+            let pos = self.instruction(format!(
+                "call i64 @nova_collection_order(ptr {data}, i64 {length}, i32 {tag}, ptr {key})"
+            ));
+            let found = self.instruction(format!("icmp ne i64 {pos}, -1"));
+            (Some(pos), found)
+        } else {
+            let p = self.next();
+            // The header guards the load even for an empty, null-backed view.
+            let _ = writeln!(
+                self.output,
+                "  br label %{p}.entry
 {p}.entry:
   br label %{p}.check
 {p}.check:
@@ -1883,39 +1939,41 @@ impl Emitter<'_> {
   %{p}.end = icmp eq i64 %{p}.pos, {length}
   br i1 %{p}.end, label %{p}.exit, label %{p}.test
 {p}.test:"
-        );
-        let index = if reverse {
-            let remaining = self.instruction(format!("sub i64 {length}, %{p}.pos"));
-            self.instruction(format!("sub i64 {remaining}, 1"))
-        } else {
-            format!("%{p}.pos")
-        };
-        let slot = self.instruction(format!("getelementptr {llvm}, ptr {data}, i64 {index}"));
-        let equal = if item == Type::String {
-            self.instruction(format!(
-                "call i1 @nova_search_string(ptr {slot}, %String {needle})"
-            ))
-        } else {
-            let current = self.instruction(format!("load {llvm}, ptr {slot}"));
-            let compare = if item.float().is_some() {
-                "fcmp oeq"
+            );
+            let index = if reverse {
+                let remaining = self.instruction(format!("sub i64 {length}, %{p}.pos"));
+                self.instruction(format!("sub i64 {remaining}, 1"))
             } else {
-                "icmp eq"
+                format!("%{p}.pos")
             };
-            self.instruction(format!("{compare} {llvm} {current}, {needle}"))
-        };
-        let _ = writeln!(
-            self.output,
-            "  br i1 {equal}, label %{p}.exit, label %{p}.step
+            let slot = self.instruction(format!("getelementptr {llvm}, ptr {data}, i64 {index}"));
+            let equal = if item == Type::String {
+                self.instruction(format!(
+                    "call i1 @nova_search_string(ptr {slot}, %String {needle})"
+                ))
+            } else {
+                let current = self.instruction(format!("load {llvm}, ptr {slot}"));
+                let compare = if item.float().is_some() {
+                    "fcmp oeq"
+                } else {
+                    "icmp eq"
+                };
+                self.instruction(format!("{compare} {llvm} {current}, {needle}"))
+            };
+            let _ = writeln!(
+                self.output,
+                "  br i1 {equal}, label %{p}.exit, label %{p}.step
 {p}.step:
   %{p}.next = add i64 %{p}.pos, 1
   br label %{p}.check
 {p}.exit:"
-        );
-        let offset = option.map(|_| {
-            self.instruction(format!("phi i64 [ 0, %{p}.check ], [ {index}, %{p}.test ]"))
-        });
-        let found = self.instruction(format!("xor i1 %{p}.end, true"));
+            );
+            let offset = option.map(|_| {
+                self.instruction(format!("phi i64 [ 0, %{p}.check ], [ {index}, %{p}.test ]"))
+            });
+            let found = self.instruction(format!("xor i1 %{p}.end, true"));
+            (offset, found)
+        };
         if let (Some(enumeration), Some(offset)) = (option, offset) {
             let variant = |index| nova_types::VariantId { enumeration, index };
             let some = self.enum_value(variant(0), vec![(Type::UInt64, offset)]);
@@ -2748,6 +2806,13 @@ impl Emitter<'_> {
                         self.line(format!("%visit.{part}.{bb}.{s} = alloca ptr"));
                     }
                 }
+                if matches!(
+                    statement.kind,
+                    StatementKind::Assign(_, Rvalue::CollectionSearch(_, _, SearchMode::Binary, _))
+                ) {
+                    // The largest search key is a string handle. Allocate once in the entry block.
+                    self.line(format!("%key.{bb}.{s} = alloca %String, align 8"));
+                }
                 if let StatementKind::Assign(_, Rvalue::MapUpdate(Place(local), _, item, _)) =
                     &statement.kind
                 {
@@ -3092,8 +3157,17 @@ impl Emitter<'_> {
                         let _ = writeln!(self.output, "visit.done.{id}:");
                         Some((Type::Unit, "zeroinitializer".into()))
                     }
-                    Rvalue::CollectionSearch(op, needle, reverse, option) => {
-                        Some(self.collection_search(body, op, needle, *reverse, *option))
+                    Rvalue::CollectionSearch(op, needle, mode, option) => {
+                        let scratch =
+                            (*mode == SearchMode::Binary).then(|| format!("%key.{bb}.{s}"));
+                        Some(self.collection_search(
+                            body,
+                            op,
+                            needle,
+                            *mode == SearchMode::Last,
+                            *option,
+                            scratch,
+                        ))
                     }
                     Rvalue::CollectionIsEmpty(op) => {
                         let (receiver, x) = self.operand(body, op);
@@ -4650,11 +4724,17 @@ impl Emitter<'_> {
                         Some((Type::Bool, valid))
                     }
                     Rvalue::ArrayFill(receiver, value) => {
-                        self.array_bulk_edit(body, *receiver, Some(value), statement.source);
+                        self.array_bulk_edit(body, *receiver, Some(value), false, statement.source);
                         None
                     }
-                    Rvalue::ArrayReverse(receiver) => {
-                        self.array_bulk_edit(body, *receiver, None, statement.source);
+                    Rvalue::ArrayReverse(receiver) | Rvalue::ArraySort(receiver) => {
+                        self.array_bulk_edit(
+                            body,
+                            *receiver,
+                            None,
+                            matches!(rvalue, Rvalue::ArraySort(_)),
+                            statement.source,
+                        );
                         None
                     }
                     Rvalue::ArrayPush(receiver, value) => {

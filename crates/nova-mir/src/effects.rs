@@ -251,6 +251,7 @@ impl Effects {
                     Rvalue::BuilderClear(_)
                         | Rvalue::BuilderWrite(..)
                         | Rvalue::ArrayFill(..)
+                        | Rvalue::ArraySort(..)
                         | Rvalue::ArrayReverse(..)
                         | Rvalue::ArrayPush(..)
                         | Rvalue::ArrayReserve(..)
@@ -363,6 +364,7 @@ impl Effects {
                     }
                     Rvalue::ArrayPop(root, _)
                     | Rvalue::ArrayFill(root, ..)
+                    | Rvalue::ArraySort(root)
                     | Rvalue::ArrayReverse(root)
                     | Rvalue::ArraySet(root, ..)
                     | Rvalue::ArrayPush(root, _)

@@ -1518,6 +1518,7 @@ impl Checker<'_> {
                                         ArrayMethod::Fill
                                             | ArrayMethod::Contains
                                             | ArrayMethod::IndexOf
+                                            | ArrayMethod::BinarySearch
                                             | ArrayMethod::LastIndexOf
                                     )
                                 ) && index == 0)
