@@ -9343,3 +9343,19 @@ std::fs::write(&file,&source).unwrap();
         );
     }
 }
+
+#[test]
+fn collection_filter_transfers_new_buffer_without_extra_retain() {
+    let file = directory().join("filter-owner.nova");
+    std::fs::write(
+        &file,
+        "// nova: 0.2\nfunc main(){let a=[1,2];let b=a.filter(lambda(n:int)=>n>1);println(b[0])}",
+    )
+    .unwrap();
+    let out = run(&["emit-ir", file.to_str().unwrap(), "--executable"]);
+    assert!(out.status.success(), "{out:?}");
+    let ir = String::from_utf8(out.stdout).unwrap();
+    let (_, tail) = ir.split_once(".buffer, 0").expect("filter result");
+    let (init, _) = tail.split_once("store %Array").expect("result store");
+    assert!(!init.contains("@nova_array_retain("), "{init}");
+}

@@ -5841,7 +5841,8 @@ impl Emitter<'_> {
                 if let Some((type_, value)) = result {
                     let creates_owner = matches!(
                         rvalue,
-                        Rvalue::BuilderNew
+                        Rvalue::CollectionPredicate(_, _, PredicateMode::Filter)
+                            | Rvalue::BuilderNew
                             | Rvalue::BuilderText(_)
                             | Rvalue::MapUpdate(..)
                             | Rvalue::StringReplace(..)
