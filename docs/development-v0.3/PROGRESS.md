@@ -379,3 +379,9 @@ Linux Docker LLVM 21.1.8에서 문자열 프로필 18건, runtime_float 42건, c
 - resize(length, value)는 구간 삽입과 버퍼 확장 경로를 공유하며 축소 시 removeRange처럼 뒤부터 해제한다. 음수, uint64 최댓값, 같은 길이, 빈 배열, 공유 버퍼, 문자열과 중첩 배열, 대여 충돌 및 이동 전용 타입을 검사했다.
 - Windows workspace 994건 통과. 이동 전용 원소에 대한 MIR 방어 검사 추가 후 MIR 146건, CLI 진단 1건, collection_ 네이티브 13건 재실행 통과. fmt, Clippy 및 diff 검사 통과.
 - [STD-003-K CI](https://github.com/blackvrice/nova/actions/runs/51339160580)의 check, 최소 Rust 버전, 소유권 검사, Miri, TSan 통과. 네이티브 결과는 확인 시점에 대기 중이었다.
+
+## STD-003-M · retain
+
+- 가변 배열과 List의 retain 구현. 조건 평가 순서와 횟수, 공유 배열, 빈 배열, 문자열, 사용자 소멸자, 캡처 없는 람다 및 대여 충돌을 검사했다. 캡처 람다는 미지원이다.
+- Windows workspace 995건과 별도 collection_ 네이티브 14건 통과. fmt, Clippy 및 diff 검사 통과.
+- [STD-003-L CI](https://github.com/blackvrice/nova/actions/runs/51340236676)의 check와 안전성 검사 통과. 네이티브 작업은 확인 시점에 실행 중이었다.

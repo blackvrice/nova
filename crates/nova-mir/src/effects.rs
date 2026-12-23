@@ -243,7 +243,7 @@ impl Effects {
                     }
                     owned.remove(&operand.0);
                 }
-                if let Rvalue::ArrayRemoveRange(root, ..) = value {
+                if let Rvalue::ArrayRetain(root, _) | Rvalue::ArrayRemoveRange(root, ..) = value {
                     release(*root, statement.source);
                 }
                 if matches!(value, Rvalue::ArrayClear(_)) {
@@ -331,6 +331,10 @@ impl Effects {
                     self.record(write(*dest), statement.source);
                 }
                 match value {
+                    Rvalue::ArrayRetain(root, _) => {
+                        self.record(write(*root), statement.source);
+                        self.record(Effect::Io(caller), statement.source);
+                    }
                     Rvalue::ForEach(..)
                     | Rvalue::ForeignCall(..)
                     | Rvalue::EnvironmentGet(..)

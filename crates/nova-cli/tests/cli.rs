@@ -9221,3 +9221,28 @@ fn collection_resize_checks_length_borrows_and_fill() {
         );
     }
 }
+
+#[test]
+fn collection_retain_checks_predicate_and_exclusive_access() {
+    let file = directory().join("retain.nova");
+    for (body, code) in [
+        ("let a=[1];a.retain(odd)", "N3004"),
+        (
+            "var a=[1];let s=a.slice(0,1);a.retain(odd);let x=s[0]",
+            "N4201",
+        ),
+        ("var a=[1];a.retain(3)", "N2101"),
+        ("var a=[1];a.retain()", "N2201"),
+        ("var a=[1];a.asSpan().retain(odd)", "N2001"),
+        ("var a=[1];a.retain(lambda(n:int)=>n+1)", "N2101"),
+    ] {
+        let source =
+            format!("// nova: 0.2\nfunc odd(n:int)->bool{{return true}}func main(){{{body}}}");
+        std::fs::write(&file, &source).unwrap();
+        let out = run(&["check", file.to_str().unwrap()]);
+        assert!(
+            !out.status.success() && String::from_utf8_lossy(&out.stderr).contains(code),
+            "{source}: {out:?}"
+        );
+    }
+}

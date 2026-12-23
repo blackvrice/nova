@@ -1548,6 +1548,7 @@ impl Builder<'_> {
                 | Rvalue::ArrayInsertRange(_, root, _)
                 | Rvalue::ArrayCopyTo(_, root)
                 | Rvalue::ArraySwap(root, ..)
+                | Rvalue::ArrayRetain(root, _)
                 | Rvalue::ArrayResize(root, ..)
                 | Rvalue::ArrayInsert(root, ..)
                 | Rvalue::CollectionSearch(
@@ -4055,6 +4056,7 @@ impl Builder<'_> {
                                 | ArrayMethod::Reverse
                                 | ArrayMethod::Swap
                                 | ArrayMethod::Clear
+                                | ArrayMethod::Retain
                                 | ArrayMethod::Extend
                                 | ArrayMethod::InsertRange
                                 | ArrayMethod::ShrinkToFit
@@ -4079,6 +4081,17 @@ impl Builder<'_> {
                                             .get(&definition.0)
                                             .ok_or(LoweringError::InvalidAnalysis)?,
                                     );
+                                    if method == ArrayMethod::Retain {
+                                        let callback = self.value(node.children[1])?;
+                                        let destination = Place(self.local(id, None)?);
+                                        self.assign(
+                                            destination,
+                                            Rvalue::ArrayRetain(place, callback),
+                                            id,
+                                        )?;
+                                        self.values[id.0] = Some(Operand::Constant(Constant::Unit));
+                                        continue;
+                                    }
                                     if method == ArrayMethod::Remove {
                                         let needle = self.value(node.children[1])?;
                                         let destination = Place(self.local(id, None)?);

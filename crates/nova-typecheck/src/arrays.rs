@@ -43,6 +43,7 @@ pub enum ArrayMethod {
     SwapRemove,
     Pop,
     MapLength,
+    Retain,
     ForEach,
     MapInsert,
     MapRemove,
@@ -60,6 +61,7 @@ impl ArrayMethod {
                 | Self::Remove
                 | Self::Extend
                 | Self::InsertRange
+                | Self::Retain
                 | Self::Resize
                 | Self::Insert
                 | Self::RemoveRange
@@ -100,7 +102,7 @@ impl ArrayMethod {
             | Self::Set
             | Self::Slice
             | Self::MapInsert => 2,
-            Self::ForEach | Self::MapRemove => 1,
+            Self::Retain | Self::ForEach | Self::MapRemove => 1,
             _ => 0,
         }
     }
@@ -150,6 +152,7 @@ impl Checker<'_> {
             Some("swap") if !matches!(receiver_type, Type::ReadOnlySpan(_)) => ArrayMethod::Swap,
             Some("extend") if !is_span => ArrayMethod::Extend,
             Some("insertRange") if !is_span => ArrayMethod::InsertRange,
+            Some("retain") if !is_span => ArrayMethod::Retain,
             Some("resize") if !is_span => ArrayMethod::Resize,
             Some("insert") if !is_span => ArrayMethod::Insert,
             Some("removeRange") if !is_span => ArrayMethod::RemoveRange,
@@ -195,6 +198,18 @@ impl Checker<'_> {
             }
             _ => return Type::Error,
         };
+        if self.result.array_methods[self.module.nodes()[id.0].children[0].0]
+            == Some(ArrayMethod::Retain)
+        {
+            let result = self.result.types.intern(Type::Bool);
+            return self.intern_function_pointer(
+                id,
+                crate::FunctionPointerSignature {
+                    parameters: vec![(PassingMode::Read, value)],
+                    result,
+                },
+            );
+        }
         let result = self.result.types.intern(Type::Unit);
         let mut parameters = Vec::new();
         for &field in self.module.visitor_fields(id).unwrap_or_default() {
@@ -232,6 +247,38 @@ impl Checker<'_> {
             return;
         }
         let receiver = self.module.nodes()[node.children[0].0].children[0];
+        if method == ArrayMethod::Retain {
+            let callback = self.visitor_type(id, receiver);
+            let arg = args[0];
+            let valid = if !matches!(self.module.nodes()[receiver.0].kind, HirKind::Name(_)) {
+                self.report(
+                    3004,
+                    node.span,
+                    "retain requires a mutable local array",
+                    None,
+                );
+                false
+            } else if self.ty(self.result.type_table[arg.0]) != callback
+                || matches!(
+                    self.module.nodes()[arg.0].kind,
+                    HirKind::NamedArgument { .. }
+                )
+            {
+                self.report(
+                    2101,
+                    node.span,
+                    "retain requires a positional (Read T) -> bool predicate",
+                    None,
+                );
+                false
+            } else {
+                self.assignment_target(receiver)
+                    && !self.visitor_conflict(receiver, arg)
+                    && !self.array_receiver_conflict(receiver, args)
+            };
+            self.set(id, if valid { Type::Unit } else { Type::Error });
+            return;
+        }
         if method == ArrayMethod::ForEach {
             let callback = self.visitor_type(id, receiver);
             let arg = args[0];

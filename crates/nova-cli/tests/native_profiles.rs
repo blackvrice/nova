@@ -2379,3 +2379,44 @@ func main(){
     println(c.resize(0,row))
 }"#, "true\ntrue\n7\n9\n7\ntrue\ntrue\ntrue\nfalse\nfalse\n7\ntrue\ntrue\ntrue\nabcd\nabcd\ntrue\n8\ntrue\n");
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn collection_retain_visits_once_and_drops_only_rejected_elements() {
+    check_native_program(
+        r#"// nova: 0.2
+func odd(n:int)->bool{println(n);return n%2==1}
+func keep(s:string)->bool{return s.length()==2}
+struct Item {let id:int
+    drop {println(self.id)}
+}
+func good(x:Item)->bool{return x.id!=2}
+func main(){
+    var a=[1,2,3,4]
+    let cap=a.capacity()
+    let old=a.clone()
+    a.retain(odd)
+    println(a[0])
+    println(a[1])
+    println(old[1])
+    println(a.capacity()==cap)
+    a.retain(lambda(n:int)=>n<0)
+    a.retain(odd)
+    println(a.isEmpty())
+    var b=["bad","ok","bad"]
+    b.retain(keep)
+    println(b[0])
+    var items:Array<Item> = Array::new()
+    var x=Item(1)
+    var y=Item(2)
+    var z=Item(3)
+    items.push(take x)
+    items.push(take y)
+    items.push(take z)
+    items.retain(good)
+    println("done")
+    items.clear()
+}"#,
+        "1\n2\n3\n4\n1\n3\n2\ntrue\ntrue\nok\n2\ndone\n3\n1\n",
+    );
+}

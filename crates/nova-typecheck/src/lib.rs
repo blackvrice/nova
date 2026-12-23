@@ -1547,7 +1547,11 @@ impl Checker<'_> {
                                     }
                                     _ => None,
                                 }
-                            } else if array == Some(ArrayMethod::ForEach) && index == 0 {
+                            } else if matches!(
+                                array,
+                                Some(ArrayMethod::ForEach | ArrayMethod::Retain)
+                            ) && index == 0
+                            {
                                 let callback = self.visitor_type(id, receiver);
                                 Some(self.result.types.intern(callback))
                             } else if let Type::Map(k, v) =

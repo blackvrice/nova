@@ -209,3 +209,5 @@ V3-TYPE-005-B와 V3-ERR-002-A/B의 [검증 기록](../development-v0.3/PROGRESS.
 - Nova 0.3 Phase 7 STD-003-K · remove(value) 구현. Windows 800건 및 CLI 재실행 193건 통과. 다음 STD-003-L.
 
 - Nova 0.3 Phase 7 STD-003-L · resize 구현. Windows workspace 994건 및 컬렉션 네이티브 13건 통과. 다음 STD-003-M.
+
+- Nova 0.3 Phase 7 STD-003-M · retain 구현. Windows workspace 995건 통과. 다음 STD-003-N.

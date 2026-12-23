@@ -2079,6 +2079,34 @@ impl Validator<'_> {
                 }
                 Some(Type::UInt64)
             }
+            Rvalue::ArrayRetain(root, callback) => {
+                let valid = match (
+                    self.place_type(body, *root),
+                    self.operand_type(body, callback),
+                ) {
+                    (Some(Type::Array(id)), Some(Type::FunctionPointer(sig))) => self
+                        .module
+                        .array_element(id)
+                        .zip(self.module.pointer_signature(sig))
+                        .is_some_and(|(item, s)| {
+                            s.parameters == [item]
+                                && s.take_parameters.is_empty()
+                                && s.change_parameters.is_empty()
+                                && s.return_type == Type::Bool
+                        }),
+                    _ => false,
+                };
+                if !valid
+                    || !body
+                        .locals
+                        .get(root.0 .0)
+                        .and_then(|l| l.definition)
+                        .is_some_and(|d| self.module.mutable_definitions.contains(&d.0))
+                {
+                    self.report(Violation::InvalidArguments);
+                }
+                Some(Type::Unit)
+            }
             Rvalue::ForEach(map, callback, fields) => {
                 let pair = match self.operand_type(body, map) {
                     Some(Type::Map(k, v)) => self.module.map_types(k, v),
@@ -3321,6 +3349,7 @@ impl Validator<'_> {
                     | Rvalue::ArrayInsertRange(_, source, _)
                     | Rvalue::ArrayCopyTo(_, source)
                     | Rvalue::ArraySwap(source, ..)
+                    | Rvalue::ArrayRetain(source, _)
                     | Rvalue::ArrayResize(source, ..)
                     | Rvalue::ArrayInsert(source, ..)
                     | Rvalue::CollectionSearch(
@@ -3634,6 +3663,10 @@ impl Validator<'_> {
                     | Rvalue::NumericConvert(op, _) => read(self, &state, op, before),
                     Rvalue::TakePayload(root, _) => {
                         read(self, &state, &Operand::Place(*root), before)
+                    }
+                    Rvalue::ArrayRetain(root, callback) => {
+                        read(self, &state, &Operand::Place(*root), before);
+                        read(self, &state, callback, before);
                     }
                     Rvalue::ForEach(left, right, fields) => {
                         read(self, &state, left, before);

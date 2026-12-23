@@ -1772,6 +1772,76 @@ impl Emitter<'_> {
         buffer
     }
 
+    fn array_retain(&mut self, body: &Body, root: Place, predicate: &Operand, site: SourceInfo) {
+        let (receiver, array) = self.operand(body, &Operand::Place(root));
+        let Type::Array(id) = receiver else {
+            unreachable!()
+        };
+        let item = self.mir.array_element(id).expect("verified array");
+        let llvm = ty(item);
+        let (_, function) = self.operand(body, predicate);
+        let len = self.instruction(format!("extractvalue %Array {array}, 1"));
+        let p = self.next();
+        let _ = writeln!(
+            self.output,
+            "  %{p}.empty = icmp eq i64 {len}, 0
+  br i1 %{p}.empty, label %{p}.done, label %{p}.start
+{p}.start:"
+        );
+        let data = self.writable_collection_data(root, receiver, &array, &len, item, site);
+        let _ = writeln!(
+            self.output,
+            "  br label %{p}.test
+{p}.test:
+  %{p}.index = phi i64 [ 0, %{p}.start ], [ %{p}.next, %{p}.step ]
+  %{p}.out = phi i64 [ 0, %{p}.start ], [ %{p}.count, %{p}.step ]"
+        );
+        let slot = self.instruction(format!("getelementptr {llvm}, ptr {data}, i64 %{p}.index"));
+        let arg = self.visitor_argument(item, slot.clone());
+        let keep = self.instruction(format!("call fastcc i1 {function}({arg})"));
+        let _ = writeln!(
+            self.output,
+            "  br i1 {keep}, label %{p}.keep, label %{p}.remove
+{p}.remove:"
+        );
+        if self.mir.needs_drop(item) {
+            self.adjust_owner_at(item, &slot, "release");
+        }
+        // Moving a retained value into an earlier hole transfers its ownership.
+        // The stale suffix is excluded from the initialized length below.
+        let _ = writeln!(
+            self.output,
+            "  br label %{p}.step
+{p}.keep:
+  %{p}.target = getelementptr {llvm}, ptr {data}, i64 %{p}.out
+  %{p}.item = load {llvm}, ptr {slot}
+  store {llvm} %{p}.item, ptr %{p}.target
+  %{p}.inc = add i64 %{p}.out, 1
+  br label %{p}.step
+{p}.step:
+  %{p}.count = phi i64 [ %{p}.inc, %{p}.keep ], [ %{p}.out, %{p}.remove ]
+  %{p}.next = add i64 %{p}.index, 1
+  %{p}.last = icmp eq i64 %{p}.next, {len}
+  br i1 %{p}.last, label %{p}.commit, label %{p}.test
+{p}.commit:"
+        );
+        let count = format!("%{p}.count");
+        if self.mir.needs_drop(item) {
+            let handle = self.instruction(format!("load ptr, ptr %p{}", root.0 .0));
+            self.set_initialized(&handle, &count);
+        }
+        let size = self.instruction(format!(
+            "getelementptr %Array, ptr %p{}, i32 0, i32 1",
+            root.0 .0
+        ));
+        let _ = writeln!(
+            self.output,
+            "  store i64 {count}, ptr {size}
+  br label %{p}.done
+{p}.done:"
+        );
+    }
+
     fn array_resize(
         &mut self,
         body: &Body,
@@ -3474,6 +3544,10 @@ impl Emitter<'_> {
                             ))
                         };
                         Some((*dest, result))
+                    }
+                    Rvalue::ArrayRetain(root, predicate) => {
+                        self.array_retain(body, *root, predicate, statement.source);
+                        Some((Type::Unit, "zeroinitializer".into()))
                     }
                     Rvalue::ForEach(collection, callback, fields) => {
                         let (receiver, handle) = self.operand(body, collection);
