@@ -292,3 +292,39 @@ ASCII 전용 기능과 명확히 구분한다.
 
 반복 문자열 연결 시 불필요한 복사와
 메모리 재할당을 줄인다.
+
+## Phase 5.5 · UTF-8 문자열 편집
+
+아래는 native_profiles의 mutable_string_operators_preserve_order에서 검사한 흐름이다. a는 Hello를 유지하고 b만 Hello World Nova가 된다.
+
+```nova
+// nova: 0.2
+func main(){
+    var a="Hello"
+    var b=a.clone()
+    b.append(" World")
+    b+=" Nova"
+    println(a)
+    println(b)
+}
+```
+
+let으로 보관한 스냅샷은 읽기 전용이다. 수정 메서드는 성공하거나 변경이 필요 없으면 true, 잘못된 범위에서는 원래 내용을 유지하고 false를 반환한다. 위치 및 개수는 uint64 스칼라 단위다. 결합 문자와 이모지 시퀀스가 여러 위치를 차지할 수 있다. 끝 위치 삽입은 가능하다.
+
+n은 기존 바이트 수, m은 입력 바이트 수, r은 출력 바이트 수다. 단독 소유와 충분한 용량을 가정한다. 공유 분리나 재할당으로 O(n) 복사가 추가될 수 있다.
+
+| API | 의미 | 시간 |
+| --- | --- | --- |
+| clone() | 독립된 string 값, 버퍼 공유 | O(1) |
+| append(string), appendChar(char) | 끝에 추가 | 분할 상환 O(m), O(1) |
+| insert(at,string) | 지정 위치 앞에 삽입 | O(n+m) |
+| remove(at,count), truncate(length) | 구간 삭제, 앞부분 유지 | O(n) |
+| clear() | 비우고 단독 버퍼 유지 | O(1) |
+| capacity() | uint64 바이트 용량, 정적 값은 길이 | O(1) |
+| reserve(extra) | 추가 바이트 확보, 크기 초과나 예약 실패 시 false | 최악 O(n) |
+| shrinkToFit() | 여유 공간 반환 요청 | 최악 O(n) |
+| replaceInPlace(string,string) | 비중첩 전체 치환, 빈 패턴은 스칼라 경계 | 검색 비용 + O(n+r) |
+| trimInPlace(), trimStartInPlace(), trimEndInPlace() | 양쪽, 앞, 뒤 Unicode 공백 제거 | O(n) |
+| toStringBuilder(), StringBuilder.toString() | 스칼라 배열과 UTF-8 간 변환 | O(n) |
+
+메모리 부족과 치환 출력 길이 초과에는 기존 런타임 종료 규칙이 적용된다. reserve의 버퍼 예약 실패는 반환값으로 확인한다.

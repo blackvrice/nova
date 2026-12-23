@@ -81,13 +81,108 @@ fn run(
     // the previous result or updates the only live builder slot.
     unsafe {
         match mode {
-            "concat" => {
+            "concat" | "plus" => {
                 for _ in 0..n {
                     let parts = [value, literal(part)];
                     nova_concat(&mut value, parts.as_ptr(), 2, 0, 0, 0);
                     copied += value.len as usize;
                 }
                 capacity = (*value.owner).bytes.capacity();
+            }
+            "append" | "plus_assign" | "reserved_append" | "growth_15" | "growth_20" | "clone"
+            | "detach" | "insert" | "remove" | "reuse" => {
+                let null = std::ptr::null();
+                let edit = |slot: &mut NovaString, op: u32, x: u64| {
+                    let status = nova_string_edit(
+                        slot,
+                        op,
+                        part.as_ptr(),
+                        x,
+                        part.as_ptr(),
+                        part.len() as u64,
+                        0,
+                        0,
+                        0,
+                    );
+                    assert_eq!(status, 0);
+                };
+                if mode == "reserved_append" {
+                    edit(&mut value, 6, expected.len() as u64);
+                }
+                if matches!(mode, "clone" | "detach" | "remove") {
+                    let seed = if mode == "remove" { expected } else { part };
+                    nova_string_edit(
+                        &mut value,
+                        0,
+                        seed.as_ptr(),
+                        seed.len() as u64,
+                        null,
+                        0,
+                        0,
+                        0,
+                        0,
+                    );
+                    copied += seed.len();
+                }
+                let scalars = part.chars().count();
+                for i in 0..n {
+                    match mode {
+                        "clone" | "detach" => {
+                            let mut copy = std::hint::black_box(value);
+                            nova_string_retain(copy.owner.cast());
+                            if mode == "detach" {
+                                edit(&mut copy, 0, part.len() as u64);
+                                assert_ne!(copy.owner, value.owner);
+                                assert_eq!(copy.len, 2 * value.len);
+                                copied += part.len() * 2;
+                            }
+                            nova_string_release(std::hint::black_box(copy.owner.cast()));
+                        }
+                        "reuse" => {
+                            edit(&mut value, 4, 0);
+                            edit(&mut value, 0, part.len() as u64);
+                            copied += part.len();
+                        }
+                        "insert" => {
+                            edit(&mut value, 2, ((i / 2) * scalars) as u64);
+                            copied += (i - i / 2 + 1) * part.len();
+                        }
+                        "remove" => {
+                            let at = (n - i) / 2;
+                            let status = nova_string_edit(
+                                &mut value,
+                                3,
+                                null,
+                                (at * scalars) as u64,
+                                null,
+                                scalars as u64,
+                                0,
+                                0,
+                                0,
+                            );
+                            assert_eq!(status, 0);
+                            copied += (n - i - at - 1) * part.len();
+                        }
+                        _ => {
+                            if matches!(mode, "growth_15" | "growth_20") {
+                                let cap = nova_string_capacity(value.owner.cast(), value.len);
+                                let need = value.len + part.len() as u64;
+                                if cap < need {
+                                    let next = need.max(8).max(if mode == "growth_15" {
+                                        cap + cap / 2
+                                    } else {
+                                        cap * 2
+                                    });
+                                    let extra = next - value.len;
+                                    edit(&mut value, 6, extra);
+                                }
+                            }
+                            edit(&mut value, 0, part.len() as u64);
+                            copied += part.len();
+                        }
+                    }
+                }
+                capacity = nova_string_capacity(value.owner.cast(), value.len) as usize;
             }
             "builder" | "builder_reserved" | "builder_text" | "builder_reserved_text" => {
                 if mode.contains("reserved") {
@@ -111,7 +206,12 @@ fn run(
         let elapsed = start.elapsed().as_nanos();
         let stats = ACTIVE.take().unwrap_or_default();
         if !value.owner.is_null() {
-            assert_eq!(bytes(value, 0, 0, 0), expected.as_bytes());
+            let wanted = match mode {
+                "clone" | "detach" | "reuse" => part,
+                "remove" => "",
+                _ => expected,
+            };
+            assert_eq!(bytes(value, 0, 0, 0), wanted.as_bytes());
             nova_string_release(value.owner.cast());
         } else {
             let data = std::slice::from_raw_parts(
@@ -146,12 +246,23 @@ fn string_runtime_benchmark() {
             let expected = part.repeat(n);
             for mode in [
                 "concat",
+                "plus",
+                "append",
+                "plus_assign",
+                "reserved_append",
+                "growth_15",
+                "growth_20",
+                "clone",
+                "detach",
+                "insert",
+                "remove",
+                "reuse",
                 "builder",
                 "builder_reserved",
                 "builder_text",
                 "builder_reserved_text",
             ] {
-                if mode == "concat"
+                if matches!(mode, "concat" | "plus" | "insert" | "remove")
                     && (n as u64) * (n as u64 + 1) * part.len() as u64 / 2 > 64 * 1024 * 1024
                 {
                     continue;
@@ -168,18 +279,112 @@ fn string_runtime_benchmark() {
                 use std::fmt::Write;
                 writeln!(
                     csv,
-                    "{mode},{name},{n},{},{median},{},{},{},{},{},{},{copied},{capacity},0",
+                    "{mode},{name},{n},{},{median},{},{},{},{},{},{},{copied},{capacity},{}",
                     expected.len(),
                     dev[2],
                     expected.len() as u128 * 1_000_000_000 / median.max(1),
                     stats.alloc,
                     stats.realloc,
                     stats.requested,
-                    stats.peak
+                    stats.peak,
+                    if mode == "detach" { n } else { 0 }
                 )
                 .unwrap();
             }
         }
     }
     std::fs::write(std::env::var_os("NOVA_STRING_CSV").unwrap(), csv).unwrap();
+}
+
+#[test]
+fn string_edit_cow_lifetimes() {
+    let null = std::ptr::null();
+    let mut s = literal("한🙂");
+    unsafe {
+        let original = s;
+        assert_eq!(nova_string_edit(&mut s, 6, null, 64, null, 0, 0, 0, 0), 0);
+        assert_ne!(s.ptr, original.ptr);
+        let ptr = s.ptr;
+        let len = s.len;
+        assert_eq!(nova_string_edit(&mut s, 0, ptr, len, null, 0, 0, 0, 0), 0);
+        assert_eq!(s.ptr, ptr);
+        assert_eq!(bytes(s, 0, 0, 0), "한🙂한🙂".as_bytes());
+        let shared = s;
+        nova_string_retain(shared.owner.cast());
+        assert_eq!(
+            nova_string_edit(&mut s, 2, null, 1, shared.ptr, shared.len, 0, 0, 0),
+            0
+        );
+        assert_ne!(s.owner, shared.owner);
+        assert_eq!(bytes(shared, 0, 0, 0), "한🙂한🙂".as_bytes());
+        assert_eq!(bytes(s, 0, 0, 0), "한한🙂한🙂🙂한🙂".as_bytes());
+        nova_string_release(s.owner.cast());
+        s = shared;
+        let before = s.ptr;
+        assert_eq!(nova_string_edit(&mut s, 4, null, 0, null, 0, 0, 0, 0), 0);
+        assert_eq!(s.ptr, before);
+        assert_eq!(s.len, 0);
+        assert_eq!(
+            nova_string_edit(&mut s, 1, null, '🙂' as u64, null, 0, 0, 0, 0),
+            0
+        );
+        assert_eq!(s.ptr, before);
+        assert_eq!(bytes(s, 0, 0, 0), "🙂".as_bytes());
+        assert_eq!(nova_string_edit(&mut s, 7, null, 0, null, 0, 0, 0, 0), 0);
+        assert_eq!(nova_string_capacity(s.owner.cast(), s.len), 4);
+        nova_string_release(s.owner.cast());
+    }
+    assert_eq!(LIVE_STRINGS.with(Cell::get), 0);
+}
+#[test]
+fn string_edit_scalar_boundaries_and_failures() {
+    let null = std::ptr::null();
+    for input in ["", "x", "가日中🙂e\u{301}\0"] {
+        let chars: Vec<char> = input.chars().collect();
+        for start in 0..=chars.len() + 1 {
+            for count in 0..=chars.len() + 1 {
+                let mut s = literal(input);
+                let valid = start + count <= chars.len();
+                let mut expected = chars.clone();
+                if valid {
+                    expected.drain(start..start + count);
+                }
+                unsafe {
+                    assert_eq!(
+                        nova_string_edit(
+                            &mut s,
+                            3,
+                            null,
+                            start as u64,
+                            null,
+                            count as u64,
+                            0,
+                            0,
+                            0
+                        ) == 0,
+                        valid
+                    );
+                    assert_eq!(
+                        bytes(s, 0, 0, 0),
+                        expected.iter().collect::<String>().as_bytes()
+                    );
+                    nova_string_release(s.owner.cast());
+                }
+            }
+        }
+    }
+    let mut s = literal("abc");
+    unsafe {
+        for (op, x, y) in [
+            (1, 0xd800, 0),
+            (2, u64::MAX, 0),
+            (3, 1, u64::MAX),
+            (5, u64::MAX, 0),
+            (6, u64::MAX, 0),
+        ] {
+            assert_eq!(nova_string_edit(&mut s, op, null, x, null, y, 0, 0, 0), 1);
+            assert_eq!(bytes(s, 0, 0, 0), b"abc");
+        }
+    }
+    assert_eq!(LIVE_STRINGS.with(Cell::get), 0);
 }

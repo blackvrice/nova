@@ -219,3 +219,7 @@ Convert의 정적 메서드는 정수 또는 실수 값 하나를 받아 지정�
 ## Phase 7 · 컬렉션 조회
 
 배열 및 뷰의 isEmpty(), first(), last()와 Map.isEmpty()의 반환 타입, 빈 입력, 대여 규칙은 [컬렉션 명세](COLLECTIONS.md)를 따른다.
+
+## Phase 5.5 · UTF-8 문자열 편집
+
+완성된 UTF-8 값에 반복해서 추가할 때에는 var string과 reserve를 사용한다. 스칼라 단위로 조립하는 기존 코드는 StringBuilder를 유지할 수 있다. toStringBuilder와 toString은 각각 독립된 결과를 만든다. [API와 비용](STRING_AND_UNICODE.md)

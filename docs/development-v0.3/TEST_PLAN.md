@@ -45,3 +45,7 @@ NOT RUN
 실행하지 않은 테스트를 PASS로 기록하지 않는다.
 
 환경 문제와 실제 구현 오류를 구분한다.
+
+## Phase 5.5 · UTF-8 문자열 편집
+
+native_profiles에서 mutable_string 및 unicode_string을 Debug와 Release로 실행한다. cli의 mutable_string은 불변성, 이동, 뷰 충돌과 LLVM 호출 횟수를 검사한다. runtime_float에서 string_edit로 단독 재사용, 분리, 경계 실패를 검사한다. runtime_abi의 무시된 교차 연결 시험에는 이전 컴파일러와 런타임을 지정한다.

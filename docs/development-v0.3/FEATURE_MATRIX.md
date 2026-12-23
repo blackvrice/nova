@@ -13,3 +13,7 @@
 |STD-005|Partially Implemented|nova-typecheck/src/primitives.rs, nova-cli/runtime/stage_a.rs|nova-cli/tests/native_profiles.rs|기본 조회, 스칼라 배열, 포함·접두사·접미사와 위치·횟수 검색, 대소문자·공백·자소 뒤집기 구현. 치환·반복과 split·lines·splitOnce·join·substring·slice·패딩·toString 구현. UTF-8 변환·검사와 format 구현. StringBuilder 생성·추가·용량·변환·편집 구현. 두 호스트 최종 검증 필요|
 |STD-004|Partially Implemented|nova-resolve/src/lib.rs|nova-driver/tests/modules.rs, nova-cli/tests/cli.rs|Core Prelude 우선순위와 판본 격리 검증. 모듈 단위 use와 한정 호출 구현|
 |PERF-020|Partially Implemented|nova-mir/src/validate.rs|nova-cli/benches/conformance.rs|두 플랫폼 후보 측정 필요|
+
+## Phase 5.5 · UTF-8 문자열 편집
+
+V3-STR-003~009 구현 · UTF-8 공유, 수정 시 분리, 스칼라 편집, Builder 변환, 0.2 판본 연결 연산자. [범위](STRING_MEMORY_MODEL.md)

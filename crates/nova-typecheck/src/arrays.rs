@@ -653,6 +653,12 @@ impl Checker<'_> {
             HirKind::Call => {
                 let head = node.children[0];
                 let projection = &self.module.nodes()[head.0];
+                if matches!(
+                    self.result.primitive_methods.get(&head),
+                    Some(crate::PrimitiveMethod::StringEdit(_))
+                ) {
+                    return Some(projection.children[0]);
+                }
                 if self.result.array_methods[head.0].is_some_and(|method| {
                     method.mutates()
                         || matches!(

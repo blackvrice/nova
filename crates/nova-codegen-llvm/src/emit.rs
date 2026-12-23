@@ -688,6 +688,20 @@ pub fn emit_ir(
             .output
             .push_str("declare i32 @nova_float_parse(ptr, ptr, i64, i32, i32, i32, i32)\n");
     }
+    if mir
+        .bodies
+        .iter()
+        .flat_map(|b| &b.blocks)
+        .flat_map(|b| &b.statements)
+        .any(|s| {
+            matches!(
+                s.kind,
+                StatementKind::Assign(_, Rvalue::StringEdit(..) | Rvalue::StringCapacity(_))
+            )
+        })
+    {
+        emitter.output.push_str("declare i64 @nova_string_capacity(ptr, i64)\ndeclare i32 @nova_string_edit(ptr, i32, ptr, i64, ptr, i64, i32, i32, i32)\n");
+    }
     let bit_ops = mir
         .bodies
         .iter()
@@ -4288,6 +4302,63 @@ impl Emitter<'_> {
                             Type::UInt64,
                             self.instruction(format!("extractvalue %Array {builder}, {index}")),
                         ))
+                    }
+                    Rvalue::StringEdit(place, op, args) => {
+                        let mut slots =
+                            ["ptr null, i64 0".to_owned(), "ptr null, i64 0".to_owned()];
+                        for (slot, arg) in slots.iter_mut().zip(args) {
+                            let (kind, v) = self.operand(body, arg);
+                            *slot = match kind {
+                                Type::String => {
+                                    let ptr =
+                                        self.instruction(format!("extractvalue %String {v}, 0"));
+                                    let len =
+                                        self.instruction(format!("extractvalue %String {v}, 1"));
+                                    format!("ptr {ptr}, i64 {len}")
+                                }
+                                Type::UInt64 => format!("ptr null, i64 {v}"),
+                                Type::Char => {
+                                    let ch = self.instruction(format!("zext i32 {v} to i64"));
+                                    format!("ptr null, i64 {ch}")
+                                }
+                                _ => unreachable!("validated string edit"),
+                            };
+                        }
+                        let status = self.instruction(format!(
+                            "call i32 @nova_string_edit(ptr %p{}, i32 {}, {}, {}, {})",
+                            place.0 .0,
+                            *op as u32,
+                            slots[0],
+                            slots[1],
+                            Self::location(statement.source)
+                        ));
+                        Some((
+                            Type::Bool,
+                            self.instruction(format!("icmp eq i32 {status}, 0")),
+                        ))
+                    }
+                    Rvalue::StringCapacity(op) => {
+                        let (_, v) = self.operand(body, op);
+                        let len = self.instruction(format!("extractvalue %String {v}, 1"));
+                        let owner = self.instruction(format!("extractvalue %String {v}, 2"));
+                        Some((
+                            Type::UInt64,
+                            self.instruction(format!(
+                                "call i64 @nova_string_capacity(ptr {owner}, i64 {len})"
+                            )),
+                        ))
+                    }
+                    Rvalue::ToBuilder(op) => {
+                        let (_, v) = self.operand(body, op);
+                        let ptr = self.instruction(format!("extractvalue %String {v}, 0"));
+                        let len = self.instruction(format!("extractvalue %String {v}, 1"));
+                        self.release_owner_local(Type::StringBuilder, destination.0);
+                        self.line(format!(
+                            "store %Array zeroinitializer, ptr %p{}",
+                            destination.0
+                        ));
+                        self.line(format!("call void @nova_builder_write(ptr %p{}, i32 0, ptr {ptr}, i64 {len}, {})",destination.0,Self::location(statement.source)));
+                        None
                     }
                     Rvalue::BuilderClear(place) => {
                         let length = self.instruction(format!(

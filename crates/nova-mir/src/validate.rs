@@ -730,7 +730,8 @@ impl Validator<'_> {
                 self.report(Violation::InvalidLocal);
             }
         }
-        if let Rvalue::BuilderInsert(root, ..)
+        if let Rvalue::StringEdit(root, ..)
+        | Rvalue::BuilderInsert(root, ..)
         | Rvalue::BuilderRemove(root, ..)
         | Rvalue::MapUpdate(root, ..)
         | Rvalue::ArrayPop(root, _) = value
@@ -1649,6 +1650,27 @@ impl Validator<'_> {
                 let actual = self.place_type(body, *root);
                 self.same_type(Some(Type::StringBuilder), actual);
                 actual
+            }
+            Rvalue::StringEdit(root, op, args) => {
+                let actual = self.place_type(body, *root);
+                self.same_type(Some(Type::String), actual);
+                if args.len() != op.arguments().len() {
+                    self.report(Violation::InvalidType);
+                }
+                for (arg, &expected) in args.iter().zip(op.arguments()) {
+                    let actual = self.operand_type(body, arg);
+                    self.same_type(Some(expected), actual);
+                }
+                Some(Type::Bool)
+            }
+            Rvalue::StringCapacity(op) | Rvalue::ToBuilder(op) => {
+                let actual = self.operand_type(body, op);
+                self.same_type(Some(Type::String), actual);
+                Some(if matches!(value, Rvalue::ToBuilder(_)) {
+                    Type::StringBuilder
+                } else {
+                    Type::UInt64
+                })
             }
             Rvalue::BuilderInsert(root, index, arg) | Rvalue::BuilderRemove(root, index, arg) => {
                 let receiver = self.place_type(body, *root);
@@ -3108,6 +3130,7 @@ impl Validator<'_> {
                 let changed = match value {
                     Rvalue::Take(source)
                     | Rvalue::MapUpdate(source, ..)
+                    | Rvalue::StringEdit(source, ..)
                     | Rvalue::BuilderInsert(source, ..)
                     | Rvalue::BuilderRemove(source, ..)
                     | Rvalue::ArrayPop(source, _)
@@ -3354,6 +3377,8 @@ impl Validator<'_> {
                     | Rvalue::StringSplit(op, None, _)
                     | Rvalue::StringIsValidUtf8(op)
                     | Rvalue::StringToUtf8(op, _)
+                    | Rvalue::StringCapacity(op)
+                    | Rvalue::ToBuilder(op)
                     | Rvalue::BuilderLength(op)
                     | Rvalue::BuilderCapacity(op)
                     | Rvalue::BuilderText(op)
@@ -3495,6 +3520,12 @@ impl Validator<'_> {
                         read(self, &state, &Operand::Place(*span), before);
                         read(self, &state, index, before);
                         read(self, &state, value, before);
+                    }
+                    Rvalue::StringEdit(root, _, args) => {
+                        read(self, &state, &Operand::Place(*root), before);
+                        for arg in args {
+                            read(self, &state, arg, before);
+                        }
                     }
                     Rvalue::BuilderInsert(root, index, arg)
                     | Rvalue::BuilderRemove(root, index, arg) => {

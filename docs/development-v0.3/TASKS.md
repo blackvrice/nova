@@ -116,3 +116,5 @@ V3-MEM-002-A · P0 · V2-TEST-001 이후. validate.rs에서 Module을 빌려 오
 - V3-STR-009 · MIR, LLVM 및 실행 경로 검증
 - V3-STR-010 · 회귀 시험 및 동일 조건 성능 비교
 - V3-STR-011 · 문서 및 완료 판정 후 STD-003-B 재개 준비
+
+V3-STR-001~011 완료. [시험 범위와 미실행 항목](PROGRESS.md). 다음 작업은 STD-003-B다.

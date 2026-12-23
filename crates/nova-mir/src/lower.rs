@@ -1037,6 +1037,7 @@ enum Work {
     Expression(HirId),
     Convert(HirId),
     FinishExpression(HirId),
+    FinishConcat(HirId, Vec<HirId>),
     BorrowElementOwner {
         receiver: HirId,
         call: HirId,
@@ -1543,6 +1544,7 @@ impl Builder<'_> {
             match &value {
                 Rvalue::Take(root)
                 | Rvalue::BorrowChange(root, _)
+                | Rvalue::StringEdit(root, ..)
                 | Rvalue::MapUpdate(root, ..)
                 | Rvalue::ArrayPop(root, _)
                 | Rvalue::BorrowArrayMut(root) => self.access(block, *root, id, true),
@@ -2090,7 +2092,16 @@ impl Builder<'_> {
                         HirKind::CompoundAssignment(_) => {
                             work.push(Work::Assignment(id));
                             work.push(Work::Expression(node.children[1]));
-                            work.push(Work::Expression(node.children[0]));
+                            let target = node.children[0];
+                            if self.checked.types.get(self.checked.type_table[target.0])
+                                != Some(Type::String)
+                                || !matches!(
+                                    self.hir.nodes()[self.hir.ungroup(target).0].kind,
+                                    HirKind::Name(_)
+                                )
+                            {
+                                work.push(Work::Expression(target));
+                            }
                         }
                         HirKind::Assignment => {
                             work.push(Work::Assignment(id));
@@ -2595,6 +2606,32 @@ impl Builder<'_> {
                             work.push(Work::Conditional(id));
                             work.push(Work::Expression(node.children[0]));
                         }
+                        HirKind::Binary(Symbol::Plus)
+                            if self.checked.types.get(self.checked.type_table[id.0])
+                                == Some(Type::String) =>
+                        {
+                            let mut stack = vec![id];
+                            let mut parts = Vec::new();
+                            while let Some(next) = stack.pop() {
+                                let n = &self.hir.nodes()[next.0];
+                                if matches!(n.kind, HirKind::Binary(Symbol::Plus))
+                                    && self.checked.types.get(self.checked.type_table[next.0])
+                                        == Some(Type::String)
+                                {
+                                    stack.extend(n.children.iter().rev().copied());
+                                } else {
+                                    parts.push(next);
+                                }
+                            }
+                            let pending = parts
+                                .iter()
+                                .rev()
+                                .copied()
+                                .map(Work::Expression)
+                                .collect::<Vec<_>>();
+                            work.push(Work::FinishConcat(id, parts));
+                            work.extend(pending);
+                        }
                         HirKind::Binary(Symbol::AndAnd | Symbol::OrOr) => {
                             work.push(Work::Logical(id));
                             work.push(Work::Expression(node.children[0]));
@@ -2657,6 +2694,7 @@ impl Builder<'_> {
                                         PrimitiveMethod::BuilderInsert
                                             | PrimitiveMethod::BuilderRemove
                                             | PrimitiveMethod::BuilderClear
+                                            | PrimitiveMethod::StringEdit(_)
                                             | PrimitiveMethod::BuilderWrite(_)
                                     )
                                 {
@@ -3054,6 +3092,46 @@ impl Builder<'_> {
                         error_body,
                     });
                 }
+                Work::FinishConcat(id, parts) => {
+                    let mut merged = Vec::new();
+                    for part in parts {
+                        match self.value(part)? {
+                            Operand::Constant(Constant::String(ref mut s)) => {
+                                let s = std::mem::take(s);
+                                if let Some(Operand::Constant(Constant::String(prev))) =
+                                    merged.last_mut()
+                                {
+                                    prev.push_str(&s);
+                                } else if !s.is_empty() {
+                                    merged.push(Operand::Constant(Constant::String(s)));
+                                }
+                            }
+                            Operand::Constant(Constant::Char(ch)) => {
+                                if let Some(Operand::Constant(Constant::String(prev))) =
+                                    merged.last_mut()
+                                {
+                                    prev.push(ch);
+                                } else {
+                                    merged
+                                        .push(Operand::Constant(Constant::String(ch.to_string())));
+                                }
+                            }
+                            other => merged.push(other),
+                        }
+                    }
+                    if merged.is_empty() {
+                        merged.push(Operand::Constant(Constant::String(String::new())));
+                    }
+                    if merged.len() == 1
+                        && matches!(&merged[0], Operand::Constant(Constant::String(_)))
+                    {
+                        self.values[id.0] = merged.pop();
+                    } else {
+                        let dest = Place(self.local(id, None)?);
+                        self.assign(dest, Rvalue::Interpolate(merged), id)?;
+                        self.values[id.0] = Some(Operand::Place(dest));
+                    }
+                }
                 Work::FinishExpression(id) => {
                     let node = &self.hir.nodes()[id.0];
                     let value = match node.kind {
@@ -3396,6 +3474,7 @@ impl Builder<'_> {
                                 PrimitiveMethod::BuilderInsert
                                     | PrimitiveMethod::BuilderRemove
                                     | PrimitiveMethod::BuilderClear
+                                    | PrimitiveMethod::StringEdit(_)
                                     | PrimitiveMethod::BuilderWrite(_)
                             ) {
                                 let Some(Resolution::Definition(def)) =
@@ -3409,6 +3488,16 @@ impl Builder<'_> {
                                         .get(&def.0)
                                         .ok_or(LoweringError::InvalidAnalysis)?,
                                 );
+                                if let PrimitiveMethod::StringEdit(op) = method {
+                                    let args = node.children[1..]
+                                        .iter()
+                                        .map(|&arg| self.value(arg))
+                                        .collect::<Result<_, _>>()?;
+                                    let dest = Place(self.local(id, None)?);
+                                    self.assign(dest, Rvalue::StringEdit(place, op, args), id)?;
+                                    self.values[id.0] = Some(Operand::Place(dest));
+                                    continue;
+                                }
                                 if matches!(
                                     method,
                                     PrimitiveMethod::BuilderInsert | PrimitiveMethod::BuilderRemove
@@ -3440,7 +3529,11 @@ impl Builder<'_> {
                             }
                             let receiver = self.value(receiver_id)?;
                             match self.checked.primitive_methods[&head] {
-                                PrimitiveMethod::BuilderClone => Rvalue::Use(receiver),
+                                PrimitiveMethod::StringClone | PrimitiveMethod::BuilderClone => {
+                                    Rvalue::Use(receiver)
+                                }
+                                PrimitiveMethod::StringCapacity => Rvalue::StringCapacity(receiver),
+                                PrimitiveMethod::ToBuilder => Rvalue::ToBuilder(receiver),
                                 PrimitiveMethod::BuilderLength => Rvalue::BuilderLength(receiver),
                                 PrimitiveMethod::BuilderCapacity => {
                                     Rvalue::BuilderCapacity(receiver)
@@ -3450,6 +3543,7 @@ impl Builder<'_> {
                                 | PrimitiveMethod::BuilderInsert
                                 | PrimitiveMethod::BuilderRemove
                                 | PrimitiveMethod::BuilderClear
+                                | PrimitiveMethod::StringEdit(_)
                                 | PrimitiveMethod::BuilderWrite(_)
                                 | PrimitiveMethod::MapNew
                                 | PrimitiveMethod::ArrayNew
@@ -4279,8 +4373,28 @@ impl Builder<'_> {
                             .types
                             .get(self.checked.type_table[target.0])
                             .ok_or(LoweringError::InvalidAnalysis)?;
+                        if ty == Type::String && path.is_empty() {
+                            let edit = if self
+                                .checked
+                                .types
+                                .get(self.checked.type_table[children[1].0])
+                                == Some(Type::Char)
+                            {
+                                nova_types::StringEdit::AppendChar
+                            } else {
+                                nova_types::StringEdit::Append
+                            };
+                            let dest = self.temporary(Type::Bool, id);
+                            self.assign(dest, Rvalue::StringEdit(root, edit, vec![rhs]), id)?;
+                            continue;
+                        }
                         let result = self.temporary(ty, id);
-                        self.assign(result, Rvalue::Binary(op, self.value(target)?, rhs), id)?;
+                        let update = if ty == Type::String {
+                            Rvalue::Interpolate(vec![self.value(target)?, rhs])
+                        } else {
+                            Rvalue::Binary(op, self.value(target)?, rhs)
+                        };
+                        self.assign(result, update, id)?;
                         rhs = Operand::Place(result);
                     }
                     let value = if path.is_empty() {

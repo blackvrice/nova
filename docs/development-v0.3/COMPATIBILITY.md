@@ -10,3 +10,7 @@ Windows x64에서 이전 0.1.0과 0.2.0의 release 실행 파일, 이번 개발 
 - 0.2 · examples/v02/generic_library.nova, examples/v02/collections.nova, examples/v02/generic_visits.nova
 
 새로운 타입 근거가 없는 [[], []]는 계속 거부한다. 두 판본의 기본 문법과 기존 출력 함수에 변경이 없다. 이 표본만으로 전체 구판 호환성이나 설치를 승인하지 않는다.
+
+## Phase 5.5 · UTF-8 문자열 편집
+
+기존 3필드 string 레이아웃과 C FFI 허용 타입을 유지한다. 새 내부 심볼을 사용하는 코드는 컴파일러와 런타임을 함께 갱신한다. 기존 concat 및 보간과 StringBuilder를 유지한다.

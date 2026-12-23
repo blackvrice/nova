@@ -294,3 +294,21 @@ nova-typecheck의 블록별 빌림 검사와 nova-mir의 원본 위치 전달을
 
 - 기준 bafafe0의 Windows 최적화 런타임 159개 조합을 실측했다. 기존 +와 += 및 clone 미지원 확인. 메모리 모델과 실험 조건을 기록했다. Clippy 통과. Linux 미실행.
 - 다음 V3-STR-003. 컬렉션 STD-003-B는 대기한다.
+
+## Phase 5.5 · 완료 기록
+
+| 작업 | 결과 | 근거 |
+| --- | --- | --- |
+| V3-STR-003 | PASS | 단독 버퍼 재사용, 공유 분리, 자기 삽입 및 해제 시험 |
+| V3-STR-004 | PASS | let, 읽기 인자, 리터럴, 이동 후 및 살아 있는 뷰의 쓰기 거부 |
+| V3-STR-005 | PASS | 수정 12종 및 용량, 범위 실패 후 내용 보존 |
+| V3-STR-006 | PASS | 0.2 판본 +, +=, 상수 및 평가 순서. 기본 판본 회귀 발견 후 판본 검사로 수정 |
+| V3-STR-007 | PASS | 혼합 UTF-8, 결합 문자, NUL, 경계, Map 키와 List 독립성. Windows 구조체와 클래스에 복제한 abcd가 원본 변경 후에도 유지됨 |
+| V3-STR-008 | PASS | 빌더 왕복 후 추가 변경과 반환값 독립성 |
+| V3-STR-009 | PASS | MIR 검증, 네 조각 연결 시 LLVM concat 1회와 예약·추가 edit 2회, 양 플랫폼 네이티브 |
+| V3-STR-010 | PASS | 아래 회귀 결과와 [측정](STRING_BENCHMARK.md) |
+| V3-STR-011 | PASS | 문서 예제 Windows Release 실행 및 출력 확인. 다음 STD-003-B 재개 가능 |
+
+Windows에서 fmt, check, Clippy 경고 금지, diff 검사 통과. workspace 980건 통과 후 IR 시험을 추가하고 CLI 문자열 시험 2건을 별도 실행했다. Debug 및 Release native_profiles 37건, native 문자열·UTF-8·패키지 관련 27건, runtime_abi 2건 통과. 병행 빌드 중 실행 파일 잠금으로 중단된 검사는 순차 재실행했다.
+
+Linux Docker LLVM 21.1.8에서 문자열 프로필 18건, runtime_float 42건, compatibility.sh와 runtime_abi 2건 통과. 교차 연결 기준은 7cfc520이다. NOT RUN · Linux 전체 workspace와 벤치마크, 별도 범용 인터프리터, Sanitizer, Miri, SSO 비교. 런타임 계측과 수명 시험의 범위를 넘어선 메모리 안전성 증명은 제공하지 않는다.

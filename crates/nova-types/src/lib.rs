@@ -35,6 +35,35 @@ pub enum StringSearch {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u32)]
+pub enum StringEdit {
+    Append = 0,
+    AppendChar = 1,
+    Insert = 2,
+    Remove = 3,
+    Clear = 4,
+    Truncate = 5,
+    Reserve = 6,
+    ShrinkToFit = 7,
+    Replace = 8,
+    Trim = 9,
+    TrimStart = 10,
+    TrimEnd = 11,
+}
+impl StringEdit {
+    pub fn arguments(self) -> &'static [Type] {
+        match self {
+            Self::Append => &[Type::String],
+            Self::AppendChar => &[Type::Char],
+            Self::Insert => &[Type::UInt64, Type::String],
+            Self::Remove => &[Type::UInt64, Type::UInt64],
+            Self::Truncate | Self::Reserve => &[Type::UInt64],
+            Self::Replace => &[Type::String, Type::String],
+            Self::Clear | Self::ShrinkToFit | Self::Trim | Self::TrimStart | Self::TrimEnd => &[],
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(u32)]
 pub enum BuilderWrite {
     Append = 0,
     AppendLine = 1,

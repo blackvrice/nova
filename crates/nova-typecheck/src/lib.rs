@@ -1446,7 +1446,17 @@ impl Checker<'_> {
                     pending.push(Work::Enter(
                         n.children[1],
                         Context {
-                            expected: Some(expected),
+                            expected: if matches!(n.kind, HirKind::CompoundAssignment(Symbol::Plus))
+                                && self.ty(expected) == Type::String
+                                && self
+                                    .module
+                                    .owner(id)
+                                    .is_some_and(|i| self.module.units()[i].edition_02)
+                            {
+                                None
+                            } else {
+                                Some(expected)
+                            },
                             expected_span: Some(self.module.nodes()[n.children[0].0].span),
                             direct_callee: false,
                             ..cx
@@ -2794,6 +2804,28 @@ impl Checker<'_> {
                             "compound assignment requires an initialized field",
                             None,
                         );
+                    } else if ty == Type::String
+                        && op == Symbol::Plus
+                        && self
+                            .module
+                            .owner(id)
+                            .is_some_and(|i| self.module.units()[i].edition_02)
+                    {
+                        let rhs = node.children[1];
+                        if !matches!(
+                            self.ty(self.result.type_table[rhs.0]),
+                            Type::Char | Type::String | Type::Error
+                        ) {
+                            self.report(
+                                2101,
+                                self.module.nodes()[rhs.0].span,
+                                "string += requires string or char",
+                                None,
+                            );
+                        }
+                        self.check_update_loan(target, rhs, true);
+                        self.set(id, Type::Unit);
+                        return;
                     } else if ty != Type::Error
                         && !(ty.integer().is_some()
                             || ty.float().is_some()
@@ -3121,6 +3153,15 @@ impl Checker<'_> {
                     self.mismatch(node.children[0], expected, None);
                     self.mismatch(node.children[1], expected, None);
                     self.set(id, if comparison { Type::Bool } else { common });
+                } else if *op == Symbol::Plus
+                    && left == Type::String
+                    && self
+                        .module
+                        .owner(id)
+                        .is_some_and(|i| self.module.units()[i].edition_02)
+                    && matches!(right, Type::Char | Type::String)
+                {
+                    self.set(id, Type::String);
                 } else if bool_valid || char_valid {
                     self.set(id, Type::Bool);
                 } else {

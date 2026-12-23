@@ -63,3 +63,7 @@ crates/nova-typecheck/src/generics.rs와 interfaces.rs의 추론과 제약을 �
 충돌한 타입 변수의 표시에는 기존 특수화 표현을 최대 64개 노드까지 사용한다. 한도를 넘으면 생략 표시를 사용한다. 이 제한은 오류 메시지에만 적용된다. 모든 이름 타입의 구체 인수를 표시하는 작업은 남아 있다.
 
 [CLI 시험](../../crates/nova-cli/tests/cli.rs)의 nested_array_inference_uses_typed_peers_without_guessing_or_narrowing과 imported_generic_signature_contextualizes_empty_rows_after_named_binding에서 판정과 공개 모듈 별칭을 확인한다. [타입 검사 시험](../../crates/nova-typecheck/tests/frontend.rs)은 Bytes 별칭에서 추론된 원소가 실제 uint8인지 확인한다. [예제 18](../../examples/v03/18_generic_collection.nova)은 중첩 배열 인덱스와 두 인수의 길이 합계를 출력한다.
+
+## Phase 5.5 · UTF-8 문자열 편집
+
+let, 읽기 매개변수와 리터럴의 수정은 N3004, take 이후 사용은 N4101이다. var 또는 change로 수정한다. clone은 string, capacity는 uint64, 수정 메서드는 bool을 반환한다. [메서드 표](STRING_AND_UNICODE.md)

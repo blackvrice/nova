@@ -8745,3 +8745,54 @@ fn collection_endpoint_views_obey_borrow_and_arity_rules() {
         );
     }
 }
+
+#[test]
+fn mutable_string_rejects_immutable_and_borrowed_writes() {
+    let file = directory().join("mutation.nova");
+    for (source, code) in [
+        (r#"func f(){let s="";s.append("a")}"#, "N3004"),
+        (r#"func f(s:string){s.clear()}"#, "N3004"),
+        (r#"func f(){"hi".trimInPlace()}"#, "N3004"),
+        (r#"func f(){var s="";s.appendChar("a")}"#, "N2101"),
+        (r#"func f(){var s="";s.insert(true,"x")}"#, "N2101"),
+        (r#"func f(){var s="";s.remove(1)}"#, "N2201"),
+        (
+            r#"func f(){var s="old";let b=s.bytes();s.append("x");let x=b[0]}"#,
+            "N4201",
+        ),
+        (
+            r#"func f(){var s="abc";let moved=take s;s.clear()}"#,
+            "N4101",
+        ),
+    ] {
+        std::fs::write(&file, source).unwrap();
+        let output = run(&["check", file.to_str().unwrap()]);
+        assert!(
+            !output.status.success() && String::from_utf8_lossy(&output.stderr).contains(code),
+            "{source}: {output:?}"
+        );
+    }
+}
+
+#[test]
+fn mutable_string_chain_uses_one_concat_and_direct_edits() {
+    let file = directory().join("chain.nova");
+    std::fs::write(
+        &file,
+        r#"// nova: 0.2
+func main(){
+    var text="Nova"
+    text.reserve(64)
+    let snapshot=text.clone()
+    text += '!'
+    println("[" + snapshot + "]" + text)
+}
+"#,
+    )
+    .unwrap();
+    let output = run(&["emit-ir", file.to_str().unwrap(), "--executable"]);
+    assert!(output.status.success(), "{output:?}");
+    let ir = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(ir.matches("call void @nova_concat(").count(), 1);
+    assert_eq!(ir.matches("call i32 @nova_string_edit(").count(), 2);
+}

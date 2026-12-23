@@ -48,3 +48,7 @@ crates/nova-typecheck/src/primitives.rs에서 같은 SumIsVariant로 해석한�
 |다른 계열로 전환|okOr|ok, err|
 
 강제 추출 실패는 abort다. 복구에는 match나 기본값 API를 사용한다. unwrapOrElse는 두 계열 모두 인수 없는 함수를 받는다. Result.orElse는 오류를 읽는 함수를 받는다. 이 표는 개발 트리의 구현 근거이며 임의의 캡처 클로저, noPanic 보장 또는 출시 승인까지 포함하지 않는다.
+
+## Phase 5.5 · UTF-8 문자열 편집
+
+구현 및 네이티브 검증 완료 · [string 수정 12종, capacity, clone, toStringBuilder](STRING_AND_UNICODE.md). 기존 Builder API 유지.

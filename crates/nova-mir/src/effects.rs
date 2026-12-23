@@ -356,6 +356,7 @@ impl Effects {
                     Rvalue::ArrayPop(root, _)
                     | Rvalue::ArrayPush(root, _)
                     | Rvalue::BuilderClear(root)
+                    | Rvalue::StringEdit(root, ..)
                     | Rvalue::BuilderInsert(root, ..)
                     | Rvalue::BuilderRemove(root, ..)
                     | Rvalue::BuilderWrite(root, ..)

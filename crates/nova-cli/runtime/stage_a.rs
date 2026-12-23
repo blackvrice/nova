@@ -1351,6 +1351,9 @@ fn own_string(value: Vec<u8>, file: u32, start: u32, end: u32) -> NovaString {
             owner: std::ptr::null_mut(),
         };
     }
+    own_buffer(value, file, start, end)
+}
+fn own_buffer(value: Vec<u8>, file: u32, start: u32, end: u32) -> NovaString {
     let layout = std::alloc::Layout::new::<StringAllocation>();
     let owner = unsafe { std::alloc::alloc(layout) }.cast::<StringAllocation>();
     if owner.is_null() {
@@ -1370,6 +1373,221 @@ fn own_string(value: Vec<u8>, file: u32, start: u32, end: u32) -> NovaString {
             owner,
         }
     }
+}
+
+/// # Safety
+/// The owner is null for literals or a live Nova string allocation.
+#[no_mangle]
+pub unsafe extern "C" fn nova_string_capacity(owner: *mut u8, len: u64) -> u64 {
+    unsafe { owner.cast::<StringAllocation>().as_ref() }.map_or(len, |o| o.bytes.capacity() as u64)
+}
+
+// Resolve scalar boundaries before mutating anything. No byte index is accepted.
+fn scalar_boundary(text: &str, n: u64) -> Option<usize> {
+    if n > text.len() as u64 {
+        return None;
+    }
+    text.char_indices()
+        .map(|(i, _)| i)
+        .chain(std::iter::once(text.len()))
+        .nth(n as usize)
+}
+
+/// # Safety
+/// slot owns one reference or holds a literal. String operands are borrowed
+/// UTF-8 inputs and may refer to the original contents of slot. No other
+/// borrow of the writable slot may survive the call.
+#[no_mangle]
+pub unsafe extern "C" fn nova_string_edit(
+    slot: *mut NovaString,
+    op: u32,
+    a: *const u8,
+    x: u64,
+    b: *const u8,
+    y: u64,
+    file: u32,
+    start: u32,
+    end: u32,
+) -> u32 {
+    let old = unsafe { slot.read() };
+    let len = old.len as usize;
+    let unique = unsafe { old.owner.as_ref() }.is_some_and(|owner| owner.references.get() == 1);
+    let mut remove = 0..0;
+    let mut insert = len;
+    let mut encoded = [0u8; 4];
+    let mut addition: &[u8] = &[];
+    let mut reserve = 0;
+    let mut trim = None;
+    let mut replacement = None;
+    // Discriminants follow nova_types::StringEdit.
+    match op {
+        0 => addition = unsafe { string_input(a, x, file, start, end) }.as_bytes(),
+        1 => {
+            let Some(ch) = u32::try_from(x).ok().and_then(char::from_u32) else {
+                return 1;
+            };
+            addition = ch.encode_utf8(&mut encoded).as_bytes();
+        }
+        2 | 3 | 5 => {
+            let text = unsafe { string_input(old.ptr, old.len, file, start, end) };
+            let Some(at) = scalar_boundary(text, x) else {
+                return 1;
+            };
+            if op == 2 {
+                insert = at;
+                addition = unsafe { string_input(b, y, file, start, end) }.as_bytes();
+            } else if op == 3 {
+                let Some(size) = scalar_boundary(&text[at..], y) else {
+                    return 1;
+                };
+                remove = at..at + size;
+            } else {
+                remove = at..len;
+            }
+        }
+        4 => remove = 0..len,
+        6 => {
+            if x > isize::MAX as u64 - old.len {
+                return 1;
+            }
+            reserve = x as usize;
+        }
+        7 => {
+            if old.owner.is_null() || unsafe { (*old.owner).bytes.capacity() } == len {
+                return 0;
+            }
+            if len == 0 {
+                unsafe {
+                    slot.write(own_string(Vec::new(), file, start, end));
+                    nova_string_release(old.owner.cast());
+                }
+                return 0;
+            }
+        }
+        8 => {
+            let text = unsafe { string_input(old.ptr, old.len, file, start, end) };
+            let needle = unsafe { string_input(a, x, file, start, end) };
+            let sub = unsafe { string_input(b, y, file, start, end) };
+            if needle == sub || !text.contains(needle) {
+                return 0;
+            }
+            let count = text.matches(needle).count();
+            let size = string_output_size(
+                len - count * needle.len(),
+                sub.len(),
+                count as u64,
+                file,
+                start,
+                end,
+            );
+            let mut result = allocate(size, file, start, end);
+            let mut cursor = 0;
+            for (i, m) in text.match_indices(needle) {
+                result.extend_from_slice(&text.as_bytes()[cursor..i]);
+                result.extend_from_slice(sub.as_bytes());
+                cursor = i + m.len();
+            }
+            result.extend_from_slice(&text.as_bytes()[cursor..]);
+            replacement = Some(result);
+        }
+        9..=11 => {
+            let text = unsafe { string_input(old.ptr, old.len, file, start, end) };
+            let kept = match op {
+                9 => text.trim(),
+                10 => text.trim_start(),
+                _ => text.trim_end(),
+            };
+            if kept.len() == len {
+                return 0;
+            }
+            let at = kept.as_ptr() as usize - text.as_ptr() as usize;
+            trim = Some(at..at + kept.len());
+        }
+        _ => return 1,
+    }
+    if let Some(result) = replacement {
+        unsafe {
+            slot.write(own_string(result, file, start, end));
+            nova_string_release(old.owner.cast());
+        }
+        return 0;
+    }
+    if op != 7 && reserve == 0 && addition.is_empty() && remove.is_empty() && trim.is_none() {
+        return 0;
+    }
+    let Some(required) = len
+        .checked_add(addition.len().max(reserve))
+        .filter(|n| *n <= isize::MAX as usize)
+    else {
+        return 1;
+    };
+    // Snapshot a self-reference before growing or shifting a unique buffer.
+    let alias = unique
+        && !addition.is_empty()
+        && (addition.as_ptr() as usize).wrapping_sub(old.ptr as usize) < len;
+    let snapshot;
+    if alias {
+        snapshot = addition.to_vec();
+        addition = &snapshot;
+    }
+    let mut detached = Vec::new();
+    let data = if unique {
+        unsafe { &mut (*old.owner).bytes }
+    } else {
+        &mut detached
+    };
+    if data.capacity() < required {
+        let target = if op == 7 || op == 6 {
+            required
+        } else {
+            required.max(data.capacity().saturating_mul(2).max(8))
+        };
+        if data.try_reserve_exact(target - data.len()).is_err() {
+            if op == 6 {
+                return 1;
+            }
+            fatal("String allocation failed", file, start, end);
+        }
+    }
+    if !unique && op != 4 {
+        data.extend_from_slice(unsafe { bytes(old, file, start, end) });
+    }
+    if op == 7 {
+        data.shrink_to_fit();
+    } else if op == 4 {
+        data.clear();
+    } else if let Some(range) = trim {
+        let size = range.len();
+        data.copy_within(range, 0);
+        data.truncate(size);
+    } else if !remove.is_empty() {
+        data.drain(remove);
+    } else if !addition.is_empty() {
+        if insert == len {
+            data.extend_from_slice(addition);
+        } else {
+            data.resize(required, 0);
+            data.copy_within(insert..len, insert + addition.len());
+            data[insert..insert + addition.len()].copy_from_slice(addition);
+        }
+    }
+    if unique {
+        let next = NovaString {
+            ptr: data.as_ptr(),
+            len: data.len() as u64,
+            owner: old.owner,
+        };
+        unsafe {
+            slot.write(next);
+        }
+    } else {
+        let next = own_buffer(detached, file, start, end);
+        unsafe {
+            slot.write(next);
+            nova_string_release(old.owner.cast());
+        }
+    }
+    0
 }
 
 /// Safety: a non-null owner points to a live string allocation.

@@ -64,3 +64,7 @@ crates/nova-cli/tests/cli.rs에서 read_only_spans_track_last_use_across_control
 [CLI 회귀 시험](../../crates/nova-cli/tests/cli.rs)의 lambda_capture_loans_follow_branches_loops_and_reborrows는 캡처를 사용하지 않고 조기 반환하는 경로의 쓰기와 전체 소유자 이동을 허용한다. 변경 후 continue로 다음 회차에서 다시 읽으면 N4201이다. array_fields_move_with_their_owner_and_reject_partial_moves는 전체를 이동한 뒤 한 필드만 쓰는 경우 N4101, 캡처한 구조체의 배열 필드만 꺼내는 경우 N4103을 확인한다. 부분 이동 자체는 계속 금지한다.
 
 Windows release 실행 파일로 캡처 선언 위치 2종, 분기 안의 쓰기·읽기·호출 3종, break·continue·return 3종, 추가 호출 유무 2종을 조합했다. 동일 경로에서 검사한 36건 모두 기존 종료 코드와 JSON 진단이 같았다. 허용 30건, N4201 거부 6건이다.
+
+## Phase 5.5 · UTF-8 문자열 편집
+
+string.bytes() 뷰의 마지막 사용 전 원본 변경은 N4201이다. 이후에는 원본을 수정할 수 있다. 이전 버퍼 주소를 보관하려면 뷰 대신 clone으로 값을 유지한다. [소유권과 해제](STRING_MEMORY_MODEL.md)

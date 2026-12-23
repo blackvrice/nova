@@ -15,6 +15,10 @@ pub enum PrimitiveMethod {
     BuilderInsert,
     BuilderRemove,
     BuilderClear,
+    StringClone,
+    StringCapacity,
+    StringEdit(nova_types::StringEdit),
+    ToBuilder,
     BuilderClone,
     BuilderWrite(nova_types::BuilderWrite),
     BuilderLength,
@@ -181,6 +185,7 @@ impl PrimitiveMethod {
             Self::ToRadix | Self::Rotate { .. } => [Some(Type::UInt64), None, None, None],
             Self::BuilderInsert => [Some(Type::UInt64), Some(Type::String), None, None],
             Self::BuilderRemove => [Some(Type::UInt64), Some(Type::UInt64), None, None],
+            Self::StringEdit(op) => std::array::from_fn(|i| op.arguments().get(i).copied()),
             Self::BuilderWrite(op) => [Some(op.argument()), None, None, None],
             Self::StringFormat(element) | Self::StringJoin(element) => {
                 [Some(Type::Array(element)), None, None, None]
@@ -217,6 +222,30 @@ impl PrimitiveMethod {
     }
 
     fn lookup(ty: Type, name: &str) -> Option<Self> {
+        if ty == Type::String {
+            use nova_types::StringEdit as Edit;
+            let op = match name {
+                "clone" => return Some(Self::StringClone),
+                "toStringBuilder" => return Some(Self::ToBuilder),
+                "capacity" => return Some(Self::StringCapacity),
+                "append" => Some(Edit::Append),
+                "appendChar" => Some(Edit::AppendChar),
+                "insert" => Some(Edit::Insert),
+                "remove" => Some(Edit::Remove),
+                "clear" => Some(Edit::Clear),
+                "truncate" => Some(Edit::Truncate),
+                "reserve" => Some(Edit::Reserve),
+                "shrinkToFit" => Some(Edit::ShrinkToFit),
+                "replaceInPlace" => Some(Edit::Replace),
+                "trimInPlace" => Some(Edit::Trim),
+                "trimStartInPlace" => Some(Edit::TrimStart),
+                "trimEndInPlace" => Some(Edit::TrimEnd),
+                _ => None,
+            };
+            if let Some(op) = op {
+                return Some(Self::StringEdit(op));
+            }
+        }
         Some(match name {
             "length" | "scalarLength" if ty == Type::String => Self::ScalarLength,
             "graphemeLength" if ty == Type::String => Self::GraphemeLength,
@@ -1003,7 +1032,30 @@ None,
                     Type::Error
                 }
             },
-            PrimitiveMethod::BuilderClone | PrimitiveMethod::BuilderNew => Type::StringBuilder,
+            PrimitiveMethod::StringClone => Type::String,
+            PrimitiveMethod::StringCapacity => Type::UInt64,
+            PrimitiveMethod::StringEdit(_) => {
+                let receiver = self.module.ungroup(self.module.nodes()[head.0].children[0]);
+                if !matches!(self.module.nodes()[receiver.0].kind, HirKind::Name(_)) {
+                    self.report(
+                        3004,
+                        node.span,
+                        "string mutation requires a mutable variable",
+                        None,
+                    );
+                    Type::Error
+                } else if self.assignment_target(receiver) {
+                    for &arg in &node.children[1..] {
+                        self.check_update_loan(receiver, arg, true);
+                    }
+                    Type::Bool
+                } else {
+                    Type::Error
+                }
+            }
+            PrimitiveMethod::ToBuilder
+            | PrimitiveMethod::BuilderClone
+            | PrimitiveMethod::BuilderNew => Type::StringBuilder,
             PrimitiveMethod::BuilderLength | PrimitiveMethod::BuilderCapacity => Type::UInt64,
             PrimitiveMethod::BuilderText => Type::String,
             PrimitiveMethod::BuilderInsert

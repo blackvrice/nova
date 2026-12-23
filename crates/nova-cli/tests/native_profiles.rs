@@ -1786,3 +1786,98 @@ func main(){
         "true\ntrue\nempty\nempty\n7\nfalse\n9\nfalse\n8\n9\nfalse\ntrue\nfalse\n42\ndone\n42\n",
     );
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn mutable_string_edits_and_snapshots() {
+    check_native_program(r#"// nova: 0.2
+func extend(change text:string){text.append(" Nova")}
+func main(){
+    var text="안녕하세요"
+    extend(change text)
+    text.appendChar('🙂')
+    text.insert(0,"Hello ")
+    println(text)
+    let snapshot=text.clone()
+    println(text.remove(1,18446744073709551615))
+    println(text.truncate(99))
+    text.remove(0,6)
+    text.truncate(5)
+    println(text)
+    println(snapshot)
+    text.clear()
+    text.reserve(64)
+    let cap=text.capacity()
+    text.append("  日中é  ")
+    text.trimStartInPlace()
+    text.trimEndInPlace()
+    println(text)
+    text.append(text)
+    println(text)
+    text.replaceInPlace("日中","🙂")
+    println(text)
+    text.clear()
+    text.append(" x ")
+    text.trimInPlace()
+    text.shrinkToFit()
+    println(cap>=64 && text.capacity()==1)
+    var builder=snapshot.toStringBuilder()
+    let result=builder.toString()
+    builder.append("!")
+    println(result)
+    println(builder.toString())
+    let viewBytes=text.bytes()
+    println(viewBytes[0])
+    text.append("y")
+    println(text)
+}
+"#,"Hello 안녕하세요 Nova🙂\nfalse\nfalse\n안녕하세요\nHello 안녕하세요 Nova🙂\n日中é\n日中é日中é\n🙂é🙂é\ntrue\nHello 안녕하세요 Nova🙂\nHello 안녕하세요 Nova🙂!\n120\nxy\n");
+}
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn mutable_string_map_key_and_array_are_independent() {
+    check_native_program(
+        r#"// nova: 0.2
+func show(k:string,v:int){println(k)}
+func main(){
+    var s="no".concat("va")
+    let key=s.clone()
+    var table:Map<string,int> = Map::new()
+    table.insert(take key,1)
+    let items:List<string> = [s.clone()]
+    s.insert(2,s)
+    println(s)
+    println(items[0])
+    table.forEach(show)
+    println(table.remove("nova").isSome())
+}
+"#,
+        "nonovava\nnova\nnova\ntrue\n",
+    );
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn mutable_string_operators_preserve_order() {
+    check_native_program(r#"// nova: 0.2
+const GREETING = "Hi" + " " + '한'
+func trace(x:string)->string{println(x);return x.clone()}
+func main(){
+    var a="Hello"
+    var b=a.clone()
+    b.append(" World")
+    b+=" Nova"
+    println(a)
+    println(b)
+    a+='🙂'
+    a+=a
+    println(a)
+    let c=trace("ab")+trace("cd")+'!'+trace("끝")
+    println(c)
+    println(GREETING)
+    let d=b+'?'
+    println(d)
+    println(b)
+}
+"#,"Hello\nHello World Nova\nHello🙂Hello🙂\nab\ncd\n끝\nabcd!끝\nHi 한\nHello World Nova?\nHello World Nova\n");
+}

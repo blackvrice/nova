@@ -442,6 +442,18 @@ pub(crate) fn evaluate(
                     }
                 } else {
                     match (left, right) {
+                        (ConstValue::String(ref mut left), right) if op == Symbol::Plus => {
+                            let mut left = std::mem::take(left);
+                            match right {
+                                ConstValue::String(ref s) => left.push_str(s),
+                                ConstValue::Char(ch) => left.push(ch),
+                                _ => return Err(fail(id, "invalid string addition")),
+                            }
+                            if left.len() > 16 * 1024 * 1024 {
+                                return Err(fail(id, "const string exceeds 16 MiB"));
+                            }
+                            ConstValue::String(left)
+                        }
                         (ConstValue::Float(left), ConstValue::Float(right)) => {
                             let comparison = match op {
                                 Symbol::EqualEqual => Some(FloatComparison::Equal),
