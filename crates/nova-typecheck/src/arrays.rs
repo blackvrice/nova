@@ -30,6 +30,8 @@ pub enum ArrayMethod {
     Swap,
     Clear,
     ShrinkToFit,
+    Extend,
+    InsertRange,
     Insert,
     RemoveRange,
     Set,
@@ -53,6 +55,8 @@ impl ArrayMethod {
                 | Self::Swap
                 | Self::Clear
                 | Self::ShrinkToFit
+                | Self::Extend
+                | Self::InsertRange
                 | Self::Insert
                 | Self::RemoveRange
                 | Self::Set
@@ -76,13 +80,15 @@ impl ArrayMethod {
             | Self::Reserve
             | Self::RemoveAt
             | Self::SwapRemove
+            | Self::Extend
             | Self::CopyTo
             | Self::SplitAt
             | Self::ReadAt
             | Self::ChangeAt
             | Self::Get
             | Self::GetChange => 1,
-            Self::Insert
+            Self::InsertRange
+            | Self::Insert
             | Self::RemoveRange
             | Self::Swap
             | Self::Set
@@ -136,6 +142,8 @@ impl Checker<'_> {
             Some("clear") if !is_span => ArrayMethod::Clear,
             Some("shrinkToFit") if !is_span => ArrayMethod::ShrinkToFit,
             Some("swap") if !matches!(receiver_type, Type::ReadOnlySpan(_)) => ArrayMethod::Swap,
+            Some("extend") if !is_span => ArrayMethod::Extend,
+            Some("insertRange") if !is_span => ArrayMethod::InsertRange,
             Some("insert") if !is_span => ArrayMethod::Insert,
             Some("removeRange") if !is_span => ArrayMethod::RemoveRange,
             Some("set") if !matches!(receiver_type, Type::ReadOnlySpan(_)) => ArrayMethod::Set,
@@ -382,6 +390,55 @@ impl Checker<'_> {
                 }
             };
             self.set(id, ty);
+            return;
+        }
+        if matches!(method, ArrayMethod::Extend | ArrayMethod::InsertRange) {
+            let Type::Array(element) = self.ty(self.result.type_table[receiver.0]) else {
+                unreachable!()
+            };
+            let src = *args.last().expect("checked arity");
+            let mut valid = if matches!(self.module.nodes()[receiver.0].kind, HirKind::Name(_)) {
+                self.assignment_target(receiver)
+            } else {
+                self.report(
+                    3004,
+                    node.span,
+                    "range insertion requires a mutable array local",
+                    None,
+                );
+                false
+            };
+            if method == ArrayMethod::InsertRange
+                && self
+                    .ty(self.result.type_table[args[0].0])
+                    .integer()
+                    .is_none()
+            {
+                self.report(
+                    2101,
+                    node.span,
+                    "insertRange requires an integer index",
+                    None,
+                );
+                valid = false;
+            }
+            let input = self.ty(self.result.type_table[src.0]);
+            if !matches!(input,Type::Array(e)|Type::Span(e)|Type::ReadOnlySpan(e) if e==element)
+                || self.result.requires_move(self.ty(element))
+                || args.iter().any(|&arg| {
+                    matches!(
+                        self.module.nodes()[self.module.ungroup(arg).0].kind,
+                        HirKind::NamedArgument { .. }
+                            | HirKind::Take { .. }
+                            | HirKind::Change { .. }
+                    )
+                })
+            {
+                self.report(2101,node.span,"range insertion requires a positional array or span of matching clonable elements",None);
+                valid = false;
+            }
+            valid &= !self.array_receiver_conflict(receiver, args);
+            self.set(id, if valid { Type::Bool } else { Type::Error });
             return;
         }
         if method == ArrayMethod::CopyTo {
@@ -1267,15 +1324,16 @@ impl Checker<'_> {
                     HirKind::Function { parameters, .. } => index <= parameters,
                     HirKind::Return => true,
                     HirKind::Call => {
-                        (index == 1
-                            && self.result.array_methods[node.children[0].0]
-                                == Some(ArrayMethod::CopyTo))
-                            || (index > 0
-                                && (self.result.calls[parent].is_some()
-                                    || self
-                                        .result
-                                        .function_pointer_calls
-                                        .contains_key(&HirId(parent))))
+                        matches!(
+                            (index, self.result.array_methods[node.children[0].0]),
+                            (1, Some(ArrayMethod::CopyTo | ArrayMethod::Extend))
+                                | (2, Some(ArrayMethod::InsertRange))
+                        ) || (index > 0
+                            && (self.result.calls[parent].is_some()
+                                || self
+                                    .result
+                                    .function_pointer_calls
+                                    .contains_key(&HirId(parent))))
                             || (index == 1
                                 && matches!(
                                     self.result.primitive_methods.get(&node.children[0]),

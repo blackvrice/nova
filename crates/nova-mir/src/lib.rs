@@ -245,6 +245,8 @@ pub enum Rvalue {
     ArraySort(Place),
     ArrayReverse(Place),
     ArrayCopyTo(Operand, Place),
+    /// None inserts at the end. The source remains borrowed.
+    ArrayInsertRange(Operand, Place, Option<Operand>),
     ArrayClear(Place),
     ArrayShrink(Place),
     ArraySwap(Place, Operand, Operand),

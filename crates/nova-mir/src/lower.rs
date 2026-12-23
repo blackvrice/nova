@@ -1545,6 +1545,7 @@ impl Builder<'_> {
                 Rvalue::Take(root)
                 | Rvalue::BorrowChange(root, _)
                 | Rvalue::StringEdit(root, ..)
+                | Rvalue::ArrayInsertRange(_, root, _)
                 | Rvalue::ArrayCopyTo(_, root)
                 | Rvalue::ArraySwap(root, ..)
                 | Rvalue::ArrayInsert(root, ..)
@@ -2740,6 +2741,7 @@ impl Builder<'_> {
                                 if matches!(
                                     method,
                                     ArrayMethod::MapInsert
+                                        | ArrayMethod::InsertRange
                                         | ArrayMethod::Insert
                                         | ArrayMethod::RemoveRange
                                         | ArrayMethod::Swap
@@ -4045,6 +4047,8 @@ impl Builder<'_> {
                                 | ArrayMethod::Reverse
                                 | ArrayMethod::Swap
                                 | ArrayMethod::Clear
+                                | ArrayMethod::Extend
+                                | ArrayMethod::InsertRange
                                 | ArrayMethod::ShrinkToFit
                                 | ArrayMethod::Insert
                                 | ArrayMethod::RemoveRange
@@ -4065,6 +4069,30 @@ impl Builder<'_> {
                                             .get(&definition.0)
                                             .ok_or(LoweringError::InvalidAnalysis)?,
                                     );
+                                    if matches!(
+                                        method,
+                                        ArrayMethod::InsertRange | ArrayMethod::Extend
+                                    ) {
+                                        let src = self.value(
+                                            *node
+                                                .children
+                                                .last()
+                                                .ok_or(LoweringError::InvalidAnalysis)?,
+                                        )?;
+                                        let index = if method == ArrayMethod::InsertRange {
+                                            Some(self.value(node.children[1])?)
+                                        } else {
+                                            None
+                                        };
+                                        let destination = Place(self.local(id, None)?);
+                                        self.assign(
+                                            destination,
+                                            Rvalue::ArrayInsertRange(src, place, index),
+                                            id,
+                                        )?;
+                                        self.values[id.0] = Some(Operand::Place(destination));
+                                        continue;
+                                    }
                                     if matches!(
                                         method,
                                         ArrayMethod::Sort

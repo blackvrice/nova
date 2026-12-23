@@ -2279,3 +2279,37 @@ func main(){
 }
 "#,"true\ntrue\ntrue\ntrue\n3\n4\nfalse\nfalse\nfalse\nfalse\nfalse\ntrue\ntrue\n1\n4\ntrue\ntrue\ntrue\ntrue\n한글\ncd\ntrue\ntrue\n5\nfalse\n3\n2\ntrue\nremaining\n4\n1\n");
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn collection_range_insertion_preserves_sources_and_suffixes() {
+    check_native_program(
+        r#"// nova: 0.2
+func main(){
+    var a:List<int> = Array::new()
+    println(a.extend([1,4]))
+    let old=a.clone()
+    var src=[0,2,3]
+    println(a.insertRange(1,src.slice(1,3)))
+    println(a[1])
+    println(a[2])
+    println(a[3])
+    println(old[1])
+    println(a.insertRange(-1,src))
+    println(a.insertRange(5,[]))
+    println(a.insertRange(4,[]))
+    println(a.extend(src.asSpan()))
+    println(a[6])
+    var b=["a","z"]
+    let c=b.clone()
+    println(b.insertRange(1,c))
+    println(b[2])
+    println(b[3])
+    println(c[0])
+    var d=[[1]]
+    println(d.extend([[2],[3]]))
+    println(d[2][0])
+}"#,
+        "true\ntrue\n2\n3\n4\n4\nfalse\nfalse\ntrue\ntrue\n3\ntrue\nz\nz\na\ntrue\n3\n",
+    );
+}

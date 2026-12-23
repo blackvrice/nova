@@ -1516,6 +1516,15 @@ impl Checker<'_> {
                                     .copied()
                                     .flatten()
                                     .map(|ty| self.result.types.intern(ty))
+                            } else if matches!(
+                                (array, index),
+                                (Some(ArrayMethod::Extend), 0)
+                                    | (Some(ArrayMethod::InsertRange), 1)
+                            ) && matches!(
+                                self.module.nodes()[self.module.ungroup(child).0].kind,
+                                HirKind::Array
+                            ) {
+                                Some(self.result.type_table[receiver.0])
                             } else if (matches!(
                                 array,
                                 Some(ArrayMethod::Set | ArrayMethod::Insert)

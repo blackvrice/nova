@@ -9158,3 +9158,24 @@ fn collection_insert_and_remove_range_check_types_ownership_and_effects() {
         );
     }
 }
+
+#[test]
+fn collection_range_insertion_checks_sources() {
+    let file = directory().join("range.nova");
+    for (source,code) in [
+("func f(){let a=[1];a.extend([2])}","N3004"),
+("func f(){var a=[1];a.extend(a)}","N4201"),
+("func f(){var a=[1];let s=a.slice(0,1);a.insertRange(0,s)}","N4201"),
+("func f(){var a=[1];a.insertRange(false,[2])}","N2101"),
+("func f(){var a=[1];let b=[true];a.extend(b)}","N2101"),
+("func f(){var a=[1];a.extend()}","N2201"),
+("struct R{let x:int;drop{print(self.x)}}func f(){var a:Array<R> = Array::new();let b:Array<R> = Array::new();a.extend(b)}","N2101"),
+    ] {
+        std::fs::write(&file, source).unwrap();
+        let out = run(&["check", file.to_str().unwrap()]);
+        assert!(
+            !out.status.success() && String::from_utf8_lossy(&out.stderr).contains(code),
+            "{source}: {out:?}"
+        );
+    }
+}

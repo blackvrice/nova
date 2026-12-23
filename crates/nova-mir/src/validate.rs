@@ -1760,7 +1760,17 @@ impl Validator<'_> {
                 }
                 receiver
             }
-            Rvalue::ArrayCopyTo(src, dest) => {
+            Rvalue::ArrayInsertRange(src, dest, _) | Rvalue::ArrayCopyTo(src, dest) => {
+                if let Rvalue::ArrayInsertRange(_, _, index) = value {
+                    if *src == Operand::Place(*dest)
+                        || !matches!(self.place_type(body, *dest), Some(Type::Array(_)))
+                        || index.as_ref().is_some_and(|i| {
+                            self.operand_type(body, i).and_then(Type::integer).is_none()
+                        })
+                    {
+                        self.report(Violation::InvalidArguments);
+                    }
+                }
                 let source = match self.operand_type(body, src) {
                     Some(Type::Array(e) | Type::Span(e) | Type::ReadOnlySpan(e)) => Some(e),
                     _ => None,
@@ -3144,6 +3154,7 @@ impl Validator<'_> {
         };
         let reads_view = |value: &Rvalue| match value {
             Rvalue::Use(Operand::Place(place))
+            | Rvalue::ArrayInsertRange(Operand::Place(place), ..)
             | Rvalue::ArrayCopyTo(Operand::Place(place), _)
             | Rvalue::CheckedIndex(Operand::Place(place), _)
             | Rvalue::SpanSlice(Operand::Place(place), _, _)
@@ -3291,6 +3302,7 @@ impl Validator<'_> {
                 let StatementKind::Assign(destination, value) = &statement.kind;
                 let changed = match value {
                     Rvalue::Take(source)
+                    | Rvalue::ArrayInsertRange(_, source, _)
                     | Rvalue::ArrayCopyTo(_, source)
                     | Rvalue::ArraySwap(source, ..)
                     | Rvalue::ArrayInsert(source, ..)
@@ -3309,6 +3321,7 @@ impl Validator<'_> {
                 };
                 let read = match value {
                     Rvalue::Use(Operand::Place(place))
+                    | Rvalue::ArrayInsertRange(Operand::Place(place), ..)
                     | Rvalue::ArrayCopyTo(Operand::Place(place), _)
                     | Rvalue::CheckedIndex(Operand::Place(place), _)
                     | Rvalue::ForEach(Operand::Place(place), _, _)
@@ -3325,7 +3338,10 @@ impl Validator<'_> {
                 // Both views must remain valid throughout a copy, including
                 // the last use of either operand.
                 let copy_target = copy_destination(value);
-                if matches!(value, Rvalue::ArrayCopyTo(..)) {
+                if matches!(
+                    value,
+                    Rvalue::ArrayInsertRange(..) | Rvalue::ArrayCopyTo(..)
+                ) {
                     live.extend(reads_view(value));
                     live.extend(copy_target);
                 }
@@ -3697,7 +3713,10 @@ impl Validator<'_> {
                         read(self, &state, start, before);
                         read(self, &state, end, before);
                     }
-                    Rvalue::ArrayCopyTo(src, dest) => {
+                    Rvalue::ArrayInsertRange(src, dest, _) | Rvalue::ArrayCopyTo(src, dest) => {
+                        if let Rvalue::ArrayInsertRange(_, _, Some(index)) = value {
+                            read(self, &state, index, before);
+                        }
                         read(self, &state, src, before);
                         read(self, &state, &Operand::Place(*dest), before);
                     }

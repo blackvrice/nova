@@ -117,7 +117,8 @@ V3-MEM-002-A · P0 · V2-TEST-001 이후. validate.rs에서 Module을 빌려 오
 
 - STD-003-I · 구현. insert와 removeRange의 범위, 용량 확장, 이동 및 소멸 계약을 검증한다.
 
-- STD-003-J · 다음 작업. extend와 insertRange의 구간 복사, 용량 확보, 원본 대여 및 소유 원소 복제를 검증한다.
+- STD-003-J · extend와 insertRange의 구간 복사, 용량 확보, 원본 대여 및 소유 원소 복제 구현.
+- STD-003-K · 다음 작업. remove(value)의 첫 일치 삭제와 미일치 시 원본 보존을 검증한다.
 
 ## Phase 5.5 · STD-003-B보다 먼저 진행
 

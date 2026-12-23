@@ -361,3 +361,9 @@ Linux Docker LLVM 21.1.8에서 문자열 프로필 18건, runtime_float 42건, c
 - Array와 List의 지정 위치 삽입 및 반열린 구간 삭제를 구현했다. push와 삽입이 동일한 용량 확장 경로를 사용하며 겹치는 구간 이동은 LLVM memmove로 처리한다. 실패 시 전달한 소유 값의 해제, 삭제한 원소의 역순 소멸과 pure 검사에 반영했다.
 - Windows workspace 991건, Debug·Release collection_ 10건, CLI 오류 사례 12건, fmt, Clippy, diff 검사 통과. 별도 Release 실행에서 동적 문자열 1,000개 앞 삽입 후 중간 998개 삭제와 공유본 유지 및 중첩 배열 이동을 확인했다.
 - [STD-003-H CI](https://github.com/blackvrice/nova/actions/runs/51265866840)의 Windows 및 Linux 네이티브 작업 통과. clean 설치 작업은 건너뛰었다. STD-003-I의 Linux 결과는 아직 확인하지 않았다. 다음 STD-003-J.
+
+## STD-003-J · 배열 구간 삽입
+
+- extend와 insertRange 구현. 빈 원본, 잘못된 위치, 공유 배열, 문자열과 중첩 배열, 두 종류의 뷰 및 대여 충돌을 검사했다.
+- Windows workspace 992건과 별도 collection_ 네이티브 11건 통과. fmt, Clippy 경고 거부 및 diff 검사 통과.
+- [STD-003-I CI](https://github.com/blackvrice/nova/actions/runs/51336707714)에서 Linux 네이티브와 안전성 검사 통과. J의 Linux 검증은 푸시 후 확인한다.

@@ -567,7 +567,8 @@ entry:
                 s.kind,
                 StatementKind::Assign(
                     _,
-                    Rvalue::ArrayCopyTo(..)
+                    Rvalue::ArrayInsertRange(..)
+                        | Rvalue::ArrayCopyTo(..)
                         | Rvalue::ArrayInsert(..)
                         | Rvalue::ArrayRemoveRange(..)
                         | Rvalue::ArrayRemove(_, _, false, _)
@@ -1750,6 +1751,7 @@ impl Emitter<'_> {
         body: &Body,
         source: &Operand,
         target: Place,
+        operation: &Rvalue,
         site: SourceInfo,
     ) -> String {
         if *source == Operand::Place(target) {
@@ -1764,7 +1766,22 @@ impl Emitter<'_> {
         let llvm = ty(item);
         let count = self.instruction(format!("extractvalue {} {src}, 1", ty(input)));
         let length = self.instruction(format!("extractvalue {} {dst}, 1", ty(output)));
-        let fits = self.instruction(format!("icmp ule i64 {count}, {length}"));
+        let insertion = match operation {
+            Rvalue::ArrayInsertRange(_, _, index) => Some(
+                index
+                    .as_ref()
+                    .map_or_else(|| length.clone(), |i| self.index_as_i64(body, i)),
+            ),
+            _ => None,
+        };
+        let fits = if let Some(at) = &insertion {
+            let valid = self.instruction(format!("icmp ule i64 {at}, {length}"));
+            let room = self.instruction(format!("sub i64 {}, {length}", i64::MAX));
+            let enough = self.instruction(format!("icmp ule i64 {count}, {room}"));
+            self.instruction(format!("and i1 {valid}, {enough}"))
+        } else {
+            self.instruction(format!("icmp ule i64 {count}, {length}"))
+        };
         let nonempty = self.instruction(format!("icmp ne i64 {count}, 0"));
         let write = self.instruction(format!("and i1 {fits}, {nonempty}"));
         let p = self.next();
@@ -1776,7 +1793,33 @@ impl Emitter<'_> {
         } else {
             self.instruction(format!("call ptr @nova_array_data(ptr {handle})"))
         };
-        let to = if output.span_element().is_some() {
+        let mut publish = None;
+        let to = if let Some(at) = &insertion {
+            let size = self.instruction(format!("add i64 {length}, {count}"));
+            let cap = self.array_capacity(&dst, false);
+            let double = self.instruction(format!("shl i64 {cap}, 1"));
+            let use_double = self.instruction(format!("icmp sgt i64 {double}, {size}"));
+            let grown =
+                self.instruction(format!("select i1 {use_double}, i64 {double}, i64 {size}"));
+            let grow = self.instruction(format!("icmp ult i64 {cap}, {size}"));
+            let capacity = self.instruction(format!("select i1 {grow}, i64 {grown}, i64 {cap}"));
+            let buffer =
+                self.array_write_handle(&dst, &length, (&cap, &capacity), item, false, site);
+            let updated = self.instruction(format!("insertvalue %Array {dst}, ptr {buffer}, 0"));
+            let updated = self.instruction(format!("insertvalue %Array {updated}, i64 {size}, 1"));
+            let updated =
+                self.instruction(format!("insertvalue %Array {updated}, i64 {capacity}, 2"));
+            self.line(format!("store %Array {updated}, ptr %p{}", target.0 .0));
+            let gap = self.array_slot(&buffer, at, &llvm);
+            if matches!(operation, Rvalue::ArrayInsertRange(_, _, Some(_))) {
+                let tail = self.instruction(format!("sub i64 {length}, {at}"));
+                let next =
+                    self.instruction(format!("getelementptr {llvm}, ptr {gap}, i64 {count}"));
+                self.move_slots(&llvm, &next, &gap, &tail);
+            }
+            publish = Some((buffer, size));
+            gap
+        } else if output.span_element().is_some() {
             self.instruction(format!("extractvalue %Span {dst}, 0"))
         } else {
             let capacity = self.array_capacity(&dst, false);
@@ -1799,14 +1842,22 @@ impl Emitter<'_> {
             let b = self.instruction(format!("getelementptr {llvm}, ptr {to}, i64 %{p}.i"));
             self.adjust_owner_at(item, &a, "retain");
             let value = self.instruction(format!("load {llvm}, ptr {a}"));
-            self.adjust_owner_at(item, &b, "release");
+            // A shifted slot has already transferred ownership to the suffix.
+            if insertion.is_none() {
+                self.adjust_owner_at(item, &b, "release");
+            }
             self.line(format!("store {llvm} {value}, ptr {b}"));
             let _ = writeln!(
                 self.output,
                 "  %{p}.next = add i64 %{p}.i, 1
   %{p}.end = icmp eq i64 %{p}.next, {count}
-  br i1 %{p}.end, label %{p}.done, label %{p}.loop"
+  br i1 %{p}.end, label %{p}.commit, label %{p}.loop
+{p}.commit:"
             );
+            if let Some((buffer, size)) = publish {
+                self.set_initialized(&buffer, &size);
+            }
+            self.line(format!("br label %{p}.done"));
         } else {
             self.move_slots(&llvm, &to, &from, &count);
             self.line(format!("br label %{p}.done"));
@@ -4938,10 +4989,12 @@ impl Emitter<'_> {
                             self.instruction(format!("load %String, ptr {out}")),
                         ))
                     }
-                    Rvalue::ArrayCopyTo(src, dest) => Some((
-                        Type::Bool,
-                        self.array_copy_to(body, src, *dest, statement.source),
-                    )),
+                    Rvalue::ArrayInsertRange(src, dest, _) | Rvalue::ArrayCopyTo(src, dest) => {
+                        Some((
+                            Type::Bool,
+                            self.array_copy_to(body, src, *dest, rvalue, statement.source),
+                        ))
+                    }
                     Rvalue::ArrayRemoveRange(receiver, start, end) => Some((
                         Type::Bool,
                         self.array_remove_range(body, *receiver, start, end, statement.source),
