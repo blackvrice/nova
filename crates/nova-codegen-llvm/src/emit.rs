@@ -1772,6 +1772,84 @@ impl Emitter<'_> {
         buffer
     }
 
+    fn collection_predicate(
+        &mut self,
+        body: &Body,
+        collection: &Operand,
+        callback: &Operand,
+        mode: PredicateMode,
+    ) -> (Type, String) {
+        let (receiver, array) = self.operand(body, collection);
+        let (Type::Array(id) | Type::Span(id) | Type::ReadOnlySpan(id)) = receiver else {
+            unreachable!()
+        };
+        let item = self.mir.array_element(id).expect("verified element");
+        let (_, function) = self.operand(body, callback);
+        let len = self.instruction(format!("extractvalue {} {array}, 1", ty(receiver)));
+        let handle = self.instruction(format!("extractvalue {} {array}, 0", ty(receiver)));
+        let data = if receiver.span_element().is_some() {
+            handle
+        } else {
+            self.instruction(format!("call ptr @nova_array_data(ptr {handle})"))
+        };
+        let p = self.next();
+        let _ = writeln!(
+            self.output,
+            "  br label %{p}.start
+{p}.start:
+  br label %{p}.check
+{p}.check:
+  %{p}.i = phi i64 [ 0, %{p}.start ], [ %{p}.next, %{p}.step ]"
+        );
+        if mode == PredicateMode::Count {
+            let _ = writeln!(
+                self.output,
+                "  %{p}.count = phi i64 [ 0, %{p}.start ], [ %{p}.sum, %{p}.step ]"
+            );
+        }
+        let _ = writeln!(
+            self.output,
+            "  %{p}.end = icmp eq i64 %{p}.i, {len}
+  br i1 %{p}.end, label %{p}.exit, label %{p}.test
+{p}.test:"
+        );
+        let slot = self.instruction(format!(
+            "getelementptr {}, ptr {data}, i64 %{p}.i",
+            ty(item)
+        ));
+        let arg = self.visitor_argument(item, slot);
+        let yes = self.instruction(format!("call fastcc i1 {function}({arg})"));
+        match mode {
+            PredicateMode::Any => {
+                self.line(format!("br i1 {yes}, label %{p}.exit, label %{p}.step"))
+            }
+            PredicateMode::All => {
+                self.line(format!("br i1 {yes}, label %{p}.step, label %{p}.exit"))
+            }
+            PredicateMode::Count => {
+                let bit = self.instruction(format!("zext i1 {yes} to i64"));
+                self.line(format!("%{p}.sum = add i64 %{p}.count, {bit}"));
+                self.line(format!("br label %{p}.step"));
+            }
+        }
+        let _ = writeln!(
+            self.output,
+            "{p}.step:
+  %{p}.next = add i64 %{p}.i, 1
+  br label %{p}.check
+{p}.exit:"
+        );
+        // Only exhaustion reaches the exit with end=true.
+        match mode {
+            PredicateMode::Any => (
+                Type::Bool,
+                self.instruction(format!("xor i1 %{p}.end, true")),
+            ),
+            PredicateMode::All => (Type::Bool, format!("%{p}.end")),
+            PredicateMode::Count => (Type::UInt64, format!("%{p}.count")),
+        }
+    }
+
     fn array_retain(&mut self, body: &Body, root: Place, predicate: &Operand, site: SourceInfo) {
         let (receiver, array) = self.operand(body, &Operand::Place(root));
         let Type::Array(id) = receiver else {
@@ -3544,6 +3622,9 @@ impl Emitter<'_> {
                             ))
                         };
                         Some((*dest, result))
+                    }
+                    Rvalue::CollectionPredicate(collection, callback, mode) => {
+                        Some(self.collection_predicate(body, collection, callback, *mode))
                     }
                     Rvalue::ArrayRetain(root, predicate) => {
                         self.array_retain(body, *root, predicate, statement.source);

@@ -385,3 +385,9 @@ Linux Docker LLVM 21.1.8에서 문자열 프로필 18건, runtime_float 42건, c
 - 가변 배열과 List의 retain 구현. 조건 평가 순서와 횟수, 공유 배열, 빈 배열, 문자열, 사용자 소멸자, 캡처 없는 람다 및 대여 충돌을 검사했다. 캡처 람다는 미지원이다.
 - Windows workspace 995건과 별도 collection_ 네이티브 14건 통과. fmt, Clippy 및 diff 검사 통과.
 - [STD-003-L CI](https://github.com/blackvrice/nova/actions/runs/51340236676)의 check와 안전성 검사 통과. 네이티브 작업은 확인 시점에 실행 중이었다.
+
+## STD-003-N · any, all, count
+
+- 배열과 두 종류의 뷰에서 앞쪽부터 조건을 검사한다. 부수 효과가 있는 함수로 호출 순서를 확인했고 빈 배열, 문자열, 캡처 없는 람다 및 잘못된 타입을 검사했다.
+- Windows workspace 996건과 별도 collection_ 네이티브 15건 통과. fmt, Clippy 및 diff 검사 통과.
+- [STD-003-M CI](https://github.com/blackvrice/nova/actions/runs/51341312661)의 check, 최소 Rust, Miri, TSan 통과. 나머지 작업은 확인 시점에 실행 중이었다.

@@ -1549,7 +1549,13 @@ impl Checker<'_> {
                                 }
                             } else if matches!(
                                 array,
-                                Some(ArrayMethod::ForEach | ArrayMethod::Retain)
+                                Some(
+                                    ArrayMethod::ForEach
+                                        | ArrayMethod::Retain
+                                        | ArrayMethod::Any
+                                        | ArrayMethod::All
+                                        | ArrayMethod::Count
+                                )
                             ) && index == 0
                             {
                                 let callback = self.visitor_type(id, receiver);

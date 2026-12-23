@@ -9246,3 +9246,22 @@ fn collection_retain_checks_predicate_and_exclusive_access() {
         );
     }
 }
+
+#[test]
+fn collection_predicates_check_argument_and_result_types() {
+    let file = directory().join("predicate.nova");
+    for (call, code) in [
+        ("any()", "N2201"),
+        ("all(3)", "N2101"),
+        ("count(lambda(n:int)=>n)", "N2101"),
+        ("any(lambda(n:string)=>true)", "N2101"),
+    ] {
+        let source = format!("// nova: 0.2\nfunc main(){{let a=[1];let x=a.{call}}}");
+        std::fs::write(&file, &source).unwrap();
+        let out = run(&["check", file.to_str().unwrap()]);
+        assert!(
+            !out.status.success() && String::from_utf8_lossy(&out.stderr).contains(code),
+            "{source}: {out:?}"
+        );
+    }
+}

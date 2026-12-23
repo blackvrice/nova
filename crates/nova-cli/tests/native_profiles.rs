@@ -2420,3 +2420,27 @@ func main(){
         "1\n2\n3\n4\n1\n3\n2\ntrue\ntrue\nok\n2\ndone\n3\n1\n",
     );
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn collection_predicates_short_circuit_and_count_across_views() {
+    check_native_program(
+        r#"// nova: 0.2
+func even(n:int)->bool{println(n);return n%2==0}
+func main(){
+    var a:List<int> = [1,2,3,4]
+    println(a.any(even))
+    println(a.all(even))
+    println(a.slice(1,4).all(even))
+    println(a.asSpan().count(even))
+    println(a.count(lambda(n:int)=>n>2))
+    let names=["ab","c","def"]
+    println(names.count(lambda(s:string)=>s.length()>1))
+    var empty:Array<int> = Array::new()
+    println(empty.any(even))
+    println(empty.all(even))
+    println(empty.count(even))
+}"#,
+        "1\n2\ntrue\n1\nfalse\n2\n3\nfalse\n1\n2\n3\n4\n2\n2\n2\nfalse\ntrue\n0\n",
+    );
+}

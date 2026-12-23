@@ -2079,12 +2079,17 @@ impl Validator<'_> {
                 }
                 Some(Type::UInt64)
             }
-            Rvalue::ArrayRetain(root, callback) => {
-                let valid = match (
-                    self.place_type(body, *root),
-                    self.operand_type(body, callback),
-                ) {
-                    (Some(Type::Array(id)), Some(Type::FunctionPointer(sig))) => self
+            Rvalue::ArrayRetain(_, callback) | Rvalue::CollectionPredicate(_, callback, _) => {
+                let receiver = match value {
+                    Rvalue::ArrayRetain(root, _) => self.place_type(body, *root),
+                    Rvalue::CollectionPredicate(array, ..) => self.operand_type(body, array),
+                    _ => unreachable!(),
+                };
+                let valid = match (receiver, self.operand_type(body, callback)) {
+                    (
+                        Some(Type::Array(id) | Type::Span(id) | Type::ReadOnlySpan(id)),
+                        Some(Type::FunctionPointer(sig)),
+                    ) => self
                         .module
                         .array_element(id)
                         .zip(self.module.pointer_signature(sig))
@@ -2096,7 +2101,21 @@ impl Validator<'_> {
                         }),
                     _ => false,
                 };
+                if let Rvalue::CollectionPredicate(_, _, mode) = value {
+                    if !valid {
+                        self.report(Violation::InvalidArguments);
+                    }
+                    return Some(if *mode == PredicateMode::Count {
+                        Type::UInt64
+                    } else {
+                        Type::Bool
+                    });
+                }
+                let Rvalue::ArrayRetain(root, _) = value else {
+                    unreachable!()
+                };
                 if !valid
+                    || !matches!(receiver, Some(Type::Array(_)))
                     || !body
                         .locals
                         .get(root.0 .0)
@@ -3207,6 +3226,7 @@ impl Validator<'_> {
             | Rvalue::SpanGet(Operand::Place(place), _, _)
             | Rvalue::EnumPayload(Operand::Place(place), _, _)
             | Rvalue::Project(Operand::Place(place), _)
+            | Rvalue::CollectionPredicate(Operand::Place(place), ..)
             | Rvalue::ForEach(Operand::Place(place), _, _)
             | Rvalue::MapLength(Operand::Place(place))
             | Rvalue::CollectionSearch(Operand::Place(place), ..)
@@ -3376,6 +3396,7 @@ impl Validator<'_> {
                     | Rvalue::ArrayInsertRange(Operand::Place(place), ..)
                     | Rvalue::ArrayCopyTo(Operand::Place(place), _)
                     | Rvalue::CheckedIndex(Operand::Place(place), _)
+                    | Rvalue::CollectionPredicate(Operand::Place(place), ..)
                     | Rvalue::ForEach(Operand::Place(place), _, _)
                     | Rvalue::MapLength(Operand::Place(place))
                     | Rvalue::CollectionSearch(Operand::Place(place), ..)
@@ -3698,6 +3719,7 @@ impl Validator<'_> {
                     | Rvalue::StringCount(left, right)
                     | Rvalue::StringSplitOnce(left, right, _)
                     | Rvalue::StringIndex(left, right, ..)
+                    | Rvalue::CollectionPredicate(left, right, _)
                     | Rvalue::CollectionSearch(left, right, ..)
                     | Rvalue::StringSearch(left, right, _)
                     | Rvalue::StringScalarAt(left, right, _)

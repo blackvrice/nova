@@ -192,6 +192,12 @@ pub enum PlaceProjection {
     Index(Operand, SourceInfo),
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PredicateMode {
+    Any,
+    All,
+    Count,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SearchMode {
     RemoveFirst,
     First,
@@ -236,6 +242,7 @@ pub enum Rvalue {
     /// Collection, callback and borrowed adapter parameters preceding key/value.
     ForEach(Operand, Operand, Vec<LocalId>),
     ArrayRetain(Place, Operand),
+    CollectionPredicate(Operand, Operand, PredicateMode),
     MapLength(Operand),
     MapUpdate(Place, Operand, Option<Operand>, nova_types::EnumId),
     CollectionIsEmpty(Operand),

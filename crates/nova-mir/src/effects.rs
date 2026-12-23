@@ -335,7 +335,8 @@ impl Effects {
                         self.record(write(*root), statement.source);
                         self.record(Effect::Io(caller), statement.source);
                     }
-                    Rvalue::ForEach(..)
+                    Rvalue::CollectionPredicate(..)
+                    | Rvalue::ForEach(..)
                     | Rvalue::ForeignCall(..)
                     | Rvalue::EnvironmentGet(..)
                     | Rvalue::Clock(..)

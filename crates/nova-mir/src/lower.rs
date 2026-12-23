@@ -4002,6 +4002,17 @@ impl Builder<'_> {
                                     self.value(node.children[2])?,
                                 ),
                                 ArrayMethod::Clone => Rvalue::Use(self.value(receiver)?),
+                                method @ (ArrayMethod::Any
+                                | ArrayMethod::All
+                                | ArrayMethod::Count) => Rvalue::CollectionPredicate(
+                                    self.value(receiver)?,
+                                    self.value(node.children[1])?,
+                                    match method {
+                                        ArrayMethod::Any => PredicateMode::Any,
+                                        ArrayMethod::All => PredicateMode::All,
+                                        _ => PredicateMode::Count,
+                                    },
+                                ),
                                 ArrayMethod::ForEach => Rvalue::ForEach(
                                     self.value(receiver)?,
                                     self.value(node.children[1])?,
