@@ -562,7 +562,15 @@ entry:
         .iter()
         .flat_map(|b| &b.blocks)
         .flat_map(|b| &b.statements)
-        .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::ArrayCopyTo(..))))
+        .any(|s| {
+            matches!(
+                s.kind,
+                StatementKind::Assign(
+                    _,
+                    Rvalue::ArrayCopyTo(..) | Rvalue::ArrayRemove(_, _, false, _)
+                )
+            )
+        })
     {
         emitter
             .output
@@ -4970,7 +4978,8 @@ impl Emitter<'_> {
                         self.line(format!("store {llvm_ty} {value}, ptr %p{}", destination.0));
                         None
                     }
-                    Rvalue::ArrayPop(receiver, option) => {
+                    Rvalue::ArrayRemove(receiver, _, _, option)
+                    | Rvalue::ArrayPop(receiver, option) => {
                         let (Type::Array(element), array) =
                             self.operand(body, &Operand::Place(*receiver))
                         else {
@@ -4985,10 +4994,19 @@ impl Emitter<'_> {
                             self.release_owner_local(Type::Enum(*option), destination.0);
                         }
                         let length = self.instruction(format!("extractvalue %Array {array}, 1"));
-                        let empty = self.instruction(format!("icmp eq i64 {length}, 0"));
+                        let index = if let Rvalue::ArrayRemove(_, i, ..) = rvalue {
+                            Some(self.index_as_i64(body, i))
+                        } else {
+                            None
+                        };
+                        let invalid = if let Some(i) = &index {
+                            self.instruction(format!("icmp uge i64 {i}, {length}"))
+                        } else {
+                            self.instruction(format!("icmp eq i64 {length}, 0"))
+                        };
                         let label = self.next();
                         self.line(format!(
-                            "br i1 {empty}, label %pop.empty.{label}, label %pop.some.{label}"
+                            "br i1 {invalid}, label %pop.empty.{label}, label %pop.some.{label}"
                         ));
                         let variant = |index| nova_types::VariantId {
                             enumeration: *option,
@@ -5003,7 +5021,7 @@ impl Emitter<'_> {
                         let last = self.instruction(format!("sub i64 {length}, 1"));
                         let llvm = ty(element);
                         let mut shortened = array;
-                        let handle = if owned {
+                        let handle = if owned || index.is_some() {
                             let capacity =
                                 self.array_capacity(&shortened, self.mir.has_user_drop(element));
                             let handle = self.array_write_handle(
@@ -5021,11 +5039,30 @@ impl Emitter<'_> {
                         } else {
                             self.instruction(format!("extractvalue %Array {shortened}, 0"))
                         };
-                        let slot = self.array_slot(&handle, &last, &llvm);
+                        let tail = self.array_slot(&handle, &last, &llvm);
+                        let slot = if let Some(i) = &index {
+                            self.array_slot(&handle, i, &llvm)
+                        } else {
+                            tail.clone()
+                        };
                         let value = self.instruction(format!("load {llvm}, ptr {slot}"));
+                        if let Some(i) = index {
+                            // Move slots without duplicating ownership. Only the shortened
+                            // prefix is live after the removed value transfers to Some.
+                            if matches!(rvalue, Rvalue::ArrayRemove(_, _, true, _)) {
+                                let moved = self.instruction(format!("load {llvm}, ptr {tail}"));
+                                self.line(format!("store {llvm} {moved}, ptr {slot}"));
+                            } else {
+                                let count = self.instruction(format!("sub i64 {last}, {i}"));
+                                let from = self.instruction(format!(
+                                    "getelementptr {llvm}, ptr {slot}, i64 1"
+                                ));
+                                let bytes=self.instruction(format!("mul i64 {count}, ptrtoint (ptr getelementptr ({llvm}, ptr null, i64 1) to i64)"));
+                                self.line(format!("call void @llvm.memmove.p0.p0.i64(ptr {slot}, ptr {from}, i64 {bytes}, i1 false)"));
+                            }
+                        }
                         if owned {
-                            // Transfer the live slot to Some before publishing the shorter array.
-                            self.line(format!("store {llvm} zeroinitializer, ptr {slot}"));
+                            self.line(format!("store {llvm} zeroinitializer, ptr {tail}"));
                             self.set_initialized(&handle, &last);
                         }
                         let shortened = self

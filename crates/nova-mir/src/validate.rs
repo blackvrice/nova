@@ -736,6 +736,7 @@ impl Validator<'_> {
         | Rvalue::BuilderInsert(root, ..)
         | Rvalue::BuilderRemove(root, ..)
         | Rvalue::MapUpdate(root, ..)
+        | Rvalue::ArrayRemove(root, ..)
         | Rvalue::ArrayPop(root, _) = value
         {
             if !body
@@ -2124,7 +2125,16 @@ impl Validator<'_> {
                 }
                 Some(Type::Enum(*option))
             }
-            Rvalue::ArrayPop(array, option) => {
+            Rvalue::ArrayRemove(array, _, _, option) | Rvalue::ArrayPop(array, option) => {
+                if let Rvalue::ArrayRemove(_, index, ..) = value {
+                    if self
+                        .operand_type(body, index)
+                        .and_then(Type::integer)
+                        .is_none()
+                    {
+                        self.report(Violation::InvalidType);
+                    }
+                }
                 let element = match self.place_type(body, *array) {
                     Some(Type::Array(element)) => self.module.array_element(element),
                     _ => None,
@@ -3278,6 +3288,7 @@ impl Validator<'_> {
                     | Rvalue::StringEdit(source, ..)
                     | Rvalue::BuilderInsert(source, ..)
                     | Rvalue::BuilderRemove(source, ..)
+                    | Rvalue::ArrayRemove(source, ..)
                     | Rvalue::ArrayPop(source, _)
                     | Rvalue::BorrowChange(source, _)
                     | Rvalue::BorrowArrayMut(source)
@@ -3657,6 +3668,7 @@ impl Validator<'_> {
                     }
                     Rvalue::BuilderWrite(array, _, value)
                     | Rvalue::ArrayFill(array, value)
+                    | Rvalue::ArrayRemove(array, value, ..)
                     | Rvalue::ArrayPush(array, value)
                     | Rvalue::ArrayReserve(array, value) => {
                         read(self, &state, &Operand::Place(*array), before);

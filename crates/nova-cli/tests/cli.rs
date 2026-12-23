@@ -9080,3 +9080,40 @@ fn collection_swap_clear_shrink_check_views_and_drop_effects() {
         );
     }
 }
+
+#[test]
+fn collection_indexed_removal_checks_index_moves_and_loans() {
+    let file = directory().join("remove.nova");
+    for (source, code) in [
+        ("func f(){let a=[1];a.removeAt(0)}", "N3004"),
+        ("func f(a:Array<int>){a.swapRemove(0)}", "N3004"),
+        ("func f(){var a=[1];a.removeAt(false)}", "N2101"),
+        ("func f(){var a=[1];a.swapRemove(0.5)}", "N2101"),
+        ("func f(){var a=[1];a.removeAt()}", "N2201"),
+        ("func f(){var a=[1];a.swapRemove(0,1)}", "N2201"),
+        (
+            "func f(){var a=[1];let s=a.asSpan();s.removeAt(0)}",
+            "N2001",
+        ),
+        (
+            "func f(){var a=[1];let s=a.slice(0,1);a.removeAt(0);let x=s[0]}",
+            "N4201",
+        ),
+        (
+            "func f(){var a=[1];let s=a.asSpan();a.swapRemove(0);let x=s[0]}",
+            "N4201",
+        ),
+        ("func f(){var a=[1];let b=take a;a.removeAt(0)}", "N4101"),
+        (
+            "func f(){var a=[1];a.swapRemove(a.removeAt(0) ?? 0)}",
+            "N4201",
+        ),
+    ] {
+        std::fs::write(&file, source).unwrap();
+        let out = run(&["check", file.to_str().unwrap()]);
+        assert!(
+            !out.status.success() && String::from_utf8_lossy(&out.stderr).contains(code),
+            "{source}: {out:?}"
+        );
+    }
+}

@@ -263,6 +263,8 @@ pub enum Rvalue {
     BuilderCapacity(Operand),
     BuilderText(Operand),
     /// Shorten an array and return its last element as an owning Option.
+    /// Remove at an index. The flag selects replacement by the last slot.
+    ArrayRemove(Place, Operand, bool, nova_types::EnumId),
     ArrayPop(Place, nova_types::EnumId),
     Take(Place),
     DropArray(Place),

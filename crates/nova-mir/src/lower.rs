@@ -1549,6 +1549,7 @@ impl Builder<'_> {
                 | Rvalue::ArraySwap(root, ..)
                 | Rvalue::ArraySet(root, ..)
                 | Rvalue::MapUpdate(root, ..)
+                | Rvalue::ArrayRemove(root, ..)
                 | Rvalue::ArrayPop(root, _)
                 | Rvalue::BorrowArrayMut(root) => self.access(block, *root, id, true),
                 Rvalue::BorrowArray(root) | Rvalue::BorrowString(root, _) => {
@@ -4042,6 +4043,8 @@ impl Builder<'_> {
                                 | ArrayMethod::Set
                                 | ArrayMethod::Push
                                 | ArrayMethod::Reserve
+                                | ArrayMethod::RemoveAt
+                                | ArrayMethod::SwapRemove
                                 | ArrayMethod::Pop) => {
                                     let Some(Resolution::Definition(definition)) =
                                         self.resolved.references[receiver.0]
@@ -4106,6 +4109,8 @@ impl Builder<'_> {
                                     if matches!(
                                         method,
                                         ArrayMethod::Pop
+                                            | ArrayMethod::RemoveAt
+                                            | ArrayMethod::SwapRemove
                                             | ArrayMethod::MapInsert
                                             | ArrayMethod::MapRemove
                                     ) {
@@ -4119,6 +4124,16 @@ impl Builder<'_> {
                                             destination,
                                             if method == ArrayMethod::Pop {
                                                 Rvalue::ArrayPop(place, option)
+                                            } else if matches!(
+                                                method,
+                                                ArrayMethod::RemoveAt | ArrayMethod::SwapRemove
+                                            ) {
+                                                Rvalue::ArrayRemove(
+                                                    place,
+                                                    self.value(node.children[1])?,
+                                                    method == ArrayMethod::SwapRemove,
+                                                    option,
+                                                )
                                             } else {
                                                 Rvalue::MapUpdate(
                                                     place,

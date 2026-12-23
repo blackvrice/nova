@@ -2187,3 +2187,45 @@ func main(){
 }
 "#,"true\nfalse\nfalse\ntrue\n3\n1\ntrue\n2\n3\n3\ntrue\nfalse\n0\n5\ntrue\n9\nfalse\ntrue\ntrue\n2\nab\ntrue\nclear\n10\n20\n30\ncleared\n40\n");
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn collection_indexed_removal_transfers_owners_and_distinguishes_order() {
+    check_native_program(
+        r#"// nova: 0.2
+struct Item { let id:int
+    drop { println(self.id) }
+}
+func main(){
+    var a:List<int> = [1,2,3,4]
+    let before=a.clone()
+    println(a.removeAt(-1).isNone())
+    let big:uint64=18446744073709551615
+    println(a.swapRemove(big).isNone())
+    println(a.removeAt(1) ?? 0)
+    println(a[1])
+    println(before[1])
+    println(a.swapRemove(0) ?? 0)
+    println(a[0])
+    println(a[1])
+    println(a.removeAt(1) ?? 0)
+    println(a.swapRemove(0) ?? 0)
+    println(a.removeAt(0).isNone())
+    println(a.capacity())
+    var texts=["a".concat("b"),"한","🙂"]
+    let old=texts.clone()
+    let removed=texts.removeAt(0)
+    texts.clear()
+    println(removed ?? "")
+    println(old[1])
+    var items=[Item(10),Item(20),Item(30),Item(40)]
+    let first=items.removeAt(1)
+    let second=items.swapRemove(0)
+    println("clear")
+    items.clear()
+    println("end")
+}
+"#,
+        "true\ntrue\n2\n3\n2\n1\n4\n3\n3\n4\ntrue\n4\nab\n한\nclear\n30\n40\nend\n10\n20\n",
+    );
+}

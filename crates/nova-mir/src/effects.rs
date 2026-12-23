@@ -367,7 +367,8 @@ impl Effects {
                             }
                         }
                     }
-                    Rvalue::ArrayPop(root, _)
+                    Rvalue::ArrayRemove(root, ..)
+                    | Rvalue::ArrayPop(root, _)
                     | Rvalue::ArrayFill(root, ..)
                     | Rvalue::ArraySort(root)
                     | Rvalue::ArrayReverse(root)

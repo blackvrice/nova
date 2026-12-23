@@ -3899,6 +3899,33 @@ fn array_growth_mir_keeps_queries_and_push_distinct() {
 }
 
 #[test]
+fn indexed_removal_mir_distinguishes_order_and_validates_indices() {
+    let mut module = pass("func main(){var a=[1,2];let x=a.removeAt(1);let y=a.swapRemove(0)}");
+    let mut modes = vec![];
+    for statement in module
+        .bodies
+        .iter_mut()
+        .flat_map(|body| &mut body.blocks)
+        .flat_map(|block| &mut block.statements)
+    {
+        if let StatementKind::Assign(_, Rvalue::ArrayRemove(_, index, swap, _)) =
+            &mut statement.kind
+        {
+            modes.push(*swap);
+            *index = Operand::Constant(Constant::Bool(true));
+        }
+    }
+    assert_eq!(modes, [false, true]);
+    assert_eq!(
+        validate(&module)
+            .iter()
+            .filter(|e| e.violation == Violation::InvalidType)
+            .count(),
+        2
+    );
+}
+
+#[test]
 fn array_update_targets_the_mutable_root_and_cannot_be_retargeted() {
     let mut module =
         pass("func main(){var a=[1];let old=a.clone();a[0]=old[0]+1;print(\"{a[0]}\")}");

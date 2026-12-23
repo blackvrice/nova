@@ -33,6 +33,8 @@ pub enum ArrayMethod {
     Set,
     Push,
     Reserve,
+    RemoveAt,
+    SwapRemove,
     Pop,
     MapLength,
     ForEach,
@@ -52,6 +54,8 @@ impl ArrayMethod {
                 | Self::Set
                 | Self::Push
                 | Self::Reserve
+                | Self::RemoveAt
+                | Self::SwapRemove
                 | Self::Pop
                 | Self::MapInsert
                 | Self::MapRemove
@@ -66,6 +70,8 @@ impl ArrayMethod {
             | Self::LastIndexOf
             | Self::Push
             | Self::Reserve
+            | Self::RemoveAt
+            | Self::SwapRemove
             | Self::CopyTo
             | Self::SplitAt
             | Self::ReadAt
@@ -136,6 +142,8 @@ impl Checker<'_> {
             Some("asSpan") if !is_span => ArrayMethod::AsSpan,
             Some("push") if !is_span => ArrayMethod::Push,
             Some("reserve") if !is_span => ArrayMethod::Reserve,
+            Some("removeAt") if !is_span => ArrayMethod::RemoveAt,
+            Some("swapRemove") if !is_span => ArrayMethod::SwapRemove,
             Some("pop") if !is_span => ArrayMethod::Pop,
             _ => {
                 self.report(2001, span, "unknown Array method", None);
@@ -685,6 +693,23 @@ impl Checker<'_> {
                     self.ty(self.result.type_table[arg.0]) != Type::Error
                 })
         };
+        let indexed = matches!(method, ArrayMethod::RemoveAt | ArrayMethod::SwapRemove);
+        if valid
+            && indexed
+            && self
+                .ty(self.result.type_table[args[0].0])
+                .integer()
+                .is_none()
+        {
+            self.report(
+                2101,
+                self.module.nodes()[args[0].0].span,
+                "removal requires an integer index",
+                None,
+            );
+            self.set(id, Type::Error);
+            return;
+        }
         let missing_take = valid
             && owned
             && method == ArrayMethod::Push
@@ -702,7 +727,7 @@ impl Checker<'_> {
         }
         let ty = if !valid || missing_take || self.array_receiver_conflict(receiver, args) {
             Type::Error
-        } else if method == ArrayMethod::Pop {
+        } else if indexed || method == ArrayMethod::Pop {
             self.intern_sum(
                 id,
                 SumKey {
