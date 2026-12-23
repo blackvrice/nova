@@ -337,3 +337,9 @@ Linux Docker LLVM 21.1.8에서 문자열 프로필 18건, runtime_float 42건, c
 - Windows workspace 986건, collection_ Debug·Release 6건, 실패 진단 8건, 런타임 ABI 내보내기 및 오류 주입 시험 통과. 별도 Release 시험에서 slice(1,5) 정렬 후 양 끝 보존과 부분 뷰 기준 위치를 확인했다. fmt, 단독 rustfmt, Clippy, 전체 기능 check, 문서 팩 검사, Node 시험 9건, diff 검사 통과.
 - Windows Debug CLI에서 180중 괄호가 진단 전에 스택을 소진했다. CLI 스택 예약을 8 MiB로 조정하고 N1102 및 종료 코드 1 회귀 시험을 추가했다. 시드 421031 퍼징 69건 통과. 이전 CI에서 발견한 fault_probe.rs의 rustfmt 차이도 정리했다.
 - [3bf09b7 Linux 실행 기록](https://github.com/blackvrice/nova/actions/runs/51261193960/job/158343482103)에서 STD-003-A~D 네이티브 시험 4건과 ABI 교차 연결 통과 확인. 로컬 Docker 요청은 여전히 응답 대기 중이다. STD-003-E의 Linux 결과는 아직 확인하지 않았다. 다음 STD-003-F.
+
+## STD-003-F · copyTo 및 배열 slice
+
+- 배열과 뷰의 copyTo, Array와 List의 읽기 전용 slice를 구현했다. MIR에서 목적지와 원본 뷰 모두를 역방향 생존 분석에 포함했다. 길이 부족 시 쓰기와 분리를 생략하며 소유 원소는 공유 분리 후 보유 및 해제한다.
+- Windows workspace 987건, Debug·Release collection_ 7건, CLI의 오류 진단 15개, fmt, Clippy 및 diff 검사 통과. 길이 2인 배열을 Release에서 확인한 결과 (0,0)과 (2,2)는 길이 0, (-1,0), (2,1), (0,3)은 Span slice out of bounds를 보고했다.
+- [이전 STD-003-E CI](https://github.com/blackvrice/nova/actions/runs/51262755231)에서 check, minimum-rust, Miri, TSan, ownership-sanitizer 작업 통과 확인. 이 커밋의 Linux 실행 결과는 아직 확인하지 않았다. 다음 STD-003-G.

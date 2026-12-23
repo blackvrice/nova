@@ -557,6 +557,17 @@ entry:
             .output
             .push_str("declare i64 @nova_collection_order(ptr, i64, i32, ptr)\n");
     }
+    if mir
+        .bodies
+        .iter()
+        .flat_map(|b| &b.blocks)
+        .flat_map(|b| &b.statements)
+        .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::ArrayCopyTo(..))))
+    {
+        emitter
+            .output
+            .push_str("declare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1 immarg)\n");
+    }
     if mir.array_source().is_some() {
         emitter.output.push_str(concat!(
             "%Array = type { ptr, i64, i64 }\n",
@@ -1721,6 +1732,81 @@ impl Emitter<'_> {
             "call ptr @{callee}(ptr {handle}, i64 {length}, i64 {capacity}, i64 {new_capacity}, i64 {stride}, {callbacks}{movement}, {})",
             Self::location(source)
         ))
+    }
+
+    fn array_copy_to(
+        &mut self,
+        body: &Body,
+        source: &Operand,
+        target: Place,
+        site: SourceInfo,
+    ) -> String {
+        if *source == Operand::Place(target) {
+            return "true".into();
+        }
+        let (input, src) = self.operand(body, source);
+        let (output, dst) = self.operand(body, &Operand::Place(target));
+        let (Type::Array(id) | Type::Span(id)) = output else {
+            unreachable!("verified destination")
+        };
+        let item = self.mir.array_element(id).expect("verified element");
+        let llvm = ty(item);
+        let count = self.instruction(format!("extractvalue {} {src}, 1", ty(input)));
+        let length = self.instruction(format!("extractvalue {} {dst}, 1", ty(output)));
+        let fits = self.instruction(format!("icmp ule i64 {count}, {length}"));
+        let nonempty = self.instruction(format!("icmp ne i64 {count}, 0"));
+        let write = self.instruction(format!("and i1 {fits}, {nonempty}"));
+        let p = self.next();
+        self.line(format!("br i1 {write}, label %{p}.copy, label %{p}.done"));
+        let _ = writeln!(self.output, "{p}.copy:");
+        let handle = self.instruction(format!("extractvalue {} {src}, 0", ty(input)));
+        let from = if input.span_element().is_some() {
+            handle
+        } else {
+            self.instruction(format!("call ptr @nova_array_data(ptr {handle})"))
+        };
+        let to = if output.span_element().is_some() {
+            self.instruction(format!("extractvalue %Span {dst}, 0"))
+        } else {
+            let capacity = self.array_capacity(&dst, false);
+            let handle =
+                self.array_write_handle(&dst, &length, (&capacity, &capacity), item, false, site);
+            let updated = self.instruction(format!("insertvalue %Array {dst}, ptr {handle}, 0"));
+            self.line(format!("store %Array {updated}, ptr %p{}", target.0 .0));
+            self.instruction(format!("call ptr @nova_array_data(ptr {handle})"))
+        };
+        if self.mir.needs_drop(item) {
+            // Writable spans are Copy-only. Owned destinations are distinct
+            // arrays after prepare_write, so retain before replacing each slot.
+            let _ = writeln!(
+                self.output,
+                "  br label %{p}.loop
+{p}.loop:
+  %{p}.i = phi i64 [ 0, %{p}.copy ], [ %{p}.next, %{p}.loop ]"
+            );
+            let a = self.instruction(format!("getelementptr {llvm}, ptr {from}, i64 %{p}.i"));
+            let b = self.instruction(format!("getelementptr {llvm}, ptr {to}, i64 %{p}.i"));
+            self.adjust_owner_at(item, &a, "retain");
+            let value = self.instruction(format!("load {llvm}, ptr {a}"));
+            self.adjust_owner_at(item, &b, "release");
+            self.line(format!("store {llvm} {value}, ptr {b}"));
+            let _ = writeln!(
+                self.output,
+                "  %{p}.next = add i64 %{p}.i, 1
+  %{p}.end = icmp eq i64 %{p}.next, {count}
+  br i1 %{p}.end, label %{p}.done, label %{p}.loop"
+            );
+        } else {
+            let bytes = self.instruction(format!(
+                "mul i64 {count}, ptrtoint (ptr getelementptr ({llvm}, ptr null, i64 1) to i64)"
+            ));
+            self.line(format!(
+                "call void @llvm.memmove.p0.p0.i64(ptr {to}, ptr {from}, i64 {bytes}, i1 false)"
+            ));
+            self.line(format!("br label %{p}.done"));
+        }
+        let _ = writeln!(self.output, "{p}.done:");
+        fits
     }
 
     fn array_bulk_edit(
@@ -4682,6 +4768,10 @@ impl Emitter<'_> {
                             self.instruction(format!("load %String, ptr {out}")),
                         ))
                     }
+                    Rvalue::ArrayCopyTo(src, dest) => Some((
+                        Type::Bool,
+                        self.array_copy_to(body, src, *dest, statement.source),
+                    )),
                     Rvalue::ArraySet(receiver, index, value) => {
                         let (collection, handle) = self.operand(body, &Operand::Place(*receiver));
                         let length = self

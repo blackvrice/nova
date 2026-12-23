@@ -1757,6 +1757,33 @@ impl Validator<'_> {
                 }
                 receiver
             }
+            Rvalue::ArrayCopyTo(src, dest) => {
+                let source = match self.operand_type(body, src) {
+                    Some(Type::Array(e) | Type::Span(e) | Type::ReadOnlySpan(e)) => Some(e),
+                    _ => None,
+                };
+                let target = match self.place_type(body, *dest) {
+                    Some(Type::Span(e)) => Some(e),
+                    Some(Type::Array(e))
+                        if body
+                            .locals
+                            .get(dest.0 .0)
+                            .and_then(|l| l.definition)
+                            .is_some_and(|d| self.module.mutable_definitions.contains(&d.0)) =>
+                    {
+                        Some(e)
+                    }
+                    _ => None,
+                };
+                if source != target
+                    || !source
+                        .and_then(|e| self.module.array_element(e))
+                        .is_some_and(|item| !self.module.requires_move(item))
+                {
+                    self.report(Violation::InvalidType);
+                }
+                Some(Type::Bool)
+            }
             Rvalue::ArraySet(array, index, value) => {
                 let receiver = self.place_type(body, *array);
                 let element = match receiver {
@@ -3076,8 +3103,13 @@ impl Validator<'_> {
                 loans.get(&local) == Some(&parameter) || suspends(local, parameter)
             })
         };
+        let copy_destination = |value: &Rvalue| match value {
+            Rvalue::ArrayCopyTo(_, dest) if is_span(dest.0) => Some(dest.0),
+            _ => None,
+        };
         let reads_view = |value: &Rvalue| match value {
             Rvalue::Use(Operand::Place(place))
+            | Rvalue::ArrayCopyTo(Operand::Place(place), _)
             | Rvalue::CheckedIndex(Operand::Place(place), _)
             | Rvalue::SpanSlice(Operand::Place(place), _, _)
             | Rvalue::SpanSplit(Operand::Place(place), _, _)
@@ -3157,6 +3189,7 @@ impl Validator<'_> {
                 let StatementKind::Assign(place, value) = &statement.kind;
                 live.remove(&place.0);
                 live.extend(reads_view(value));
+                live.extend(copy_destination(value));
             }
             if live_in[at] != live {
                 live_in[at] = live;
@@ -3222,6 +3255,7 @@ impl Validator<'_> {
                 let StatementKind::Assign(destination, value) = &statement.kind;
                 let changed = match value {
                     Rvalue::Take(source)
+                    | Rvalue::ArrayCopyTo(_, source)
                     | Rvalue::ArraySet(source, ..)
                     | Rvalue::MapUpdate(source, ..)
                     | Rvalue::StringEdit(source, ..)
@@ -3235,6 +3269,7 @@ impl Validator<'_> {
                 };
                 let read = match value {
                     Rvalue::Use(Operand::Place(place))
+                    | Rvalue::ArrayCopyTo(Operand::Place(place), _)
                     | Rvalue::CheckedIndex(Operand::Place(place), _)
                     | Rvalue::ForEach(Operand::Place(place), _, _)
                     | Rvalue::MapLength(Operand::Place(place))
@@ -3247,6 +3282,13 @@ impl Validator<'_> {
                     | Rvalue::BorrowString(place, _) => Some(place.0),
                     _ => None,
                 };
+                // Both views must remain valid throughout a copy, including
+                // the last use of either operand.
+                let copy_target = copy_destination(value);
+                if matches!(value, Rvalue::ArrayCopyTo(..)) {
+                    live.extend(reads_view(value));
+                    live.extend(copy_target);
+                }
                 // Destructuring reads each half from the internal pair while the
                 // other half may already be live. Their ranges are disjoint.
                 let accessed_span = if matches!(value, Rvalue::Project(..)) {
@@ -3262,7 +3304,8 @@ impl Validator<'_> {
                                 || changed == Some(owner)
                                 || (exclusive && read == Some(owner))
                         }) || (exclusive
-                            && accessed_span.is_some_and(|parent| suspends(*local, parent)))))
+                            && (accessed_span.is_some_and(|parent| suspends(*local, parent))
+                                || copy_target.is_some_and(|parent| suspends(*local, parent))))))
                     .then_some(origin)
                 }) {
                     self.report_loan_conflict(statement.source, origin);
@@ -3612,6 +3655,10 @@ impl Validator<'_> {
                         read(self, &state, span, before);
                         read(self, &state, start, before);
                         read(self, &state, end, before);
+                    }
+                    Rvalue::ArrayCopyTo(src, dest) => {
+                        read(self, &state, src, before);
+                        read(self, &state, &Operand::Place(*dest), before);
                     }
                     Rvalue::ArraySet(span, index, value)
                     | Rvalue::WriteSpan(span, index, value) => {

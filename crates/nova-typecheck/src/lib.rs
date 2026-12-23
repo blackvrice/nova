@@ -1474,6 +1474,11 @@ impl Checker<'_> {
                         let primitive_arguments = primitive.map(|method| {
                             method.arguments(self.ty(self.result.type_table[receiver.0]))
                         });
+                        if array == Some(ArrayMethod::CopyTo) {
+                            if let Some(&arg) = node.children.get(1) {
+                                self.change_arguments.insert(self.module.ungroup(arg).0);
+                            }
+                        }
                         let array_argument = match array {
                             Some(ArrayMethod::Push) => {
                                 self.array_element(Some(self.result.type_table[receiver.0]))

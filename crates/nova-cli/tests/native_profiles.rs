@@ -2081,3 +2081,47 @@ fn collection_order_all_numeric_widths() {
     program.push_str("}\n");
     check_native_program(&program, &expected);
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn collection_copy_to_checks_capacity_and_preserves_owners() {
+    check_native_program(
+        r#"// nova: 0.2
+func main(){
+    let src:List<int> = [9,1,2,8]
+    var dst=[4,5,6]
+    let original=dst.clone()
+    println(src.copyTo(change dst))
+    println(dst[0])
+    let slice=src.slice(1,3)
+    println(slice.copyTo(change dst))
+    println(dst[0])
+    println(dst[2])
+    println(original[0])
+    let w=dst.asSpan()
+    let tail=w.slice(1,3)
+    println(slice.copyTo(tail))
+    println(dst[1])
+    println(dst[2])
+    var a=[1,2,3,4]
+    let s=a.asSpan()
+    let (left,right)=s.splitAt(2)
+    println(left.copyTo(right))
+    println(a[2])
+    var text=["ab".concat("cd"),"한"]
+    var names=text.clone()
+    println(text.copyTo(change names))
+    text.fill("z")
+    println(names[0])
+    println(names[1])
+    println(names.copyTo(change names))
+    println(src.slice(2,4).copyTo(dst.asSpan().slice(1,3)))
+    println(dst[1])
+    println(dst[2])
+    let empty:Array<int> = Array::new()
+    println(empty.copyTo(change dst))
+}
+"#,
+        "false\n4\ntrue\n1\n6\n4\ntrue\n1\n2\ntrue\n1\ntrue\nabcd\n한\ntrue\ntrue\n2\n8\ntrue\n",
+    );
+}

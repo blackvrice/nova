@@ -244,6 +244,7 @@ pub enum Rvalue {
     ArrayFill(Place, Operand),
     ArraySort(Place),
     ArrayReverse(Place),
+    ArrayCopyTo(Operand, Place),
     ArraySet(Place, Operand, Operand),
     ArrayPush(Place, Operand),
     ArrayReserve(Place, Operand),

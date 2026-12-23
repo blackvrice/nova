@@ -366,6 +366,7 @@ impl Effects {
                     | Rvalue::ArrayFill(root, ..)
                     | Rvalue::ArraySort(root)
                     | Rvalue::ArrayReverse(root)
+                    | Rvalue::ArrayCopyTo(_, root)
                     | Rvalue::ArraySet(root, ..)
                     | Rvalue::ArrayPush(root, _)
                     | Rvalue::BuilderClear(root)

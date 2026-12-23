@@ -1545,6 +1545,7 @@ impl Builder<'_> {
                 Rvalue::Take(root)
                 | Rvalue::BorrowChange(root, _)
                 | Rvalue::StringEdit(root, ..)
+                | Rvalue::ArrayCopyTo(_, root)
                 | Rvalue::ArraySet(root, ..)
                 | Rvalue::MapUpdate(root, ..)
                 | Rvalue::ArrayPop(root, _)
@@ -2719,6 +2720,19 @@ impl Builder<'_> {
                                 continue;
                             }
                             if let Some(method) = self.checked.array_methods[node.children[0].0] {
+                                if method == ArrayMethod::CopyTo {
+                                    let arg = self.hir.ungroup(node.children[1]);
+                                    if !matches!(
+                                        self.hir.nodes()[arg.0].kind,
+                                        HirKind::Change { .. }
+                                    ) {
+                                        work.push(Work::Expression(arg));
+                                    }
+                                    work.push(Work::Expression(
+                                        self.hir.nodes()[node.children[0].0].children[0],
+                                    ));
+                                    continue;
+                                }
                                 if matches!(method, ArrayMethod::MapInsert | ArrayMethod::Set) {
                                     // Evaluate and save the key before the value can change its source.
                                     let key = node.children[1];
@@ -2741,7 +2755,8 @@ impl Builder<'_> {
                                 let receiver = self.hir.nodes()[node.children[0].0].children[0];
                                 if matches!(
                                     method,
-                                    ArrayMethod::ReadAt
+                                    ArrayMethod::Slice
+                                        | ArrayMethod::ReadAt
                                         | ArrayMethod::ChangeAt
                                         | ArrayMethod::First
                                         | ArrayMethod::Last
@@ -3933,6 +3948,31 @@ impl Builder<'_> {
                                         self.value(node.children[1])?,
                                         pair,
                                     )
+                                }
+                                ArrayMethod::CopyTo => {
+                                    let arg = self.hir.ungroup(node.children[1]);
+                                    let dest = if matches!(
+                                        self.hir.nodes()[arg.0].kind,
+                                        HirKind::Change { .. }
+                                    ) {
+                                        let target =
+                                            self.hir.ungroup(self.hir.nodes()[arg.0].children[0]);
+                                        let (_, def) =
+                                            local_source(self.hir, self.resolved, target)
+                                                .ok_or(LoweringError::InvalidAnalysis)?;
+                                        Place(
+                                            *self
+                                                .declarations
+                                                .get(&def.0)
+                                                .ok_or(LoweringError::InvalidAnalysis)?,
+                                        )
+                                    } else {
+                                        let Operand::Place(place) = self.value(arg)? else {
+                                            return Err(LoweringError::InvalidAnalysis);
+                                        };
+                                        place
+                                    };
+                                    Rvalue::ArrayCopyTo(self.value(receiver)?, dest)
                                 }
                                 ArrayMethod::Slice => Rvalue::SpanSlice(
                                     self.value(receiver)?,

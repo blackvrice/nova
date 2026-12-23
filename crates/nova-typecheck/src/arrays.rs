@@ -18,6 +18,7 @@ pub enum ArrayMethod {
     Clone,
     AsReadOnlySpan,
     AsSpan,
+    CopyTo,
     Slice,
     SplitAt,
     ReadAt,
@@ -59,6 +60,7 @@ impl ArrayMethod {
             | Self::LastIndexOf
             | Self::Push
             | Self::Reserve
+            | Self::CopyTo
             | Self::SplitAt
             | Self::ReadAt
             | Self::ChangeAt
@@ -99,7 +101,8 @@ impl Checker<'_> {
             Some("capacity") if !is_span => ArrayMethod::Capacity,
             Some("clone") if !is_span => ArrayMethod::Clone,
             Some("asReadOnlySpan") if !is_span => ArrayMethod::AsReadOnlySpan,
-            Some("slice") if is_span => ArrayMethod::Slice,
+            Some("copyTo") => ArrayMethod::CopyTo,
+            Some("slice") => ArrayMethod::Slice,
             Some("splitAt") if is_span => ArrayMethod::SplitAt,
             Some("first") => ArrayMethod::First,
             Some("last") => ArrayMethod::Last,
@@ -344,10 +347,47 @@ impl Checker<'_> {
                             view
                         }
                     }
+                    ArrayMethod::Slice if matches!(receiver_ty, Type::Array(_)) => {
+                        self.array_span_type(receiver, false, node.span)
+                    }
                     _ => receiver_ty,
                 }
             };
             self.set(id, ty);
+            return;
+        }
+        if method == ArrayMethod::CopyTo {
+            let src = self.ty(self.result.type_table[receiver.0]);
+            let element = match src {
+                Type::Array(e) | Type::Span(e) | Type::ReadOnlySpan(e) => e,
+                _ => unreachable!(),
+            };
+            let arg = self.module.ungroup(args[0]);
+            let dest = self.ty(self.result.type_table[arg.0]);
+            let change = matches!(self.module.nodes()[arg.0].kind, HirKind::Change { .. });
+            let target = if change {
+                self.module.ungroup(self.module.nodes()[arg.0].children[0])
+            } else {
+                arg
+            };
+            if !change {
+                self.check_receiver_loan(
+                    receiver,
+                    arg,
+                    true,
+                    "cannot move or change the source while evaluating the destination",
+                );
+            }
+            let valid = (if change {
+                matches!(self.module.nodes()[target.0].kind, HirKind::Name(_))
+                    && dest == Type::Array(element)
+            } else {
+                dest == Type::Span(element)
+            }) && !self.result.requires_move(self.ty(element));
+            if !valid && dest != Type::Error {
+                self.report(2101,node.span,"copyTo requires clonable elements and a matching change Array local or writable Span",None);
+            }
+            self.set(id, if valid { Type::Bool } else { Type::Error });
             return;
         }
         if matches!(method, ArrayMethod::AsReadOnlySpan | ArrayMethod::AsSpan) {
@@ -845,6 +885,17 @@ impl Checker<'_> {
                 ) {
                     return Some(projection.children[0]);
                 }
+                if self.result.array_methods[head.0] == Some(ArrayMethod::CopyTo) {
+                    let target = self.module.ungroup(*node.children.get(1)?);
+                    return Some(
+                        if matches!(self.module.nodes()[target.0].kind, HirKind::Change { .. }) {
+                            self.module
+                                .ungroup(self.module.nodes()[target.0].children[0])
+                        } else {
+                            target
+                        },
+                    );
+                }
                 if self.result.array_methods[head.0].is_some_and(|method| {
                     method.mutates()
                         || matches!(
@@ -1148,12 +1199,15 @@ impl Checker<'_> {
                     HirKind::Function { parameters, .. } => index <= parameters,
                     HirKind::Return => true,
                     HirKind::Call => {
-                        (index > 0
-                            && (self.result.calls[parent].is_some()
-                                || self
-                                    .result
-                                    .function_pointer_calls
-                                    .contains_key(&HirId(parent))))
+                        (index == 1
+                            && self.result.array_methods[node.children[0].0]
+                                == Some(ArrayMethod::CopyTo))
+                            || (index > 0
+                                && (self.result.calls[parent].is_some()
+                                    || self
+                                        .result
+                                        .function_pointer_calls
+                                        .contains_key(&HirId(parent))))
                             || (index == 1
                                 && matches!(
                                     self.result.primitive_methods.get(&node.children[0]),
@@ -1172,6 +1226,7 @@ impl Checker<'_> {
                             Some(
                                 ArrayMethod::Length
                                     | ArrayMethod::IsEmpty
+                                    | ArrayMethod::CopyTo
                                     | ArrayMethod::Contains
                                     | ArrayMethod::IndexOf
                                     | ArrayMethod::LastIndexOf

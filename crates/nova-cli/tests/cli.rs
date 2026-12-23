@@ -8973,3 +8973,65 @@ fn parser_depth_limit_is_a_cli_diagnostic() {
         "{out:?}"
     );
 }
+
+#[test]
+fn collection_copy_to_checks_types_and_both_loans() {
+    let file = directory().join("copy.nova");
+    for (source, code) in [
+        (r#"func f(){let a=[1];var b=[2];a.copyTo(b)}"#, "N2101"),
+        (
+            r#"func f(){let a=[1];let b=[2];a.copyTo(change b)}"#,
+            "N3004",
+        ),
+        (
+            r#"func f(){let a=[1];var b=[true];a.copyTo(change b)}"#,
+            "N2101",
+        ),
+        (
+            r#"func f(){let a=[1];let b=[2];let s=b.asReadOnlySpan();a.copyTo(s)}"#,
+            "N2101",
+        ),
+        (
+            r#"func f(){var a=[1];let s=a.slice(0,1);s.copyTo(change a)}"#,
+            "N4201",
+        ),
+        (
+            r#"func f(){var a=[1];let s=a.asSpan();a.copyTo(s)}"#,
+            "N4201",
+        ),
+        (
+            r#"func f(){var a=[1];let s=a.asSpan();let b=s.readAt(0);b.copyTo(s)}"#,
+            "N4201",
+        ),
+        (
+            r#"func f(){let a=[1];var b=[2];let x=b.asReadOnlySpan();a.copyTo(change b);let y=x[0]}"#,
+            "N4201",
+        ),
+        (
+            r#"func f(){let a=[1];var b=[2];let s=b.asSpan();let t=s.readAt(0);a.copyTo(s);let x=t[0]}"#,
+            "N4201",
+        ),
+        (
+            r#"struct R{let x:int;drop{print("d")}}func f(){let a=[R(1)];var b=[R(2)];a.copyTo(change b)}"#,
+            "N2101",
+        ),
+        (
+            r#"func f(){var a=[1];let b=a.slice(0,1);a.push(2);let x=b[0]}"#,
+            "N4201",
+        ),
+        (r#"func f(){var a=[1];a.copyTo(a.asSpan())}"#, "N4201"),
+        (
+            r#"func f(){var a=[1];let s=a.asSpan();s.copyTo(s.slice(0,1))}"#,
+            "N4201",
+        ),
+        (r#"func f(){var a=[1];a.copyTo()}"#, "N2201"),
+        (r#"func f(){var a=[1];a.slice(0,true)}"#, "N2101"),
+    ] {
+        std::fs::write(&file, source).unwrap();
+        let out = run(&["check", file.to_str().unwrap()]);
+        assert!(
+            !out.status.success() && String::from_utf8_lossy(&out.stderr).contains(code),
+            "{source}: {out:?}"
+        );
+    }
+}
