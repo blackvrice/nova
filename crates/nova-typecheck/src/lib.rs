@@ -1520,7 +1520,25 @@ impl Checker<'_> {
                             _ => None,
                         };
                         for (index, &child) in node.children[1..].iter().enumerate().rev() {
-                            let expected = if let Some(PrimitiveMethod::SumMap {
+                            let expected = if array == Some(ArrayMethod::Map) && index == 0 {
+                                self.array_element(cx.expected).and_then(|result| {
+                                    let (Type::Array(item)
+                                    | Type::Span(item)
+                                    | Type::ReadOnlySpan(item)) =
+                                        self.ty(self.result.type_table[receiver.0])
+                                    else {
+                                        return None;
+                                    };
+                                    let callback = self.intern_function_pointer(
+                                        id,
+                                        FunctionPointerSignature {
+                                            parameters: vec![(nova_hir::PassingMode::Read, item)],
+                                            result,
+                                        },
+                                    );
+                                    Some(self.result.types.intern(callback))
+                                })
+                            } else if let Some(PrimitiveMethod::SumMap {
                                 index: variant,
                                 flatten,
                             }) = primitive

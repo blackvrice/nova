@@ -251,6 +251,7 @@ pub enum Rvalue {
     ForEach(Operand, Operand, Vec<LocalId>),
     ArrayRetain(Place, Operand),
     CollectionPredicate(Operand, Operand, PredicateMode),
+    CollectionMap(Operand, Operand, nova_types::TypeId),
     /// Seeded folds return the accumulator, unseeded reductions return Option<T>.
     CollectionFold {
         source: Operand,

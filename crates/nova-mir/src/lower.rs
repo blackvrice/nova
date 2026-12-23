@@ -4025,6 +4025,18 @@ impl Builder<'_> {
                                     self.value(node.children[2])?,
                                 ),
                                 ArrayMethod::Clone => Rvalue::Use(self.value(receiver)?),
+                                ArrayMethod::Map => {
+                                    let Some(Type::Array(output)) =
+                                        self.checked.types.get(self.checked.type_table[id.0])
+                                    else {
+                                        return Err(LoweringError::InvalidAnalysis);
+                                    };
+                                    Rvalue::CollectionMap(
+                                        self.value(receiver)?,
+                                        self.value(node.children[1])?,
+                                        output,
+                                    )
+                                }
                                 method @ (ArrayMethod::Fold | ArrayMethod::Reduce) => {
                                     let (seed, option) = if method == ArrayMethod::Fold {
                                         (Some(self.value(node.children[1])?), None)

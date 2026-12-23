@@ -416,3 +416,9 @@ Linux Docker LLVM 21.1.8에서 문자열 프로필 18건, runtime_float 42건, c
 - 앞선 bf164fe에서 filter 결과 버퍼를 저장할 때 발생하던 중복 참조 증가를 수정했다. LLVM 출력 회귀 검사와 네이티브 실행으로 확인했다.
 - Windows workspace 1,001건과 별도 collection_ 네이티브 19건 통과. fmt, Clippy 및 diff 검사 통과.
 - [bf164fe CI](https://github.com/blackvrice/nova/actions/runs/51345240503)의 check, 최소 Rust 및 안전성 검사 통과. 네이티브 작업은 확인 시점에 진행 중이었다.
+
+## STD-003-S · map
+
+- 콜백 반환 타입에서 결과 배열 타입을 결정하고 빈 입력은 무할당으로 처리한다. 호출 순서와 연결 호출, 불리언, 문자열, 중첩 배열, 사용자 소멸자 및 잘못된 변환 함수를 검사했다.
+- Windows workspace 1,002건과 별도 collection_ 네이티브 20건 통과. fmt, Clippy 및 diff 검사 통과.
+- [STD-003-R CI](https://github.com/blackvrice/nova/actions/runs/51346328506)의 check, 최소 Rust, TSan 및 Miri 통과. 나머지 작업은 확인 시점에 진행 중이었다.

@@ -2157,6 +2157,35 @@ impl Validator<'_> {
                 }
                 option.map(Type::Enum).or(acc)
             }
+            Rvalue::CollectionMap(source, callback, output) => {
+                let input = match self.operand_type(body, source) {
+                    Some(Type::Array(id) | Type::Span(id) | Type::ReadOnlySpan(id)) => {
+                        self.module.array_element(id)
+                    }
+                    _ => None,
+                };
+                let valid = match (
+                    input,
+                    self.operand_type(body, callback),
+                    self.module.array_element(*output),
+                ) {
+                    (Some(item), Some(Type::FunctionPointer(sig)), Some(result)) => {
+                        !matches!(result, Type::Unit | Type::Error)
+                            && result.span_element().is_none()
+                            && self.module.pointer_signature(sig).is_some_and(|s| {
+                                s.parameters == [item]
+                                    && s.change_parameters.is_empty()
+                                    && s.take_parameters.is_empty()
+                                    && s.return_type == result
+                            })
+                    }
+                    _ => false,
+                };
+                if !valid {
+                    self.report(Violation::InvalidArguments);
+                }
+                Some(Type::Array(*output))
+            }
             Rvalue::ArrayRetain(_, callback) | Rvalue::CollectionPredicate(_, callback, _) => {
                 let receiver = match value {
                     Rvalue::ArrayRetain(root, _) => self.place_type(body, *root),
@@ -3310,6 +3339,7 @@ impl Validator<'_> {
                 source: Operand::Place(place),
                 ..
             }
+            | Rvalue::CollectionMap(Operand::Place(place), ..)
             | Rvalue::CollectionPredicate(Operand::Place(place), ..)
             | Rvalue::ForEach(Operand::Place(place), _, _)
             | Rvalue::MapLength(Operand::Place(place))
@@ -3484,6 +3514,7 @@ impl Validator<'_> {
                         source: Operand::Place(place),
                         ..
                     }
+                    | Rvalue::CollectionMap(Operand::Place(place), ..)
                     | Rvalue::CollectionPredicate(Operand::Place(place), ..)
                     | Rvalue::ForEach(Operand::Place(place), _, _)
                     | Rvalue::MapLength(Operand::Place(place))
@@ -3819,6 +3850,7 @@ impl Validator<'_> {
                     | Rvalue::StringCount(left, right)
                     | Rvalue::StringSplitOnce(left, right, _)
                     | Rvalue::StringIndex(left, right, ..)
+                    | Rvalue::CollectionMap(left, right, _)
                     | Rvalue::CollectionPredicate(left, right, _)
                     | Rvalue::CollectionSearch(left, right, ..)
                     | Rvalue::StringSearch(left, right, _)

@@ -337,6 +337,7 @@ impl Effects {
                     }
                     Rvalue::SpanGet(_, crate::SpanIndex::Find { .. }, _)
                     | Rvalue::CollectionFold { .. }
+                    | Rvalue::CollectionMap(..)
                     | Rvalue::CollectionPredicate(..)
                     | Rvalue::ForEach(..)
                     | Rvalue::ForeignCall(..)

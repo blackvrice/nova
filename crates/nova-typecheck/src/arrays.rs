@@ -51,6 +51,7 @@ pub enum ArrayMethod {
     FindLast,
     Fold,
     Reduce,
+    Map,
     Filter,
     Count,
     Retain,
@@ -120,6 +121,7 @@ impl ArrayMethod {
             | Self::Find
             | Self::FindLast
             | Self::Reduce
+            | Self::Map
             | Self::Filter
             | Self::Count
             | Self::Retain
@@ -182,6 +184,7 @@ impl Checker<'_> {
             Some("findLast") => ArrayMethod::FindLast,
             Some("fold") => ArrayMethod::Fold,
             Some("reduce") => ArrayMethod::Reduce,
+            Some("map") => ArrayMethod::Map,
             Some("filter") => ArrayMethod::Filter,
             Some("count") => ArrayMethod::Count,
             Some("retain") if !is_span => ArrayMethod::Retain,
@@ -305,6 +308,48 @@ impl Checker<'_> {
             return;
         }
         let receiver = self.module.nodes()[node.children[0].0].children[0];
+        if method == ArrayMethod::Map {
+            let (Type::Array(item) | Type::Span(item) | Type::ReadOnlySpan(item)) =
+                self.ty(self.result.type_table[receiver.0])
+            else {
+                unreachable!()
+            };
+            let arg = args[0];
+            let result = match self.ty(self.result.type_table[arg.0]) {
+                Type::FunctionPointer(sig) => {
+                    let signature = &self.result.function_pointer_signatures[sig.0];
+                    let output = self.ty(signature.result);
+                    (signature.parameters == [(PassingMode::Read, item)]
+                        && !matches!(output, Type::Unit | Type::Error)
+                        && output.span_element().is_none()
+                        && !matches!(
+                            self.module.nodes()[arg.0].kind,
+                            HirKind::NamedArgument { .. }
+                        ))
+                    .then_some(signature.result)
+                }
+                _ => None,
+            };
+            let ty = if let Some(output) = result {
+                if self.visitor_conflict(receiver, arg)
+                    || self.array_receiver_conflict(receiver, args)
+                {
+                    Type::Error
+                } else {
+                    Type::Array(output)
+                }
+            } else {
+                self.report(
+                    2101,
+                    node.span,
+                    "map requires a positional (Read T) -> U function returning a storable value",
+                    None,
+                );
+                Type::Error
+            };
+            self.set(id, ty);
+            return;
+        }
         if matches!(method, ArrayMethod::Fold | ArrayMethod::Reduce) {
             let arg = *args.last().expect("checked arity");
             let callback = self.visitor_type(id, receiver);
@@ -1610,6 +1655,7 @@ impl Checker<'_> {
                                     | ArrayMethod::FindLast
                                     | ArrayMethod::Fold
                                     | ArrayMethod::Reduce
+                                    | ArrayMethod::Map
                                     | ArrayMethod::Filter
                                     | ArrayMethod::Count
                                     | ArrayMethod::ForEach

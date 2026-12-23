@@ -9379,3 +9379,23 @@ fn collection_fold_reduce_check_seed_and_callback_types() {
         );
     }
 }
+
+#[test]
+fn collection_map_checks_transform_parameter_and_output() {
+    let file = directory().join("map.nova");
+    for (body, code) in [
+        ("let x=a.map()", "N2201"),
+        ("let x=a.map(3)", "N2101"),
+        ("let x=a.map(lambda(n:string)=>n.length())", "N2101"),
+        ("let x=a.map(lambda(n:int)=>{println(n)})", "N2101"),
+        ("let x:Array<bool> =a.map(lambda(n:int)=>n+1)", "N2101"),
+    ] {
+        let source = format!("// nova: 0.2\nfunc main(){{var a=[1,2];{body}}}");
+        std::fs::write(&file, &source).unwrap();
+        let out = run(&["check", file.to_str().unwrap()]);
+        assert!(
+            !out.status.success() && String::from_utf8_lossy(&out.stderr).contains(code),
+            "{source}: {out:?}"
+        );
+    }
+}

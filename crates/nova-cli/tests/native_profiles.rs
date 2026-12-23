@@ -2578,3 +2578,36 @@ func main(){
     println(words[0])
 }"#, "1\n2\n3\n4123\n2\n3\n123\n-5\n2\n3\n123\n7\ntrue\n1\n7\n16\n3\n1\n3\ngoabcde\ngo\nabcde\nab\n");
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn collection_map_transforms_elements_and_transfers_owned_results() {
+    check_native_program(
+        r#"// nova: 0.2
+struct Item {let id:int
+    drop {println(self.id)}
+}
+func make(n:int)->Item{return Item(n)}
+func word(n:int)->string{println(n);return "a"+"b"}
+func pair(n:int)->Array<int>{return [n,n+1]}
+func main(){
+    var a:List<int> = [1,2,3]
+    let nested:Array<int> = a.map(lambda(n:int)=>n*2).map(lambda(n:int)=>n+1)
+    println(nested[1])
+    let flags=a.map(lambda(n:int)=>n>1)
+    println(flags[0])
+    println(flags[2])
+    let names=a.skip(1).map(word)
+    let rows=a.asSpan().map(pair)
+    println(a.take(0).map(word).isEmpty())
+    var items=a.map(make)
+    a.clear()
+    println(names[1])
+    println(rows[2][1])
+    let ids=items.map(lambda(i:Item)=>i.id)
+    items.clear()
+    println(ids[1])
+}"#,
+        "5\nfalse\ntrue\n2\n3\ntrue\nab\n4\n3\n2\n1\n2\n",
+    );
+}
