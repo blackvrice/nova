@@ -235,6 +235,11 @@ impl Effects {
                     _ => false,
                 };
                 for operand in validate::stored_owners(module, body, value) {
+                    // set destroys either the old slot or the rejected input,
+                    // even when the array itself escapes the function.
+                    if matches!(value, Rvalue::ArraySet(..)) {
+                        release(operand, statement.source);
+                    }
                     owned.remove(&operand.0);
                 }
                 if !tracked[place.0 .0] {
@@ -354,6 +359,7 @@ impl Effects {
                         }
                     }
                     Rvalue::ArrayPop(root, _)
+                    | Rvalue::ArraySet(root, ..)
                     | Rvalue::ArrayPush(root, _)
                     | Rvalue::BuilderClear(root)
                     | Rvalue::StringEdit(root, ..)

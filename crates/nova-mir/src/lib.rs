@@ -234,6 +234,7 @@ pub enum Rvalue {
     ArrayLength(Operand),
     ArrayCapacity(Operand),
     /// Append an evaluated element, consuming an Array operand.
+    ArraySet(Place, Operand, Operand),
     ArrayPush(Place, Operand),
     ArrayReserve(Place, Operand),
     BuilderNew,

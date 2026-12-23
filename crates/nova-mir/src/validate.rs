@@ -1723,6 +1723,26 @@ impl Validator<'_> {
                 };
                 self.indexed_type(body, receiver, index)
             }
+            Rvalue::ArraySet(array, index, value) => {
+                let receiver = self.place_type(body, *array);
+                let element = match receiver {
+                    Some(Type::Span(e)) => self.indexed_type(body, Some(Type::Array(e)), index),
+                    _ => {
+                        if !body
+                            .locals
+                            .get(array.0 .0)
+                            .and_then(|l| l.definition)
+                            .is_some_and(|d| self.module.mutable_definitions.contains(&d.0))
+                        {
+                            self.report(Violation::InvalidLocal);
+                        }
+                        self.indexed_type(body, receiver, index)
+                    }
+                };
+                let actual = self.operand_type(body, value);
+                self.same_type(element, actual);
+                Some(Type::Bool)
+            }
             Rvalue::ArrayUpdate(array, index, value) => {
                 let receiver = self.place_type(body, *array);
                 let element = self.indexed_type(body, receiver, index);
@@ -3005,6 +3025,7 @@ impl Validator<'_> {
             | Rvalue::FileRead(_, Operand::Place(place), _)
             | Rvalue::FileWrite(_, Operand::Place(place), _)
             | Rvalue::Stream(_, Some(Operand::Place(place)), _)
+            | Rvalue::ArraySet(place, ..)
             | Rvalue::WriteSpan(place, _, _)
                 if is_span(place.0) =>
             {
@@ -3129,6 +3150,7 @@ impl Validator<'_> {
                 let StatementKind::Assign(destination, value) = &statement.kind;
                 let changed = match value {
                     Rvalue::Take(source)
+                    | Rvalue::ArraySet(source, ..)
                     | Rvalue::MapUpdate(source, ..)
                     | Rvalue::StringEdit(source, ..)
                     | Rvalue::BuilderInsert(source, ..)
@@ -3516,7 +3538,8 @@ impl Validator<'_> {
                         read(self, &state, start, before);
                         read(self, &state, end, before);
                     }
-                    Rvalue::WriteSpan(span, index, value) => {
+                    Rvalue::ArraySet(span, index, value)
+                    | Rvalue::WriteSpan(span, index, value) => {
                         read(self, &state, &Operand::Place(*span), before);
                         read(self, &state, index, before);
                         read(self, &state, value, before);
@@ -3741,6 +3764,7 @@ pub(super) fn stored_owners<'a>(
             elements.as_slice()
         }
         Rvalue::SharedNew(_, value)
+        | Rvalue::ArraySet(_, _, value)
         | Rvalue::ArrayPush(_, value)
         | Rvalue::ArrayUpdate(_, _, value)
         | Rvalue::ArrayUpdatePath(_, _, value)

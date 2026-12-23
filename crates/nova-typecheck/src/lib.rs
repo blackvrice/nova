@@ -1511,6 +1511,11 @@ impl Checker<'_> {
                                     .copied()
                                     .flatten()
                                     .map(|ty| self.result.types.intern(ty))
+                            } else if array == Some(ArrayMethod::Set) && index == 1 {
+                                match self.ty(self.result.type_table[receiver.0]) {
+                                    Type::Array(e) | Type::Span(e) => Some(e),
+                                    _ => None,
+                                }
                             } else if array == Some(ArrayMethod::ForEach) && index == 0 {
                                 let callback = self.visitor_type(id, receiver);
                                 Some(self.result.types.intern(callback))

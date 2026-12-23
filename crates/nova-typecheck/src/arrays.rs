@@ -19,6 +19,7 @@ pub enum ArrayMethod {
     ChangeAt,
     Get,
     GetChange,
+    Set,
     Push,
     Reserve,
     Pop,
@@ -31,7 +32,7 @@ impl ArrayMethod {
     pub fn mutates(self) -> bool {
         matches!(
             self,
-            Self::Push | Self::Reserve | Self::Pop | Self::MapInsert | Self::MapRemove
+            Self::Set | Self::Push | Self::Reserve | Self::Pop | Self::MapInsert | Self::MapRemove
         )
     }
     pub fn argument_count(self) -> usize {
@@ -43,7 +44,7 @@ impl ArrayMethod {
             | Self::ChangeAt
             | Self::Get
             | Self::GetChange => 1,
-            Self::Slice | Self::MapInsert => 2,
+            Self::Set | Self::Slice | Self::MapInsert => 2,
             Self::ForEach | Self::MapRemove => 1,
             _ => 0,
         }
@@ -82,6 +83,7 @@ impl Checker<'_> {
             Some("splitAt") if is_span => ArrayMethod::SplitAt,
             Some("first") => ArrayMethod::First,
             Some("last") => ArrayMethod::Last,
+            Some("set") if !matches!(receiver_type, Type::ReadOnlySpan(_)) => ArrayMethod::Set,
             Some("get") => ArrayMethod::Get,
             Some("getChange") if !matches!(receiver_type, Type::ReadOnlySpan(_)) => {
                 ArrayMethod::GetChange
@@ -322,6 +324,53 @@ impl Checker<'_> {
         if matches!(method, ArrayMethod::AsReadOnlySpan | ArrayMethod::AsSpan) {
             let ty = self.array_span_type(receiver, method == ArrayMethod::AsSpan, node.span);
             self.set(id, ty);
+            return;
+        }
+        if method == ArrayMethod::Set {
+            let receiver_ty = self.ty(self.result.type_table[receiver.0]);
+            let (element, span) = match receiver_ty {
+                Type::Array(e) => (e, false),
+                Type::Span(e) => (e, true),
+                _ => unreachable!(),
+            };
+            let index = args[0];
+            let value = args[1];
+            let mut valid = true;
+            if args
+                .iter()
+                .any(|a| matches!(self.module.nodes()[a.0].kind, HirKind::NamedArgument { .. }))
+                || self.ty(self.result.type_table[index.0]).integer().is_none()
+            {
+                self.report(
+                    2101,
+                    node.span,
+                    "set requires a positional integer index and a positional value",
+                    None,
+                );
+                valid = false;
+            }
+            if !matches!(self.module.nodes()[receiver.0].kind, HirKind::Name(_)) {
+                self.report(3004, node.span, "set requires a local Array or Span", None);
+                valid = false;
+            } else if !span {
+                valid &= self.assignment_target(receiver);
+            }
+            if self.needs_drop(self.ty(element))
+                && !matches!(
+                    self.module.nodes()[self.module.ungroup(value).0].kind,
+                    HirKind::Take { .. }
+                )
+            {
+                self.report(
+                    2201,
+                    node.span,
+                    "setting an owned element requires explicit take",
+                    None,
+                );
+                valid = false;
+            }
+            valid &= !self.array_receiver_conflict(receiver, args);
+            self.set(id, if valid { Type::Bool } else { Type::Error });
             return;
         }
         if !method.mutates() {
@@ -994,6 +1043,7 @@ impl Checker<'_> {
                                     | ArrayMethod::First
                                     | ArrayMethod::Last
                                     | ArrayMethod::Get
+                                    | ArrayMethod::Set
                                     | ArrayMethod::GetChange
                             )
                         )

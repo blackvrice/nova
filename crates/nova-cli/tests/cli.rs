@@ -8796,3 +8796,66 @@ func main(){
     assert_eq!(ir.matches("call void @nova_concat(").count(), 1);
     assert_eq!(ir.matches("call i32 @nova_string_edit(").count(), 2);
 }
+
+#[test]
+fn collection_set_checks_types_moves_and_live_views() {
+    let file = directory().join("set.nova");
+    for (source, code) in [
+        (
+            r#"struct R{let x:int;drop{print("d")}} pure func f(take initVal:R,take r:R)->Array<R>{var a=[take initVal];a.set(0,take r);return take a}"#,
+            "N3301",
+        ),
+        (
+            r#"// nova: 0.2
+func main(){let a=[1];a.set(0,2)}"#,
+            "N3004",
+        ),
+        (
+            r#"// nova: 0.2
+func main(){var a=[1];let s=a.asReadOnlySpan();s.set(0,2)}"#,
+            "N2001",
+        ),
+        (
+            r#"// nova: 0.2
+func main(){var a=[1];a.set(true,2)}"#,
+            "N2101",
+        ),
+        (
+            r#"// nova: 0.2
+func main(){var a=[1];a.set(0,true)}"#,
+            "N2101",
+        ),
+        (
+            r#"// nova: 0.2
+func main(){var a=[1];let s=a.asReadOnlySpan();a.set(0,2);println(s[0])}"#,
+            "N4201",
+        ),
+        (
+            r#"// nova: 0.2
+func main(){var a=["a"];let b="b";a.set(0,b)}"#,
+            "N2201",
+        ),
+        (
+            r#"// nova: 0.2
+func main(){var a=[1];a.set(0)}"#,
+            "N2201",
+        ),
+        (
+            r#"// nova: 0.2
+func main(){var a=[1];let s=a.asSpan();let b=s.readAt(0);s.set(0,2);println(b[0])}"#,
+            "N4201",
+        ),
+        (
+            r#"// nova: 0.2
+func main(){var a=["a"];let b="b";a.set(9,take b);println(b)}"#,
+            "N4101",
+        ),
+    ] {
+        std::fs::write(&file, source).unwrap();
+        let out = run(&["check", file.to_str().unwrap()]);
+        assert!(
+            !out.status.success() && String::from_utf8_lossy(&out.stderr).contains(code),
+            "{source}: {out:?}"
+        );
+    }
+}

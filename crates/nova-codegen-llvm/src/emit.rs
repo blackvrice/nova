@@ -4421,6 +4421,47 @@ impl Emitter<'_> {
                             self.instruction(format!("load %String, ptr {out}")),
                         ))
                     }
+                    Rvalue::ArraySet(receiver, index, value) => {
+                        let (collection, handle) = self.operand(body, &Operand::Place(*receiver));
+                        let length = self
+                            .instruction(format!("extractvalue {} {handle}, 1", ty(collection)));
+                        let offset = self.index_as_i64(body, index);
+                        let valid = self.instruction(format!("icmp ult i64 {offset}, {length}"));
+                        let label = self.next();
+                        self.line(format!(
+                            "br i1 {valid}, label %set.write.{label}, label %set.skip.{label}"
+                        ));
+                        let _ = writeln!(self.output, "set.write.{label}:");
+                        if matches!(collection, Type::Span(_)) {
+                            let (element, replacement) = self.operand(body, value);
+                            let data = self.instruction(format!("extractvalue %Span {handle}, 0"));
+                            let llvm = ty(element);
+                            let ptr = self.instruction(format!(
+                                "getelementptr {llvm}, ptr {data}, i64 {offset}"
+                            ));
+                            self.line(format!("store {llvm} {replacement}, ptr {ptr}"));
+                        } else {
+                            self.update_indexed_place(
+                                body,
+                                *receiver,
+                                &[PlaceProjection::Index(index.clone(), statement.source)],
+                                value,
+                            );
+                        }
+                        self.line(format!("br label %set.done.{label}"));
+                        let _ = writeln!(self.output, "set.skip.{label}:");
+                        // The take argument is consumed even if no slot was replaced.
+                        if let Operand::Place(Place(local)) = value {
+                            let element = body.locals[local.0].ty;
+                            if self.mir.needs_drop(element) {
+                                self.release_owner_local(element, local.0);
+                                self.clear_owner(element, value);
+                            }
+                        }
+                        self.line(format!("br label %set.done.{label}"));
+                        let _ = writeln!(self.output, "set.done.{label}:");
+                        Some((Type::Bool, valid))
+                    }
                     Rvalue::ArrayPush(receiver, value) => {
                         self.array_push(body, *receiver, value, statement.source);
                         None

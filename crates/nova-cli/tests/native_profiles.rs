@@ -1881,3 +1881,37 @@ func main(){
 }
 "#,"Hello\nHello World Nova\nHello🙂Hello🙂\nab\ncd\n끝\nabcd!끝\nHi 한\nHello World Nova?\nHello World Nova\n");
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn collection_set_bounds_cow_span_and_drop() {
+    check_native_program(
+        r#"// nova: 0.2
+struct Item { let id:int
+    drop { println(self.id) }
+}
+func main(){
+    var empty:Array<int> = Array::new()
+    println(empty.set(0,1))
+    var a:List<int> = [1,2]
+    let b=a.clone()
+    println(a.set(0,3))
+    println(a.set(-1,4))
+    println(a.set(2,5))
+    println(a[0])
+    println(b[0])
+    let slots=a.asSpan()
+    println(slots.set(1,6))
+    let big:uint64=18446744073709551615
+    println(slots.set(big,7))
+    println(a[1])
+    var items=[Item(10)]
+    var next=Item(20)
+    println(items.set(0,take next))
+    var extra=Item(30)
+    println(items.set(1,take extra))
+}
+"#,
+        "false\ntrue\nfalse\nfalse\n3\n1\ntrue\nfalse\n6\n10\ntrue\n30\nfalse\n20\n",
+    );
+}

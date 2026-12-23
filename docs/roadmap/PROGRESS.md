@@ -187,3 +187,5 @@ V3-TYPE-005-B와 V3-ERR-002-A/B의 [검증 기록](../development-v0.3/PROGRESS.
 - Nova 0.3 Phase 7 STD-003-A · 배열 및 뷰 isEmpty, first, last와 Map.isEmpty 구현. Windows workspace 977건 및 Debug·Release 통과. Linux 실행 미검증. 다음 STD-003-B set.
 
 - Nova 0.3 Phase 5.5 V3-STR-001~011 완료 · [문자열 편집, 측정과 검증 범위](../development-v0.3/PROGRESS.md). Phase 7 STD-003-B 재개 가능.
+
+- Nova 0.3 Phase 7 STD-003-B · Array, List, Span의 set 구현과 Windows 검증 완료. 다음 STD-003-C 검색 연산.

@@ -312,3 +312,9 @@ nova-typecheck의 블록별 빌림 검사와 nova-mir의 원본 위치 전달을
 Windows에서 fmt, check, Clippy 경고 금지, diff 검사 통과. workspace 980건 통과 후 IR 시험을 추가하고 CLI 문자열 시험 2건을 별도 실행했다. Debug 및 Release native_profiles 37건, native 문자열·UTF-8·패키지 관련 27건, runtime_abi 2건 통과. 병행 빌드 중 실행 파일 잠금으로 중단된 검사는 순차 재실행했다.
 
 Linux Docker LLVM 21.1.8에서 문자열 프로필 18건, runtime_float 42건, compatibility.sh와 runtime_abi 2건 통과. 교차 연결 기준은 7cfc520이다. NOT RUN · Linux 전체 workspace와 벤치마크, 별도 범용 인터프리터, Sanitizer, Miri, SSO 비교. 런타임 계측과 수명 시험의 범위를 넘어선 메모리 안전성 증명은 제공하지 않는다.
+
+## STD-003-B · 범위 검사와 요소 교체
+
+- Array, List, Span의 set 구현. 인덱스와 값을 순차 평가하고 실패 시 저장소 변경 없이 false를 반환한다. 기존 인덱스 대입의 공유 분리와 해제 경로를 사용한다.
+- Windows workspace 982건, Debug·Release collection_ 프로필 2건, fmt와 Clippy 통과. 빈 배열, 음수, 최대 uint64, 복제본 유지, Span 쓰기, 성공과 실패의 소멸 순서를 확인했다. CLI는 살아 있는 하위 뷰, 이동 후 사용, pure 함수 내 소멸자 효과 등 10개 실패 사례를 확인한다.
+- Linux Docker 실행 지연으로 이 커밋의 Linux 결과는 미확인. 다음 STD-003-C 검색 연산.

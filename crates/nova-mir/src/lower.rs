@@ -1545,6 +1545,7 @@ impl Builder<'_> {
                 Rvalue::Take(root)
                 | Rvalue::BorrowChange(root, _)
                 | Rvalue::StringEdit(root, ..)
+                | Rvalue::ArraySet(root, ..)
                 | Rvalue::MapUpdate(root, ..)
                 | Rvalue::ArrayPop(root, _)
                 | Rvalue::BorrowArrayMut(root) => self.access(block, *root, id, true),
@@ -2718,7 +2719,7 @@ impl Builder<'_> {
                                 continue;
                             }
                             if let Some(method) = self.checked.array_methods[node.children[0].0] {
-                                if method == ArrayMethod::MapInsert {
+                                if matches!(method, ArrayMethod::MapInsert | ArrayMethod::Set) {
                                     // Evaluate and save the key before the value can change its source.
                                     let key = node.children[1];
                                     work.push(Work::Expression(node.children[2]));
@@ -3966,6 +3967,7 @@ impl Builder<'_> {
                                 }
                                 method @ (ArrayMethod::MapInsert
                                 | ArrayMethod::MapRemove
+                                | ArrayMethod::Set
                                 | ArrayMethod::Push
                                 | ArrayMethod::Reserve
                                 | ArrayMethod::Pop) => {
@@ -3980,6 +3982,20 @@ impl Builder<'_> {
                                             .get(&definition.0)
                                             .ok_or(LoweringError::InvalidAnalysis)?,
                                     );
+                                    if method == ArrayMethod::Set {
+                                        let destination = Place(self.local(id, None)?);
+                                        self.assign(
+                                            destination,
+                                            Rvalue::ArraySet(
+                                                place,
+                                                self.value(node.children[1])?,
+                                                self.value(node.children[2])?,
+                                            ),
+                                            id,
+                                        )?;
+                                        self.values[id.0] = Some(Operand::Place(destination));
+                                        continue;
+                                    }
                                     if matches!(
                                         method,
                                         ArrayMethod::Pop
