@@ -3274,6 +3274,10 @@ fn main() {
 }
 
 #[cfg(test)]
+#[path = "string_bench.rs"]
+mod string_bench;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::cell::RefCell;

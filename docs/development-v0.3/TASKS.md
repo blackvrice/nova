@@ -102,3 +102,17 @@ V3-MEM-002-A · P0 · V2-TEST-001 이후. validate.rs에서 Module을 빌려 오
 - V3-NUM-J · 구현. 기존 숫자 변환과 Convert 요구사항을 대조하고 손실·범위 초과·특수값에 대한 명시적 변환 및 호환성 시험을 완성한다.
 - STD-003-A · 구현. Phase 7 기존 Array의 판본별 호환성과 소유권·뷰 계약을 조사하고 세 가지 대안을 비교한다. 동적 Array와 List의 별칭을 유지하고 두 타입 및 Span, ReadOnlySpan의 isEmpty, first, last와 Map.isEmpty 조회를 구현한다.
 - STD-003-B · 다음 작업. 기존 인덱스 대입과 getChange를 대조하고 Array, List, 가변 Span의 set 호출에서 범위 실패와 값 소유권, 읽기 전용 뷰 및 대여 충돌을 검증한다.
+
+## Phase 5.5 · STD-003-B보다 먼저 진행
+
+- V3-STR-001 · 기존 구현 분석 및 기준 성능 측정. [원자료](STRING_BENCHMARK.md)
+- V3-STR-002 · [가변성과 메모리 모델](STRING_MEMORY_MODEL.md)
+- V3-STR-003 · UTF-8 버퍼 공유와 쓰기 시 분리
+- V3-STR-004 · 가변성, 소유권 및 대여 검사
+- V3-STR-005 · 수정 및 메모리 관리 API
+- V3-STR-006 · +, += 및 연속 연결 최적화
+- V3-STR-007 · Unicode와 메모리 안전성 검증
+- V3-STR-008 · StringBuilder 변환과 호환성
+- V3-STR-009 · MIR, LLVM 및 실행 경로 검증
+- V3-STR-010 · 회귀 시험 및 동일 조건 성능 비교
+- V3-STR-011 · 문서 및 완료 판정 후 STD-003-B 재개 준비
