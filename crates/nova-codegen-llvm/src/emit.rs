@@ -567,7 +567,10 @@ entry:
                 s.kind,
                 StatementKind::Assign(
                     _,
-                    Rvalue::ArrayCopyTo(..) | Rvalue::ArrayRemove(_, _, false, _)
+                    Rvalue::ArrayCopyTo(..)
+                        | Rvalue::ArrayInsert(..)
+                        | Rvalue::ArrayRemoveRange(..)
+                        | Rvalue::ArrayRemove(_, _, false, _)
                 )
             )
         })
@@ -1805,12 +1808,7 @@ impl Emitter<'_> {
   br i1 %{p}.end, label %{p}.done, label %{p}.loop"
             );
         } else {
-            let bytes = self.instruction(format!(
-                "mul i64 {count}, ptrtoint (ptr getelementptr ({llvm}, ptr null, i64 1) to i64)"
-            ));
-            self.line(format!(
-                "call void @llvm.memmove.p0.p0.i64(ptr {to}, ptr {from}, i64 {bytes}, i1 false)"
-            ));
+            self.move_slots(&llvm, &to, &from, &count);
             self.line(format!("br label %{p}.done"));
         }
         let _ = writeln!(self.output, "{p}.done:");
@@ -1984,7 +1982,81 @@ impl Emitter<'_> {
         );
     }
 
-    fn array_push(&mut self, body: &Body, receiver: Place, value: &Operand, source: SourceInfo) {
+    fn move_slots(&mut self, element: &str, to: &str, from: &str, count: &str) {
+        let bytes = self.instruction(format!(
+            "mul i64 {count}, ptrtoint (ptr getelementptr ({element}, ptr null, i64 1) to i64)"
+        ));
+        self.line(format!(
+            "call void @llvm.memmove.p0.p0.i64(ptr {to}, ptr {from}, i64 {bytes}, i1 false)"
+        ));
+    }
+
+    fn array_remove_range(
+        &mut self,
+        body: &Body,
+        root: Place,
+        start: &Operand,
+        end: &Operand,
+        source: SourceInfo,
+    ) -> String {
+        let (Type::Array(id), array) = self.operand(body, &Operand::Place(root)) else {
+            unreachable!("verified array")
+        };
+        let item = self.mir.array_element(id).expect("verified element");
+        let llvm = ty(item);
+        let start = self.index_as_i64(body, start);
+        let end = self.index_as_i64(body, end);
+        let len = self.instruction(format!("extractvalue %Array {array}, 1"));
+        let ordered = self.instruction(format!("icmp ule i64 {start}, {end}"));
+        let fits = self.instruction(format!("icmp ule i64 {end}, {len}"));
+        let valid = self.instruction(format!("and i1 {ordered}, {fits}"));
+        let nonempty = self.instruction(format!("icmp ne i64 {start}, {end}"));
+        let write = self.instruction(format!("and i1 {valid}, {nonempty}"));
+        let p = self.next();
+        self.line(format!("br i1 {write}, label %{p}.edit, label %{p}.done"));
+        let _ = writeln!(self.output, "{p}.edit:");
+        let data = self.writable_collection_data(root, Type::Array(id), &array, &len, item, source);
+        let slot = root.0 .0;
+        if self.mir.needs_drop(item) {
+            let _ = writeln!(
+                self.output,
+                "  br label %{p}.drop
+{p}.drop:
+  %{p}.i = phi i64 [ {end}, %{p}.edit ], [ %{p}.prev, %{p}.drop ]
+  %{p}.prev = sub i64 %{p}.i, 1"
+            );
+            let ptr = self.instruction(format!("getelementptr {llvm}, ptr {data}, i64 %{p}.prev"));
+            self.adjust_owner_at(item, &ptr, "release");
+            let _ = writeln!(
+                self.output,
+                "  %{p}.last = icmp eq i64 %{p}.prev, {start}
+  br i1 %{p}.last, label %{p}.shift, label %{p}.drop
+{p}.shift:"
+            );
+        }
+        let tail = self.instruction(format!("sub i64 {len}, {end}"));
+        let new_len = self.instruction(format!("add i64 {start}, {tail}"));
+        let from = self.instruction(format!("getelementptr {llvm}, ptr {data}, i64 {end}"));
+        let to = self.instruction(format!("getelementptr {llvm}, ptr {data}, i64 {start}"));
+        self.move_slots(&llvm, &to, &from, &tail);
+        if self.mir.needs_drop(item) {
+            let handle = self.instruction(format!("load ptr, ptr %p{slot}"));
+            self.set_initialized(&handle, &new_len);
+        }
+        let ptr = self.instruction(format!("getelementptr %Array, ptr %p{slot}, i32 0, i32 1"));
+        self.line(format!("store i64 {new_len}, ptr {ptr}"));
+        let _ = writeln!(self.output, "  br label %{p}.done\n{p}.done:");
+        valid
+    }
+
+    fn array_insert(
+        &mut self,
+        body: &Body,
+        receiver: Place,
+        index: Option<&str>,
+        value: &Operand,
+        source: SourceInfo,
+    ) {
         let (_, array) = self.operand(body, &Operand::Place(receiver));
         let operand = value;
         let (element_type, value) = self.operand(body, operand);
@@ -2015,7 +2087,12 @@ impl Emitter<'_> {
             false,
             source,
         );
-        let slot = self.array_slot(&handle, &length, &element);
+        let slot = self.array_slot(&handle, index.unwrap_or(&length), &element);
+        if let Some(index) = index {
+            let count = self.instruction(format!("sub i64 {length}, {index}"));
+            let next = self.instruction(format!("getelementptr {element}, ptr {slot}, i64 1"));
+            self.move_slots(&element, &next, &slot, &count);
+        }
         if owned {
             self.clear_owner(element_type, operand);
         }
@@ -4865,18 +4942,33 @@ impl Emitter<'_> {
                         Type::Bool,
                         self.array_copy_to(body, src, *dest, statement.source),
                     )),
-                    Rvalue::ArraySet(receiver, index, value) => {
+                    Rvalue::ArrayRemoveRange(receiver, start, end) => Some((
+                        Type::Bool,
+                        self.array_remove_range(body, *receiver, start, end, statement.source),
+                    )),
+                    Rvalue::ArrayInsert(receiver, index, value)
+                    | Rvalue::ArraySet(receiver, index, value) => {
+                        let insert = matches!(rvalue, Rvalue::ArrayInsert(..));
                         let (collection, handle) = self.operand(body, &Operand::Place(*receiver));
                         let length = self
                             .instruction(format!("extractvalue {} {handle}, 1", ty(collection)));
                         let offset = self.index_as_i64(body, index);
-                        let valid = self.instruction(format!("icmp ult i64 {offset}, {length}"));
+                        let pred = if insert { "ule" } else { "ult" };
+                        let valid = self.instruction(format!("icmp {pred} i64 {offset}, {length}"));
                         let label = self.next();
                         self.line(format!(
                             "br i1 {valid}, label %set.write.{label}, label %set.skip.{label}"
                         ));
                         let _ = writeln!(self.output, "set.write.{label}:");
-                        if matches!(collection, Type::Span(_)) {
+                        if insert {
+                            self.array_insert(
+                                body,
+                                *receiver,
+                                Some(&offset),
+                                value,
+                                statement.source,
+                            );
+                        } else if matches!(collection, Type::Span(_)) {
                             let (element, replacement) = self.operand(body, value);
                             let data = self.instruction(format!("extractvalue %Span {handle}, 0"));
                             let llvm = ty(element);
@@ -4933,7 +5025,7 @@ impl Emitter<'_> {
                         self.array_swap(body, *root, i, j, statement.source),
                     )),
                     Rvalue::ArrayPush(receiver, value) => {
-                        self.array_push(body, *receiver, value, statement.source);
+                        self.array_insert(body, *receiver, None, value, statement.source);
                         None
                     }
                     Rvalue::ArrayReserve(receiver, additional) => {
@@ -5057,8 +5149,7 @@ impl Emitter<'_> {
                                 let from = self.instruction(format!(
                                     "getelementptr {llvm}, ptr {slot}, i64 1"
                                 ));
-                                let bytes=self.instruction(format!("mul i64 {count}, ptrtoint (ptr getelementptr ({llvm}, ptr null, i64 1) to i64)"));
-                                self.line(format!("call void @llvm.memmove.p0.p0.i64(ptr {slot}, ptr {from}, i64 {bytes}, i1 false)"));
+                                self.move_slots(&llvm, &slot, &from, &count);
                             }
                         }
                         if owned {

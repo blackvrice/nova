@@ -2229,3 +2229,53 @@ func main(){
         "true\ntrue\n2\n3\n2\n1\n4\n3\n3\n4\ntrue\n4\nab\n한\nclear\n30\n40\nend\n10\n20\n",
     );
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn collection_insert_and_remove_range_preserve_shared_buffers_and_drop_order() {
+    check_native_program(r#"// nova: 0.2
+struct Item { let id:int
+    drop { println(self.id) }
+}
+func main(){
+    var a:List<int> = Array::new()
+    println(a.insert(0,2))
+    println(a.insert(0,1))
+    println(a.insert(2,4))
+    let old=a.clone()
+    println(a.insert(2,3))
+    println(a[2])
+    println(old[2])
+    println(a.insert(-1,9))
+    println(a.insert(5,9))
+    println(a.removeRange(3,2))
+    println(a.removeRange(-1,1))
+    let huge:uint64=18446744073709551615
+    println(a.removeRange(0,huge))
+    println(a.removeRange(4,4))
+    let cap=a.capacity()
+    println(a.removeRange(1,3))
+    println(a[0])
+    println(a[1])
+    println(a.removeRange(0,2))
+    println(a.isEmpty() && cap==a.capacity())
+    var words=["a".concat("b"),"cd","ef"]
+    let backup=words.clone()
+    let x="한".concat("글")
+    println(words.insert(1,take x))
+    println(words.removeRange(2,4))
+    println(words[1])
+    println(backup[1])
+    var items=[Item(1),Item(4)]
+    var b=Item(2)
+    var c=Item(3)
+    var fail=Item(5)
+    println(items.insert(1,take b))
+    println(items.insert(2,take c))
+    println(items.insert(5,take fail))
+    println(items.removeRange(1,3))
+    println("remaining")
+    items.clear()
+}
+"#,"true\ntrue\ntrue\ntrue\n3\n4\nfalse\nfalse\nfalse\nfalse\nfalse\ntrue\ntrue\n1\n4\ntrue\ntrue\ntrue\ntrue\n한글\ncd\ntrue\ntrue\n5\nfalse\n3\n2\ntrue\nremaining\n4\n1\n");
+}

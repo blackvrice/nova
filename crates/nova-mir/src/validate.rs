@@ -1794,7 +1794,17 @@ impl Validator<'_> {
                 }
                 receiver
             }
-            Rvalue::ArraySet(array, index, arg) | Rvalue::ArraySwap(array, index, arg) => {
+            Rvalue::ArrayInsert(array, index, arg)
+            | Rvalue::ArrayRemoveRange(array, index, arg)
+            | Rvalue::ArraySet(array, index, arg)
+            | Rvalue::ArraySwap(array, index, arg) => {
+                if matches!(
+                    value,
+                    Rvalue::ArrayInsert(..) | Rvalue::ArrayRemoveRange(..)
+                ) && !matches!(self.place_type(body, *array), Some(Type::Array(_)))
+                {
+                    self.report(Violation::InvalidType);
+                }
                 let receiver = self.place_type(body, *array);
                 let element = match receiver {
                     Some(Type::Span(e)) => self.indexed_type(body, Some(Type::Array(e)), index),
@@ -1811,7 +1821,7 @@ impl Validator<'_> {
                     }
                 };
                 let actual = self.operand_type(body, arg);
-                if matches!(value, Rvalue::ArraySwap(..)) {
+                if matches!(value, Rvalue::ArraySwap(..) | Rvalue::ArrayRemoveRange(..)) {
                     if actual.and_then(Type::integer).is_none() {
                         self.report(Violation::InvalidType);
                     }
@@ -3283,6 +3293,8 @@ impl Validator<'_> {
                     Rvalue::Take(source)
                     | Rvalue::ArrayCopyTo(_, source)
                     | Rvalue::ArraySwap(source, ..)
+                    | Rvalue::ArrayInsert(source, ..)
+                    | Rvalue::ArrayRemoveRange(source, ..)
                     | Rvalue::ArraySet(source, ..)
                     | Rvalue::MapUpdate(source, ..)
                     | Rvalue::StringEdit(source, ..)
@@ -3690,6 +3702,8 @@ impl Validator<'_> {
                         read(self, &state, &Operand::Place(*dest), before);
                     }
                     Rvalue::ArraySwap(span, index, value)
+                    | Rvalue::ArrayInsert(span, index, value)
+                    | Rvalue::ArrayRemoveRange(span, index, value)
                     | Rvalue::ArraySet(span, index, value)
                     | Rvalue::WriteSpan(span, index, value) => {
                         read(self, &state, &Operand::Place(*span), before);
@@ -3920,6 +3934,7 @@ pub(super) fn stored_owners<'a>(
             elements.as_slice()
         }
         Rvalue::SharedNew(_, value)
+        | Rvalue::ArrayInsert(_, _, value)
         | Rvalue::ArraySet(_, _, value)
         | Rvalue::ArrayPush(_, value)
         | Rvalue::ArrayUpdate(_, _, value)

@@ -1547,6 +1547,8 @@ impl Builder<'_> {
                 | Rvalue::StringEdit(root, ..)
                 | Rvalue::ArrayCopyTo(_, root)
                 | Rvalue::ArraySwap(root, ..)
+                | Rvalue::ArrayInsert(root, ..)
+                | Rvalue::ArrayRemoveRange(root, ..)
                 | Rvalue::ArraySet(root, ..)
                 | Rvalue::MapUpdate(root, ..)
                 | Rvalue::ArrayRemove(root, ..)
@@ -2737,7 +2739,11 @@ impl Builder<'_> {
                                 }
                                 if matches!(
                                     method,
-                                    ArrayMethod::MapInsert | ArrayMethod::Swap | ArrayMethod::Set
+                                    ArrayMethod::MapInsert
+                                        | ArrayMethod::Insert
+                                        | ArrayMethod::RemoveRange
+                                        | ArrayMethod::Swap
+                                        | ArrayMethod::Set
                                 ) {
                                     // Preserve the first argument before evaluating the second.
                                     let key = node.children[1];
@@ -4040,6 +4046,8 @@ impl Builder<'_> {
                                 | ArrayMethod::Swap
                                 | ArrayMethod::Clear
                                 | ArrayMethod::ShrinkToFit
+                                | ArrayMethod::Insert
+                                | ArrayMethod::RemoveRange
                                 | ArrayMethod::Set
                                 | ArrayMethod::Push
                                 | ArrayMethod::Reserve
@@ -4087,11 +4095,18 @@ impl Builder<'_> {
                                         self.values[id.0] = Some(Operand::Constant(Constant::Unit));
                                         continue;
                                     }
-                                    if matches!(method, ArrayMethod::Set | ArrayMethod::Swap) {
-                                        let make = if method == ArrayMethod::Set {
-                                            Rvalue::ArraySet
-                                        } else {
-                                            Rvalue::ArraySwap
+                                    if matches!(
+                                        method,
+                                        ArrayMethod::Insert
+                                            | ArrayMethod::RemoveRange
+                                            | ArrayMethod::Set
+                                            | ArrayMethod::Swap
+                                    ) {
+                                        let make = match method {
+                                            ArrayMethod::Insert => Rvalue::ArrayInsert,
+                                            ArrayMethod::RemoveRange => Rvalue::ArrayRemoveRange,
+                                            ArrayMethod::Set => Rvalue::ArraySet,
+                                            _ => Rvalue::ArraySwap,
                                         };
                                         let destination = Place(self.local(id, None)?);
                                         self.assign(

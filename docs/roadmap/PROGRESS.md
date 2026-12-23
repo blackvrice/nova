@@ -201,3 +201,5 @@ V3-TYPE-005-B와 V3-ERR-002-A/B의 [검증 기록](../development-v0.3/PROGRESS.
 - Nova 0.3 Phase 7 STD-003-G · swap, clear, shrinkToFit 구현. Windows workspace 988건 통과. 다음 STD-003-H.
 
 - Nova 0.3 Phase 7 STD-003-H · removeAt, swapRemove 구현. Windows workspace 990건 통과. 다음 STD-003-I.
+
+- Nova 0.3 Phase 7 STD-003-I · insert, removeRange 구현. Windows workspace 991건 통과. 다음 STD-003-J.

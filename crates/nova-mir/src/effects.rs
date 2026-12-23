@@ -238,10 +238,13 @@ impl Effects {
                 for operand in validate::stored_owners(module, body, value) {
                     // set destroys either the old slot or the rejected input,
                     // even when the array itself escapes the function.
-                    if matches!(value, Rvalue::ArraySet(..)) {
+                    if matches!(value, Rvalue::ArraySet(..) | Rvalue::ArrayInsert(..)) {
                         release(operand, statement.source);
                     }
                     owned.remove(&operand.0);
+                }
+                if let Rvalue::ArrayRemoveRange(root, ..) = value {
+                    release(*root, statement.source);
                 }
                 if matches!(value, Rvalue::ArrayClear(_)) {
                     release(*place, statement.source);
@@ -376,6 +379,8 @@ impl Effects {
                     | Rvalue::ArrayClear(root)
                     | Rvalue::ArrayShrink(root)
                     | Rvalue::ArraySwap(root, ..)
+                    | Rvalue::ArrayInsert(root, ..)
+                    | Rvalue::ArrayRemoveRange(root, ..)
                     | Rvalue::ArraySet(root, ..)
                     | Rvalue::ArrayPush(root, _)
                     | Rvalue::BuilderClear(root)

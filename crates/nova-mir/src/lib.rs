@@ -249,6 +249,8 @@ pub enum Rvalue {
     ArrayShrink(Place),
     ArraySwap(Place, Operand, Operand),
     ArraySet(Place, Operand, Operand),
+    ArrayInsert(Place, Operand, Operand),
+    ArrayRemoveRange(Place, Operand, Operand),
     ArrayPush(Place, Operand),
     ArrayReserve(Place, Operand),
     BuilderNew,

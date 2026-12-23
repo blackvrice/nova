@@ -30,6 +30,8 @@ pub enum ArrayMethod {
     Swap,
     Clear,
     ShrinkToFit,
+    Insert,
+    RemoveRange,
     Set,
     Push,
     Reserve,
@@ -51,6 +53,8 @@ impl ArrayMethod {
                 | Self::Swap
                 | Self::Clear
                 | Self::ShrinkToFit
+                | Self::Insert
+                | Self::RemoveRange
                 | Self::Set
                 | Self::Push
                 | Self::Reserve
@@ -78,7 +82,12 @@ impl ArrayMethod {
             | Self::ChangeAt
             | Self::Get
             | Self::GetChange => 1,
-            Self::Swap | Self::Set | Self::Slice | Self::MapInsert => 2,
+            Self::Insert
+            | Self::RemoveRange
+            | Self::Swap
+            | Self::Set
+            | Self::Slice
+            | Self::MapInsert => 2,
             Self::ForEach | Self::MapRemove => 1,
             _ => 0,
         }
@@ -127,6 +136,8 @@ impl Checker<'_> {
             Some("clear") if !is_span => ArrayMethod::Clear,
             Some("shrinkToFit") if !is_span => ArrayMethod::ShrinkToFit,
             Some("swap") if !matches!(receiver_type, Type::ReadOnlySpan(_)) => ArrayMethod::Swap,
+            Some("insert") if !is_span => ArrayMethod::Insert,
+            Some("removeRange") if !is_span => ArrayMethod::RemoveRange,
             Some("set") if !matches!(receiver_type, Type::ReadOnlySpan(_)) => ArrayMethod::Set,
             Some("contains") => ArrayMethod::Contains,
             Some("indexOf") => ArrayMethod::IndexOf,
@@ -511,7 +522,10 @@ impl Checker<'_> {
             self.set(id, if valid { Type::Unit } else { Type::Error });
             return;
         }
-        if matches!(method, ArrayMethod::Set | ArrayMethod::Swap) {
+        if matches!(
+            method,
+            ArrayMethod::Insert | ArrayMethod::RemoveRange | ArrayMethod::Set | ArrayMethod::Swap
+        ) {
             let receiver_ty = self.ty(self.result.type_table[receiver.0]);
             let (element, span) = match receiver_ty {
                 Type::Array(e) => (e, false),
@@ -521,13 +535,12 @@ impl Checker<'_> {
             let index = args[0];
             let value = args[1];
             let mut valid = true;
-            if method == ArrayMethod::Swap
-                && self.ty(self.result.type_table[value.0]).integer().is_none()
-            {
+            let two_indices = matches!(method, ArrayMethod::Swap | ArrayMethod::RemoveRange);
+            if two_indices && self.ty(self.result.type_table[value.0]).integer().is_none() {
                 self.report(
                     2101,
                     node.span,
-                    "swap requires two positional integer indices",
+                    "expected two positional integer indices",
                     None,
                 );
                 valid = false;
@@ -540,10 +553,10 @@ impl Checker<'_> {
                 self.report(
                     2101,
                     node.span,
-                    if method == ArrayMethod::Swap {
-                        "swap requires two positional integer indices"
+                    if two_indices {
+                        "expected two positional integer indices"
                     } else {
-                        "set requires a positional integer index and a positional value"
+                        "expected a positional integer index and a positional value"
                     },
                     None,
                 );
@@ -560,7 +573,7 @@ impl Checker<'_> {
             } else if !span {
                 valid &= self.assignment_target(receiver);
             }
-            if method == ArrayMethod::Set
+            if !two_indices
                 && self.needs_drop(self.ty(element))
                 && !matches!(
                     self.module.nodes()[self.module.ungroup(value).0].kind,
@@ -570,7 +583,7 @@ impl Checker<'_> {
                 self.report(
                     2201,
                     node.span,
-                    "setting an owned element requires explicit take",
+                    "storing an owned element requires explicit take",
                     None,
                 );
                 valid = false;

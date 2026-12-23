@@ -1516,7 +1516,10 @@ impl Checker<'_> {
                                     .copied()
                                     .flatten()
                                     .map(|ty| self.result.types.intern(ty))
-                            } else if (array == Some(ArrayMethod::Set) && index == 1)
+                            } else if (matches!(
+                                array,
+                                Some(ArrayMethod::Set | ArrayMethod::Insert)
+                            ) && index == 1)
                                 || (matches!(
                                     array,
                                     Some(

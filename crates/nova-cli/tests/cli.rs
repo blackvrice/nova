@@ -9117,3 +9117,44 @@ fn collection_indexed_removal_checks_index_moves_and_loans() {
         );
     }
 }
+
+#[test]
+fn collection_insert_and_remove_range_check_types_ownership_and_effects() {
+    let file = directory().join("insert.nova");
+    for (source, code) in [
+        (r#"func f(){let a=[1];a.insert(0,2)}"#, "N3004"),
+        (r#"func f(){let a=[1];a.removeRange(0,1)}"#, "N3004"),
+        (r#"func f(){var a=[1];a.insert(false,2)}"#, "N2101"),
+        (r#"func f(){var a=[1];a.insert(0,true)}"#, "N2101"),
+        (r#"func f(){var a=[1];a.removeRange(0,false)}"#, "N2101"),
+        (r#"func f(){var a=[1];a.removeRange(0)}"#, "N2201"),
+        (
+            r#"func f(){var a=[1];let s=a.asSpan();s.insert(0,2)}"#,
+            "N2001",
+        ),
+        (
+            r#"func f(){var a=[1];let s=a.asSpan();a.insert(0,2);let x=s[0]}"#,
+            "N4201",
+        ),
+        (
+            r#"func f(){var a=[1];let s=a.slice(0,1);a.removeRange(0,1);let x=s[0]}"#,
+            "N4201",
+        ),
+        (r#"func f(){var a=["a"];let b="b";a.insert(0,b)}"#, "N2201"),
+        (
+            r#"func f(){var a=["a"];let b="b";a.insert(9,take b);print(b)}"#,
+            "N4101",
+        ),
+        (
+            r#"struct R{let x:int;drop{print("d")}}pure func f(take a:Array<R>)->Array<R>{var b=take a;b.removeRange(0,1);return take b}"#,
+            "N3301",
+        ),
+    ] {
+        std::fs::write(&file, source).unwrap();
+        let out = run(&["check", file.to_str().unwrap()]);
+        assert!(
+            !out.status.success() && String::from_utf8_lossy(&out.stderr).contains(code),
+            "{source}: {out:?}"
+        );
+    }
+}

@@ -355,3 +355,9 @@ Linux Docker LLVM 21.1.8에서 문자열 프로필 18건, runtime_float 42건, c
 - Array와 List의 위치 기반 제거를 구현했다. 범위 실패는 none이며 성공 시 꺼낸 값을 Some으로 이동한다. removeAt은 뒤쪽 원소를 순서대로 앞당기고 swapRemove는 마지막 원소로 교체한다.
 - Windows workspace 990건, Debug·Release collection_ 9건, CLI 거부 11개 사례, fmt, Clippy, diff 검사 통과. MIR에서 두 이동 방식의 구분과 잘못된 인덱스 거부를 검사했다. 별도 Release 실행으로 중첩 배열 반환 후 원본 초기화 및 문자열 반복 제거와 공유본 유지를 확인했다.
 - [STD-003-F Linux 실행](https://github.com/blackvrice/nova/actions/runs/51263996235/job/158352557679)에서 copyTo와 ABI 교차 연결 통과 확인. 이번 단계의 Linux 결과는 아직 확인하지 않았다. 다음 STD-003-I.
+
+## STD-003-I · insert 및 removeRange
+
+- Array와 List의 지정 위치 삽입 및 반열린 구간 삭제를 구현했다. push와 삽입이 동일한 용량 확장 경로를 사용하며 겹치는 구간 이동은 LLVM memmove로 처리한다. 실패 시 전달한 소유 값의 해제, 삭제한 원소의 역순 소멸과 pure 검사에 반영했다.
+- Windows workspace 991건, Debug·Release collection_ 10건, CLI 오류 사례 12건, fmt, Clippy, diff 검사 통과. 별도 Release 실행에서 동적 문자열 1,000개 앞 삽입 후 중간 998개 삭제와 공유본 유지 및 중첩 배열 이동을 확인했다.
+- [STD-003-H CI](https://github.com/blackvrice/nova/actions/runs/51265866840)의 Windows 및 Linux 네이티브 작업 통과. clean 설치 작업은 건너뛰었다. STD-003-I의 Linux 결과는 아직 확인하지 않았다. 다음 STD-003-J.
