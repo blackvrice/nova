@@ -9179,3 +9179,25 @@ fn collection_range_insertion_checks_sources() {
         );
     }
 }
+
+#[test]
+fn collection_remove_value_checks_mutability_and_equality() {
+    let file = directory().join("remove.nova");
+    for (source, code) in [
+        ("func f(){let a=[1];a.remove(1)}", "N3004"),
+        (
+            "func f(){var a=[1];let s=a.slice(0,1);a.remove(1);let x=s[0]}",
+            "N4201",
+        ),
+        ("func f(){var a=[[1]];a.remove([1])}", "N2101"),
+        ("func f(){var a=[1];a.remove(false)}", "N2101"),
+        ("func f(){var a=[1];a.remove()}", "N2201"),
+    ] {
+        std::fs::write(&file, source).unwrap();
+        let out = run(&["check", file.to_str().unwrap()]);
+        assert!(
+            !out.status.success() && String::from_utf8_lossy(&out.stderr).contains(code),
+            "{source}: {out:?}"
+        );
+    }
+}

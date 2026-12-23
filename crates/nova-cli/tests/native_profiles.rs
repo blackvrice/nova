@@ -2313,3 +2313,32 @@ func main(){
         "true\ntrue\n2\n3\n4\n4\nfalse\nfalse\ntrue\ntrue\n3\ntrue\nz\nz\na\ntrue\n3\n",
     );
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn collection_remove_first_match_preserves_capacity_and_borrows_key() {
+    check_native_program(
+        r#"// nova: 0.2
+func main(){
+    var a=[2,1,2]
+    let old=a.clone()
+    let cap=a.capacity()
+    println(a.remove(9))
+    println(a.remove(2))
+    println(a[0])
+    println(a[1])
+    println(old[0])
+    println(a.capacity()==cap)
+    var b=["alpha","beta","alpha"]
+    let key="alpha"
+    println(b.remove(key))
+    println(b[0])
+    println(b[1])
+    println(key)
+    println(b.remove("alpha"))
+    println(b.remove("beta"))
+    println(b.remove("missing"))
+}"#,
+        "false\ntrue\n1\n2\n2\ntrue\ntrue\nbeta\nalpha\nalpha\ntrue\ntrue\nfalse\n",
+    );
+}

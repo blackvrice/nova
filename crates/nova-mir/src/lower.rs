@@ -1549,6 +1549,12 @@ impl Builder<'_> {
                 | Rvalue::ArrayCopyTo(_, root)
                 | Rvalue::ArraySwap(root, ..)
                 | Rvalue::ArrayInsert(root, ..)
+                | Rvalue::CollectionSearch(
+                    Operand::Place(root),
+                    _,
+                    crate::SearchMode::RemoveFirst,
+                    _,
+                )
                 | Rvalue::ArrayRemoveRange(root, ..)
                 | Rvalue::ArraySet(root, ..)
                 | Rvalue::MapUpdate(root, ..)
@@ -4051,6 +4057,7 @@ impl Builder<'_> {
                                 | ArrayMethod::InsertRange
                                 | ArrayMethod::ShrinkToFit
                                 | ArrayMethod::Insert
+                                | ArrayMethod::Remove
                                 | ArrayMethod::RemoveRange
                                 | ArrayMethod::Set
                                 | ArrayMethod::Push
@@ -4069,6 +4076,22 @@ impl Builder<'_> {
                                             .get(&definition.0)
                                             .ok_or(LoweringError::InvalidAnalysis)?,
                                     );
+                                    if method == ArrayMethod::Remove {
+                                        let needle = self.value(node.children[1])?;
+                                        let destination = Place(self.local(id, None)?);
+                                        self.assign(
+                                            destination,
+                                            Rvalue::CollectionSearch(
+                                                Operand::Place(place),
+                                                needle,
+                                                SearchMode::RemoveFirst,
+                                                None,
+                                            ),
+                                            id,
+                                        )?;
+                                        self.values[id.0] = Some(Operand::Place(destination));
+                                        continue;
+                                    }
                                     if matches!(
                                         method,
                                         ArrayMethod::InsertRange | ArrayMethod::Extend

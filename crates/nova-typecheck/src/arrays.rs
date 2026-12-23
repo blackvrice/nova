@@ -7,6 +7,7 @@ use nova_types::{IntKind, SumFamily, SumKey, Type, TypeId};
 pub enum ArrayMethod {
     Length,
     IsEmpty,
+    Remove,
     Contains,
     IndexOf,
     LastIndexOf,
@@ -55,6 +56,7 @@ impl ArrayMethod {
                 | Self::Swap
                 | Self::Clear
                 | Self::ShrinkToFit
+                | Self::Remove
                 | Self::Extend
                 | Self::InsertRange
                 | Self::Insert
@@ -72,6 +74,7 @@ impl ArrayMethod {
     pub fn argument_count(self) -> usize {
         match self {
             Self::Fill
+            | Self::Remove
             | Self::Contains
             | Self::IndexOf
             | Self::BinarySearch
@@ -147,6 +150,7 @@ impl Checker<'_> {
             Some("insert") if !is_span => ArrayMethod::Insert,
             Some("removeRange") if !is_span => ArrayMethod::RemoveRange,
             Some("set") if !matches!(receiver_type, Type::ReadOnlySpan(_)) => ArrayMethod::Set,
+            Some("remove") if !is_span => ArrayMethod::Remove,
             Some("contains") => ArrayMethod::Contains,
             Some("indexOf") => ArrayMethod::IndexOf,
             Some("lastIndexOf") => ArrayMethod::LastIndexOf,
@@ -483,6 +487,7 @@ impl Checker<'_> {
         if matches!(
             method,
             ArrayMethod::BinarySearch
+                | ArrayMethod::Remove
                 | ArrayMethod::Contains
                 | ArrayMethod::IndexOf
                 | ArrayMethod::LastIndexOf
@@ -508,7 +513,24 @@ impl Checker<'_> {
                 true,
                 "cannot move or change the collection while evaluating a search argument",
             );
-            let ty = if method == ArrayMethod::Contains {
+            if method == ArrayMethod::Remove {
+                if !matches!(self.module.nodes()[receiver.0].kind, HirKind::Name(_)) {
+                    self.report(
+                        3004,
+                        node.span,
+                        "remove requires a mutable local array",
+                        None,
+                    );
+                    self.set(id, Type::Error);
+                    return;
+                }
+                if !self.assignment_target(receiver) || self.array_receiver_conflict(receiver, args)
+                {
+                    self.set(id, Type::Error);
+                    return;
+                }
+            }
+            let ty = if matches!(method, ArrayMethod::Remove | ArrayMethod::Contains) {
                 Type::Bool
             } else {
                 self.intern_sum(

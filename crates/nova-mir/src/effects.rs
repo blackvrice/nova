@@ -381,6 +381,12 @@ impl Effects {
                     | Rvalue::ArrayShrink(root)
                     | Rvalue::ArraySwap(root, ..)
                     | Rvalue::ArrayInsert(root, ..)
+                    | Rvalue::CollectionSearch(
+                        Operand::Place(root),
+                        _,
+                        crate::SearchMode::RemoveFirst,
+                        _,
+                    )
                     | Rvalue::ArrayRemoveRange(root, ..)
                     | Rvalue::ArraySet(root, ..)
                     | Rvalue::ArrayPush(root, _)

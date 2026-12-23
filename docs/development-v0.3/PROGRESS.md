@@ -367,3 +367,9 @@ Linux Docker LLVM 21.1.8에서 문자열 프로필 18건, runtime_float 42건, c
 - extend와 insertRange 구현. 빈 원본, 잘못된 위치, 공유 배열, 문자열과 중첩 배열, 두 종류의 뷰 및 대여 충돌을 검사했다.
 - Windows workspace 992건과 별도 collection_ 네이티브 11건 통과. fmt, Clippy 경고 거부 및 diff 검사 통과.
 - [STD-003-I CI](https://github.com/blackvrice/nova/actions/runs/51336707714)에서 Linux 네이티브와 안전성 검사 통과. J의 Linux 검증은 푸시 후 확인한다.
+
+## STD-003-K · 값으로 삭제
+
+- remove(value)는 첫 일치 위치를 찾은 후 removeRange의 이동과 해제 경로를 사용한다. 중복, 미일치, 공유 배열, 빈 배열, 문자열 검색 키와 대여 충돌을 검사했다.
+- Windows workspace에서 CLI 외 800건 통과. 진단 예제의 print 인수 타입 오류를 수정하고 CLI 전체 193건 재실행 통과. 별도 collection_ 네이티브 12건과 Map 문자열 키 네이티브 1건 통과. fmt, Clippy 및 diff 검사 통과.
+- [STD-003-J CI](https://github.com/blackvrice/nova/actions/runs/51338015035)에서 check 및 안전성 검사 통과. 네이티브 작업은 확인 시점에 진행 중이었다.

@@ -570,6 +570,7 @@ entry:
                     Rvalue::ArrayInsertRange(..)
                         | Rvalue::ArrayCopyTo(..)
                         | Rvalue::ArrayInsert(..)
+                        | Rvalue::CollectionSearch(_, _, SearchMode::RemoveFirst, _)
                         | Rvalue::ArrayRemoveRange(..)
                         | Rvalue::ArrayRemove(_, _, false, _)
                 )
@@ -2046,8 +2047,8 @@ impl Emitter<'_> {
         &mut self,
         body: &Body,
         root: Place,
-        start: &Operand,
-        end: &Operand,
+        start: String,
+        end: String,
         source: SourceInfo,
     ) -> String {
         let (Type::Array(id), array) = self.operand(body, &Operand::Place(root)) else {
@@ -2055,8 +2056,6 @@ impl Emitter<'_> {
         };
         let item = self.mir.array_element(id).expect("verified element");
         let llvm = ty(item);
-        let start = self.index_as_i64(body, start);
-        let end = self.index_as_i64(body, end);
         let len = self.instruction(format!("extractvalue %Array {array}, 1"));
         let ordered = self.instruction(format!("icmp ule i64 {start}, {end}"));
         let fits = self.instruction(format!("icmp ule i64 {end}, {len}"));
@@ -2211,10 +2210,12 @@ impl Emitter<'_> {
         body: &Body,
         array: &Operand,
         needle: &Operand,
-        reverse: bool,
+        mode: SearchMode,
         option: Option<nova_types::EnumId>,
-        scratch: Option<String>,
+        (scratch, site): (Option<String>, SourceInfo),
     ) -> (Type, String) {
+        let root = array;
+        let reverse = mode == SearchMode::Last;
         let (receiver, array) = self.operand(body, array);
         let (item, needle) = self.operand(body, needle);
         let llvm = ty(item);
@@ -2275,6 +2276,18 @@ impl Emitter<'_> {
   br label %{p}.check
 {p}.exit:"
             );
+            if mode == SearchMode::RemoveFirst {
+                let Operand::Place(place) = root else {
+                    unreachable!()
+                };
+                // A miss leaves pos at length. The range check then rejects length + 1.
+                let start = format!("%{p}.pos");
+                let end = self.instruction(format!("add i64 {start}, 1"));
+                return (
+                    Type::Bool,
+                    self.array_remove_range(body, *place, start, end, site),
+                );
+            }
             let offset = option.map(|_| {
                 self.instruction(format!("phi i64 [ 0, %{p}.check ], [ {index}, %{p}.test ]"))
             });
@@ -3471,9 +3484,9 @@ impl Emitter<'_> {
                             body,
                             op,
                             needle,
-                            *mode == SearchMode::Last,
+                            *mode,
                             *option,
-                            scratch,
+                            (scratch, statement.source),
                         ))
                     }
                     Rvalue::CollectionIsEmpty(op) => {
@@ -4995,10 +5008,11 @@ impl Emitter<'_> {
                             self.array_copy_to(body, src, *dest, rvalue, statement.source),
                         ))
                     }
-                    Rvalue::ArrayRemoveRange(receiver, start, end) => Some((
-                        Type::Bool,
-                        self.array_remove_range(body, *receiver, start, end, statement.source),
-                    )),
+                    Rvalue::ArrayRemoveRange(receiver, start, end) => Some((Type::Bool, {
+                        let start = self.index_as_i64(body, start);
+                        let end = self.index_as_i64(body, end);
+                        self.array_remove_range(body, *receiver, start, end, statement.source)
+                    })),
                     Rvalue::ArrayInsert(receiver, index, value)
                     | Rvalue::ArraySet(receiver, index, value) => {
                         let insert = matches!(rvalue, Rvalue::ArrayInsert(..));

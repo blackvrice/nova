@@ -2017,6 +2017,12 @@ impl Validator<'_> {
                 }
             }
             Rvalue::CollectionSearch(op, needle, mode, option) => {
+                if *mode == SearchMode::RemoveFirst
+                    && (option.is_some()
+                        || !matches!(op,Operand::Place(p) if matches!(self.place_type(body,*p),Some(Type::Array(_))) && body.locals.get(p.0.0).and_then(|l|l.definition).is_some_and(|d|self.module.mutable_definitions.contains(&d.0))))
+                {
+                    self.report(Violation::InvalidArguments);
+                }
                 let element = match self.operand_type(body, op) {
                     Some(Type::Array(e) | Type::Span(e) | Type::ReadOnlySpan(e)) => {
                         self.module.array_element(e)
@@ -2037,7 +2043,9 @@ impl Validator<'_> {
                     {
                         Some(Type::Enum(*e))
                     }
-                    None if *mode == SearchMode::First => Some(Type::Bool),
+                    None if matches!(mode, SearchMode::First | SearchMode::RemoveFirst) => {
+                        Some(Type::Bool)
+                    }
                     _ => {
                         self.report(Violation::InvalidType);
                         None
@@ -3306,6 +3314,12 @@ impl Validator<'_> {
                     | Rvalue::ArrayCopyTo(_, source)
                     | Rvalue::ArraySwap(source, ..)
                     | Rvalue::ArrayInsert(source, ..)
+                    | Rvalue::CollectionSearch(
+                        Operand::Place(source),
+                        _,
+                        crate::SearchMode::RemoveFirst,
+                        _,
+                    )
                     | Rvalue::ArrayRemoveRange(source, ..)
                     | Rvalue::ArraySet(source, ..)
                     | Rvalue::MapUpdate(source, ..)

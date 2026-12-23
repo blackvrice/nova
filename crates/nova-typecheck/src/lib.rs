@@ -1533,6 +1533,7 @@ impl Checker<'_> {
                                     array,
                                     Some(
                                         ArrayMethod::Fill
+                                            | ArrayMethod::Remove
                                             | ArrayMethod::Contains
                                             | ArrayMethod::IndexOf
                                             | ArrayMethod::BinarySearch
