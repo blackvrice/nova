@@ -1548,6 +1548,7 @@ impl Builder<'_> {
                 | Rvalue::ArrayInsertRange(_, root, _)
                 | Rvalue::ArrayCopyTo(_, root)
                 | Rvalue::ArraySwap(root, ..)
+                | Rvalue::ArrayResize(root, ..)
                 | Rvalue::ArrayInsert(root, ..)
                 | Rvalue::CollectionSearch(
                     Operand::Place(root),
@@ -2748,6 +2749,7 @@ impl Builder<'_> {
                                     method,
                                     ArrayMethod::MapInsert
                                         | ArrayMethod::InsertRange
+                                        | ArrayMethod::Resize
                                         | ArrayMethod::Insert
                                         | ArrayMethod::RemoveRange
                                         | ArrayMethod::Swap
@@ -4056,6 +4058,7 @@ impl Builder<'_> {
                                 | ArrayMethod::Extend
                                 | ArrayMethod::InsertRange
                                 | ArrayMethod::ShrinkToFit
+                                | ArrayMethod::Resize
                                 | ArrayMethod::Insert
                                 | ArrayMethod::Remove
                                 | ArrayMethod::RemoveRange
@@ -4148,12 +4151,14 @@ impl Builder<'_> {
                                     }
                                     if matches!(
                                         method,
-                                        ArrayMethod::Insert
+                                        ArrayMethod::Resize
+                                            | ArrayMethod::Insert
                                             | ArrayMethod::RemoveRange
                                             | ArrayMethod::Set
                                             | ArrayMethod::Swap
                                     ) {
                                         let make = match method {
+                                            ArrayMethod::Resize => Rvalue::ArrayResize,
                                             ArrayMethod::Insert => Rvalue::ArrayInsert,
                                             ArrayMethod::RemoveRange => Rvalue::ArrayRemoveRange,
                                             ArrayMethod::Set => Rvalue::ArraySet,

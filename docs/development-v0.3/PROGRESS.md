@@ -373,3 +373,9 @@ Linux Docker LLVM 21.1.8에서 문자열 프로필 18건, runtime_float 42건, c
 - remove(value)는 첫 일치 위치를 찾은 후 removeRange의 이동과 해제 경로를 사용한다. 중복, 미일치, 공유 배열, 빈 배열, 문자열 검색 키와 대여 충돌을 검사했다.
 - Windows workspace에서 CLI 외 800건 통과. 진단 예제의 print 인수 타입 오류를 수정하고 CLI 전체 193건 재실행 통과. 별도 collection_ 네이티브 12건과 Map 문자열 키 네이티브 1건 통과. fmt, Clippy 및 diff 검사 통과.
 - [STD-003-J CI](https://github.com/blackvrice/nova/actions/runs/51338015035)에서 check 및 안전성 검사 통과. 네이티브 작업은 확인 시점에 진행 중이었다.
+
+## STD-003-L · resize
+
+- resize(length, value)는 구간 삽입과 버퍼 확장 경로를 공유하며 축소 시 removeRange처럼 뒤부터 해제한다. 음수, uint64 최댓값, 같은 길이, 빈 배열, 공유 버퍼, 문자열과 중첩 배열, 대여 충돌 및 이동 전용 타입을 검사했다.
+- Windows workspace 994건 통과. 이동 전용 원소에 대한 MIR 방어 검사 추가 후 MIR 146건, CLI 진단 1건, collection_ 네이티브 13건 재실행 통과. fmt, Clippy 및 diff 검사 통과.
+- [STD-003-K CI](https://github.com/blackvrice/nova/actions/runs/51339160580)의 check, 최소 Rust 버전, 소유권 검사, Miri, TSan 통과. 네이티브 결과는 확인 시점에 대기 중이었다.

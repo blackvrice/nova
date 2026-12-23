@@ -33,6 +33,7 @@ pub enum ArrayMethod {
     ShrinkToFit,
     Extend,
     InsertRange,
+    Resize,
     Insert,
     RemoveRange,
     Set,
@@ -59,6 +60,7 @@ impl ArrayMethod {
                 | Self::Remove
                 | Self::Extend
                 | Self::InsertRange
+                | Self::Resize
                 | Self::Insert
                 | Self::RemoveRange
                 | Self::Set
@@ -91,6 +93,7 @@ impl ArrayMethod {
             | Self::Get
             | Self::GetChange => 1,
             Self::InsertRange
+            | Self::Resize
             | Self::Insert
             | Self::RemoveRange
             | Self::Swap
@@ -147,6 +150,7 @@ impl Checker<'_> {
             Some("swap") if !matches!(receiver_type, Type::ReadOnlySpan(_)) => ArrayMethod::Swap,
             Some("extend") if !is_span => ArrayMethod::Extend,
             Some("insertRange") if !is_span => ArrayMethod::InsertRange,
+            Some("resize") if !is_span => ArrayMethod::Resize,
             Some("insert") if !is_span => ArrayMethod::Insert,
             Some("removeRange") if !is_span => ArrayMethod::RemoveRange,
             Some("set") if !matches!(receiver_type, Type::ReadOnlySpan(_)) => ArrayMethod::Set,
@@ -603,7 +607,11 @@ impl Checker<'_> {
         }
         if matches!(
             method,
-            ArrayMethod::Insert | ArrayMethod::RemoveRange | ArrayMethod::Set | ArrayMethod::Swap
+            ArrayMethod::Resize
+                | ArrayMethod::Insert
+                | ArrayMethod::RemoveRange
+                | ArrayMethod::Set
+                | ArrayMethod::Swap
         ) {
             let receiver_ty = self.ty(self.result.type_table[receiver.0]);
             let (element, span) = match receiver_ty {
@@ -652,7 +660,22 @@ impl Checker<'_> {
             } else if !span {
                 valid &= self.assignment_target(receiver);
             }
-            if !two_indices
+            if method == ArrayMethod::Resize {
+                if self.result.requires_move(self.ty(element))
+                    || matches!(
+                        self.module.nodes()[self.module.ungroup(value).0].kind,
+                        HirKind::Take { .. } | HirKind::Change { .. }
+                    )
+                {
+                    self.report(
+                        2101,
+                        node.span,
+                        "resize requires a clonable fill value passed by borrowing",
+                        None,
+                    );
+                    valid = false;
+                }
+            } else if !two_indices
                 && self.needs_drop(self.ty(element))
                 && !matches!(
                     self.module.nodes()[self.module.ungroup(value).0].kind,

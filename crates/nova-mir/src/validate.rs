@@ -1804,13 +1804,16 @@ impl Validator<'_> {
                 }
                 receiver
             }
-            Rvalue::ArrayInsert(array, index, arg)
+            Rvalue::ArrayResize(array, index, arg)
+            | Rvalue::ArrayInsert(array, index, arg)
             | Rvalue::ArrayRemoveRange(array, index, arg)
             | Rvalue::ArraySet(array, index, arg)
             | Rvalue::ArraySwap(array, index, arg) => {
                 if matches!(
                     value,
-                    Rvalue::ArrayInsert(..) | Rvalue::ArrayRemoveRange(..)
+                    Rvalue::ArrayResize(..)
+                        | Rvalue::ArrayInsert(..)
+                        | Rvalue::ArrayRemoveRange(..)
                 ) && !matches!(self.place_type(body, *array), Some(Type::Array(_)))
                 {
                     self.report(Violation::InvalidType);
@@ -1830,6 +1833,11 @@ impl Validator<'_> {
                         self.indexed_type(body, receiver, index)
                     }
                 };
+                if matches!(value, Rvalue::ArrayResize(..))
+                    && element.is_some_and(|ty| self.module.requires_move(ty))
+                {
+                    self.report(Violation::InvalidType);
+                }
                 let actual = self.operand_type(body, arg);
                 if matches!(value, Rvalue::ArraySwap(..) | Rvalue::ArrayRemoveRange(..)) {
                     if actual.and_then(Type::integer).is_none() {
@@ -3313,6 +3321,7 @@ impl Validator<'_> {
                     | Rvalue::ArrayInsertRange(_, source, _)
                     | Rvalue::ArrayCopyTo(_, source)
                     | Rvalue::ArraySwap(source, ..)
+                    | Rvalue::ArrayResize(source, ..)
                     | Rvalue::ArrayInsert(source, ..)
                     | Rvalue::CollectionSearch(
                         Operand::Place(source),
@@ -3735,6 +3744,7 @@ impl Validator<'_> {
                         read(self, &state, &Operand::Place(*dest), before);
                     }
                     Rvalue::ArraySwap(span, index, value)
+                    | Rvalue::ArrayResize(span, index, value)
                     | Rvalue::ArrayInsert(span, index, value)
                     | Rvalue::ArrayRemoveRange(span, index, value)
                     | Rvalue::ArraySet(span, index, value)

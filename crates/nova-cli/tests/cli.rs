@@ -9201,3 +9201,23 @@ fn collection_remove_value_checks_mutability_and_equality() {
         );
     }
 }
+
+#[test]
+fn collection_resize_checks_length_borrows_and_fill() {
+    let file = directory().join("resize.nova");
+    for (source,code) in [
+("func f(){let a=[1];a.resize(3,0)}","N3004"),
+("func f(){var a=[1];let s=a.slice(0,1);a.resize(0,1);let x=s[0]}","N4201"),
+("func f(){var a=[1];a.resize(false,1)}","N2101"),
+("func f(){var a=[1];a.resize(1,false)}","N2101"),
+("func f(){var a=[1];a.resize(1)}","N2201"),
+("struct R{let x:int;drop{print(\"d\")}}func f(){var a:Array<R> = Array::new();let r=R(1);a.resize(3,r)}","N2101"),
+    ] {
+        std::fs::write(&file, source).unwrap();
+        let out = run(&["check", file.to_str().unwrap()]);
+        assert!(
+            !out.status.success() && String::from_utf8_lossy(&out.stderr).contains(code),
+            "{source}: {out:?}"
+        );
+    }
+}

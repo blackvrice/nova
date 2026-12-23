@@ -380,6 +380,7 @@ impl Effects {
                     | Rvalue::ArrayClear(root)
                     | Rvalue::ArrayShrink(root)
                     | Rvalue::ArraySwap(root, ..)
+                    | Rvalue::ArrayResize(root, ..)
                     | Rvalue::ArrayInsert(root, ..)
                     | Rvalue::CollectionSearch(
                         Operand::Place(root),

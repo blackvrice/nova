@@ -571,6 +571,7 @@ entry:
                         | Rvalue::ArrayCopyTo(..)
                         | Rvalue::ArrayInsert(..)
                         | Rvalue::CollectionSearch(_, _, SearchMode::RemoveFirst, _)
+                        | Rvalue::ArrayResize(..)
                         | Rvalue::ArrayRemoveRange(..)
                         | Rvalue::ArrayRemove(_, _, false, _)
                 )
@@ -1747,6 +1748,89 @@ impl Emitter<'_> {
         ))
     }
 
+    fn grow_array(
+        &mut self,
+        target: Place,
+        dst: &str,
+        length: &str,
+        size: &str,
+        item: Type,
+        site: SourceInfo,
+    ) -> String {
+        let cap = self.array_capacity(dst, false);
+        let double = self.instruction(format!("shl i64 {cap}, 1"));
+        let use_double = self.instruction(format!("icmp sgt i64 {double}, {size}"));
+        let grown = self.instruction(format!("select i1 {use_double}, i64 {double}, i64 {size}"));
+        let grow = self.instruction(format!("icmp ult i64 {cap}, {size}"));
+        let capacity = self.instruction(format!("select i1 {grow}, i64 {grown}, i64 {cap}"));
+        let buffer = self.array_write_handle(dst, length, (&cap, &capacity), item, false, site);
+        let updated = self.instruction(format!("insertvalue %Array {dst}, ptr {buffer}, 0"));
+        let updated = self.instruction(format!("insertvalue %Array {updated}, i64 {size}, 1"));
+        let updated = self.instruction(format!("insertvalue %Array {updated}, i64 {capacity}, 2"));
+        self.line(format!("store %Array {updated}, ptr %p{}", target.0 .0));
+
+        buffer
+    }
+
+    fn array_resize(
+        &mut self,
+        body: &Body,
+        root: Place,
+        count: &Operand,
+        fill: &Operand,
+        site: SourceInfo,
+    ) -> String {
+        let (_, array) = self.operand(body, &Operand::Place(root));
+        let (item, value) = self.operand(body, fill);
+        let llvm = ty(item);
+        let size = self.index_as_i64(body, count);
+        let len = self.instruction(format!("extractvalue %Array {array}, 1"));
+        let valid = self.instruction(format!("icmp sge i64 {size}, 0"));
+        let growing = self.instruction(format!("icmp sgt i64 {size}, {len}"));
+        let p = self.next();
+        let _ = writeln!(
+            self.output,
+            "  br i1 {growing}, label %{p}.grow, label %{p}.truncate
+{p}.truncate:"
+        );
+        // The unsigned range check skips negative sizes and unchanged lengths.
+        self.array_remove_range(body, root, size.clone(), len.clone(), site);
+        let _ = writeln!(
+            self.output,
+            "  br label %{p}.done
+{p}.grow:"
+        );
+        let buffer = self.grow_array(root, &array, &len, &size, item, site);
+        let data = self.instruction(format!("call ptr @nova_array_data(ptr {buffer})"));
+        let _ = writeln!(
+            self.output,
+            "  br label %{p}.fill
+{p}.fill:
+  %{p}.i = phi i64 [ {len}, %{p}.grow ], [ %{p}.next, %{p}.fill ]"
+        );
+        let slot = self.instruction(format!("getelementptr {llvm}, ptr {data}, i64 %{p}.i"));
+        self.line(format!("store {llvm} {value}, ptr {slot}"));
+        if self.mir.needs_drop(item) {
+            self.adjust_owner_at(item, &slot, "retain");
+        }
+        let _ = writeln!(
+            self.output,
+            "  %{p}.next = add i64 %{p}.i, 1
+  %{p}.end = icmp eq i64 %{p}.next, {size}
+  br i1 %{p}.end, label %{p}.publish, label %{p}.fill
+{p}.publish:"
+        );
+        if self.mir.needs_drop(item) {
+            self.set_initialized(&buffer, &size);
+        }
+        let _ = writeln!(
+            self.output,
+            "  br label %{p}.done
+{p}.done:"
+        );
+        valid
+    }
+
     fn array_copy_to(
         &mut self,
         body: &Body,
@@ -1797,20 +1881,7 @@ impl Emitter<'_> {
         let mut publish = None;
         let to = if let Some(at) = &insertion {
             let size = self.instruction(format!("add i64 {length}, {count}"));
-            let cap = self.array_capacity(&dst, false);
-            let double = self.instruction(format!("shl i64 {cap}, 1"));
-            let use_double = self.instruction(format!("icmp sgt i64 {double}, {size}"));
-            let grown =
-                self.instruction(format!("select i1 {use_double}, i64 {double}, i64 {size}"));
-            let grow = self.instruction(format!("icmp ult i64 {cap}, {size}"));
-            let capacity = self.instruction(format!("select i1 {grow}, i64 {grown}, i64 {cap}"));
-            let buffer =
-                self.array_write_handle(&dst, &length, (&cap, &capacity), item, false, site);
-            let updated = self.instruction(format!("insertvalue %Array {dst}, ptr {buffer}, 0"));
-            let updated = self.instruction(format!("insertvalue %Array {updated}, i64 {size}, 1"));
-            let updated =
-                self.instruction(format!("insertvalue %Array {updated}, i64 {capacity}, 2"));
-            self.line(format!("store %Array {updated}, ptr %p{}", target.0 .0));
+            let buffer = self.grow_array(target, &dst, &length, &size, item, site);
             let gap = self.array_slot(&buffer, at, &llvm);
             if matches!(operation, Rvalue::ArrayInsertRange(_, _, Some(_))) {
                 let tail = self.instruction(format!("sub i64 {length}, {at}"));
@@ -5008,6 +5079,10 @@ impl Emitter<'_> {
                             self.array_copy_to(body, src, *dest, rvalue, statement.source),
                         ))
                     }
+                    Rvalue::ArrayResize(receiver, size, fill) => Some((
+                        Type::Bool,
+                        self.array_resize(body, *receiver, size, fill, statement.source),
+                    )),
                     Rvalue::ArrayRemoveRange(receiver, start, end) => Some((Type::Bool, {
                         let start = self.index_as_i64(body, start);
                         let end = self.index_as_i64(body, end);

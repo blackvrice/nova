@@ -1527,7 +1527,7 @@ impl Checker<'_> {
                                 Some(self.result.type_table[receiver.0])
                             } else if (matches!(
                                 array,
-                                Some(ArrayMethod::Set | ArrayMethod::Insert)
+                                Some(ArrayMethod::Set | ArrayMethod::Insert | ArrayMethod::Resize)
                             ) && index == 1)
                                 || (matches!(
                                     array,

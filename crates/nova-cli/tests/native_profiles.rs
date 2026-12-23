@@ -2342,3 +2342,40 @@ func main(){
         "false\ntrue\n1\n2\n2\ntrue\ntrue\nbeta\nalpha\nalpha\ntrue\ntrue\nfalse\n",
     );
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn collection_resize_borrows_fill_and_preserves_snapshots() {
+    check_native_program(r#"// nova: 0.2
+func main(){
+    var a:List<int> = Array::new()
+    println(a.resize(3,7))
+    let old=a.clone()
+    println(a.resize(5,9))
+    println(a[2])
+    println(a[4])
+    println(old[2])
+    let cap=a.capacity()
+    println(a.resize(1,0))
+    println(a.capacity()==cap)
+    println(a.resize(1,3))
+    println(a.resize(-1,2))
+    let huge:uint64=18446744073709551615
+    println(a.resize(huge,0))
+    println(a[0])
+    var b=["x"]
+    let key="ab"+"cd"
+    println(b.resize(4,key))
+    let copy=b.clone()
+    println(b.resize(0,key))
+    println(b.isEmpty())
+    println(copy[3])
+    println(key)
+    var row=[8]
+    var c=[[0]]
+    println(c.resize(3,row))
+    row.clear()
+    println(c[2][0])
+    println(c.resize(0,row))
+}"#, "true\ntrue\n7\n9\n7\ntrue\ntrue\ntrue\nfalse\nfalse\n7\ntrue\ntrue\ntrue\nabcd\nabcd\ntrue\n8\ntrue\n");
+}
