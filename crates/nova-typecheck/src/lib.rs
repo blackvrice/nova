@@ -342,6 +342,7 @@ enum Work {
     Guard(HirId, HirId, Context),
     EndGuard,
     MethodArguments(HirId, Context),
+    FoldCallback(HirId, Context),
     OverloadCallbacks(HirId, Context, Vec<bool>),
     FunctionPointerArguments(HirId, Context),
     Peer {
@@ -1464,6 +1465,22 @@ impl Checker<'_> {
                     ));
                     continue;
                 }
+                Work::FoldCallback(id, cx) => {
+                    let node = &self.module.nodes()[id.0];
+                    let receiver = self.module.nodes()[node.children[0].0].children[0];
+                    let callback = self.visitor_type(id, receiver);
+                    let expected = Some(self.result.types.intern(callback));
+                    pending.push(Work::Enter(
+                        node.children[2],
+                        Context {
+                            expected,
+                            expected_span: Some(self.module.nodes()[receiver.0].span),
+                            direct_callee: false,
+                            ..cx
+                        },
+                    ));
+                    continue;
+                }
                 Work::MethodArguments(id, cx) => {
                     let node = &self.module.nodes()[id.0];
                     let head = node.children[0];
@@ -1478,6 +1495,20 @@ impl Checker<'_> {
                             if let Some(&arg) = node.children.get(1) {
                                 self.change_arguments.insert(self.module.ungroup(arg).0);
                             }
+                        }
+                        // The initial expression determines the accumulator type before checking the lambda.
+                        if array == Some(ArrayMethod::Fold) && node.children.len() == 3 {
+                            pending.push(Work::FoldCallback(id, cx));
+                            pending.push(Work::Enter(
+                                node.children[1],
+                                Context {
+                                    expected: None,
+                                    expected_span: None,
+                                    direct_callee: false,
+                                    ..cx
+                                },
+                            ));
+                            continue;
                         }
                         let array_argument = match array {
                             Some(ArrayMethod::Push) => {
@@ -1556,6 +1587,7 @@ impl Checker<'_> {
                                         | ArrayMethod::All
                                         | ArrayMethod::Find
                                         | ArrayMethod::FindLast
+                                        | ArrayMethod::Reduce
                                         | ArrayMethod::Filter
                                         | ArrayMethod::Count
                                 )

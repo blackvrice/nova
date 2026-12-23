@@ -2543,3 +2543,38 @@ func main(){
         "1\n2\n3\n4\n2\n2\n4\n2\n0\n4\ntrue\nlong\nok\n3\n",
     );
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn collection_fold_reduce_preserve_order_and_owned_accumulators() {
+    check_native_program(r#"// nova: 0.2
+func step(a:int,n:int)->int{println(n);return a*10+n}
+struct Box {let n:int}
+func add(a:Box,b:int)->Box{return Box(a.n+b)}
+func append(a:Array<int>,b:int)->Array<int>{var c=a.clone();c.push(b);return take c}
+func main(){
+    var a:List<int> = [1,2,3]
+    println(a.fold(4,step))
+    println(a.reduce(step) ?? 0)
+    println(a.skip(1).fold(0,lambda(x:int,y:int)=>x-y))
+    println(a.asSpan().reduce(step) ?? 0)
+    let empty=a.take(0)
+    println(empty.fold(7,step))
+    println(empty.reduce(step).isNone())
+    println(a.take(1).reduce(step) ?? 0)
+    println(a.fold(a[0],lambda(x:int,n:int)=>x+n))
+    let sum=a.fold(Box(10),add)
+    println(sum.n)
+    let seed=[8]
+    let result=a.fold(seed,append)
+    println(result[3])
+    println(seed.length())
+    let words=["ab","c","de"]
+    println(words.fold(0,lambda(total:int,s:string)=>total+1))
+    let prefix="go"
+    println(words.fold(prefix,lambda(acc:string,s:string)=>acc+s))
+    println(prefix)
+    println(words.reduce(lambda(x:string,y:string)=>x+y) ?? "none")
+    println(words[0])
+}"#, "1\n2\n3\n4123\n2\n3\n123\n-5\n2\n3\n123\n7\ntrue\n1\n7\n16\n3\n1\n3\ngoabcde\ngo\nabcde\nab\n");
+}

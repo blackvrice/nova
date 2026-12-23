@@ -192,6 +192,19 @@ Array<T>, List<T>, Span<T>, ReadOnlySpan<T>에서 filter(predicate)는 원소를
 
 문자열 및 중첩 배열은 결과에 포함된 원소의 참조를 유지한다. 이동 전용 원소는 거부한다. 원본이 비었거나 일치하는 원소가 없으면 결과 저장소를 할당하지 않는다. 일치하는 첫 원소를 만날 때 입력 길이만큼 한 번에 확보하므로 최악의 경우 추가 공간은 O(n)이다. 검사 횟수는 n회이며 결과에 포함되는 원소만 복제한다.
 
+## STD-003-R · 왼쪽부터 누산하기
+
+Array<T>, List<T>, Span<T>, ReadOnlySpan<T>에서 fold와 reduce는 원소 순서대로 즉시 평가한다. 이름 있는 함수와 캡처 없는 람다를 사용할 수 있다.
+
+- fold(initial, combine)은 초기값에서 누산 타입 A를 추론한다. combine은 A와 T를 읽고 새 A를 반환한다. 원소마다 한 번 호출하고 빈 입력이면 초기값을 반환한다.
+- reduce(combine)은 첫 원소에서 시작한다. combine은 두 T를 읽고 새 T를 반환한다. 원소가 n개면 최대 n−1번 호출한다. 빈 입력은 none, 그 외에는 최종 값이 담긴 Option<T>를 반환한다.
+
+    let numbers = [1, 2, 3]
+    println(numbers.fold(4, lambda(a:int,n:int)=>a*10+n))
+    println(numbers.reduce(lambda(a:int,n:int)=>a*10+n) ?? 0)
+
+출력은 각각 4123과 123이다. 초기값 표현식에서 원본을 읽을 수 있지만 변경하거나 이동할 수 없다. 초기값과 첫 원소의 소유권은 원본에 유지하며 누산에 필요한 참조만 추가한다. 다음 값이 준비되면 이전 값을 해제한다. 이동 전용 값이나 뷰는 누산값으로 쓸 수 없다. 순회 자체는 길이에 관계없이 고정된 수의 임시 슬롯을 쓰며 결합 함수와 반환값의 할당 비용은 별도다.
+
 ## 목표 범위
 
 11. Phase 7 — Collections

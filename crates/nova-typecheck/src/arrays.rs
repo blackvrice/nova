@@ -49,6 +49,8 @@ pub enum ArrayMethod {
     All,
     Find,
     FindLast,
+    Fold,
+    Reduce,
     Filter,
     Count,
     Retain,
@@ -104,7 +106,8 @@ impl ArrayMethod {
             | Self::ChangeAt
             | Self::Get
             | Self::GetChange => 1,
-            Self::InsertRange
+            Self::Fold
+            | Self::InsertRange
             | Self::Resize
             | Self::Insert
             | Self::RemoveRange
@@ -116,6 +119,7 @@ impl ArrayMethod {
             | Self::All
             | Self::Find
             | Self::FindLast
+            | Self::Reduce
             | Self::Filter
             | Self::Count
             | Self::Retain
@@ -176,6 +180,8 @@ impl Checker<'_> {
             Some("all") => ArrayMethod::All,
             Some("find") => ArrayMethod::Find,
             Some("findLast") => ArrayMethod::FindLast,
+            Some("fold") => ArrayMethod::Fold,
+            Some("reduce") => ArrayMethod::Reduce,
             Some("filter") => ArrayMethod::Filter,
             Some("count") => ArrayMethod::Count,
             Some("retain") if !is_span => ArrayMethod::Retain,
@@ -224,6 +230,23 @@ impl Checker<'_> {
             }
             _ => return Type::Error,
         };
+        let call = &self.module.nodes()[id.0];
+        if let Some(method @ (ArrayMethod::Fold | ArrayMethod::Reduce)) =
+            self.result.array_methods[call.children[0].0]
+        {
+            let result = if method == ArrayMethod::Fold {
+                self.result.type_table[call.children[1].0]
+            } else {
+                value
+            };
+            return self.intern_function_pointer(
+                id,
+                crate::FunctionPointerSignature {
+                    parameters: vec![(PassingMode::Read, result), (PassingMode::Read, value)],
+                    result,
+                },
+            );
+        }
         if matches!(
             self.result.array_methods[self.module.nodes()[id.0].children[0].0],
             Some(
@@ -282,6 +305,60 @@ impl Checker<'_> {
             return;
         }
         let receiver = self.module.nodes()[node.children[0].0].children[0];
+        if matches!(method, ArrayMethod::Fold | ArrayMethod::Reduce) {
+            let arg = *args.last().expect("checked arity");
+            let callback = self.visitor_type(id, receiver);
+            let (Type::Array(item) | Type::Span(item) | Type::ReadOnlySpan(item)) =
+                self.ty(self.result.type_table[receiver.0])
+            else {
+                unreachable!()
+            };
+            let acc = if method == ArrayMethod::Fold {
+                self.ty(self.result.type_table[args[0].0])
+            } else {
+                self.ty(item)
+            };
+            if method == ArrayMethod::Fold {
+                self.check_receiver_loan(
+                    receiver,
+                    args[0],
+                    true,
+                    "cannot move or change the collection while evaluating the initial accumulator",
+                );
+            }
+            let result = if self.result.requires_move(acc)
+                || acc.span_element().is_some()
+                || matches!(acc, Type::Unit | Type::Error)
+                || self.ty(self.result.type_table[arg.0]) != callback
+                || args.iter().any(|a| {
+                    matches!(
+                        self.module.nodes()[self.module.ungroup(*a).0].kind,
+                        HirKind::NamedArgument { .. }
+                            | HirKind::Take { .. }
+                            | HirKind::Change { .. }
+                    )
+                }) {
+                self.report(2101,node.span,"expected a clonable accumulator and a positional (Read A, Read T) -> A callback",None);
+                Type::Error
+            } else if self.visitor_conflict(receiver, arg)
+                || self.array_receiver_conflict(receiver, &[arg])
+            {
+                Type::Error
+            } else if method == ArrayMethod::Reduce {
+                self.intern_sum(
+                    id,
+                    SumKey {
+                        family: SumFamily::Option,
+                        arguments: vec![acc],
+                    },
+                    true,
+                )
+            } else {
+                acc
+            };
+            self.set(id, result);
+            return;
+        }
         if matches!(
             method,
             ArrayMethod::Find
@@ -1531,6 +1608,8 @@ impl Checker<'_> {
                                     | ArrayMethod::All
                                     | ArrayMethod::Find
                                     | ArrayMethod::FindLast
+                                    | ArrayMethod::Fold
+                                    | ArrayMethod::Reduce
                                     | ArrayMethod::Filter
                                     | ArrayMethod::Count
                                     | ArrayMethod::ForEach

@@ -2113,6 +2113,50 @@ impl Validator<'_> {
                 }
                 Some(Type::UInt64)
             }
+            Rvalue::CollectionFold {
+                source,
+                seed,
+                callback,
+                option,
+            } => {
+                let item = match self.operand_type(body, source) {
+                    Some(Type::Array(id) | Type::Span(id) | Type::ReadOnlySpan(id)) => {
+                        self.module.array_element(id)
+                    }
+                    _ => None,
+                };
+                let acc = match seed {
+                    Some(init) => self.operand_type(body, init),
+                    None => item,
+                };
+                let valid = match (item, acc, self.operand_type(body, callback)) {
+                    (Some(t), Some(a), Some(Type::FunctionPointer(sig))) => {
+                        !self.module.requires_move(a)
+                            && a.span_element().is_none()
+                            && !matches!(a, Type::Unit | Type::Error)
+                            && self.module.pointer_signature(sig).is_some_and(|s| {
+                                s.parameters == [a, t]
+                                    && s.take_parameters.is_empty()
+                                    && s.change_parameters.is_empty()
+                                    && s.return_type == a
+                            })
+                    }
+                    _ => false,
+                };
+                if !valid
+                    || seed.is_some() == option.is_some()
+                    || option.is_some_and(|e| {
+                        !self.module.sums.get(&e).is_some_and(|k| {
+                            k.family == nova_types::SumFamily::Option
+                                && k.arguments.len() == 1
+                                && Some(k.arguments[0]) == item
+                        })
+                    })
+                {
+                    self.report(Violation::InvalidArguments);
+                }
+                option.map(Type::Enum).or(acc)
+            }
             Rvalue::ArrayRetain(_, callback) | Rvalue::CollectionPredicate(_, callback, _) => {
                 let receiver = match value {
                     Rvalue::ArrayRetain(root, _) => self.place_type(body, *root),
@@ -3262,6 +3306,10 @@ impl Validator<'_> {
             | Rvalue::SpanGet(Operand::Place(place), _, _)
             | Rvalue::EnumPayload(Operand::Place(place), _, _)
             | Rvalue::Project(Operand::Place(place), _)
+            | Rvalue::CollectionFold {
+                source: Operand::Place(place),
+                ..
+            }
             | Rvalue::CollectionPredicate(Operand::Place(place), ..)
             | Rvalue::ForEach(Operand::Place(place), _, _)
             | Rvalue::MapLength(Operand::Place(place))
@@ -3432,6 +3480,10 @@ impl Validator<'_> {
                     | Rvalue::ArrayInsertRange(Operand::Place(place), ..)
                     | Rvalue::ArrayCopyTo(Operand::Place(place), _)
                     | Rvalue::CheckedIndex(Operand::Place(place), _)
+                    | Rvalue::CollectionFold {
+                        source: Operand::Place(place),
+                        ..
+                    }
                     | Rvalue::CollectionPredicate(Operand::Place(place), ..)
                     | Rvalue::ForEach(Operand::Place(place), _, _)
                     | Rvalue::MapLength(Operand::Place(place))
@@ -3723,6 +3775,18 @@ impl Validator<'_> {
                     }
                     Rvalue::ArrayRetain(root, callback) => {
                         read(self, &state, &Operand::Place(*root), before);
+                        read(self, &state, callback, before);
+                    }
+                    Rvalue::CollectionFold {
+                        source,
+                        seed,
+                        callback,
+                        ..
+                    } => {
+                        read(self, &state, source, before);
+                        if let Some(init) = seed {
+                            read(self, &state, init, before);
+                        }
                         read(self, &state, callback, before);
                     }
                     Rvalue::ForEach(left, right, fields) => {

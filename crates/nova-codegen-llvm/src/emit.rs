@@ -1862,6 +1862,95 @@ impl Emitter<'_> {
             "phi i64 [ {len}, %{p}.check ], [ {index}, %{p}.test ]"
         ))
     }
+    fn collection_fold(&mut self, body: &Body, operation: &Rvalue, id: &str) -> (Type, String) {
+        let Rvalue::CollectionFold {
+            source,
+            seed,
+            callback,
+            option,
+        } = operation
+        else {
+            unreachable!()
+        };
+        let (receiver, array) = self.operand(body, source);
+        let (Type::Array(element) | Type::Span(element) | Type::ReadOnlySpan(element)) = receiver
+        else {
+            unreachable!()
+        };
+        let item = self.mir.array_element(element).expect("verified item");
+        let (_, function) = self.operand(body, callback);
+        let len = self.instruction(format!("extractvalue {} {array}, 1", ty(receiver)));
+        let handle = self.instruction(format!("extractvalue {} {array}, 0", ty(receiver)));
+        let data = if receiver.span_element().is_some() {
+            handle
+        } else {
+            self.instruction(format!("call ptr @nova_array_data(ptr {handle})"))
+        };
+        let slot = format!("%fold.{id}");
+        let p = self.next();
+        let (acc, init) = seed.as_ref().map_or_else(
+            || (item, "zeroinitializer".into()),
+            |v| self.operand(body, v),
+        );
+        let llvm = ty(acc);
+        let present = self.instruction(format!("icmp ne i64 {len}, 0"));
+        self.line(format!("store {llvm} {init}, ptr {slot}"));
+        if seed.is_none() {
+            let _ = writeln!(
+                self.output,
+                "  br i1 {present}, label %{p}.first, label %{p}.done
+{p}.first:"
+            );
+            let first = self.instruction(format!("load {llvm}, ptr {data}"));
+            self.line(format!("store {llvm} {first}, ptr {slot}"));
+        }
+        // The seed or first element is borrowed. Own one reference until replaced or returned.
+        if self.mir.needs_drop(acc) {
+            self.adjust_owner_at(acc, &slot, "retain");
+        }
+        let start = usize::from(seed.is_none());
+        let _ = writeln!(
+            self.output,
+            "  br label %{p}.start
+{p}.start:
+  br label %{p}.check
+{p}.check:
+  %{p}.i = phi i64 [ {start}, %{p}.start ], [ %{p}.next, %{p}.step ]
+  %{p}.end = icmp eq i64 %{p}.i, {len}
+  br i1 %{p}.end, label %{p}.done, label %{p}.step
+{p}.step:"
+        );
+        let ptr = self.instruction(format!(
+            "getelementptr {}, ptr {data}, i64 %{p}.i",
+            ty(item)
+        ));
+        let left = self.visitor_argument(acc, slot.clone());
+        let right = self.visitor_argument(item, ptr);
+        let next = if acc.aggregate().is_some() {
+            self.line(format!(
+                "call fastcc void {function}(ptr %fold.next.{id}, {left}, {right})"
+            ));
+            self.instruction(format!("load {llvm}, ptr %fold.next.{id}"))
+        } else {
+            self.instruction(format!("call fastcc {llvm} {function}({left}, {right})"))
+        };
+        if self.mir.needs_drop(acc) {
+            self.adjust_owner_at(acc, &slot, "release");
+        }
+        self.line(format!("store {llvm} {next}, ptr {slot}"));
+        let _ = writeln!(
+            self.output,
+            "  %{p}.next = add i64 %{p}.i, 1
+  br label %{p}.check
+{p}.done:"
+        );
+        let value = self.instruction(format!("load {llvm}, ptr {slot}"));
+        if let Some(e) = option {
+            self.sum_value(*e, &present, (acc, value), None)
+        } else {
+            (acc, value)
+        }
+    }
     fn collection_predicate(
         &mut self,
         body: &Body,
@@ -3483,6 +3572,16 @@ impl Emitter<'_> {
                 ) {
                     self.line(format!("%spawn.error.{bb}.{s} = alloca i32"));
                 }
+                if let StatementKind::Assign(Place(dest), Rvalue::CollectionFold { option, .. }) =
+                    &statement.kind
+                {
+                    let acc =
+                        option.map_or(body.locals[dest.0].ty, |e| self.mir.sums[&e].arguments[0]);
+                    self.line(format!("%fold.{bb}.{s} = alloca {}", ty(acc)));
+                    if acc.aggregate().is_some() {
+                        self.line(format!("%fold.next.{bb}.{s} = alloca {}", ty(acc)));
+                    }
+                }
                 if matches!(
                     statement.kind,
                     StatementKind::Assign(_, Rvalue::ForEach(..))
@@ -3769,6 +3868,9 @@ impl Emitter<'_> {
                             ))
                         };
                         Some((*dest, result))
+                    }
+                    Rvalue::CollectionFold { .. } => {
+                        Some(self.collection_fold(body, rvalue, &format!("{bb}.{s}")))
                     }
                     Rvalue::CollectionPredicate(collection, callback, mode) => {
                         Some(self.collection_predicate(
@@ -5841,7 +5943,8 @@ impl Emitter<'_> {
                 if let Some((type_, value)) = result {
                     let creates_owner = matches!(
                         rvalue,
-                        Rvalue::CollectionPredicate(_, _, PredicateMode::Filter)
+                        Rvalue::CollectionFold { .. }
+                            | Rvalue::CollectionPredicate(_, _, PredicateMode::Filter)
                             | Rvalue::BuilderNew
                             | Rvalue::BuilderText(_)
                             | Rvalue::MapUpdate(..)

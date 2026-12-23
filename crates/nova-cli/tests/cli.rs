@@ -9359,3 +9359,23 @@ fn collection_filter_transfers_new_buffer_without_extra_retain() {
     let (init, _) = tail.split_once("store %Array").expect("result store");
     assert!(!init.contains("@nova_array_retain("), "{init}");
 }
+
+#[test]
+fn collection_fold_reduce_check_seed_and_callback_types() {
+    let file = directory().join("fold.nova");
+    for (call, code) in [
+        ("fold(0)", "N2201"),
+        ("reduce()", "N2201"),
+        ("fold(0,lambda(x:int,n:int)=>true)", "N2101"),
+        ("reduce(lambda(x:int,n:int)=>true)", "N2101"),
+        ("fold(a.remove(1),lambda(x:bool,n:int)=>x)", "N4201"),
+    ] {
+        let source = format!("// nova: 0.2\nfunc main(){{var a=[1,2];let x=a.{call}}}");
+        std::fs::write(&file, &source).unwrap();
+        let out = run(&["check", file.to_str().unwrap()]);
+        assert!(
+            !out.status.success() && String::from_utf8_lossy(&out.stderr).contains(code),
+            "{source}: {out:?}"
+        );
+    }
+}

@@ -4025,6 +4025,29 @@ impl Builder<'_> {
                                     self.value(node.children[2])?,
                                 ),
                                 ArrayMethod::Clone => Rvalue::Use(self.value(receiver)?),
+                                method @ (ArrayMethod::Fold | ArrayMethod::Reduce) => {
+                                    let (seed, option) = if method == ArrayMethod::Fold {
+                                        (Some(self.value(node.children[1])?), None)
+                                    } else {
+                                        let Some(Type::Enum(option)) =
+                                            self.checked.types.get(self.checked.type_table[id.0])
+                                        else {
+                                            return Err(LoweringError::InvalidAnalysis);
+                                        };
+                                        (None, Some(option))
+                                    };
+                                    Rvalue::CollectionFold {
+                                        source: self.value(receiver)?,
+                                        seed,
+                                        callback: self.value(
+                                            *node
+                                                .children
+                                                .last()
+                                                .ok_or(LoweringError::InvalidAnalysis)?,
+                                        )?,
+                                        option,
+                                    }
+                                }
                                 method @ (ArrayMethod::Any
                                 | ArrayMethod::All
                                 | ArrayMethod::Filter
