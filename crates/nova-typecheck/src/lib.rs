@@ -1280,7 +1280,10 @@ impl Checker<'_> {
                 Work::RangeBody(id, cx) => {
                     self.prepare_range(id);
                     pending.push(Work::Enter(
-                        self.module.nodes()[id.0].children[3],
+                        *self.module.nodes()[id.0]
+                            .children
+                            .last()
+                            .expect("loop body"),
                         Context {
                             expected: None,
                             expected_span: None,
@@ -1813,6 +1816,18 @@ impl Checker<'_> {
                         node.children[0],
                         Context {
                             in_unsafe: true,
+                            ..context
+                        },
+                    ));
+                }
+                HirKind::ForIter { .. } => {
+                    pending.push(Work::RangeBody(id, context));
+                    pending.push(Work::Enter(
+                        node.children[1],
+                        Context {
+                            expected: None,
+                            expected_span: None,
+                            direct_callee: false,
                             ..context
                         },
                     ));
@@ -3004,7 +3019,9 @@ impl Checker<'_> {
                 self.flow[id.0] = Flow::Jump;
                 self.set(id, Type::Unit);
             }
-            HirKind::For { .. } | HirKind::Loop { .. } => self.set(id, Type::Unit),
+            HirKind::ForIter { .. } | HirKind::For { .. } | HirKind::Loop { .. } => {
+                self.set(id, Type::Unit)
+            }
             HirKind::If | HirKind::While => {
                 let condition = node.children[0];
                 if !matches!(

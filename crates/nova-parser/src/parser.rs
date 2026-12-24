@@ -2248,7 +2248,19 @@ impl<'a> Parser<'a> {
             let binder = self.node(NodeKind::Binder { name }, name.start(), vec![]);
             let in_keyword = self.expect(TokenKind::Keyword(Keyword::In)).span;
             let start = self.expression(0);
-            if !matches!(
+            let expr = self.arena.get(start).expect("collection");
+            let iter=matches!(expr.kind,NodeKind::Call)&&expr.children.first().and_then(|head|self.arena.get(*head)).is_some_and(|head|matches!(head.kind,NodeKind::Projection{name} if self.text.get(name.start()..name.end())==Some("iter")));
+            if iter && self.kind() == TokenKind::LeftBrace {
+                let body = self.block();
+                self.node(
+                    NodeKind::ForIter {
+                        keyword,
+                        in_keyword,
+                    },
+                    keyword.start(),
+                    vec![binder, start, body],
+                )
+            } else if !matches!(
                 self.kind(),
                 TokenKind::Keyword(Keyword::Until | Keyword::Through)
             ) {

@@ -22,6 +22,7 @@ pub enum ArrayMethod {
     CopyTo,
     Take,
     Skip,
+    Iter,
     Slice,
     SplitAt,
     ReadAt,
@@ -166,6 +167,7 @@ impl Checker<'_> {
             Some("copyTo") => ArrayMethod::CopyTo,
             Some("take") => ArrayMethod::Take,
             Some("skip") => ArrayMethod::Skip,
+            Some("iter") => ArrayMethod::Iter,
             Some("slice") => ArrayMethod::Slice,
             Some("splitAt") if is_span => ArrayMethod::SplitAt,
             Some("first") => ArrayMethod::First,
@@ -781,6 +783,14 @@ impl Checker<'_> {
                 self.report(2101,node.span,"copyTo requires clonable elements and a matching change Array local or writable Span",None);
             }
             self.set(id, if valid { Type::Bool } else { Type::Error });
+            return;
+        }
+        if method == ArrayMethod::Iter {
+            let ty = match self.ty(self.result.type_table[receiver.0]).span_element() {
+                Some(item) => Type::ReadOnlySpan(item),
+                None => self.array_span_type(receiver, false, node.span),
+            };
+            self.set(id, ty);
             return;
         }
         if matches!(method, ArrayMethod::AsReadOnlySpan | ArrayMethod::AsSpan) {
@@ -1658,6 +1668,7 @@ impl Checker<'_> {
                     continue;
                 }
                 let allowed = match node.kind {
+                    HirKind::ForIter { .. } => index == 1,
                     HirKind::Group
                     | HirKind::PatternVariant { .. }
                     | HirKind::PatternTuple
@@ -1712,6 +1723,7 @@ impl Checker<'_> {
                                     | ArrayMethod::Fold
                                     | ArrayMethod::Reduce
                                     | ArrayMethod::Map
+                                    | ArrayMethod::Iter
                                     | ArrayMethod::Enumerate
                                     | ArrayMethod::Zip
                                     | ArrayMethod::Filter
@@ -1760,6 +1772,7 @@ impl Checker<'_> {
                                     Some(
                                         ArrayMethod::AsReadOnlySpan
                                             | ArrayMethod::AsSpan
+                                            | ArrayMethod::Iter
                                             | ArrayMethod::Take
                                             | ArrayMethod::Skip
                                             | ArrayMethod::Slice

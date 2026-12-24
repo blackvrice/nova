@@ -817,7 +817,7 @@ pub fn resolve(module: &Module) -> Resolved {
                         pending.push(Work::Visit(capture, scope));
                     }
                 }
-                HirKind::For { .. } => {
+                HirKind::ForIter { .. } | HirKind::For { .. } => {
                     let body_scope = new_scope(&mut result, scope);
                     let binder = node.children[0];
                     result.node_scopes[binder.0] = Some(body_scope);
@@ -831,8 +831,13 @@ pub fn resolve(module: &Module) -> Resolved {
                             binder,
                         );
                     }
-                    pending.push(Work::Body(node.children[3], body_scope));
-                    pending.push(Work::Visit(node.children[2], scope));
+                    pending.push(Work::Body(
+                        *node.children.last().expect("loop body"),
+                        body_scope,
+                    ));
+                    if matches!(node.kind, HirKind::For { .. }) {
+                        pending.push(Work::Visit(node.children[2], scope));
+                    }
                     pending.push(Work::Visit(node.children[1], scope));
                 }
                 HirKind::Arm => {

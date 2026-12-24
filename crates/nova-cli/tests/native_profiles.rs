@@ -2645,3 +2645,35 @@ func main(){
         "0\n3\n2\n2\ntrue\n2\nbb\naa\n1\n3\n7\naa\n",
     );
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn collection_iter_handles_loop_control_nested_views_and_owned_items() {
+    check_native_program(
+        r#"// nova: 0.2
+func main(){
+    var a:List<int> = [1,2,3,4]
+    for x in a.iter(){
+        if x==2 {continue}
+        if x==4 {break}
+        println(x)
+    }
+    for x in a.skip(1).iter(){println(x)}
+    let s=a.asSpan()
+    for x in s.iter(){println(x)}
+    let r=a.iter()
+    println(r.length())
+    for x in a.take(2).iter(){
+        for y in a.skip(2).iter(){println(x*10+y)}
+    }
+    a.clear()
+    for x in a.iter(){println("bad")}
+    var names=["a"+"b","cd"]
+    for name in names.iter(){println(name)}
+    names.clear()
+    let rows=[[5],[9]]
+    for row in rows.iter(){println(row[0])}
+}"#,
+        "1\n3\n2\n3\n4\n1\n2\n3\n4\n4\n13\n14\n23\n24\nab\ncd\n5\n9\n",
+    );
+}

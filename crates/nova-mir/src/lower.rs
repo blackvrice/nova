@@ -2022,7 +2022,7 @@ impl Builder<'_> {
                         });
                     }
                     match node.kind {
-                        HirKind::For { .. } => {
+                        HirKind::ForIter { .. } | HirKind::For { .. } => {
                             self.has_range_loop = true;
                             work.push(Work::RangeStart(id));
                             work.push(Work::Expression(node.children[1]));
@@ -2777,7 +2777,8 @@ impl Builder<'_> {
                                 let receiver = self.hir.nodes()[node.children[0].0].children[0];
                                 if matches!(
                                     method,
-                                    ArrayMethod::Take
+                                    ArrayMethod::Iter
+                                        | ArrayMethod::Take
                                         | ArrayMethod::Skip
                                         | ArrayMethod::Slice
                                         | ArrayMethod::ReadAt
@@ -4008,6 +4009,7 @@ impl Builder<'_> {
                                     };
                                     Rvalue::ArrayCopyTo(self.value(receiver)?, dest)
                                 }
+                                ArrayMethod::Iter => Rvalue::SpanIter(self.value(receiver)?),
                                 method @ (ArrayMethod::Take | ArrayMethod::Skip) => {
                                     Rvalue::SpanWindow(
                                         self.value(receiver)?,
@@ -4748,32 +4750,57 @@ impl Builder<'_> {
                         .get(info.ty)
                         .ok_or(LoweringError::InvalidAnalysis)?;
                     let counter = self.temporary(ty, start);
+                    if matches!(self.hir.nodes()[id.0].kind, HirKind::ForIter { .. }) {
+                        let zero = nova_types::IntegerValue::new(
+                            ty.integer().ok_or(LoweringError::InvalidAnalysis)?,
+                            0,
+                        )
+                        .ok_or(LoweringError::InvalidAnalysis)?;
+                        self.assign(
+                            counter,
+                            Rvalue::Use(Operand::Constant(Constant::Integer(zero))),
+                            start,
+                        )?;
+                        work.push(Work::RangeEnd { id, counter });
+                        continue;
+                    }
                     self.assign(counter, Rvalue::Use(self.value(start)?), start)?;
                     work.push(Work::RangeEnd { id, counter });
                     work.push(Work::Expression(self.hir.nodes()[id.0].children[2]));
                 }
                 Work::RangeEnd { id, counter } => {
                     let node = &self.hir.nodes()[id.0];
-                    let HirKind::For { inclusive, .. } = node.kind else {
-                        return Err(LoweringError::InvalidAnalysis);
-                    };
+                    let iter = matches!(node.kind, HirKind::ForIter { .. });
+                    let inclusive = matches!(
+                        node.kind,
+                        HirKind::For {
+                            inclusive: true,
+                            ..
+                        }
+                    );
                     let info = self.checked.ranges[id.0].ok_or(LoweringError::InvalidAnalysis)?;
                     let ty = self
                         .checked
                         .types
                         .get(info.ty)
                         .ok_or(LoweringError::InvalidAnalysis)?;
-                    let end = self.temporary(ty, node.children[2]);
-                    let bound = self.value(node.children[2])?;
-                    let integer = |operand: &Operand| match operand {
-                        Operand::Constant(Constant::Int32(value)) => Some(i128::from(*value)),
-                        Operand::Constant(Constant::Integer(value)) => Some(value.value()),
-                        _ => None,
+                    let end = self.temporary(ty, id);
+                    let enters = if iter {
+                        self.assign(end, Rvalue::ArrayLength(self.value(node.children[1])?), id)?;
+                        false
+                    } else {
+                        let bound = self.value(node.children[2])?;
+                        let integer = |operand: &Operand| match operand {
+                            Operand::Constant(Constant::Int32(value)) => Some(i128::from(*value)),
+                            Operand::Constant(Constant::Integer(value)) => Some(value.value()),
+                            _ => None,
+                        };
+                        let enters = integer(&self.value(node.children[1])?)
+                            .zip(integer(&bound))
+                            .is_some_and(|(start, end)| start < end || (inclusive && start == end));
+                        self.assign(end, Rvalue::Use(bound), node.children[2])?;
+                        enters
                     };
-                    let enters = integer(&self.value(node.children[1])?)
-                        .zip(integer(&bound))
-                        .is_some_and(|(start, end)| start < end || (inclusive && start == end));
-                    self.assign(end, Rvalue::Use(bound), node.children[2])?;
                     let header = self.block();
                     let body = self.block();
                     let advance = self.block();
@@ -4809,7 +4836,14 @@ impl Builder<'_> {
                     self.declarations.insert(info.binder.0, binder);
                     self.assign(
                         Place(binder),
-                        Rvalue::Use(Operand::Place(counter)),
+                        if iter {
+                            Rvalue::CheckedIndex(
+                                self.value(node.children[1])?,
+                                Operand::Place(counter),
+                            )
+                        } else {
+                            Rvalue::Use(Operand::Place(counter))
+                        },
                         node.children[0],
                     )?;
                     self.loops.push((advance, exit, self.scoped_owners.len()));
@@ -4821,7 +4855,7 @@ impl Builder<'_> {
                         advance,
                         exit,
                     });
-                    work.push(Work::Statement(node.children[3]));
+                    work.push(Work::Statement(*node.children.last().expect("loop body")));
                 }
                 Work::RangeDone {
                     id,

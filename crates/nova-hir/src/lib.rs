@@ -257,6 +257,10 @@ pub enum HirKind {
     Return,
     If,
     While,
+    ForIter {
+        keyword: Span,
+        in_keyword: Span,
+    },
     For {
         keyword: Span,
         in_keyword: Span,
@@ -1168,6 +1172,45 @@ pub fn lower(
                 | NodeKind::Constraint { .. }
         ) {
             interface_syntax::validate(sources, arena, id, node)?;
+        }
+        if let NodeKind::ForIter {
+            keyword,
+            in_keyword,
+        } = node.kind
+        {
+            let [binder, source, body] = node.children.as_slice() else {
+                return Err(LoweringError::MalformedAst);
+            };
+            let binder = arena.get(*binder).ok_or(LoweringError::MalformedAst)?;
+            let source = arena.get(*source).ok_or(LoweringError::MalformedAst)?;
+            let body = arena.get(*body).ok_or(LoweringError::MalformedAst)?;
+            let NodeKind::Binder { name } = binder.kind else {
+                return Err(LoweringError::MalformedAst);
+            };
+            if !inside(node.span, keyword)
+                || !inside(node.span, in_keyword)
+                || sources.slice(keyword)? != "for"
+                || sources.slice(in_keyword)? != "in"
+                || keyword.start() != node.span.start()
+                || body.span.end() != node.span.end()
+            {
+                return Err(LoweringError::MalformedAst);
+            }
+            for (before, after) in [
+                (keyword, name),
+                (name, in_keyword),
+                (in_keyword, source.span),
+                (source.span, body.span),
+            ] {
+                if before.end() > after.start()
+                    || !type_punctuation(
+                        sources.slice(Span::new(node.span.file(), before.end(), after.start())?)?,
+                        &[""],
+                    )
+                {
+                    return Err(LoweringError::MalformedAst);
+                }
+            }
         }
         if let NodeKind::For {
             keyword,
@@ -2444,6 +2487,13 @@ pub fn lower(
                 inclusive,
                 range,
             },
+            NodeKind::ForIter {
+                keyword,
+                in_keyword,
+            } => HirKind::ForIter {
+                keyword,
+                in_keyword,
+            },
             NodeKind::Loop { keyword } => HirKind::Loop { keyword },
             NodeKind::Break => HirKind::Break,
             NodeKind::Continue => HirKind::Continue,
@@ -3500,6 +3550,12 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
                 && expr(kinds[0])
                 && matches!(kinds[1], NodeKind::Block | NodeKind::Error)
         }
+        NodeKind::ForIter { .. } => {
+            kinds.len() == 3
+                && matches!(kinds[0], NodeKind::Binder { .. })
+                && matches!(kinds[1], NodeKind::Call)
+                && matches!(kinds[2], NodeKind::Block | NodeKind::Error)
+        }
         NodeKind::For { .. } => {
             kinds.len() == 4
                 && matches!(kinds[0], NodeKind::Binder { .. })
@@ -3530,6 +3586,7 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
                     | NodeKind::Assignment
                     | NodeKind::CompoundAssignment(_)
                     | NodeKind::While
+                    | NodeKind::ForIter { .. }
                     | NodeKind::For { .. }
                     | NodeKind::Loop { .. }
                     | NodeKind::Match { .. }

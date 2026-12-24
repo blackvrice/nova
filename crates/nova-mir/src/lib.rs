@@ -244,6 +244,7 @@ pub enum Rvalue {
     WriteSpan(Place, Operand, Operand),
     SpanSlice(Operand, Operand, Operand),
     SpanWindow(Operand, Operand, WindowKind),
+    SpanIter(Operand),
     SpanSplit(Operand, Operand, StructId),
     SpanAt(Operand, Operand, bool),
     SpanGet(Operand, SpanIndex, nova_types::EnumId),

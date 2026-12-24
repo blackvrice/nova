@@ -1965,6 +1965,13 @@ impl Validator<'_> {
                 }
                 Some(ty)
             }
+            Rvalue::SpanIter(source) => {
+                let item = self.operand_type(body, source).and_then(Type::span_element);
+                if item.is_none() {
+                    self.report(Violation::InvalidType);
+                }
+                item.map(Type::ReadOnlySpan)
+            }
             Rvalue::SpanWindow(receiver, count, _) => {
                 let ty = self.operand_type(body, receiver);
                 if ty.and_then(Type::span_element).is_none()
@@ -3298,7 +3305,8 @@ impl Validator<'_> {
                         break;
                     }
                     Rvalue::Use(Operand::Place(alias)) => cursor = alias.0,
-                    Rvalue::SpanWindow(Operand::Place(alias), ..)
+                    Rvalue::SpanIter(Operand::Place(alias))
+                    | Rvalue::SpanWindow(Operand::Place(alias), ..)
                     | Rvalue::SpanSlice(Operand::Place(alias), _, _)
                     | Rvalue::SpanSplit(Operand::Place(alias), _, _)
                     | Rvalue::SpanAt(Operand::Place(alias), _, _)
@@ -3363,6 +3371,7 @@ impl Validator<'_> {
             | Rvalue::ArrayInsertRange(Operand::Place(place), ..)
             | Rvalue::ArrayCopyTo(Operand::Place(place), _)
             | Rvalue::CheckedIndex(Operand::Place(place), _)
+            | Rvalue::SpanIter(Operand::Place(place))
             | Rvalue::SpanWindow(Operand::Place(place), ..)
             | Rvalue::SpanSlice(Operand::Place(place), _, _)
             | Rvalue::SpanSplit(Operand::Place(place), _, _)
@@ -3836,6 +3845,7 @@ impl Validator<'_> {
                     | Rvalue::FileFlush(op, _)
                     | Rvalue::Stream(_, Some(op), _)
                     | Rvalue::MapLength(op)
+                    | Rvalue::SpanIter(op)
                     | Rvalue::SpanGet(op, SpanIndex::Last, _)
                     | Rvalue::CollectionIsEmpty(op)
                     | Rvalue::ArrayLength(op)

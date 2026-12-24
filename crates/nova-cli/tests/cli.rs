@@ -9423,3 +9423,24 @@ fn collection_pairs_validate_both_input_loans() {
         );
     }
 }
+
+#[test]
+fn collection_iter_checks_binders_and_live_views() {
+    let file = directory().join("iter.nova");
+    for (body, code) in [
+        ("for x in a.iter(){a.clear()}", "N4201"),
+        ("for x in a.iter(){a.push(x)}", "N4201"),
+        ("for x in a.iter(){x=3}", "N3004"),
+        ("for x in a.iter(1){}", "N2201"),
+        ("let w=a.iter();w.set(0,1)", "N2001"),
+        ("let w=a.asSpan();for x in w.iter(){w.set(0,1)}", "N4201"),
+    ] {
+        let source = format!("// nova: 0.2\nfunc main(){{var a=[1,2];{body}}}");
+        std::fs::write(&file, &source).unwrap();
+        let out = run(&["check", file.to_str().unwrap()]);
+        assert!(
+            !out.status.success() && String::from_utf8_lossy(&out.stderr).contains(code),
+            "{source}: {out:?}"
+        );
+    }
+}

@@ -4345,6 +4345,13 @@ impl Emitter<'_> {
                     Rvalue::SpanSplit(span, index, pair) => {
                         Some(self.span_split(body, span, index, *pair, statement.source))
                     }
+                    Rvalue::SpanIter(source) => {
+                        let (view, span) = self.operand(body, source);
+                        Some((
+                            Type::ReadOnlySpan(view.span_element().expect("verified view")),
+                            span,
+                        ))
+                    }
                     Rvalue::SpanWindow(span, count, kind) => {
                         Some(self.span_window(body, span, count, kind))
                     }

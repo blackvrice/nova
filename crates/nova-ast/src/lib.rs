@@ -281,6 +281,10 @@ pub enum NodeKind {
     /// Condition, then loop body.
     While,
     /// Binder, start bound, end bound, body in source order.
+    ForIter {
+        keyword: Span,
+        in_keyword: Span,
+    },
     For {
         keyword: Span,
         in_keyword: Span,

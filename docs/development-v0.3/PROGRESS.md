@@ -428,3 +428,9 @@ Linux Docker LLVM 21.1.8에서 문자열 프로필 18건, runtime_float 42건, c
 - 배열 및 뷰에서 인덱스와 원소 또는 두 입력의 원소를 튜플로 묶는다. 길이가 다른 입력, 동일 배열, 빈 뷰, 양쪽 대여 충돌, 원본 해제 후 문자열 및 중첩 배열 접근을 검사했다.
 - Windows workspace 1,003건과 별도 collection_ 네이티브 21건 통과. fmt, Clippy 및 diff 검사 통과.
 - [STD-003-S CI](https://github.com/blackvrice/nova/actions/runs/51347285039) 완료 및 성공 확인.
+
+## STD-003-U · iter 순회
+
+- iter()로 읽기 전용 뷰를 만들고 for에서 직접 순회한다. 중첩 루프, break와 continue, 빈 배열, 문자열과 중첩 배열 및 원본 변경 거부를 검사했다. 이동 전용 원소 복제와 범용 지연 Iterator는 지원하지 않는다.
+- Windows workspace 1,004건과 별도 collection_ 네이티브 22건 통과. fmt, Clippy 및 diff 검사 통과.
+- [STD-003-T CI](https://github.com/blackvrice/nova/actions/runs/51509149423)는 확인 시점에 진행 중이었다.
