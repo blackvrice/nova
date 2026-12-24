@@ -9399,3 +9399,27 @@ fn collection_map_checks_transform_parameter_and_output() {
         );
     }
 }
+
+#[test]
+fn collection_pairs_validate_both_input_loans() {
+    let file = directory().join("pairs.nova");
+    for (body, code) in [
+        ("let b=a.zip(1)", "N2101"),
+        ("let b=a.enumerate(1)", "N2201"),
+        ("let s=a.asSpan();let x=a.zip(s)", "N4201"),
+        ("let s=a.asSpan();let x=s.zip(a)", "N4201"),
+        (
+            "let b=[1];let s=a.skip(1);a.clear();let x=b.zip(s)",
+            "N4201",
+        ),
+        ("let x=a.zip(take a)", "N4201"),
+    ] {
+        let source = format!("// nova: 0.2\nfunc main(){{var a=[1,2];{body}}}");
+        std::fs::write(&file, &source).unwrap();
+        let out = run(&["check", file.to_str().unwrap()]);
+        assert!(
+            !out.status.success() && String::from_utf8_lossy(&out.stderr).contains(code),
+            "{source}: {out:?}"
+        );
+    }
+}

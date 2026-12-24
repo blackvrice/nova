@@ -4025,6 +4025,19 @@ impl Builder<'_> {
                                     self.value(node.children[2])?,
                                 ),
                                 ArrayMethod::Clone => Rvalue::Use(self.value(receiver)?),
+                                method @ (ArrayMethod::Enumerate | ArrayMethod::Zip) => {
+                                    let Some(Type::Array(output)) =
+                                        self.checked.types.get(self.checked.type_table[id.0])
+                                    else {
+                                        return Err(LoweringError::InvalidAnalysis);
+                                    };
+                                    let right = if method == ArrayMethod::Zip {
+                                        Some(self.value(node.children[1])?)
+                                    } else {
+                                        None
+                                    };
+                                    Rvalue::CollectionPairs(self.value(receiver)?, right, output)
+                                }
                                 ArrayMethod::Map => {
                                     let Some(Type::Array(output)) =
                                         self.checked.types.get(self.checked.type_table[id.0])

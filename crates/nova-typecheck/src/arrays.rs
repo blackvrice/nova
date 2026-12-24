@@ -52,6 +52,8 @@ pub enum ArrayMethod {
     Fold,
     Reduce,
     Map,
+    Enumerate,
+    Zip,
     Filter,
     Count,
     Retain,
@@ -122,6 +124,7 @@ impl ArrayMethod {
             | Self::FindLast
             | Self::Reduce
             | Self::Map
+            | Self::Zip
             | Self::Filter
             | Self::Count
             | Self::Retain
@@ -185,6 +188,8 @@ impl Checker<'_> {
             Some("fold") => ArrayMethod::Fold,
             Some("reduce") => ArrayMethod::Reduce,
             Some("map") => ArrayMethod::Map,
+            Some("enumerate") => ArrayMethod::Enumerate,
+            Some("zip") => ArrayMethod::Zip,
             Some("filter") => ArrayMethod::Filter,
             Some("count") => ArrayMethod::Count,
             Some("retain") if !is_span => ArrayMethod::Retain,
@@ -308,6 +313,55 @@ impl Checker<'_> {
             return;
         }
         let receiver = self.module.nodes()[node.children[0].0].children[0];
+        if matches!(method, ArrayMethod::Enumerate | ArrayMethod::Zip) {
+            let element = |arg: HirId| match self.ty(self.result.type_table[arg.0]) {
+                Type::Array(e) | Type::Span(e) | Type::ReadOnlySpan(e) => Some(self.ty(e)),
+                _ => None,
+            };
+            let left = element(receiver).expect("verified receiver");
+            let pair = if method == ArrayMethod::Zip {
+                let Some(right) = element(args[0]) else {
+                    self.report(2101, node.span, "zip requires an array or span", None);
+                    self.set(id, Type::Error);
+                    return;
+                };
+                self.check_receiver_loan(
+                    receiver,
+                    args[0],
+                    true,
+                    "zip cannot move or change its receiver while evaluating the second input",
+                );
+                [left, right]
+            } else {
+                [Type::UInt64, left]
+            };
+            let ty = if pair.iter().any(|&t| self.result.requires_move(t))
+                || args.iter().any(|a| {
+                    matches!(
+                        self.module.nodes()[self.module.ungroup(*a).0].kind,
+                        HirKind::NamedArgument { .. }
+                            | HirKind::Take { .. }
+                            | HirKind::Change { .. }
+                    )
+                }) {
+                self.report(
+                    2101,
+                    node.span,
+                    "pair construction requires positional borrowed inputs with clonable elements",
+                    None,
+                );
+                Type::Error
+            } else {
+                let tuple = self.intern_tuple(id, pair.to_vec(), true);
+                if tuple == Type::Error {
+                    Type::Error
+                } else {
+                    Type::Array(self.result.types.intern(tuple))
+                }
+            };
+            self.set(id, ty);
+            return;
+        }
         if method == ArrayMethod::Map {
             let (Type::Array(item) | Type::Span(item) | Type::ReadOnlySpan(item)) =
                 self.ty(self.result.type_table[receiver.0])
@@ -1617,8 +1671,10 @@ impl Checker<'_> {
                     HirKind::Call => {
                         matches!(
                             (index, self.result.array_methods[node.children[0].0]),
-                            (1, Some(ArrayMethod::CopyTo | ArrayMethod::Extend))
-                                | (2, Some(ArrayMethod::InsertRange))
+                            (
+                                1,
+                                Some(ArrayMethod::Zip | ArrayMethod::CopyTo | ArrayMethod::Extend)
+                            ) | (2, Some(ArrayMethod::InsertRange))
                         ) || (index > 0
                             && (self.result.calls[parent].is_some()
                                 || self
@@ -1656,6 +1712,8 @@ impl Checker<'_> {
                                     | ArrayMethod::Fold
                                     | ArrayMethod::Reduce
                                     | ArrayMethod::Map
+                                    | ArrayMethod::Enumerate
+                                    | ArrayMethod::Zip
                                     | ArrayMethod::Filter
                                     | ArrayMethod::Count
                                     | ArrayMethod::ForEach

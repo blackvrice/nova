@@ -386,7 +386,9 @@ impl Checker<'_> {
             {
                 self.report(
                     1102,
-                    self.module.nodes()[node.children[index].0].span,
+                    node.children
+                        .get(index)
+                        .map_or(node.span, |child| self.module.nodes()[child.0].span),
                     "tuple elements must be Copy or own strings or arrays",
                     None,
                 );

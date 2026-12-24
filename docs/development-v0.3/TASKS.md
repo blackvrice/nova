@@ -127,7 +127,8 @@ V3-MEM-002-A · P0 · V2-TEST-001 이후. validate.rs에서 Module을 빌려 오
 - STD-003-Q · filter의 즉시 평가, 결과 배열 소유권과 원본 보존 구현.
 - STD-003-R · fold와 reduce의 순차 누산, 빈 입력과 반환값 소유권 구현.
 - STD-003-S · map의 결과 타입 변환과 소유권 이전 구현.
-- STD-003-T · 다음 작업. enumerate, zip의 튜플 생성과 입력 길이, 결과 소유권을 검증한다.
+- STD-003-T · enumerate, zip의 튜플 생성과 입력 길이, 결과 소유권 구현.
+- STD-003-U · 다음 작업. iter를 통한 기본 순회와 원본 대여를 검증한다.
 
 ## Phase 5.5 · STD-003-B보다 먼저 진행
 

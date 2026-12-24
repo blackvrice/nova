@@ -216,6 +216,19 @@ Array<T>, List<T>, Span<T>, ReadOnlySpan<T>의 map(transform)은 원소를 앞�
 
 즉시 평가하며 빈 입력에서는 변환 함수를 호출하거나 결과 버퍼를 할당하지 않는다. 그 외에는 원소 수만큼 한 번 확보한다. 각 반환값의 소유권은 결과 슬롯으로 이전한다. 사용자 소멸자가 있는 객체도 원본과 별도로 해제된다. 입력 길이 n에 대해 변환 함수 호출은 n회, 결과 저장 공간은 O(n)이다.
 
+## STD-003-T · 인덱스와 원소 묶기
+
+Array<T>, List<T>, Span<T>, ReadOnlySpan<T>에서 enumerate()는 0부터 시작하는 uint64 인덱스와 원소를 묶는다. 부분 뷰의 첫 인덱스도 0이다. zip(other)는 두 입력의 같은 위치에 있는 원소를 묶고 짧은 쪽 길이에서 멈춘다. 양쪽 원소의 타입은 서로 달라도 된다.
+
+    let values = [10, 20, 30]
+    let names = ["a", "b"]
+    let indexed = values.skip(1).enumerate()
+    let pairs = values.zip(names)
+    println(indexed[0].0)
+    println(pairs[1].1)
+
+두 메서드는 즉시 평가하며 독립된 튜플 배열을 반환한다. 결과가 비면 버퍼를 할당하지 않는다. 그 외에는 결과 길이만큼 한 번에 확보한다. 문자열과 중첩 배열은 참조를 유지하며 이동 전용 원소는 거부한다. 양쪽 대여는 순회가 끝날 때까지 유효해야 한다. 결과 길이 k에 대해 시간과 추가 공간은 O(k)다.
+
 ## 목표 범위
 
 11. Phase 7 — Collections

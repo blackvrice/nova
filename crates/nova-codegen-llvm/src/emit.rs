@@ -1862,22 +1862,38 @@ impl Emitter<'_> {
             "phi i64 [ {len}, %{p}.check ], [ {index}, %{p}.test ]"
         ))
     }
-    fn collection_map(
+    fn collection_transform(
         &mut self,
         body: &Body,
-        source: &Operand,
-        callback: &Operand,
-        output: nova_types::TypeId,
+        operation: &Rvalue,
         site: SourceInfo,
     ) -> (Type, String) {
+        let (source, output, function, right) = match operation {
+            Rvalue::CollectionMap(source, callback, output) => {
+                (source, *output, Some(self.operand(body, callback).1), None)
+            }
+            Rvalue::CollectionPairs(source, right, output) => (
+                source,
+                *output,
+                None,
+                right.as_ref().map(|r| self.operand(body, r)),
+            ),
+            _ => unreachable!(),
+        };
         let (receiver, array) = self.operand(body, source);
         let (Type::Array(input) | Type::Span(input) | Type::ReadOnlySpan(input)) = receiver else {
             unreachable!()
         };
         let item = self.mir.array_element(input).expect("verified input");
         let result = self.mir.array_element(output).expect("verified output");
-        let (_, function) = self.operand(body, callback);
         let len = self.instruction(format!("extractvalue {} {array}, 1", ty(receiver)));
+        let len = if let Some((t, v)) = &right {
+            let n = self.instruction(format!("extractvalue {} {v}, 1", ty(*t)));
+            let shorter = self.instruction(format!("icmp ult i64 {n}, {len}"));
+            self.instruction(format!("select i1 {shorter}, i64 {n}, i64 {len}"))
+        } else {
+            len
+        };
         let handle = self.instruction(format!("extractvalue {} {array}, 0", ty(receiver)));
         let p = self.next();
         let _ = writeln!(
@@ -1893,6 +1909,21 @@ impl Emitter<'_> {
         } else {
             self.instruction(format!("call ptr @nova_array_data(ptr {handle})"))
         };
+        let other = right.map(|(t, v)| {
+            let (Type::Array(id) | Type::Span(id) | Type::ReadOnlySpan(id)) = t else {
+                unreachable!()
+            };
+            let ptr = self.instruction(format!("extractvalue {} {v}, 0", ty(t)));
+            let data = if t.span_element().is_some() {
+                ptr
+            } else {
+                self.instruction(format!("call ptr @nova_array_data(ptr {ptr})"))
+            };
+            (
+                self.mir.array_element(id).expect("verified right item"),
+                data,
+            )
+        });
         let buffer =
             self.array_write_handle("zeroinitializer", "0", ("0", &len), result, false, site);
         let dest = self.instruction(format!("call ptr @nova_array_data(ptr {buffer})"));
@@ -1906,15 +1937,41 @@ impl Emitter<'_> {
             "getelementptr {}, ptr {data}, i64 %{p}.i",
             ty(item)
         ));
-        let arg = self.visitor_argument(item, from);
         let llvm = ty(result);
         let to = self.instruction(format!("getelementptr {llvm}, ptr {dest}, i64 %{p}.i"));
-        // Each call transfers a fresh result directly to the uninitialized slot.
-        if result.aggregate().is_some() {
-            self.line(format!("call fastcc void {function}(ptr {to}, {arg})"));
+        if let Some(function) = function {
+            let arg = self.visitor_argument(item, from);
+            // Each call transfers a fresh result directly to the uninitialized slot.
+            if result.aggregate().is_some() {
+                self.line(format!("call fastcc void {function}(ptr {to}, {arg})"));
+            } else {
+                let value = self.instruction(format!("call fastcc {llvm} {function}({arg})"));
+                self.line(format!("store {llvm} {value}, ptr {to}"));
+            }
         } else {
-            let value = self.instruction(format!("call fastcc {llvm} {function}({arg})"));
-            self.line(format!("store {llvm} {value}, ptr {to}"));
+            let left = self.instruction(format!("load {}, ptr {from}", ty(item)));
+            let (first, second) = if let Some((t, ptr)) = other {
+                let rhs =
+                    self.instruction(format!("getelementptr {}, ptr {ptr}, i64 %{p}.i", ty(t)));
+                let value = self.instruction(format!("load {}, ptr {rhs}", ty(t)));
+                ((item, left), (t, value))
+            } else {
+                ((Type::UInt64, format!("%{p}.i")), (item, left))
+            };
+            let pair = self.instruction(format!(
+                "insertvalue {llvm} zeroinitializer, {} {}, 0",
+                ty(first.0),
+                first.1
+            ));
+            let pair = self.instruction(format!(
+                "insertvalue {llvm} {pair}, {} {}, 1",
+                ty(second.0),
+                second.1
+            ));
+            self.line(format!("store {llvm} {pair}, ptr {to}"));
+            if self.mir.needs_drop(result) {
+                self.adjust_owner_at(result, &to, "retain");
+            }
         }
         self.line(format!("%{p}.next = add i64 %{p}.i, 1"));
         if self.mir.needs_drop(result) {
@@ -3952,8 +4009,8 @@ impl Emitter<'_> {
                         };
                         Some((*dest, result))
                     }
-                    Rvalue::CollectionMap(source, callback, output) => {
-                        Some(self.collection_map(body, source, callback, *output, statement.source))
+                    Rvalue::CollectionPairs(..) | Rvalue::CollectionMap(..) => {
+                        Some(self.collection_transform(body, rvalue, statement.source))
                     }
                     Rvalue::CollectionFold { .. } => {
                         Some(self.collection_fold(body, rvalue, &format!("{bb}.{s}")))
@@ -6029,7 +6086,8 @@ impl Emitter<'_> {
                 if let Some((type_, value)) = result {
                     let creates_owner = matches!(
                         rvalue,
-                        Rvalue::CollectionMap(..)
+                        Rvalue::CollectionPairs(..)
+                            | Rvalue::CollectionMap(..)
                             | Rvalue::CollectionFold { .. }
                             | Rvalue::CollectionPredicate(_, _, PredicateMode::Filter)
                             | Rvalue::BuilderNew

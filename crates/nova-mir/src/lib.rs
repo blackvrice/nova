@@ -252,6 +252,8 @@ pub enum Rvalue {
     ArrayRetain(Place, Operand),
     CollectionPredicate(Operand, Operand, PredicateMode),
     CollectionMap(Operand, Operand, nova_types::TypeId),
+    /// With no right input, pair each item with its zero-based index.
+    CollectionPairs(Operand, Option<Operand>, nova_types::TypeId),
     /// Seeded folds return the accumulator, unseeded reductions return Option<T>.
     CollectionFold {
         source: Operand,

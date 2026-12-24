@@ -2611,3 +2611,37 @@ func main(){
         "5\nfalse\ntrue\n2\n3\ntrue\nab\n4\n3\n2\n1\n2\n",
     );
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn collection_pairs_keep_owned_fields_and_stop_at_shorter_input() {
+    check_native_program(
+        r#"// nova: 0.2
+func main(){
+    var a:List<int> = [1,2,3]
+    let indexed=a.skip(1).enumerate()
+    println(indexed[0].0)
+    println(indexed[1].1)
+    var b=["a"+"a","b"+"b"]
+    let pairs=a.zip(b)
+    let flipped=b.zip(a.asSpan())
+    println(pairs.length())
+    println(flipped.length())
+    println(a.take(0).zip(b).isEmpty())
+    let same=a.zip(a)
+    var rows=[[7],[8]]
+    let nested=rows.zip(b.take(1))
+    rows.clear()
+    a.clear()
+    b.clear()
+    println(pairs[1].0)
+    println(pairs[1].1)
+    println(flipped[0].0)
+    println(flipped[0].1)
+    println(same[2].1)
+    println(nested[0].0[0])
+    println(nested[0].1)
+}"#,
+        "0\n3\n2\n2\ntrue\n2\nbb\naa\n1\n3\n7\naa\n",
+    );
+}

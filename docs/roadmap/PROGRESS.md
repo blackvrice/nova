@@ -223,3 +223,5 @@ V3-TYPE-005-B와 V3-ERR-002-A/B의 [검증 기록](../development-v0.3/PROGRESS.
 - Nova 0.3 Phase 7 STD-003-R · fold, reduce 구현 및 filter 참조 증가 수정. Windows workspace 1,001건 통과. 다음 STD-003-S.
 
 - Nova 0.3 Phase 7 STD-003-S · map 구현. Windows workspace 1,002건 통과. 다음 STD-003-T.
+
+- Nova 0.3 Phase 7 STD-003-T · enumerate, zip 구현. Windows workspace 1,003건 통과. 다음 STD-003-U.

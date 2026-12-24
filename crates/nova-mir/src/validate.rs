@@ -2157,6 +2157,36 @@ impl Validator<'_> {
                 }
                 option.map(Type::Enum).or(acc)
             }
+            Rvalue::CollectionPairs(source, right, output) => {
+                let element = |ty| match ty {
+                    Some(Type::Array(e) | Type::Span(e) | Type::ReadOnlySpan(e)) => Some(e),
+                    _ => None,
+                };
+                let a = element(self.operand_type(body, source))
+                    .and_then(|e| self.module.array_element(e));
+                let expected = if let Some(other) = right {
+                    let b = element(self.operand_type(body, other))
+                        .and_then(|e| self.module.array_element(e));
+                    a.zip(b)
+                } else {
+                    a.map(|item| (Type::UInt64, item))
+                };
+                let valid =
+                    match (expected, self.module.array_element(*output)) {
+                        (Some((first, second)), Some(Type::Tuple(pair))) => {
+                            !self.module.requires_move(first)
+                                && !self.module.requires_move(second)
+                                && self.module.structs.get(&pair).is_some_and(|t| {
+                                    t.fields.iter().map(|f| f.ty).eq([first, second])
+                                })
+                        }
+                        _ => false,
+                    };
+                if !valid {
+                    self.report(Violation::InvalidArguments);
+                }
+                Some(Type::Array(*output))
+            }
             Rvalue::CollectionMap(source, callback, output) => {
                 let input = match self.operand_type(body, source) {
                     Some(Type::Array(id) | Type::Span(id) | Type::ReadOnlySpan(id)) => {
@@ -3319,8 +3349,13 @@ impl Validator<'_> {
                 loans.get(&local) == Some(&parameter) || suspends(local, parameter)
             })
         };
-        let copy_destination = |value: &Rvalue| match value {
-            Rvalue::ArrayCopyTo(_, dest) if is_span(dest.0) => Some(dest.0),
+        let second_view = |value: &Rvalue| match value {
+            Rvalue::CollectionPairs(_, Some(Operand::Place(dest)), _)
+            | Rvalue::ArrayCopyTo(_, dest)
+                if is_span(dest.0) =>
+            {
+                Some(dest.0)
+            }
             _ => None,
         };
         let reads_view = |value: &Rvalue| match value {
@@ -3339,6 +3374,7 @@ impl Validator<'_> {
                 source: Operand::Place(place),
                 ..
             }
+            | Rvalue::CollectionPairs(Operand::Place(place), ..)
             | Rvalue::CollectionMap(Operand::Place(place), ..)
             | Rvalue::CollectionPredicate(Operand::Place(place), ..)
             | Rvalue::ForEach(Operand::Place(place), _, _)
@@ -3414,7 +3450,7 @@ impl Validator<'_> {
                 let StatementKind::Assign(place, value) = &statement.kind;
                 live.remove(&place.0);
                 live.extend(reads_view(value));
-                live.extend(copy_destination(value));
+                live.extend(second_view(value));
             }
             if live_in[at] != live {
                 live_in[at] = live;
@@ -3514,6 +3550,7 @@ impl Validator<'_> {
                         source: Operand::Place(place),
                         ..
                     }
+                    | Rvalue::CollectionPairs(Operand::Place(place), ..)
                     | Rvalue::CollectionMap(Operand::Place(place), ..)
                     | Rvalue::CollectionPredicate(Operand::Place(place), ..)
                     | Rvalue::ForEach(Operand::Place(place), _, _)
@@ -3527,15 +3564,21 @@ impl Validator<'_> {
                     | Rvalue::BorrowString(place, _) => Some(place.0),
                     _ => None,
                 };
-                // Both views must remain valid throughout a copy, including
+                let second_read = match value {
+                    Rvalue::CollectionPairs(_, Some(Operand::Place(p)), _) => Some(p.0),
+                    _ => None,
+                };
+                // Both views must remain valid throughout a copy or zip, including
                 // the last use of either operand.
-                let copy_target = copy_destination(value);
+                let other_view = second_view(value);
                 if matches!(
                     value,
-                    Rvalue::ArrayInsertRange(..) | Rvalue::ArrayCopyTo(..)
+                    Rvalue::CollectionPairs(..)
+                        | Rvalue::ArrayInsertRange(..)
+                        | Rvalue::ArrayCopyTo(..)
                 ) {
                     live.extend(reads_view(value));
-                    live.extend(copy_target);
+                    live.extend(other_view);
                 }
                 // Destructuring reads each half from the internal pair while the
                 // other half may already be live. Their ranges are disjoint.
@@ -3550,10 +3593,11 @@ impl Validator<'_> {
                         && (owner.is_some_and(|owner| {
                             destination.0 == owner
                                 || changed == Some(owner)
-                                || (exclusive && read == Some(owner))
+                                || (exclusive
+                                    && (read == Some(owner) || second_read == Some(owner)))
                         }) || (exclusive
                             && (accessed_span.is_some_and(|parent| suspends(*local, parent))
-                                || copy_target.is_some_and(|parent| suspends(*local, parent))))))
+                                || other_view.is_some_and(|parent| suspends(*local, parent))))))
                     .then_some(origin)
                 }) {
                     self.report_loan_conflict(statement.source, origin);
@@ -3819,6 +3863,12 @@ impl Validator<'_> {
                             read(self, &state, init, before);
                         }
                         read(self, &state, callback, before);
+                    }
+                    Rvalue::CollectionPairs(source, right, _) => {
+                        read(self, &state, source, before);
+                        if let Some(rhs) = right {
+                            read(self, &state, rhs, before);
+                        }
                     }
                     Rvalue::ForEach(left, right, fields) => {
                         read(self, &state, left, before);
