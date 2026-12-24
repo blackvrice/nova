@@ -3428,6 +3428,11 @@ impl Builder<'_> {
                                     Some(argument),
                                     Some(Type::Bool),
                                 ) => Rvalue::StringIsValidUtf8(argument),
+                                (
+                                    PrimitiveMethod::DurationFrom(unit),
+                                    Some(value),
+                                    Some(Type::Enum(nova_types::DURATION)),
+                                ) => Rvalue::DurationFrom(unit, value),
                                 (PrimitiveMethod::FloatLimit(value), None, Some(ty))
                                     if ty == value.kind().ty() =>
                                 {
@@ -3620,6 +3625,7 @@ impl Builder<'_> {
                                 | PrimitiveMethod::IsValidUtf8
                                 | PrimitiveMethod::FromUtf8
                                 | PrimitiveMethod::EnvironmentGet
+                                | PrimitiveMethod::DurationFrom(_)
                                 | PrimitiveMethod::Clock(_)
                                 | PrimitiveMethod::RandomFillSecure
                                 | PrimitiveMethod::RandomSeeded
@@ -3715,6 +3721,15 @@ impl Builder<'_> {
                                     Rvalue::FloatRound(receiver, mode)
                                 }
                                 PrimitiveMethod::IsAscii => Rvalue::CharIsAscii(receiver),
+                                PrimitiveMethod::DurationAs(unit) => {
+                                    Rvalue::DurationAs(unit, receiver)
+                                }
+                                PrimitiveMethod::InstantElapsed => {
+                                    Rvalue::Clock(nova_types::ClockOp::Elapsed, Some(receiver))
+                                }
+                                PrimitiveMethod::DurationSince => {
+                                    Rvalue::DurationSince(receiver, self.value(node.children[1])?)
+                                }
                                 PrimitiveMethod::ToRadix => {
                                     let Some(Type::Enum(result)) =
                                         self.checked.types.get(self.checked.type_table[id.0])

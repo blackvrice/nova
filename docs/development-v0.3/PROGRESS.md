@@ -482,3 +482,8 @@ Linux Docker LLVM 21.1.8에서 문자열 프로필 18건, runtime_float 42건, c
 
 - Path 13개 연산과 두 경로 인자 및 반환 슬롯을 함께 쓰는 LLVM 호출을 구현했다.
 - Windows workspace 1,011건, Clippy, 경로 및 파일 네이티브 3건, CLI 검사, productivity_examples_match_their_golden_output 통과. 12_using_file 정리 경로를 포함하며 OS 핸들 수는 측정하지 않았다. Linux 결과는 별도 확인한다.
+
+## Phase 10 · V3-TIME-A
+
+- Duration 생성 6종과 단위 변환 4종, Instant::now, elapsed, durationSince를 구현했다. 역순 차이는 0으로 제한한다.
+- Windows workspace 1,012건, Clippy와 CLI 검사 통과. debug/release에서 단위·경과 시간과 5,124,096시간 오버플로 검증 통과.

@@ -1376,6 +1376,29 @@ impl Validator<'_> {
                 }
                 Some(Type::Enum(*result))
             }
+            Rvalue::DurationFrom(_, value) => {
+                if self.operand_type(body, value) != Some(Type::UInt64) {
+                    self.report(Violation::InvalidType);
+                    return None;
+                }
+                Some(Type::Enum(nova_types::DURATION))
+            }
+            Rvalue::DurationAs(_, value) => {
+                if self.operand_type(body, value) != Some(Type::Enum(nova_types::DURATION)) {
+                    self.report(Violation::InvalidType);
+                    return None;
+                }
+                Some(Type::UInt64)
+            }
+            Rvalue::DurationSince(a, b) => {
+                if self.operand_type(body, a) != Some(Type::Enum(nova_types::INSTANT))
+                    || self.operand_type(body, b) != Some(Type::Enum(nova_types::INSTANT))
+                {
+                    self.report(Violation::InvalidType);
+                    return None;
+                }
+                Some(Type::Enum(nova_types::DURATION))
+            }
             Rvalue::Clock(operation, argument) => {
                 let valid = match (operation, argument) {
                     (nova_types::ClockOp::Elapsed, Some(start)) => {
@@ -3935,6 +3958,8 @@ impl Validator<'_> {
                     | Rvalue::FloatParse(op, _, _)
                     | Rvalue::IntegerParse(op, None, _, _)
                     | Rvalue::EnvironmentGet(op, _)
+                    | Rvalue::DurationFrom(_, op)
+                    | Rvalue::DurationAs(_, op)
                     | Rvalue::Clock(_, Some(op))
                     | Rvalue::RandomFillSecure(op, _)
                     | Rvalue::RandomSeeded(op)
@@ -4020,6 +4045,7 @@ impl Validator<'_> {
                     | Rvalue::StringSearch(left, right, _)
                     | Rvalue::StringScalarAt(left, right, _)
                     | Rvalue::Binary(_, left, right)
+                    | Rvalue::DurationSince(left, right)
                     | Rvalue::FileOpen(left, right, _)
                     | Rvalue::FileRead(left, right, _)
                     | Rvalue::FileWrite(left, right, _)

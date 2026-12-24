@@ -154,3 +154,6 @@ V3-MEM-002-A · P0 · V2-TEST-001 이후. validate.rs에서 Module을 빌려 오
 - V3-STR-011 · 문서 및 완료 판정 후 STD-003-B 재개 준비
 
 V3-STR-001~011 완료. [시험 범위와 미실행 항목](PROGRESS.md). STD-003-B부터의 진행 내역은 위 Phase 7 항목에서 관리한다.
+
+- V3-TIME-A · Duration 생성·변환과 Instant 단조 시계 API 검증.
+- V3-TIME-B · 다음 작업. Stopwatch 상태 전이와 누적 시간 검증.

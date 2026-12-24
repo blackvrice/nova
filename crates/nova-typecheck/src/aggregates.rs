@@ -598,7 +598,12 @@ impl Checker<'_> {
         if ty.numeric()
             || matches!(
                 ty,
-                Type::StringBuilder | Type::String | Type::Char | Type::Bool | Type::File
+                Type::StringBuilder
+                    | Type::String
+                    | Type::Char
+                    | Type::Bool
+                    | Type::File
+                    | Type::Enum(nova_types::DURATION | nova_types::INSTANT)
             )
             || matches!(ty, Type::Enum(id) if self.result.sums.contains_key(&id)
                 || self.result.lock_payloads.contains_key(&id)

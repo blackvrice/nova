@@ -337,3 +337,9 @@ Path 함수는 운영체제의 경로 구문을 사용한다. 인자는 string�
 - parent, fileName, fileStem은 해당 구성 요소가 없으면 실패한다. 파일명 하나의 parent는 빈 문자열이다. extension은 마지막 확장자를 점 없이 반환하며 없으면 빈 문자열이다. changeExtension(path, ext)는 확장자를 바꾸며 빈 ext는 확장자를 제거한다.
 - isAbsolute와 isRelative는 경로 형식을 판별한다. absolute는 현재 작업 디렉터리를 기준으로 절대 경로를 만들며 실제 파일이 없어도 된다. canonicalize는 파일 시스템에서 링크를 해석하며 대상이 없으면 실패한다.
 - relative(base, target)는 정규화한 두 절대 경로를 비교해 base 디렉터리에서 target까지의 경로를 만든다. 동일한 경로는 .을 반환하며 다른 드라이브처럼 루트를 공유하지 않는 경우 실패한다.
+
+## Duration과 Instant
+
+Duration::fromNanos, fromMicros, fromMillis, fromSeconds, fromMinutes, fromHours는 uint64를 받아 Duration을 만든다. 내부 값은 나노초이며 변환 결과가 uint64를 넘으면 정수 오버플로로 실행을 중단한다. asNanos(), asMicros(), asMillis(), asSeconds()는 해당 단위의 완전한 개수를 uint64로 반환한다. 예를 들어 Duration::fromMicros(1999).asMillis()는 1이다.
+
+Instant::now()는 Clock::monotonicNow()와 같은 단조 시계를 읽는다. start.elapsed()는 호출 시점까지 경과한 Duration을 반환한다. end.durationSince(start)는 시계를 다시 읽지 않으며 end가 start보다 이르면 0 나노초를 반환한다. 벽시계의 Timestamp는 Instant 인자에 사용할 수 없다.

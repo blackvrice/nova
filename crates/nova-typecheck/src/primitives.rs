@@ -64,6 +64,10 @@ pub enum PrimitiveMethod {
     ParseRadix(IntKind),
     ToRadix,
     EnvironmentGet,
+    DurationFrom(nova_types::DurationUnit),
+    DurationAs(nova_types::DurationUnit),
+    InstantElapsed,
+    DurationSince,
     Clock(ClockOp),
     RandomFillSecure,
     RandomSeeded,
@@ -153,6 +157,7 @@ impl PrimitiveMethod {
                 | Self::ParseFloat(_)
                 | Self::ParseInteger(_)
                 | Self::EnvironmentGet
+                | Self::DurationFrom(_)
                 | Self::Clock(_)
                 | Self::RandomFillSecure
                 | Self::RandomSeeded
@@ -166,6 +171,8 @@ impl PrimitiveMethod {
 
     pub(super) fn arguments(self, receiver: Type) -> [Option<Type>; 4] {
         match self {
+            Self::DurationFrom(_) => [Some(Type::UInt64), None, None, None],
+            Self::DurationSince => [Some(Type::Enum(nova_types::INSTANT)), None, None, None],
             Self::SumExtract { expect: true, .. } => [Some(Type::String), None, None, None],
             Self::SumFilter(argument) | Self::SumDefault { argument, .. } => {
                 [Some(argument), None, None, None]
@@ -467,6 +474,25 @@ impl Checker<'_> {
             "monotonicNow" if owner == "Clock" => {
                 Some(PrimitiveMethod::Clock(ClockOp::MonotonicNow))
             }
+            "fromNanos" if owner == "Duration" => Some(PrimitiveMethod::DurationFrom(
+                nova_types::DurationUnit::Nanos,
+            )),
+            "fromMicros" if owner == "Duration" => Some(PrimitiveMethod::DurationFrom(
+                nova_types::DurationUnit::Micros,
+            )),
+            "fromMillis" if owner == "Duration" => Some(PrimitiveMethod::DurationFrom(
+                nova_types::DurationUnit::Millis,
+            )),
+            "fromSeconds" if owner == "Duration" => Some(PrimitiveMethod::DurationFrom(
+                nova_types::DurationUnit::Seconds,
+            )),
+            "fromMinutes" if owner == "Duration" => Some(PrimitiveMethod::DurationFrom(
+                nova_types::DurationUnit::Minutes,
+            )),
+            "fromHours" if owner == "Duration" => Some(PrimitiveMethod::DurationFrom(
+                nova_types::DurationUnit::Hours,
+            )),
+            "now" if owner == "Instant" => Some(PrimitiveMethod::Clock(ClockOp::MonotonicNow)),
             "wallNow" if owner == "Clock" => Some(PrimitiveMethod::Clock(ClockOp::WallNow)),
             "elapsed" if owner == "Clock" => Some(PrimitiveMethod::Clock(ClockOp::Elapsed)),
             "fillSecure" if owner == "Random" => Some(PrimitiveMethod::RandomFillSecure),
@@ -661,6 +687,7 @@ impl Checker<'_> {
             | PrimitiveMethod::ParseFloat(_)
             | PrimitiveMethod::ParseInteger(_)
             | PrimitiveMethod::EnvironmentGet => Type::String,
+            PrimitiveMethod::DurationFrom(_) => Type::UInt64,
             PrimitiveMethod::Clock(ClockOp::Elapsed) => self.prelude_enum(nova_types::INSTANT),
             PrimitiveMethod::Clock(_) => Type::Unit,
             PrimitiveMethod::RandomFillSecure => Type::Span(self.result.types.intern(Type::UInt8)),
@@ -709,6 +736,28 @@ impl Checker<'_> {
                     "reserve" => PrimitiveMethod::BuilderWrite(Op::Reserve),
                     _ => return None,
                 });
+            }
+            if ty == Type::Enum(nova_types::DURATION) {
+                return match name {
+                    "asNanos" => Some(PrimitiveMethod::DurationAs(nova_types::DurationUnit::Nanos)),
+                    "asMicros" => Some(PrimitiveMethod::DurationAs(
+                        nova_types::DurationUnit::Micros,
+                    )),
+                    "asMillis" => Some(PrimitiveMethod::DurationAs(
+                        nova_types::DurationUnit::Millis,
+                    )),
+                    "asSeconds" => Some(PrimitiveMethod::DurationAs(
+                        nova_types::DurationUnit::Seconds,
+                    )),
+                    _ => None,
+                };
+            }
+            if ty == Type::Enum(nova_types::INSTANT) {
+                return match name {
+                    "elapsed" => Some(PrimitiveMethod::InstantElapsed),
+                    "durationSince" => Some(PrimitiveMethod::DurationSince),
+                    _ => None,
+                };
             }
             if ty == Type::File {
                 return match name {
@@ -1452,6 +1501,10 @@ None,
             PrimitiveMethod::MutexNew => self.finish_mutex_new(id, context),
             PrimitiveMethod::MutexLock => self.finish_mutex_lock(id, ty),
             PrimitiveMethod::GuardView { mutable } => self.finish_guard_view(id, ty, mutable),
+            PrimitiveMethod::DurationFrom(_)
+            | PrimitiveMethod::InstantElapsed
+            | PrimitiveMethod::DurationSince => self.prelude_enum(nova_types::DURATION),
+            PrimitiveMethod::DurationAs(_) => Type::UInt64,
             PrimitiveMethod::Clock(op) => self.prelude_enum(op.result()),
             PrimitiveMethod::RandomSeeded => self.prelude_enum(nova_types::RANDOM_STATE),
             PrimitiveMethod::RandomNext => {

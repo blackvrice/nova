@@ -5322,6 +5322,71 @@ impl Emitter<'_> {
                         let error = self.empty_error_variant(&status, nova_types::ENV_ERROR, 3);
                         Some(self.sum_value(*result, &ok, value, Some(error)))
                     }
+                    Rvalue::DurationFrom(unit, arg) => {
+                        let (_, value) = self.operand(body, arg);
+                        let nanos = if *unit == nova_types::DurationUnit::Nanos {
+                            value
+                        } else {
+                            self.checked(
+                                "mul",
+                                Type::UInt64,
+                                &value,
+                                &(*unit as u64).to_string(),
+                                statement.source,
+                            )
+                        };
+                        let enumeration = nova_types::DURATION;
+                        Some((
+                            Type::Enum(enumeration),
+                            self.enum_value(
+                                VariantId {
+                                    enumeration,
+                                    index: 0,
+                                },
+                                vec![(Type::UInt64, nanos)],
+                            ),
+                        ))
+                    }
+                    Rvalue::DurationAs(unit, arg) => {
+                        let (_, value) = self.operand(body, arg);
+                        let (_, nanos) = self.enum_payload(
+                            &value,
+                            VariantId {
+                                enumeration: nova_types::DURATION,
+                                index: 0,
+                            },
+                            0,
+                        );
+                        Some((
+                            Type::UInt64,
+                            self.instruction(format!("udiv i64 {nanos}, {}", *unit as u64)),
+                        ))
+                    }
+                    Rvalue::DurationSince(end, start) => {
+                        let variant = VariantId {
+                            enumeration: nova_types::INSTANT,
+                            index: 0,
+                        };
+                        let (_, end) = self.operand(body, end);
+                        let (_, start) = self.operand(body, start);
+                        let (_, end) = self.enum_payload(&end, variant, 0);
+                        let (_, start) = self.enum_payload(&start, variant, 0);
+                        let reversed = self.instruction(format!("icmp ult i64 {end}, {start}"));
+                        let delta = self.instruction(format!("sub i64 {end}, {start}"));
+                        let nanos =
+                            self.instruction(format!("select i1 {reversed}, i64 0, i64 {delta}"));
+                        let enumeration = nova_types::DURATION;
+                        Some((
+                            Type::Enum(enumeration),
+                            self.enum_value(
+                                VariantId {
+                                    enumeration,
+                                    index: 0,
+                                },
+                                vec![(Type::UInt64, nanos)],
+                            ),
+                        ))
+                    }
                     Rvalue::Clock(operation, argument) => {
                         let (type_, call) = match (operation, argument) {
                             (ClockOp::MonotonicNow, None) => {

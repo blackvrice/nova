@@ -3051,3 +3051,52 @@ func main(){if exercise().isError(){println("error")}}
         &expected,
     );
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and a supported x64 native linker"]
+fn duration_units_and_instant_elapsed() {
+    check_native_program(
+        r#"// nova: 0.2
+pure func scale(n:uint64)->uint64{return Duration::fromSeconds(n).asMillis()}
+func main(){
+println(Duration::fromNanos(uint64::maxValue()).asNanos())
+println(Duration::fromMicros(1999).asMillis())
+println(Duration::fromMillis(2).asMicros())
+println(scale(5))
+println(Duration::fromMinutes(2).asSeconds())
+println(Duration::fromHours(1).asNanos())
+let start=Instant::now()
+let end=Instant::now()
+println(start.durationSince(end).asNanos())
+println(end.durationSince(start).asNanos()<=start.elapsed().asNanos())
+}"#,
+        "18446744073709551615\n1\n2000\n5000\n120\n3600000000000\n0\ntrue\n",
+    );
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and a supported x64 native linker"]
+fn duration_overflow_is_checked() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/native-profile-tests")
+        .join(format!("dur-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(
+        root.join("main.nova"),
+        "func main(){let d=Duration::fromHours(5124096)}",
+    )
+    .unwrap();
+    for profile in ["debug", "release"] {
+        let run = Command::new(env!("CARGO_BIN_EXE_nova"))
+            .current_dir(&root)
+            .args(["run", "main.nova", "--profile", profile])
+            .output()
+            .unwrap();
+        let message = String::from_utf8_lossy(&run.stderr);
+        assert!(
+            !run.status.success() && message.contains("overflow"),
+            "{profile}: {message}"
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}

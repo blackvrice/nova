@@ -126,6 +126,16 @@ pub enum StringTransform {
     Reverse = 5,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(u64)]
+pub enum DurationUnit {
+    Nanos = 1,
+    Micros = 1_000,
+    Millis = 1_000_000,
+    Seconds = 1_000_000_000,
+    Minutes = 60_000_000_000,
+    Hours = 3_600_000_000_000,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u32)]
 pub enum FilePathOp {
     ReadText = 0,

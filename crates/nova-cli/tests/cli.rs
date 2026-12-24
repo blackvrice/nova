@@ -9605,3 +9605,27 @@ fn directory_checks_types_arity_and_effects() {
         );
     }
 }
+
+#[test]
+fn duration_checks_argument_units_and_clock_effects() {
+    let file = directory().join("duration.nova");
+    for (source, code) in [
+        ("func f(){let n=Duration::fromHours(true)}", "N2101"),
+        (
+            "func f(){let n=Duration::fromSeconds(0).asNanos(1)}",
+            "N2201",
+        ),
+        (
+            "func f(){let n=Instant::now().durationSince(Clock::wallNow())}",
+            "N2101",
+        ),
+        ("pure func f(){let n=Instant::now()}", "N3301"),
+    ] {
+        std::fs::write(&file, source).unwrap();
+        let out = run(&["check", file.to_str().unwrap()]);
+        assert!(
+            !out.status.success() && String::from_utf8_lossy(&out.stderr).contains(code),
+            "{source}: {out:?}"
+        );
+    }
+}
