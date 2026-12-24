@@ -22,6 +22,7 @@ nova-diagnostics.workspace = true
 nova-hir.workspace = true
 nova-resolve.workspace = true
 nova-typecheck.workspace = true
+nova-types.workspace = true
 nova-mir.workspace = true
 nova-codegen.workspace = true
 nova-codegen-llvm.workspace = true

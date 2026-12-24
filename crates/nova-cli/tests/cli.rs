@@ -9719,3 +9719,81 @@ fn random_mutation_requires_explicit_writable_state_and_items() {
         assert_eq!(out.status.success(), ok, "{source}: {out:?}");
     }
 }
+
+#[test]
+fn lint_discarded_calls_distinguishes_result_unit_and_explicit_bindings() {
+    let root = directory();
+    let file = root.join("main.nova");
+    let path = file.to_str().unwrap();
+    let source = r#"func value()->int{return 42}
+func work()->Result<int,int>{return Result::Success(1)}
+func consume(){print("ok")}
+func main(){
+    work()
+    (value())
+    consume()
+    let _ignored=work()
+    let _number=value()
+    print("{value()}")
+}"#;
+    std::fs::write(&file, source).unwrap();
+    let out = run(&["lint", path, "--diagnostic-format", "json"]);
+    assert!(out.status.success(), "{out:?}");
+    let messages = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(messages.matches("[unused-result]").count(), 1, "{messages}");
+    assert_eq!(messages.matches("[unused-return]").count(), 1, "{messages}");
+    assert_eq!(messages.lines().count(), 2, "{messages}");
+    let denied = run(&[
+        "lint",
+        path,
+        "--allow",
+        "unused-return",
+        "--deny",
+        "main::unused-result",
+    ]);
+    let message = String::from_utf8_lossy(&denied.stderr);
+    assert!(
+        !denied.status.success()
+            && message.contains("[unused-result]")
+            && !message.contains("[unused-return]"),
+        "{denied:?}"
+    );
+    let fixed = run(&["lint", path, "--fix"]);
+    assert!(fixed.status.success(), "{fixed:?}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), source);
+}
+
+#[test]
+fn lint_deduplicates_discarded_calls_across_generic_instances() {
+    let root = directory();
+    let file = root.join("main.nova");
+    std::fs::write(
+        root.join("utils.nova"),
+        "public func echo<T>(x:T)->T{return x} public func visit<T>(x:T){echo(x)}",
+    )
+    .unwrap();
+    std::fs::write(&file, "use utils::visit;func main(){visit(1);visit(true)}").unwrap();
+    let path = file.to_str().unwrap();
+    let out = run(&[
+        "lint",
+        path,
+        "--source-root",
+        root.to_str().unwrap(),
+        "--deny",
+        "utils::unused-return",
+    ]);
+    let message = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(message.matches("[unused-return]").count(), 1, "{out:?}");
+    assert!(!out.status.success());
+    let allowed = run(&[
+        "lint",
+        path,
+        "--source-root",
+        root.to_str().unwrap(),
+        "--deny",
+        "all",
+        "--allow",
+        "utils::unused-return",
+    ]);
+    assert!(allowed.status.success(), "{allowed:?}");
+}

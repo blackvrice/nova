@@ -922,7 +922,7 @@ fn frontend_with_dump(
     diagnostic_format: RenderFormat,
     dump: Option<&mut String>,
 ) -> Result<CodegenUnit, Failure> {
-    let unit = match frontend_unit_with_dump(hir, dump) {
+    let unit = match frontend_unit_with_dump(hir, dump, |_, _| {}) {
         Ok(unit) => unit,
         Err(FrontendFailure::Diagnostics(diagnostics)) => {
             return Err((1, render(sources, &diagnostics, diagnostic_format)?))
@@ -951,12 +951,13 @@ enum FrontendFailure {
 }
 
 fn frontend_unit(hir: nova_hir::Module) -> Result<CodegenUnit, FrontendFailure> {
-    frontend_unit_with_dump(hir, None)
+    frontend_unit_with_dump(hir, None, |_, _| {})
 }
 
 fn frontend_unit_with_dump(
     hir: nova_hir::Module,
     dump: Option<&mut String>,
+    inspect: impl FnOnce(&nova_hir::Module, &nova_typecheck::Checked),
 ) -> Result<CodegenUnit, FrontendFailure> {
     let nova_typecheck::Specialized {
         module: hir,
@@ -973,6 +974,7 @@ fn frontend_unit_with_dump(
     if checked.has_errors() {
         return Err(FrontendFailure::Diagnostics(checked.diagnostics));
     }
+    inspect(&hir, &checked);
     if let Some(dump) = dump {
         use std::fmt::Write;
         writeln!(dump, "root {}", hir.root().0).unwrap();

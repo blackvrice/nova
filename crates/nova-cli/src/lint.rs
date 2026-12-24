@@ -1,6 +1,6 @@
 //! Lints run after compiler validation. Only edits with independent name
 //! resolution and frontend checks are eligible for writing.
-use crate::{frontend, render, Failure};
+use crate::{frontend_unit_with_dump, render, Failure, FrontendFailure};
 use nova_diagnostics::{
     Applicability, Diagnostic, DiagnosticCode, Label, RenderFormat, Severity, Suggestion,
 };
@@ -12,6 +12,8 @@ use std::path::Path;
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum Rule {
+    UnusedResult,
+    UnusedReturn,
     UnusedLocal,
     UnusedImport,
     Shadow,
@@ -20,6 +22,8 @@ enum Rule {
 impl Rule {
     fn parse(name: &str) -> Option<Self> {
         match name {
+            "unused-result" => Some(Self::UnusedResult),
+            "unused-return" => Some(Self::UnusedReturn),
             "unused-local" => Some(Self::UnusedLocal),
             "unused-import" => Some(Self::UnusedImport),
             "shadow" => Some(Self::Shadow),
@@ -29,6 +33,8 @@ impl Rule {
 
     fn id(self) -> &'static str {
         match self {
+            Self::UnusedResult => "unused-result",
+            Self::UnusedReturn => "unused-return",
             Self::UnusedLocal => "unused-local",
             Self::UnusedImport => "unused-import",
             Self::Shadow => "shadow",
@@ -120,7 +126,86 @@ fn diagnostic(rule: Rule, span: Span, severity: Severity, message: String) -> Di
     }
 }
 
-fn collect(hir: &Module, policy: &Policy) -> Result<Vec<Diagnostic>, Failure> {
+fn discarded_calls(
+    hir: &Module,
+    checked: &nova_typecheck::Checked,
+    policy: &Policy,
+) -> Vec<Diagnostic> {
+    use nova_types::{SumFamily, Type};
+    let root = &hir.units()[0].package;
+    let modules: BTreeMap<_, _> = hir
+        .units()
+        .iter()
+        .filter(|u| &u.package == root)
+        .map(|u| (u.file, &u.path))
+        .collect();
+    // Generic instantiations may share the same source call. Prefer the Result warning.
+    let mut calls = BTreeMap::new();
+    for statement in hir.nodes() {
+        if statement.kind != HirKind::ExpressionStatement {
+            continue;
+        }
+        let mut id = statement.children[0];
+        while hir.nodes()[id.0].kind == HirKind::Group {
+            id = hir.nodes()[id.0].children[0];
+        }
+        let call = &hir.nodes()[id.0];
+        if call.kind != HirKind::Call {
+            continue;
+        }
+        let span = call.span;
+        if !modules.contains_key(&span.file()) {
+            continue;
+        }
+        let result = match checked.types.get(checked.type_table[id.0]) {
+            None | Some(Type::Error | Type::Unit) => continue,
+            Some(Type::Enum(e)) => checked
+                .sums
+                .get(&e)
+                .is_some_and(|s| s.family == SumFamily::Result),
+            _ => false,
+        };
+        calls
+            .entry((span.file(), span.start(), span.end()))
+            .or_insert((span, false))
+            .1 |= result;
+    }
+    calls
+        .into_values()
+        .filter_map(|(span, result)| {
+            let (rule, message) = if result {
+                (
+                    Rule::UnusedResult,
+                    "Result is ignored; handle the error or bind the value explicitly",
+                )
+            } else {
+                (
+                    Rule::UnusedReturn,
+                    "return value is ignored; use an explicit binding to discard it",
+                )
+            };
+            let severity = policy.severity(modules[&span.file()], rule)?;
+            Some(diagnostic(rule, span, severity, message.into()))
+        })
+        .collect()
+}
+
+fn collect(
+    sources: &SourceDatabase,
+    hir: &Module,
+    policy: &Policy,
+    format: RenderFormat,
+) -> Result<Vec<Diagnostic>, Failure> {
+    let mut diagnostics = vec![];
+    match frontend_unit_with_dump(hir.clone(), None, |module, checked| {
+        diagnostics = discarded_calls(module, checked, policy)
+    }) {
+        Ok(_) => {}
+        Err(FrontendFailure::Diagnostics(errors)) => {
+            return Err((1, render(sources, &errors, format)?))
+        }
+        Err(FrontendFailure::Other(error)) => return Err(error),
+    }
     let resolved = nova_resolve::resolve(hir);
     let root_package = &hir.units()[0].package;
     let modules: BTreeMap<_, _> = hir
@@ -177,7 +262,6 @@ fn collect(hir: &Module, policy: &Policy) -> Result<Vec<Diagnostic>, Failure> {
             _ => None,
         })
         .collect();
-    let mut diagnostics = vec![];
     for (index, def) in resolved.definitions.iter().enumerate() {
         let (DefinitionKind::Local(id), Some(span)) = (def.kind, def.span) else {
             continue;
@@ -425,7 +509,8 @@ impl Fix<'_> {
         hir: &Module,
         diagnostics: &[Diagnostic],
         format: RenderFormat,
-    ) -> Result<Option<(SourceDatabase, Module)>, Failure> {
+        policy: &Policy,
+    ) -> Result<Option<(SourceDatabase, Vec<Diagnostic>)>, Failure> {
         let absolute = self.source.canonicalize().map_err(|e| (3, e.to_string()))?;
         // Resolve the graph once, even when migrating many source files.
         let mut sites = BTreeMap::new();
@@ -519,7 +604,7 @@ impl Fix<'_> {
                 ));
             }
         }
-        frontend(&loaded.sources, module.clone(), false, format)?;
+        let updated = collect(&loaded.sources, &module, policy, format)?;
         if self.dry_run {
             for (path, (_, plan)) in &edits {
                 if self.include_modules {
@@ -543,7 +628,7 @@ impl Fix<'_> {
             crate::format::replace(self.source, original, &plan.replacement)
                 .map_err(|e| (3, e.to_string()))?;
         }
-        Ok(Some((loaded.sources, module)))
+        Ok(Some((loaded.sources, updated)))
     }
 }
 
@@ -554,14 +639,13 @@ pub(super) fn run(
     fix: Option<Fix<'_>>,
     format: RenderFormat,
 ) -> Result<u8, Failure> {
-    frontend(&sources, hir.clone(), false, format)?;
-    let mut diagnostics = collect(&hir, policy)?;
+    let mut diagnostics = collect(&sources, &hir, policy, format)?;
     if let Some(fix) = fix {
-        if let Some((updated_sources, updated_hir)) =
-            fix.apply(&sources, &hir, &diagnostics, format)?
+        if let Some((updated_sources, updated)) =
+            fix.apply(&sources, &hir, &diagnostics, format, policy)?
         {
             sources = updated_sources;
-            diagnostics = collect(&updated_hir, policy)?;
+            diagnostics = updated;
         }
     }
     if !diagnostics.is_empty() {

@@ -39,6 +39,7 @@ dependencies = [
  "nova-source",
  "nova-syntax",
  "nova-typecheck",
+ "nova-types",
  "serde_json",
 ]
 

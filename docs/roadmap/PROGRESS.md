@@ -255,3 +255,5 @@ V3-TYPE-005-B와 V3-ERR-002-A/B의 [검증 기록](../development-v0.3/PROGRESS.
 - Nova 0.3 Phase 10 V3-TIME-D에서 시스템 지역 시각과 고정 UTC 오프셋의 날짜 경계 및 문자열 왕복을 검증했다.
 
 - Nova 0.3 Phase 10에서 random 모듈의 범위 난수와 셔플을 구현하고 검증했다.
+
+- Nova 0.3 Phase 11에서 사용하지 않는 호출 반환값 경고를 추가했다.
