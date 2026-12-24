@@ -18,6 +18,41 @@ pub use enumeration::{
 mod float;
 mod integer;
 mod thread_safety;
+/// Fixed operation numbers for the private nova_float_math ABI.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(u32)]
+pub enum FloatMath {
+    Sqrt = 0,
+    Cbrt = 1,
+    Pow = 2,
+    Exp = 3,
+    Exp2 = 4,
+    Log = 5,
+    Log2 = 6,
+    Log10 = 7,
+    Remainder = 8,
+    Hypot = 9,
+    Sin = 10,
+    Cos = 11,
+    Tan = 12,
+    Asin = 13,
+    Acos = 14,
+    Atan = 15,
+    Atan2 = 16,
+    Sinh = 17,
+    Cosh = 18,
+    Tanh = 19,
+    Radians = 20,
+    Degrees = 21,
+}
+impl FloatMath {
+    pub fn binary(self) -> bool {
+        matches!(
+            self,
+            Self::Pow | Self::Remainder | Self::Hypot | Self::Atan2
+        )
+    }
+}
 pub use float::{
     float_host_supported, FloatComparison, FloatError, FloatKind, FloatOp, FloatRounding,
     FloatValue,

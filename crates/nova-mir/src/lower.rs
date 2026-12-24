@@ -3681,6 +3681,15 @@ impl Builder<'_> {
                                 PrimitiveMethod::Sign => Rvalue::Sign(receiver),
                                 PrimitiveMethod::Abs => Rvalue::FloatAbs(receiver),
                                 PrimitiveMethod::IsFinite => Rvalue::FloatIsFinite(receiver),
+                                PrimitiveMethod::FloatMath(op) => Rvalue::FloatMath(
+                                    receiver,
+                                    if op.binary() {
+                                        Some(self.value(node.children[1])?)
+                                    } else {
+                                        None
+                                    },
+                                    op,
+                                ),
                                 PrimitiveMethod::FloatRound(mode) => {
                                     Rvalue::FloatRound(receiver, mode)
                                 }

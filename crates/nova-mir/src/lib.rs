@@ -336,6 +336,7 @@ pub enum Rvalue {
     Clamp(Operand, Operand, Operand),
     FloatAbs(Operand),
     FloatIsFinite(Operand),
+    FloatMath(Operand, Option<Operand>, nova_types::FloatMath),
     FloatRound(Operand, nova_types::FloatRounding),
     CharIsAscii(Operand),
     SumIsVariant(Operand, nova_types::VariantId),

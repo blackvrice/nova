@@ -98,6 +98,7 @@ pub enum PrimitiveMethod {
     IsNan,
     IsInfinite,
     IsFinite,
+    FloatMath(nova_types::FloatMath),
     FloatRound(nova_types::FloatRounding),
     Abs,
     IntegerAbs,
@@ -179,6 +180,7 @@ impl PrimitiveMethod {
                 None,
                 None,
             ],
+            Self::FloatMath(op) if op.binary() => [Some(receiver), None, None, None],
             Self::Extremum { .. } => [Some(receiver), None, None, None],
             Self::Clamp => [Some(receiver), Some(receiver), None, None],
             Self::ParseRadix(_) => [Some(Type::String), Some(Type::UInt64), None, None],
@@ -318,6 +320,30 @@ impl PrimitiveMethod {
             "isNaN" if ty.float().is_some() => Self::IsNan,
             "isInfinite" if ty.float().is_some() => Self::IsInfinite,
             "isFinite" if ty.float().is_some() => Self::IsFinite,
+            "sqrt" if ty.float().is_some() => Self::FloatMath(nova_types::FloatMath::Sqrt),
+            "cbrt" if ty.float().is_some() => Self::FloatMath(nova_types::FloatMath::Cbrt),
+            "pow" if ty.float().is_some() => Self::FloatMath(nova_types::FloatMath::Pow),
+            "exp" if ty.float().is_some() => Self::FloatMath(nova_types::FloatMath::Exp),
+            "exp2" if ty.float().is_some() => Self::FloatMath(nova_types::FloatMath::Exp2),
+            "log" if ty.float().is_some() => Self::FloatMath(nova_types::FloatMath::Log),
+            "log2" if ty.float().is_some() => Self::FloatMath(nova_types::FloatMath::Log2),
+            "log10" if ty.float().is_some() => Self::FloatMath(nova_types::FloatMath::Log10),
+            "remainder" if ty.float().is_some() => {
+                Self::FloatMath(nova_types::FloatMath::Remainder)
+            }
+            "hypot" if ty.float().is_some() => Self::FloatMath(nova_types::FloatMath::Hypot),
+            "sin" if ty.float().is_some() => Self::FloatMath(nova_types::FloatMath::Sin),
+            "cos" if ty.float().is_some() => Self::FloatMath(nova_types::FloatMath::Cos),
+            "tan" if ty.float().is_some() => Self::FloatMath(nova_types::FloatMath::Tan),
+            "asin" if ty.float().is_some() => Self::FloatMath(nova_types::FloatMath::Asin),
+            "acos" if ty.float().is_some() => Self::FloatMath(nova_types::FloatMath::Acos),
+            "atan" if ty.float().is_some() => Self::FloatMath(nova_types::FloatMath::Atan),
+            "atan2" if ty.float().is_some() => Self::FloatMath(nova_types::FloatMath::Atan2),
+            "sinh" if ty.float().is_some() => Self::FloatMath(nova_types::FloatMath::Sinh),
+            "cosh" if ty.float().is_some() => Self::FloatMath(nova_types::FloatMath::Cosh),
+            "tanh" if ty.float().is_some() => Self::FloatMath(nova_types::FloatMath::Tanh),
+            "radians" if ty.float().is_some() => Self::FloatMath(nova_types::FloatMath::Radians),
+            "degrees" if ty.float().is_some() => Self::FloatMath(nova_types::FloatMath::Degrees),
             "floor" if ty.float().is_some() => Self::FloatRound(nova_types::FloatRounding::Floor),
             "ceil" if ty.float().is_some() => Self::FloatRound(nova_types::FloatRounding::Ceil),
             "round" if ty.float().is_some() => Self::FloatRound(nova_types::FloatRounding::Round),
@@ -1291,6 +1317,7 @@ None,
             | PrimitiveMethod::Rotate { .. }
             | PrimitiveMethod::Saturating(_)
             | PrimitiveMethod::Wrapping(_)
+            | PrimitiveMethod::FloatMath(_)
             | PrimitiveMethod::FloatRound(_)
             | PrimitiveMethod::Extremum { .. }
             | PrimitiveMethod::Clamp

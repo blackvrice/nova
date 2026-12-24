@@ -1064,6 +1064,18 @@ impl Validator<'_> {
                     ty
                 }
             }
+            Rvalue::FloatMath(left, right, op) => {
+                let ty = self.operand_type(body, left);
+                if ty.and_then(Type::float).is_none()
+                    || right.is_some() != op.binary()
+                    || right
+                        .as_ref()
+                        .is_some_and(|r| self.operand_type(body, r) != ty)
+                {
+                    self.report(Violation::InvalidType);
+                }
+                ty
+            }
             Rvalue::FloatRound(op, _)
             | Rvalue::FloatIsFinite(op)
             | Rvalue::FloatAbs(op)
@@ -3809,6 +3821,7 @@ impl Validator<'_> {
                     | Rvalue::FloatIsFinite(op)
                     | Rvalue::BitCount(op, _)
                     | Rvalue::SwapBytes(op)
+                    | Rvalue::FloatMath(op, None, _)
                     | Rvalue::FloatRound(op, _)
                     | Rvalue::CharIsAscii(op)
                     | Rvalue::SumIsVariant(op, _)
@@ -3910,6 +3923,7 @@ impl Validator<'_> {
                     | Rvalue::StringCount(left, right)
                     | Rvalue::StringSplitOnce(left, right, _)
                     | Rvalue::StringIndex(left, right, ..)
+                    | Rvalue::FloatMath(left, Some(right), _)
                     | Rvalue::CollectionMap(left, right, _)
                     | Rvalue::CollectionPredicate(left, right, _)
                     | Rvalue::CollectionSearch(left, right, ..)

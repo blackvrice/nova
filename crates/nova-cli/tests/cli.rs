@@ -9510,3 +9510,25 @@ fn math_constants_yield_to_dependency_alias() {
         }
     }
 }
+
+#[test]
+fn math_operations_validate_argument_types_and_counts() {
+    let file = directory().join("operations.nova");
+    for (call, code) in [
+        ("math::sqrt(true)", "N2101"),
+        ("math::pow(1.0)", "N2201"),
+        ("math::sin(1.0,2.0)", "N2201"),
+        ("math::pow(1.0,false)", "N2101"),
+        ("x.sqrt(1.0)", "N2201"),
+        ("x.hypot()", "N2201"),
+        ("x.log(2.0)", "N2201"),
+    ] {
+        let source = format!("use math\nfunc main(){{let x:float32=1.0;let y={call}}}");
+        std::fs::write(&file, &source).unwrap();
+        let out = run(&["check", file.to_str().unwrap()]);
+        assert!(
+            !out.status.success() && String::from_utf8_lossy(&out.stderr).contains(code),
+            "{source}: {out:?}"
+        );
+    }
+}

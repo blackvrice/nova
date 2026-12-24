@@ -2695,3 +2695,77 @@ func main(){
     println(math::LN10)
 }"#, "3.141592653589793\n6.283185307179586\n3.141592653589793\n2.718281828459045\n1.4142135623730951\n0.6931471805599453\n2.302585092994046\n");
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn math_operations_preserve_precision_and_domain_results() {
+    check_native_program(r#"// nova: 0.2
+use math
+use math::sqrt
+func close(a:float64,b:float64)->bool{return (a-b).abs() < 0.000000000001}
+func main(){
+    println(sqrt(16.0))
+    println(math::abs(-3.5))
+    println(math::min(-3.0,5.0))
+    println(math::max(-3.0,5.0))
+    println(math::clamp(9.0,1.0,5.0))
+    println(math::sign(-2.0))
+    println(math::floor(-1.5))
+    println(math::ceil(-1.5))
+    println(math::round(-1.5))
+    println(math::trunc(-1.5))
+    println(close(math::cbrt(-8.0),-2.0))
+    println(close(math::pow(2.0,3.0),8.0))
+    println(close(math::exp(1.0),math::E))
+    println(close(math::exp2(3.0),8.0))
+    println(close(math::log(math::E),1.0))
+    println(close(math::log2(8.0),3.0))
+    println(close(math::log10(100.0),2.0))
+    println(math::remainder(-5.0,2.0))
+    println(math::hypot(3.0,4.0))
+    println(close(math::sin(math::PI/2.0),1.0))
+    println(close(math::cos(math::PI),-1.0))
+    println(close(math::tan(math::PI/4.0),1.0))
+    println(close(math::asin(1.0),math::PI/2.0))
+    println(close(math::acos(-1.0),math::PI))
+    println(close(math::atan(1.0),math::PI/4.0))
+    println(close(math::atan2(1.0,-1.0),math::PI*0.75))
+    println(close(math::sinh(1.0),1.1752011936438014))
+    println(close(math::cosh(1.0),1.5430806348152437))
+    println(close(math::tanh(1.0),0.7615941559557649))
+    println(close(math::radians(180.0),math::PI))
+    println(close(math::degrees(math::PI),180.0))
+    println(sqrt(-1.0).isNaN())
+    println(math::log(0.0).isInfinite())
+    println(math::exp(1000.0).isInfinite())
+    println(math::remainder(1.0,0.0).isNaN())
+    let f:float32=9.0
+    let g:float32=f.sqrt()
+    println(g)
+    println(g.pow(2.0))
+}"#,concat!("4\n3.5\n-3\n5\n5\n-1\n-2\n-1\n-2\n-1\n","true\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n-1\n5\n","true\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n3\n9\n"));
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn math_float32_boundaries_and_named_coordinates() {
+    check_native_program(
+        r#"// nova: 0.2
+use math
+func main(){
+    let a:float32=2.0
+    let b:float32=100.0
+    let c:float32=0.0
+    println((a.sqrt()*a.sqrt()-a).abs()<0.000001)
+    println(b.exp().isInfinite())
+    println(c.log().isInfinite())
+    println(a.asin().isNaN())
+    println(a.remainder(c).isNaN())
+    println(math::sqrt(-0.0))
+    println(math::sign(-0.0))
+    println(math::atan2(y:1.0,x:0.0)==math::PI/2.0)
+}
+"#,
+        "true\ntrue\ntrue\ntrue\ntrue\n-0\n-0\ntrue\n",
+    );
+}

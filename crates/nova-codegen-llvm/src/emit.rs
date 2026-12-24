@@ -756,6 +756,17 @@ entry:
         .iter()
         .flat_map(|b| &b.blocks)
         .flat_map(|b| &b.statements)
+        .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::FloatMath(..))))
+    {
+        emitter
+            .output
+            .push_str("declare i64 @nova_float_math(i32, i32, i64, i64)\n");
+    }
+    if mir
+        .bodies
+        .iter()
+        .flat_map(|b| &b.blocks)
+        .flat_map(|b| &b.statements)
         .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::FloatParse(..))))
     {
         emitter
@@ -3525,6 +3536,15 @@ impl Emitter<'_> {
         }
         self.canonical_float(dest, result)
     }
+    fn math_bits(&mut self, t: Type, value: &str) -> String {
+        let width = t.float().expect("verified float").bits();
+        let bits = self.instruction(format!("bitcast {} {value} to i{width}", ty(t)));
+        if width == 32 {
+            self.instruction(format!("zext i32 {bits} to i64"))
+        } else {
+            bits
+        }
+    }
     fn canonical_float(&mut self, type_: Type, value: String) -> String {
         let kind = type_.float().expect("float operation");
         let nan = self.instruction(format!("fcmp uno {} {value}, {value}", ty(type_)));
@@ -4762,6 +4782,29 @@ impl Emitter<'_> {
                                 "call {t} @llvm.{name}.{t}({t} {x}, {t} {x}, {t} {n})"
                             )),
                         ))
+                    }
+                    Rvalue::FloatMath(left, right, op) => {
+                        let (input, x) = self.operand(body, left);
+                        let width = input.float().expect("verified float").bits();
+                        let x = self.math_bits(input, &x);
+                        let y = if let Some(other) = right {
+                            let (_, y) = self.operand(body, other);
+                            self.math_bits(input, &y)
+                        } else {
+                            "0".into()
+                        };
+                        let bits = self.instruction(format!(
+                            "call i64 @nova_float_math(i32 {}, i32 {width}, i64 {x}, i64 {y})",
+                            *op as u32
+                        ));
+                        let bits = if width == 32 {
+                            self.instruction(format!("trunc i64 {bits} to i32"))
+                        } else {
+                            bits
+                        };
+                        let value =
+                            self.instruction(format!("bitcast i{width} {bits} to {}", ty(input)));
+                        Some((input, self.canonical_float(input, value)))
                     }
                     Rvalue::FloatRound(op, mode) => {
                         use nova_types::FloatRounding;

@@ -3,6 +3,49 @@
 use std::io::{self, Write};
 use std::sync::atomic::{fence, AtomicUsize, Ordering};
 
+// FloatMath in nova-types defines the operation numbers. Pass raw bits
+// across the private integer ABI and calculate at the original precision.
+#[no_mangle]
+pub extern "C" fn nova_float_math(op: u32, width: u32, left: u64, right: u64) -> u64 {
+    macro_rules! evaluate {
+        ($float:ty,$bits:ty) => {{
+            let x = <$float>::from_bits(left as $bits);
+            let y = <$float>::from_bits(right as $bits);
+            let result = match op {
+                0 => x.sqrt(),
+                1 => x.cbrt(),
+                2 => x.powf(y),
+                3 => x.exp(),
+                4 => x.exp2(),
+                5 => x.ln(),
+                6 => x.log2(),
+                7 => x.log10(),
+                8 => x % y,
+                9 => x.hypot(y),
+                10 => x.sin(),
+                11 => x.cos(),
+                12 => x.tan(),
+                13 => x.asin(),
+                14 => x.acos(),
+                15 => x.atan(),
+                16 => x.atan2(y),
+                17 => x.sinh(),
+                18 => x.cosh(),
+                19 => x.tanh(),
+                20 => x.to_radians(),
+                21 => x.to_degrees(),
+                _ => return 0,
+            };
+            result.to_bits() as u64
+        }};
+    }
+    match width {
+        32 => evaluate!(f32, u32),
+        64 => evaluate!(f64, u64),
+        _ => 0,
+    }
+}
+
 // The ABI tags are emitted by collection_order_tag in nova-codegen-llvm.
 // A null needle requests in-place sorting. Search only borrows the input.
 unsafe fn order_slice<T>(

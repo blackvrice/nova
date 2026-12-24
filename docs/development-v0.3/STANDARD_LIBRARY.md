@@ -88,7 +88,7 @@ Result 또는 Option 기반의 일관된 API로 통합한다.
 |println, eprint, eprintln 및 확장 print|호출이 있는 소스 파일의 0.2 판본 표시를 확인한다. 같은 컴파일 안에서 같은 출력 정의를 재사용한다.|
 |FixedArray, assert, panic|후보로 남긴다. 이번 단계에서 새 기본 이름을 등록하지 않는다.|
 
-현재 use math::sqrt는 프로젝트 모듈에서 항목을 가져온다.
+use math::sqrt는 프로젝트의 math 모듈이 있으면 해당 모듈에서 가져온다. 없으면 아래 우선순위를 따른다.
 ## 8.2 모듈 경로 (STD-004-B)
 
 프로젝트의 math.nova에 public func twice(n:int)->int{return n+n}가 있으면 다음 프로그램은 16을 출력한다.
@@ -243,3 +243,22 @@ Convert의 정적 메서드는 정수 또는 실수 값 하나를 받아 지정�
 ## Phase 5.5 · UTF-8 문자열 편집
 
 완성된 UTF-8 값에 반복해서 추가할 때에는 var string과 reserve를 사용한다. 스칼라 단위로 조립하는 기존 코드는 StringBuilder를 유지할 수 있다. toStringBuilder와 toString은 각각 독립된 결과를 만든다. [API와 비용](STRING_AND_UNICODE.md)
+
+## V3-MATH-B · 기본 연산과 삼각함수
+
+math 모듈의 다음 순수 함수는 float64를 받아 float64를 반환한다. 같은 이름의 실수 메서드는 수신자의 float32 또는 float64 정밀도를 유지한다. 두 번째 인수도 같은 타입이다.
+
+| 구분 | 함수와 규칙 |
+|---|---|
+| 비교 | abs, min, max, clamp(x, low, high), sign. sign은 양수에 1, 음수에 −1을 반환하며 부호 있는 0을 보존한다. |
+| 반올림 | floor, ceil, round, trunc. round는 정확히 절반일 때 0에서 멀어지는 쪽을 고른다. |
+| 거듭제곱 | sqrt, cbrt, pow(x, y), exp, exp2. 음수의 제곱근은 NaN이며 음수의 세제곱근은 음수다. |
+| 로그 | log는 자연로그, log2와 log10은 각각 밑이 2와 10이다. 0은 음의 무한대, 음수는 NaN을 반환한다. |
+| 나머지와 거리 | remainder(x, y)는 몫을 0 방향으로 버려 나머지를 구한다. 제수가 0이면 NaN이다. hypot(x, y)는 원점에서의 거리다. |
+| 각도 | sin, cos, tan, asin, acos, atan, atan2(y, x)는 라디안 기준이다. asin과 acos는 절댓값이 1을 넘으면 NaN을 반환한다. radians는 도를 라디안으로, degrees는 반대로 변환한다. |
+| 쌍곡선 | sinh, cosh, tanh |
+
+    use math
+    func main(){ println(math::hypot(3.0, 4.0)) }
+
+실수 범위를 넘는 지수 결과는 무한대가 될 수 있다. 플랫폼 수학 라이브러리의 반올림 차이를 고려해 현재 유한값 회귀 예제의 절대 오차 기준은 float64에서 1e-12 미만, float32에서 1e-6 미만이다. 모든 입력 범위의 오차 보증은 아니다. NaN과 무한대는 분류 메서드로 확인한다.

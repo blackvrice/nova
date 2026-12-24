@@ -440,3 +440,9 @@ Linux Docker LLVM 21.1.8에서 문자열 프로필 18건, runtime_float 42건, c
 - 내장 math의 float64 상수 6개를 추가했다. 모듈 한정 이름, 항목 및 별칭, 상수식, 프로젝트 모듈 및 의존성 우선 조회, 없는 항목 거부를 검사했다.
 - Windows workspace 1,006건 및 별도 math_constants 네이티브 1건 통과. fmt, Clippy 및 diff 검사 통과.
 - [STD-003-U CI](https://github.com/blackvrice/nova/actions/runs/51510369677)는 확인 시점에 진행 중이었다.
+
+## V3-MATH-B · 기본 연산과 삼각함수
+
+- math 함수 31개와 실수 메서드 22개를 연결했다. float32와 float64의 연산 폭을 유지하고 비정상 결과를 검사한다.
+- Windows workspace 1,007건과 runtime_abi 2건 통과. 기준 런타임은 CI의 7cfc520d와 동일한 파일이다. atan2 인수명 정리 후 별도 math_ 네이티브 3건 통과. fmt, Clippy 및 diff 검사 통과.
+- [V3-MATH-A CI](https://github.com/blackvrice/nova/actions/runs/51510827481) 성공 확인.

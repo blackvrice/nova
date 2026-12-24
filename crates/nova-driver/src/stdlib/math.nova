@@ -4,3 +4,35 @@ public const E:float64 = 2.718281828459045
 public const SQRT2:float64 = 1.4142135623730951
 public const LN2:float64 = 0.6931471805599453
 public const LN10:float64 = 2.302585092994046
+
+public pure func abs(x:float64)->float64 { return x.abs() }
+public pure func min(x:float64, y:float64)->float64 { return x.min(y) }
+public pure func max(x:float64, y:float64)->float64 { return x.max(y) }
+public pure func clamp(x:float64, low:float64, high:float64)->float64 { return x.clamp(low, high) }
+public pure func sign(x:float64)->float64 { return x.sign() }
+public pure func floor(x:float64)->float64 { return x.floor() }
+public pure func ceil(x:float64)->float64 { return x.ceil() }
+public pure func round(x:float64)->float64 { return x.round() }
+public pure func trunc(x:float64)->float64 { return x.trunc() }
+public pure func sqrt(x:float64)->float64 { return x.sqrt() }
+public pure func cbrt(x:float64)->float64 { return x.cbrt() }
+public pure func pow(x:float64, y:float64)->float64 { return x.pow(y) }
+public pure func exp(x:float64)->float64 { return x.exp() }
+public pure func exp2(x:float64)->float64 { return x.exp2() }
+public pure func log(x:float64)->float64 { return x.log() }
+public pure func log2(x:float64)->float64 { return x.log2() }
+public pure func log10(x:float64)->float64 { return x.log10() }
+public pure func remainder(x:float64, y:float64)->float64 { return x.remainder(y) }
+public pure func hypot(x:float64, y:float64)->float64 { return x.hypot(y) }
+public pure func sin(x:float64)->float64 { return x.sin() }
+public pure func cos(x:float64)->float64 { return x.cos() }
+public pure func tan(x:float64)->float64 { return x.tan() }
+public pure func asin(x:float64)->float64 { return x.asin() }
+public pure func acos(x:float64)->float64 { return x.acos() }
+public pure func atan(x:float64)->float64 { return x.atan() }
+public pure func atan2(y:float64, x:float64)->float64 { return y.atan2(x) }
+public pure func sinh(x:float64)->float64 { return x.sinh() }
+public pure func cosh(x:float64)->float64 { return x.cosh() }
+public pure func tanh(x:float64)->float64 { return x.tanh() }
+public pure func radians(x:float64)->float64 { return x.radians() }
+public pure func degrees(x:float64)->float64 { return x.degrees() }

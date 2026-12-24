@@ -229,3 +229,5 @@ V3-TYPE-005-B와 V3-ERR-002-A/B의 [검증 기록](../development-v0.3/PROGRESS.
 - Nova 0.3 Phase 7 STD-003-U · iter와 for 순회 구현. Windows workspace 1,004건 통과. 다음 V3-MATH-A.
 
 - Nova 0.3 Phase 8 V3-MATH-A · 내장 math 상수 6개 구현. Windows workspace 1,006건 통과. 다음 V3-MATH-B.
+
+- Nova 0.3 Phase 8 V3-MATH-B · 기본 연산과 삼각함수 31개 구현. Windows workspace 1,007건 통과. 다음 V3-MATH-C.
