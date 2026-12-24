@@ -388,3 +388,25 @@ datetime::now()와 datetime::localFromUnixTimestamp(millis)는 해당 시점의 
 datetime::withOffset(millis, minutes)는 -1439부터 1439까지의 분 단위 시차를 적용한다. 지역 달력으로 변환한 밀리초도 int64 범위 안에 있어야 한다. 범위를 벗어나면 none이다. toUnixTimestamp()는 원래 시각을 유지하며 offsetMinutes()는 적용된 시차를 반환한다.
 
 format()과 parse()는 UTC의 Z 외에 ±HH:MM 표기를 지원한다. isUtc()는 Z로 표시되는 UTC 값에서만 true다. 예를 들어 같은 Unix 밀리초 0을 UTC에서는 1970-01-01T00:00:00.000Z로, -210분에서는 1969-12-31T20:30:00.000-03:30으로 표현한다.
+
+## 시드 기반 난수
+
+```nova
+// nova: 0.2
+use random
+func main() {
+    var state = random::seed(0)
+    var cards = [1, 2, 3, 4]
+    random::shuffle(change state, change cards)
+    println(random::range(change state, 1, 7).unwrap())
+}
+```
+
+random::seed와 Random::seed는 기존 Random::seeded와 같은 RandomState를 만든다. random 모듈의 추출 함수는 change state로 상태를 갱신한다. 기존 Random::next(state)는 계속해서 값과 다음 상태를 쌍으로 반환한다. 같은 시드에 같은 순서와 인자로 호출하면 결과가 재현된다.
+
+- next는 SplitMix64의 uint64 한 개를 반환한다. nextBool은 최상위 비트를 사용한다. nextFloat은 상위 53비트를 2의 53제곱으로 나누어 0 이상 1 미만의 float64를 만든다.
+- nextInt(change state, bound)는 0 이상 bound 미만, range(change state, low, high)는 low 이상 high 미만의 Option<uint64>를 반환한다. 빈 범위는 상태를 소비하지 않고 none을 반환한다.
+- 폭이 b인 구간에서는 2의 64제곱을 b로 나눈 나머지보다 작은 값을 거부한다. 남은 값의 개수가 b의 배수이므로 나머지 연산에 의한 편향이 없다. 한 번에 여러 난수 값을 소비할 수 있다.
+- choice(change state, items)는 배열 원소 하나를 Option으로 반환한다. 빈 배열이면 none이다. shuffle(change state, change items)는 Fisher–Yates 방식으로 배열을 섞는다. 원소가 두 개 미만이면 상태를 소비하지 않는다.
+
+시드 기반 난수는 시뮬레이션과 재현 가능한 시험에 사용한다. 키, 토큰 등 예측할 수 없어야 하는 값에는 운영체제의 Random::fillSecure를 사용하고 오류를 처리한다.

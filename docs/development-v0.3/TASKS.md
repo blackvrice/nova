@@ -159,4 +159,4 @@ V3-STR-001~011 완료. [시험 범위와 미실행 항목](PROGRESS.md). STD-003
 - V3-TIME-B · time::Stopwatch의 상태 전이와 누적 시간 검증.
 - V3-TIME-C · UTC DateTime, Unix 밀리초, 그레고리력, UTC 문자열 변환 검증.
 - V3-TIME-D · 시스템 지역 시각과 고정 UTC 오프셋 지원. Linux 계절별 오프셋은 CI에서 확인한다.
-- V3-TIME-E · 다음 작업. Random 시드와 범위 분포 및 난수 API를 확장한다.
+- V3-TIME-E · random 모듈의 시드 재현성, 범위 추출, choice와 shuffle 검증.

@@ -502,3 +502,8 @@ Linux Docker LLVM 21.1.8에서 문자열 프로필 18건, runtime_float 42건, c
 
 - Clock::localOffsetMinutes, datetime::now, localFromUnixTimestamp, withOffset을 추가했다. 운영체제의 시각별 오프셋과 고정 분 단위 시차를 사용하며 ±HH:MM 표기를 지원한다.
 - Windows workspace 1,014건, Clippy, CLI, debug/release 날짜 2종, ABI 2건 통과. Linux의 계절별 오프셋 시험은 별도 TZ 환경으로 실행되도록 추가했으며 CI 결과를 기다린다.
+
+## Phase 10 · V3-TIME-E
+
+- random 모듈에서 기존 SplitMix64 상태를 사용한다. nextInt와 range는 거부 표본 방식으로 구간을 선택한다. choice와 shuffle은 제네릭 배열을 지원한다.
+- Windows workspace 1,015건, Clippy, CLI 3건, debug/release 네이티브 재현성 시험 통과. 빈 구간에서 상태가 그대로 유지되며 큰 구간에서 두 값을 거부한 뒤의 수열도 확인했다.

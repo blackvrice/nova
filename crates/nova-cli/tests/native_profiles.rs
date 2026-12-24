@@ -3219,3 +3219,45 @@ func main(){
     }
 }"#,"1969-12-31T20:30:00.000-03:30\n3\n-210\n0\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\nfalse\ntrue\n");
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and a supported x64 native linker"]
+fn random_reproducible_sampling_rejection_and_shuffle() {
+    // After the first word, a bound of 2^63+1 rejects words 2 and 3.
+    // Verify both the accepted residue and the next raw word.
+    check_native_program(r#"// nova: 0.2
+use random
+func main(){
+    var state = random::seed(0)
+    println(random::next(change state))
+    println(random::nextBool(change state))
+    let real = random::nextFloat(change state)
+    println(real * 9007199254740992.0 == 238094247788840.0)
+    println(random::nextInt(change state, 10).unwrap())
+    println(random::range(change state, 11, 15).unwrap())
+    var items = ["a","b","c","d","e"]
+    let selected = random::choice(change state, items)
+    println((take selected).unwrap())
+    random::shuffle(change state, change items)
+    for item in items.iter() { print(item) }
+    println()
+    var replay = random::seed(0)
+    println(random::nextInt(change replay, 0).isNone())
+    println(random::range(change replay, 7, 7).isNone())
+    println(random::range(change replay, 8, 7).isNone())
+    var empty: Array<int> = []
+    println(random::choice(change replay, empty).isNone())
+    random::shuffle(change replay, change empty)
+    var single = [42]
+    random::shuffle(change replay, change single)
+    println(random::next(change replay))
+    println(random::nextInt(change replay, 9223372036854775809).unwrap())
+    println(random::next(change replay))
+    println(random::range(change replay, 18446744073709551614, uint64::maxValue()).unwrap())
+    var nums = [1,2,3,4]
+    let copy = nums.clone()
+    random::shuffle(change replay, change nums)
+    println(copy[0] == 1 && copy[3] == 4)
+    println(nums[0]+nums[1]+nums[2]+nums[3])
+}"#,"16294208416658607535\nfalse\ntrue\n4\n14\na\nbecad\ntrue\ntrue\ntrue\ntrue\n16294208416658607535\n8686239339925766635\n1961750202426094747\n18446744073709551614\ntrue\n10\n");
+}

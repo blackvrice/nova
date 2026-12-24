@@ -1,0 +1,51 @@
+// Reproducible simulation only. For secrets use Random::fillSecure.
+public pure func seed(value: uint64) -> RandomState {
+    return Random::seeded(value)
+}
+
+public func next(change state: RandomState) -> uint64 {
+    let (word, after) = Random::next(state)
+    state = after
+    return word
+}
+
+public func nextBool(change state: RandomState) -> bool {
+    return next(change state) >= 9223372036854775808
+}
+
+public func nextFloat(change state: RandomState) -> float64 {
+    let bits = next(change state) / 2048
+    return Convert::toDouble(bits).unwrap() / 9007199254740992.0
+}
+
+// Reject the short prefix so each residue has the same number of preimages.
+public func nextInt(change state: RandomState, bound: uint64) -> Option<uint64> {
+    if bound == 0 { return none }
+    let threshold = (uint64::maxValue() - bound + 1) % bound
+    var word = next(change state)
+    while word < threshold {
+        word = next(change state)
+    }
+    return Option::Some(word % bound)
+}
+
+public func range(change state: RandomState, low: uint64, high: uint64) -> Option<uint64> {
+    if high <= low { return none }
+    let index = nextInt(change state, high - low).unwrap()
+    return Option::Some(low + index)
+}
+
+public func choice<T>(change state: RandomState, items: Array<T>) -> Option<T> {
+    if items.length() == 0 { return none }
+    let index = nextInt(change state, items.length()).unwrap()
+    return Option::Some(items[index])
+}
+
+public func shuffle<T>(change state: RandomState, change items: Array<T>) {
+    var remaining = items.length()
+    while remaining > 1 {
+        let index = nextInt(change state, remaining).unwrap()
+        remaining -= 1
+        items.swap(remaining, index)
+    }
+}

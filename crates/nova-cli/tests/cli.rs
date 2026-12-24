@@ -9696,3 +9696,26 @@ fn datetime_checks_inputs_and_utc_clock_effects() {
         );
     }
 }
+
+#[test]
+fn random_mutation_requires_explicit_writable_state_and_items() {
+    let file = directory().join("sampling.nova");
+    for (body, ok) in [
+        ("var s=Random::seed(3);let x=random::next(change s)", true),
+        ("var s=random::seed(3);let x=random::next(s)", false),
+        ("let s=random::seed(3);let x=random::next(change s)", false),
+        (
+            "var s=random::seed(3);let a=[1,2];random::shuffle(change s,change a)",
+            false,
+        ),
+        (
+            "var s=random::seed(3);let x=random::range(change s,0,true)",
+            false,
+        ),
+    ] {
+        let source = format!("use random;func main(){{{body}}}");
+        std::fs::write(&file, &source).unwrap();
+        let out = run(&["check", file.to_str().unwrap()]);
+        assert_eq!(out.status.success(), ok, "{source}: {out:?}");
+    }
+}

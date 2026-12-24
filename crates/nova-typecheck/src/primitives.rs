@@ -500,7 +500,7 @@ impl Checker<'_> {
             "wallNow" if owner == "Clock" => Some(PrimitiveMethod::Clock(ClockOp::WallNow)),
             "elapsed" if owner == "Clock" => Some(PrimitiveMethod::Clock(ClockOp::Elapsed)),
             "fillSecure" if owner == "Random" => Some(PrimitiveMethod::RandomFillSecure),
-            "seeded" if owner == "Random" => Some(PrimitiveMethod::RandomSeeded),
+            "seed" | "seeded" if owner == "Random" => Some(PrimitiveMethod::RandomSeeded),
             "next" if owner == "Random" => Some(PrimitiveMethod::RandomNext),
             "create" if owner == "Directory" => {
                 Some(PrimitiveMethod::FilePath(nova_types::FilePathOp::DirCreate))
