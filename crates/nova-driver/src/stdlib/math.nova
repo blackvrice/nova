@@ -36,3 +36,56 @@ public pure func cosh(x:float64)->float64 { return x.cosh() }
 public pure func tanh(x:float64)->float64 { return x.tanh() }
 public pure func radians(x:float64)->float64 { return x.radians() }
 public pure func degrees(x:float64)->float64 { return x.degrees() }
+
+public pure func gcd(a:uint64, b:uint64)->uint64 {
+    var x = a
+    var y = b
+    while y != 0 {
+        let r = x % y
+        x = y
+        y = r
+    }
+    return x
+}
+
+public pure func lcm(a:uint64, b:uint64)->Option<uint64> {
+    if a == 0 || b == 0 { return Option::Some(0) }
+    let scale = a / gcd(a, b)
+    if scale > uint64::maxValue() / b { return none }
+    return Option::Some(scale * b)
+}
+
+public pure func factorial(n:uint64)->Option<uint64> {
+    if n > 20 { return none }
+    var product:uint64 = 1
+    var i:uint64 = 2
+    while i <= n {
+        product = product * i
+        i = i + 1
+    }
+    return Option::Some(product)
+}
+
+public pure func lerp(a:float64, b:float64, t:float64)->float64 {
+    if t == 0.0 { return a }
+    if t == 1.0 { return b }
+    if (a < 0.0 && b > 0.0) || (a > 0.0 && b < 0.0) {
+        return (1.0 - t) * a + t * b
+    }
+    return a + (b - a) * t
+}
+
+public pure func inverseLerp(a:float64, b:float64, x:float64)->float64 {
+    if a == b { return 0.0 / 0.0 }
+    let width = b - a
+    let offset = x - a
+    if width.isInfinite() || offset.isInfinite() {
+        return (x * 0.5 - a * 0.5) / (b * 0.5 - a * 0.5)
+    }
+    return offset / width
+}
+
+public pure func smoothstep(a:float64, b:float64, x:float64)->float64 {
+    let t = inverseLerp(a, b, x).clamp(0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
+}

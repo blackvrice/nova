@@ -1,0 +1,14 @@
+// nova: 0.2
+use math
+use math::factorial
+
+func main() {
+    let diagonal = math::hypot(3.0, 4.0)
+    let halfway = math::lerp(10.0, 30.0, 0.5)
+    println(diagonal)
+    println(halfway)
+    println(math::gcd(48, 18))
+    println(math::lcm(12, 18) ?? 0)
+    println(factorial(5) ?? 0)
+    println(factorial(21).isNone())
+}

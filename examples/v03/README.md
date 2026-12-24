@@ -5,6 +5,7 @@
 - [01_hello_world.nova](01_hello_world.nova)
 - [03_string_processing.nova](03_string_processing.nova)
 - [04_unicode_korean.nova](04_unicode_korean.nova)
+- [06_math_calculator.nova](06_math_calculator.nova)
 - [07_array_operations.nova](07_array_operations.nova)
 - [08_dynamic_list.nova](08_dynamic_list.nova)
 - [09_option_result.nova](09_option_result.nova)

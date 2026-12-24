@@ -574,6 +574,7 @@ fn productivity_examples_match_their_golden_output() {
         cmd.current_dir(&temp).arg("test");
         for name in [
             "../v03/01_hello_world",
+            "../v03/06_math_calculator",
             "../v03/07_array_operations",
             "../v03/08_dynamic_list",
             "../v03/03_string_processing",
@@ -2768,4 +2769,33 @@ func main(){
 "#,
         "true\ntrue\ntrue\ntrue\ntrue\n-0\n-0\ntrue\n",
     );
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn math_checked_integers_and_interpolation_boundaries() {
+    check_native_program(r#"// nova: 0.2
+use math
+func main(){
+    println(math::gcd(54,24))
+    println(math::gcd(0,0))
+    println(math::gcd(uint64::maxValue(),0))
+    println(math::lcm(0,0) ?? 1)
+    println(math::lcm(12,18) ?? 0)
+    println(math::lcm(uint64::maxValue(),uint64::maxValue()) ?? 0)
+    println(math::lcm(uint64::maxValue(),2).isNone())
+    println(math::factorial(0) ?? 0)
+    println(math::factorial(20) ?? 0)
+    println(math::factorial(21).isNone())
+    println(math::factorial(uint64::maxValue()).isNone())
+    println(math::lerp(1.0,5.0,1.5))
+    println(math::inverseLerp(5.0,1.0,2.0))
+    println(math::inverseLerp(1.0,1.0,2.0).isNaN())
+    println(math::smoothstep(0.0,1.0,-1.0))
+    println(math::smoothstep(0.0,1.0,2.0))
+    println(math::smoothstep(1.0,0.0,0.25))
+    println(math::smoothstep(1.0,1.0,1.0).isNaN())
+    println(math::lerp(-1.0e308,1.0e308,0.5))
+    println(math::inverseLerp(-1.0e308,1.0e308,0.0))
+}"#,"6\n0\n18446744073709551615\n0\n36\n18446744073709551615\ntrue\n1\n2432902008176640000\ntrue\ntrue\n7\n0.75\ntrue\n0\n1\n0.84375\ntrue\n0\n0.5\n");
 }

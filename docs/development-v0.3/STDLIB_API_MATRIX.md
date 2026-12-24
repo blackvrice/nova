@@ -3,6 +3,7 @@
 |기능|상태|구현 경로|시험 경로와 근거|
 |---|---|---|---|
 |math 기본 연산과 삼각함수|Implemented|stdlib/math.nova, nova_float_math|math_operations, math_float32, runtime_abi 시험|
+|math 정수 및 보간 함수|Implemented|crates/nova-driver/src/stdlib/math.nova|math_checked_integers_and_interpolation_boundaries 및 06_math_calculator|
 |math 상수 6개|Implemented|crates/nova-driver/src/stdlib/math.nova|CLI 및 네이티브 math_constants 시험|
 |모듈 한정 호출|Implemented|nova-driver, nova-hir, nova-resolve|nova-cli/tests/native_profiles.rs의 qualified_module_calls_use_project_definitions|
 |Core Prelude 이름 해석|Implemented|crates/nova-resolve/src/lib.rs|nova-driver/tests/modules.rs와 nova-cli/tests/cli.rs의 core_prelude 시험|
