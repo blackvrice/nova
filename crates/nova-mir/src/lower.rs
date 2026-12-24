@@ -4426,7 +4426,8 @@ impl Builder<'_> {
                             if matches!(
                                 self.resolved.definitions[definition.0].kind,
                                 DefinitionKind::BuiltinOutput
-                            ) {
+                            ) && self.resolved.definitions[definition.0].name != "flush"
+                            {
                                 if arguments.is_empty() {
                                     arguments
                                         .push(Operand::Constant(Constant::String(String::new())));

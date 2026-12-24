@@ -9536,3 +9536,21 @@ fn math_operations_validate_argument_types_and_counts() {
         );
     }
 }
+
+#[test]
+fn console_flush_requires_modern_output_and_no_arguments() {
+    let file = directory().join("flush.nova");
+    for (source, ok) in [
+        ("func main(){flush()}", false),
+        ("// nova: 0.2\nfunc main(){flush(1)}", false),
+        ("// nova: 0.2\nfunc main(){flush()}", true),
+        (
+            "// nova: 0.2\nfunc flush(x:int){}\nfunc main(){flush(1)}",
+            true,
+        ),
+    ] {
+        std::fs::write(&file, source).unwrap();
+        let out = run(&["check", file.to_str().unwrap()]);
+        assert_eq!(out.status.success(), ok, "{source}: {out:?}");
+    }
+}

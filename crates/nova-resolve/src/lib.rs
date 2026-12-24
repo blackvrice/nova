@@ -1056,7 +1056,7 @@ impl CorePrelude {
     }
     fn lookup(&mut self, result: &mut Resolved, name: &str, edition_02: bool) -> Option<DefId> {
         match name {
-            "print" | "println" | "eprint" | "eprintln" if edition_02 => {
+            "print" | "println" | "eprint" | "eprintln" | "flush" if edition_02 => {
                 if let Some(&def) = self.outputs.get(name) {
                     return Some(def);
                 }

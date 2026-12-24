@@ -452,3 +452,8 @@ Linux Docker LLVM 21.1.8에서 문자열 프로필 18건, runtime_float 42건, c
 - uint64 정수 함수 3개 및 float64 보간 함수 3개를 Nova로 구현했다. 20!과 21!, 0과 uint64 최댓값, 역방향 구간, 동일 끝점, 큰 유한값 경계를 검증했다.
 - Windows workspace 1,007건, math_ 네이티브 4건 및 CLI 3건 통과. 06_math_calculator의 기대 출력은 debug와 release에서 각각 일치했다. fmt, Clippy 및 diff 검사 통과.
 - [V3-MATH-B CI](https://github.com/blackvrice/nova/actions/runs/51522838252)는 확인 시점에 진행 중이었다.
+
+## Phase 9 · V3-IO-A
+
+- 0.2 판본에 flush()를 추가했다. 기존 출력 ABI의 모드 4로 stdout과 stderr를 비운다.
+- Windows에서 workspace 1,008건, Clippy, 혼합 판본 네이티브 출력(debug/release)을 통과했다. 입력 API와 EOF 처리는 V3-IO-B에서 검증한다.

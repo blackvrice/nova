@@ -3186,6 +3186,17 @@ pub unsafe extern "C" fn nova_output(
     start: u32,
     end: u32,
 ) {
+    if mode == 4 {
+        let stdout = io::stdout().lock().flush();
+        let stderr = io::stderr().lock().flush();
+        if stdout.is_err() {
+            fatal("stdout flush failed", file, start, end)
+        }
+        if stderr.is_err() {
+            fatal("stderr flush failed", file, start, end)
+        }
+        return;
+    }
     let value = unsafe {
         bytes(
             NovaString {

@@ -1004,9 +1004,17 @@ impl Checker<'_> {
                 DefinitionKind::BuiltinPrint | DefinitionKind::BuiltinOutput => {
                     self.result.definition_types[index] = self.result.types.intern(Type::Function);
                     self.result.signatures[index] = Some(Signature {
-                        parameters: vec![self.result.types.intern(Type::String)],
+                        parameters: if definition.name == "flush" {
+                            vec![]
+                        } else {
+                            vec![self.result.types.intern(Type::String)]
+                        },
                         return_type: self.result.types.intern(Type::Unit),
-                        parameter_spans: vec![None],
+                        parameter_spans: if definition.name == "flush" {
+                            vec![]
+                        } else {
+                            vec![None]
+                        },
                         return_span: None,
                     });
                 }

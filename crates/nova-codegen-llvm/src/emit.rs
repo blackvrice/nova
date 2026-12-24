@@ -6333,6 +6333,15 @@ impl Emitter<'_> {
                             destination.0,
                             Self::location(terminator.source)
                         ));
+                    } else if callee_.builtin == Some(Builtin::Output) && args.is_empty() {
+                        let location = Self::location(terminator.source);
+                        self.line(format!(
+                            "call void @nova_output(ptr null, i64 0, i32 4, {location})"
+                        ));
+                        self.line(format!(
+                            "store {{}} zeroinitializer, ptr %p{}",
+                            destination.0
+                        ));
                     } else if matches!(callee_.builtin, Some(Builtin::Print | Builtin::Output)) {
                         let string = &args[0].1;
                         let ptr = self.instruction(format!("extractvalue %String {string}, 0"));

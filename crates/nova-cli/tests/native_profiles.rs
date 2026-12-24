@@ -399,10 +399,13 @@ use legacy::legacy
 func main(){
 print("새")
 print(42)
+flush()
 println()
 legacy()
 println(true)
 eprint("오류")
+flush()
+flush()
 eprintln(7)
 eprintln()
 }"#,
