@@ -487,3 +487,8 @@ Linux Docker LLVM 21.1.8에서 문자열 프로필 18건, runtime_float 42건, c
 
 - Duration 생성 6종과 단위 변환 4종, Instant::now, elapsed, durationSince를 구현했다. 역순 차이는 0으로 제한한다.
 - Windows workspace 1,012건, Clippy와 CLI 검사 통과. debug/release에서 단위·경과 시간과 5,124,096시간 오버플로 검증 통과.
+
+## Phase 10 · V3-TIME-B
+
+- time::Stopwatch를 Nova로 구현했다. 단조 시계에서 구간을 누적하고 중복 start와 stop은 상태를 유지한다. reset과 restart는 각각 정지와 실행 상태로 초기화한다.
+- Windows workspace 1,013건, Clippy, CLI 접근 제어와 가져오기 검사 및 debug/release 네이티브 상태 전이 시험 통과. [Path Linux CI](https://github.com/blackvrice/nova/actions/runs/51530176225)의 native-linux 성공을 확인했다.

@@ -247,3 +247,5 @@ V3-TYPE-005-B와 V3-ERR-002-A/B의 [검증 기록](../development-v0.3/PROGRESS.
 - Nova 0.3 Phase 9 V3-IO-F에서 Path 연산과 Windows 예제 검증을 진행했다.
 
 - Nova 0.3 Phase 10 V3-TIME-A에서 Duration과 Instant 연산 13개를 구현했다.
+
+- Nova 0.3 Phase 10 V3-TIME-B에서 time::Stopwatch를 구현하고 정지와 재개 시 누적 시간 보존을 검증했다.

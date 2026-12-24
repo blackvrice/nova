@@ -3100,3 +3100,41 @@ fn duration_overflow_is_checked() {
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and a supported x64 native linker"]
+fn stopwatch_monotonic_transitions_and_resume() {
+    check_native_program(
+        r#"// nova: 0.2
+use time::Stopwatch
+func main(){
+    var watch = Stopwatch()
+    println(watch.isRunning())
+    println(watch.elapsed().asNanos())
+    watch.start()
+    var attempts = 0
+    while watch.elapsed().asNanos() == 0 && attempts < 100000 {
+        attempts += 1
+    }
+    let first = watch.elapsed().asNanos()
+    println(first > 0)
+    watch.start()
+    println(watch.isRunning())
+    watch.stop()
+    let frozen = watch.elapsed().asNanos()
+    println(frozen >= first)
+    watch.stop()
+    println(watch.elapsed().asNanos() == frozen)
+    watch.start()
+    println(watch.elapsed().asNanos() >= frozen)
+    watch.reset()
+    println(watch.isRunning())
+    println(watch.elapsed().asNanos())
+    watch.restart()
+    println(watch.isRunning())
+    watch.stop()
+    println(watch.isRunning())
+}"#,
+        "false\n0\ntrue\ntrue\ntrue\ntrue\ntrue\nfalse\n0\ntrue\nfalse\n",
+    );
+}

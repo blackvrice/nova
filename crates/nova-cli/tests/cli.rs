@@ -9629,3 +9629,45 @@ fn duration_checks_argument_units_and_clock_effects() {
         );
     }
 }
+
+#[test]
+fn stopwatch_checks_private_state_and_module_precedence() {
+    let root = directory();
+    let file = root.join("main.nova");
+    for (source, ok) in [
+        (
+            "use time::Stopwatch as Watch;func main(){var w=Watch();w.restart()}",
+            true,
+        ),
+        (
+            "use time::Stopwatch;func main(){let w=Stopwatch();w.start()}",
+            false,
+        ),
+        (
+            "use time::Stopwatch;func main(){var w=Stopwatch();w.nanos=1}",
+            false,
+        ),
+        (
+            "use time::Stopwatch;func main(){var w=Stopwatch();w.stop(true)}",
+            false,
+        ),
+    ] {
+        std::fs::write(&file, source).unwrap();
+        let out = run(&[
+            "check",
+            file.to_str().unwrap(),
+            "--source-root",
+            root.to_str().unwrap(),
+        ]);
+        assert_eq!(out.status.success(), ok, "{source}: {out:?}");
+    }
+    std::fs::write(root.join("time.nova"), "public const LOCAL=1").unwrap();
+    std::fs::write(&file, "use time::LOCAL;func main(){let x=LOCAL}").unwrap();
+    let out = run(&[
+        "check",
+        file.to_str().unwrap(),
+        "--source-root",
+        root.to_str().unwrap(),
+    ]);
+    assert!(out.status.success(), "{out:?}");
+}

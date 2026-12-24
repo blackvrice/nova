@@ -137,7 +137,7 @@ V3-MEM-002-A · P0 · V2-TEST-001 이후. validate.rs에서 Module을 빌려 오
 - V3-IO-C · 구현. File의 전체 읽기와 쓰기, 줄 단위 읽기와 텍스트 덧쓰기를 검증했다.
 - V3-IO-D · 구현. File의 create, exists, copy, move, remove와 핸들 seek, position, size를 검증했다.
 - V3-IO-E · 구현. Directory 생성, 조회, 목록과 삭제를 검증했다.
-- V3-IO-F · Path 13개 연산 구현. Windows 네이티브 시험 통과. 12_using_file 예제에서 자동 정리, 명시적 close, 실패 시 defer 출력을 확인했다. Linux CI 확인이 남았다.
+- V3-IO-F · Path 13개 연산 구현. Windows 네이티브 시험 통과. 12_using_file 예제에서 자동 정리, 명시적 close, 실패 시 defer 출력을 확인했다. Linux 네이티브 CI 51530176225 통과.
 
 ## Phase 5.5 · STD-003-B보다 먼저 진행
 
@@ -156,4 +156,5 @@ V3-MEM-002-A · P0 · V2-TEST-001 이후. validate.rs에서 Module을 빌려 오
 V3-STR-001~011 완료. [시험 범위와 미실행 항목](PROGRESS.md). STD-003-B부터의 진행 내역은 위 Phase 7 항목에서 관리한다.
 
 - V3-TIME-A · Duration 생성·변환과 Instant 단조 시계 API 검증.
-- V3-TIME-B · 다음 작업. Stopwatch 상태 전이와 누적 시간 검증.
+- V3-TIME-B · time::Stopwatch의 상태 전이와 누적 시간 검증.
+- V3-TIME-C · 다음 작업. DateTime의 Unix 시각 변환과 달력 연산을 구현한다.

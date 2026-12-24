@@ -343,3 +343,22 @@ Path 함수는 운영체제의 경로 구문을 사용한다. 인자는 string�
 Duration::fromNanos, fromMicros, fromMillis, fromSeconds, fromMinutes, fromHours는 uint64를 받아 Duration을 만든다. 내부 값은 나노초이며 변환 결과가 uint64를 넘으면 정수 오버플로로 실행을 중단한다. asNanos(), asMicros(), asMillis(), asSeconds()는 해당 단위의 완전한 개수를 uint64로 반환한다. 예를 들어 Duration::fromMicros(1999).asMillis()는 1이다.
 
 Instant::now()는 Clock::monotonicNow()와 같은 단조 시계를 읽는다. start.elapsed()는 호출 시점까지 경과한 Duration을 반환한다. end.durationSince(start)는 시계를 다시 읽지 않으며 end가 start보다 이르면 0 나노초를 반환한다. 벽시계의 Timestamp는 Instant 인자에 사용할 수 없다.
+
+## Stopwatch
+
+프로젝트에 time 모듈이 있으면 그 모듈을 먼저 사용한다. 기본 제공 모듈의 Stopwatch는 단조 시계를 사용하며 처음에는 0에서 정지해 있다.
+
+```nova
+// nova: 0.2
+use time::Stopwatch
+func main() {
+    var watch = Stopwatch()
+    watch.start()
+    watch.stop()
+    println(watch.elapsed().asMicros())
+}
+```
+
+start()는 누적 시간을 유지하고 측정을 재개한다. 실행 중에 다시 호출해도 시작점이 바뀌지 않는다. stop()은 현재 구간을 누적하고 정지한다. 정지 중 다시 호출하면 아무 일도 하지 않는다. 누적 시간이 uint64의 나노초 범위를 넘으면 최댓값을 유지한다.
+
+reset()은 정지하고 누적 시간을 지운다. restart()는 시간을 지우고 즉시 다시 측정한다. isRunning()은 실행 여부를, elapsed()는 진행 중인 구간을 포함한 Duration을 반환한다.

@@ -1,0 +1,50 @@
+/// A monotonic stopwatch. Stopped watches retain their accumulated duration.
+public struct Stopwatch {
+    private var running: bool
+    private var since: Instant
+    private var nanos: uint64
+
+    public init() {
+        self.running = false
+        self.since = Instant::now()
+        self.nanos = 0
+    }
+
+    public func start(change self) {
+        if !self.running {
+            self.since = Instant::now()
+            self.running = true
+        }
+    }
+
+    public func stop(change self) {
+        if self.running {
+            let delta = self.since.elapsed().asNanos()
+            self.nanos = self.nanos.saturatingAdd(delta)
+            self.running = false
+        }
+    }
+
+    public func reset(change self) {
+        self.running = false
+        self.nanos = 0
+    }
+
+    public func restart(change self) {
+        self.nanos = 0
+        self.since = Instant::now()
+        self.running = true
+    }
+
+    public func elapsed(self) -> Duration {
+        if self.running {
+            let delta = self.since.elapsed().asNanos()
+            return Duration::fromNanos(self.nanos.saturatingAdd(delta))
+        }
+        return Duration::fromNanos(self.nanos)
+    }
+
+    public func isRunning(self) -> bool {
+        return self.running
+    }
+}
