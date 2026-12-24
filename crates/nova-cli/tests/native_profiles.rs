@@ -3138,3 +3138,47 @@ func main(){
         "false\n0\ntrue\ntrue\ntrue\ntrue\ntrue\nfalse\n0\ntrue\nfalse\n",
     );
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and a supported x64 native linker"]
+fn datetime_utc_calendar_and_full_range_roundtrip() {
+    check_native_program(r#"// nova: 0.2
+use datetime
+func roundtrip(t:int64){
+    let date=datetime::fromUnixTimestamp(t)
+    println(date.format())
+    match datetime::parse(date.format()){
+        Option::Some(v)=>{println(v.toUnixTimestamp()==t)}
+        Option::None=>{println(false)}
+    }
+}
+func main(){
+    let date = datetime::fromUnixTimestamp(-1)
+    println(date.year())
+    println(date.month())
+    println(date.day())
+    println(date.hour())
+    println(date.minute())
+    println(date.second())
+    println(date.millisecond())
+    println(date.dayOfWeek())
+    println(date.isLeapYear())
+    println(date.toUnixTimestamp())
+    println(date.format())
+    println(datetime::parse(date.format()).isSome())
+    roundtrip(int64::minValue())
+    roundtrip(int64::maxValue())
+    roundtrip(0)
+    roundtrip(951782400000)
+    println(datetime::fromUnixTimestamp(951782400000).isLeapYear())
+    println(datetime::fromUnixTimestamp(-2208988800000).isLeapYear())
+    println(datetime::parse("1900-02-29T00:00:00.000Z").isNone())
+    println(datetime::parse("2024-02-29T00:00:00.000Z").isSome())
+    println(datetime::parse("2024-02-29T00:00:60.000Z").isNone())
+    println(datetime::parse("2024-02-29T00:00:00.000X").isNone())
+    println(datetime::parse("+292278994-08-17T07:12:55.808Z").isNone())
+    println(datetime::parse("-292275055-05-16T16:47:04.191Z").isNone())
+    let now = datetime::utcNow()
+    println(now.month() >= 1 && now.month() <= 12)
+}"#,"1969\n12\n31\n23\n59\n59\n999\n3\nfalse\n-1\n1969-12-31T23:59:59.999Z\ntrue\n-292275055-05-16T16:47:04.192Z\ntrue\n+292278994-08-17T07:12:55.807Z\ntrue\n1970-01-01T00:00:00.000Z\ntrue\n2000-02-29T00:00:00.000Z\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n");
+}

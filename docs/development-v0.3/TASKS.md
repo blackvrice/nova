@@ -157,4 +157,5 @@ V3-STR-001~011 완료. [시험 범위와 미실행 항목](PROGRESS.md). STD-003
 
 - V3-TIME-A · Duration 생성·변환과 Instant 단조 시계 API 검증.
 - V3-TIME-B · time::Stopwatch의 상태 전이와 누적 시간 검증.
-- V3-TIME-C · 다음 작업. DateTime의 Unix 시각 변환과 달력 연산을 구현한다.
+- V3-TIME-C · UTC DateTime, Unix 밀리초, 그레고리력, UTC 문자열 변환 검증.
+- V3-TIME-D · 다음 작업. 시스템 지역 시각과 UTC 오프셋을 지원한다.

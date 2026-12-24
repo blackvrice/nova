@@ -362,3 +362,21 @@ func main() {
 start()는 누적 시간을 유지하고 측정을 재개한다. 실행 중에 다시 호출해도 시작점이 바뀌지 않는다. stop()은 현재 구간을 누적하고 정지한다. 정지 중 다시 호출하면 아무 일도 하지 않는다. 누적 시간이 uint64의 나노초 범위를 넘으면 최댓값을 유지한다.
 
 reset()은 정지하고 누적 시간을 지운다. restart()는 시간을 지우고 즉시 다시 측정한다. isRunning()은 실행 여부를, elapsed()는 진행 중인 구간을 포함한 Duration을 반환한다.
+
+## DateTime과 UTC
+
+```nova
+// nova: 0.2
+use datetime
+func main() {
+    let date = datetime::fromUnixTimestamp(-1)
+    println(date.format())
+    println(date.dayOfWeek())
+}
+```
+
+예제의 출력은 1969-12-31T23:59:59.999Z와 3이다. fromUnixTimestamp와 toUnixTimestamp는 기존 Timestamp::UnixMilliseconds와 동일한 int64 밀리초를 사용한다. utcNow()는 시스템 벽시계를 읽는다.
+
+year, month, day, hour, minute, second, millisecond는 해당 값을 int64로 반환한다. dayOfWeek는 월요일 1부터 일요일 7까지다. isLeapYear는 그레고리력의 4년, 100년, 400년 규칙을 적용한다. 과거에도 같은 달력을 적용하며 0년을 포함한다.
+
+format()의 UTC 형식은 YYYY-MM-DDThh:mm:ss.sssZ다. 음수 연도에는 빼기 기호, 9999를 넘는 연도에는 더하기 기호를 붙인다. datetime::parse(text)는 이 표기와 일치하는 경우 Option::Some(DateTime)을 반환한다. 잘못된 날짜, 윤초, 밀리초 범위 초과는 none이다.

@@ -262,6 +262,12 @@ fn exact_path(
             }
             // Only a missing exact module can fall back. Never hide read failures,
             // invalid links, or a missing member of a project module.
+            if logical == "datetime" {
+                return Ok(ModuleSource::Embedded(
+                    "<std>/datetime.nova",
+                    include_str!("stdlib/datetime.nova"),
+                ));
+            }
             if logical == "time" {
                 return Ok(ModuleSource::Embedded(
                     "<std>/time.nova",

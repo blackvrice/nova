@@ -9671,3 +9671,26 @@ fn stopwatch_checks_private_state_and_module_precedence() {
     ]);
     assert!(out.status.success(), "{out:?}");
 }
+
+#[test]
+fn datetime_checks_inputs_and_utc_clock_effects() {
+    let file = directory().join("dates.nova");
+    for (source, code) in [
+        (
+            "use datetime;func f(){let n=datetime::fromUnixTimestamp(true)}",
+            "N2101",
+        ),
+        ("use datetime;func f(){let n=datetime::parse(42)}", "N2101"),
+        (
+            "use datetime;pure func f(){let n=datetime::utcNow()}",
+            "N3301",
+        ),
+    ] {
+        std::fs::write(&file, source).unwrap();
+        let out = run(&["check", file.to_str().unwrap()]);
+        assert!(
+            !out.status.success() && String::from_utf8_lossy(&out.stderr).contains(code),
+            "{source}: {out:?}"
+        );
+    }
+}

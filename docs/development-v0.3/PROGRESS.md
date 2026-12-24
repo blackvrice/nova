@@ -492,3 +492,8 @@ Linux Docker LLVM 21.1.8에서 문자열 프로필 18건, runtime_float 42건, c
 
 - time::Stopwatch를 Nova로 구현했다. 단조 시계에서 구간을 누적하고 중복 start와 stop은 상태를 유지한다. reset과 restart는 각각 정지와 실행 상태로 초기화한다.
 - Windows workspace 1,013건, Clippy, CLI 접근 제어와 가져오기 검사 및 debug/release 네이티브 상태 전이 시험 통과. [Path Linux CI](https://github.com/blackvrice/nova/actions/runs/51530176225)의 native-linux 성공을 확인했다.
+
+## Phase 10 · V3-TIME-C
+
+- datetime 모듈에 UTC 시각, 그레고리력 필드와 요일, 윤년, Unix 밀리초 변환 및 정규 UTC 문자열 파싱을 추가했다.
+- Windows workspace 1,014건, Clippy, CLI 타입·효과 검사 및 debug/release 왕복 시험 통과. int64 양 끝, 범위 밖 1ms, 1970년 이전, 1900년과 2000년 윤년 규칙을 포함한다. 시스템 지역 시각은 V3-TIME-D에서 진행한다.

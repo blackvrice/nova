@@ -1,0 +1,123 @@
+// UTC calendar. Unix timestamps use the same milliseconds as Clock::wallNow.
+pure func floorDiv(value: int64, divisor: int64) -> int64 {
+    let quotient = value / divisor
+    if value % divisor < 0 { return quotient - 1 }
+    return quotient
+}
+
+pure func modulo(value: int64, divisor: int64) -> int64 {
+    let remainder = value % divisor
+    if remainder < 0 { return remainder + divisor }
+    return remainder
+}
+
+public struct DateTime {
+    private let unix: int64
+    private let y: int64
+    private let m: int64
+    private let d: int64
+
+    private init(millis: int64) {
+        // Start each 400-year cycle on March 1, so leap days end the year.
+        let days = floorDiv(millis, 86400000) + 719468
+        let cycle = floorDiv(days, 146097)
+        let index = days - cycle * 146097
+        let years = (index - index / 1460 + index / 36524 - index / 146096) / 365
+        let doy = index - (365 * years + years / 4 - years / 100)
+        let marchMonth = (5 * doy + 2) / 153
+        var monthValue = marchMonth + 3
+        var yearValue = cycle * 400 + years
+        if monthValue > 12 {
+            monthValue -= 12
+            yearValue += 1
+        }
+        self.unix = millis
+        self.y = yearValue
+        self.m = monthValue
+        self.d = doy - (153 * marchMonth + 2) / 5 + 1
+    }
+
+    public pure func toUnixTimestamp(self) -> int64 { return self.unix }
+    public pure func year(self) -> int64 { return self.y }
+    public pure func month(self) -> int64 { return self.m }
+    public pure func day(self) -> int64 { return self.d }
+    public pure func hour(self) -> int64 { return modulo(self.unix, 86400000) / 3600000 }
+    public pure func minute(self) -> int64 { return modulo(self.unix, 3600000) / 60000 }
+    public pure func second(self) -> int64 { return modulo(self.unix, 60000) / 1000 }
+    public pure func millisecond(self) -> int64 { return modulo(self.unix, 1000) }
+    public pure func dayOfWeek(self) -> int64 {
+        return modulo(floorDiv(self.unix, 86400000) + 3, 7) + 1
+    }
+    public func format(self) -> string {
+        var yearText = self.y.toString().padLeft(4, '0')
+        if self.y < 0 { yearText = "-".concat((-self.y).toString().padLeft(4, '0')) }
+        if self.y > 9999 { yearText = "+".concat(yearText) }
+        let mm = self.m.toString().padLeft(2, '0')
+        let dd = self.d.toString().padLeft(2, '0')
+        let h = self.hour().toString().padLeft(2, '0')
+        let min = self.minute().toString().padLeft(2, '0')
+        let sec = self.second().toString().padLeft(2, '0')
+        let ms = self.millisecond().toString().padLeft(3, '0')
+        return $"{yearText}-{mm}-{dd}T{h}:{min}:{sec}.{ms}Z"
+    }
+    public pure func isLeapYear(self) -> bool {
+        return self.y % 4 == 0 && (self.y % 100 != 0 || self.y % 400 == 0)
+    }
+}
+
+public func fromUnixTimestamp(millis: int64) -> DateTime {
+    return DateTime(millis)
+}
+
+public func utcNow() -> DateTime {
+    match Clock::wallNow() {
+        Timestamp::UnixMilliseconds(value) => { return DateTime(value) }
+    }
+}
+
+func number(text: string, start: uint64, end: uint64) -> int64 {
+    match text.slice(start, end) {
+        Result::Success(piece) => {
+            match int64::parse(piece) {
+                Result::Success(value) => { return value }
+                Result::Error(_) => { return -1 }
+            }
+        }
+        Result::Error(_) => { return -1 }
+    }
+}
+
+public func parse(text: string) -> Option<DateTime> {
+    let count = text.length()
+    if count < 24 || count > 33 { return none }
+    let n = count - 20
+    var y = number(text, 0, n)
+    if text.startsWith("+") { y = number(text, 1, n) }
+    var m = number(text, n + 1, n + 3)
+    let d = number(text, n + 4, n + 6)
+    let h = number(text, n + 7, n + 9)
+    let minute = number(text, n + 10, n + 12)
+    let sec = number(text, n + 13, n + 15)
+    let ms = number(text, n + 16, n + 19)
+    if y < -292275055 || y > 292278994 || m < 1 || m > 12 || d < 1 || d > 31 { return none }
+    if h < 0 || h > 23 || minute < 0 || minute > 59 || sec < 0 || sec > 59 || ms < 0 { return none }
+    if m < 3 {
+        y -= 1
+        m += 12
+    }
+    let days = y * 365 + floorDiv(y, 4) - floorDiv(y, 100) + floorDiv(y, 400) + (153 * (m - 3) + 2) / 5 + d - 1 - 719468
+    let within = ((h * 60 + minute) * 60 + sec) * 1000 + ms
+    if days < -106751991168 || days > 106751991167 { return none }
+    if days == -106751991168 && within < 60424192 { return none }
+    if days == 106751991167 && within > 25975807 { return none }
+    var stamp: int64 = 0
+    if days < 0 {
+        stamp = (days + 1) * 86400000 + (within - 86400000)
+    } else {
+        stamp = days * 86400000 + within
+    }
+    let value = DateTime(stamp)
+    let canonical = value.format()
+    if canonical.length() != count || !text.startsWith(canonical) { return none }
+    return Option::Some(value)
+}
