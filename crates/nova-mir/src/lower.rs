@@ -3486,6 +3486,16 @@ impl Builder<'_> {
                                     Some(Type::Tuple(pair)),
                                 ) => Rvalue::RandomNext(state, pair),
                                 (
+                                    PrimitiveMethod::FilePath(op),
+                                    Some(path),
+                                    Some(Type::Enum(result)),
+                                ) => Rvalue::FilePath(
+                                    op,
+                                    path,
+                                    node.children.get(2).map(|&x| self.value(x)).transpose()?,
+                                    result,
+                                ),
+                                (
                                     PrimitiveMethod::FileOpen,
                                     Some(path),
                                     Some(Type::Enum(result)),
@@ -3604,6 +3614,7 @@ impl Builder<'_> {
                                 | PrimitiveMethod::RandomFillSecure
                                 | PrimitiveMethod::RandomSeeded
                                 | PrimitiveMethod::RandomNext
+                                | PrimitiveMethod::FilePath(_)
                                 | PrimitiveMethod::FileOpen
                                 | PrimitiveMethod::FileClose
                                 | PrimitiveMethod::Stream(_)

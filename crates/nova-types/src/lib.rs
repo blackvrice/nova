@@ -126,6 +126,21 @@ pub enum StringTransform {
     Reverse = 5,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(u32)]
+pub enum FilePathOp {
+    ReadText = 0,
+    ReadBytes = 1,
+    ReadLines = 2,
+    WriteText = 3,
+    WriteBytes = 4,
+    Append = 5,
+}
+impl FilePathOp {
+    pub fn writes(self) -> bool {
+        matches!(self, Self::WriteText | Self::WriteBytes | Self::Append)
+    }
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum StreamOp {
     ReadLine,
     ReadChar,

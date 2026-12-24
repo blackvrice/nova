@@ -1570,6 +1570,39 @@ impl Validator<'_> {
                 }
                 Some(Type::Enum(*result))
             }
+            Rvalue::FilePath(op, path, data, result) => {
+                use nova_types::FilePathOp::*;
+                let data_type = data.as_ref().and_then(|v| self.operand_type(body, v));
+                let success = self
+                    .module
+                    .sums
+                    .get(result)
+                    .and_then(|k| k.arguments.first())
+                    .copied();
+                let valid = match (op, success) {
+                    (ReadText, Some(Type::String)) => true,
+                    (ReadBytes, Some(Type::Array(id))) => {
+                        self.module.array_element(id) == Some(Type::UInt8)
+                    }
+                    (ReadLines, Some(Type::Array(id))) => {
+                        self.module.array_element(id) == Some(Type::String)
+                    }
+                    (WriteText | Append, Some(Type::Unit)) => data_type == Some(Type::String),
+                    (WriteBytes, Some(Type::Unit)) => {
+                        matches!(data_type,Some(Type::Array(id)) if self.module.array_element(id)==Some(Type::UInt8))
+                    }
+                    _ => false,
+                };
+                if !valid
+                    || op.writes() != data.is_some()
+                    || self.operand_type(body, path) != Some(Type::String)
+                    || !success.is_some_and(|t| self.valid_io_result(*result, t))
+                {
+                    self.report(Violation::InvalidType);
+                    return None;
+                }
+                Some(Type::Enum(*result))
+            }
             Rvalue::FileOpen(path, mode, result) => {
                 if self.operand_type(body, path) != Some(Type::String)
                     || self.operand_type(body, mode) != Some(Type::Enum(nova_types::FILE_MODE))
@@ -3962,6 +3995,12 @@ impl Validator<'_> {
                     Rvalue::Update(receiver, _, value) => {
                         read(self, &state, receiver, before);
                         read(self, &state, value, before);
+                    }
+                    Rvalue::FilePath(_, path, data, _) => {
+                        read(self, &state, path, before);
+                        if let Some(v) = data {
+                            read(self, &state, v, before);
+                        }
                     }
                     Rvalue::ArrayUpdate(array, index, value) => {
                         read(self, &state, &Operand::Place(*array), before);

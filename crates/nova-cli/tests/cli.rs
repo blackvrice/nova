@@ -9558,3 +9558,25 @@ fn console_flush_requires_modern_output_and_no_arguments() {
         assert_eq!(out.status.success(), ok, "{source}: {out:?}");
     }
 }
+
+#[test]
+fn file_path_checks_arguments_and_effects() {
+    let file = directory().join("path.nova");
+    for (source, code) in [
+        (r#"pure func f(){let n=File::readAllText("x")}"#, "N3301"),
+        (
+            r#"pure func f(){let n=File::writeAllText("x","y")}"#,
+            "N3301",
+        ),
+        (r#"func f(){let n=File::writeAllBytes("x","y")}"#, "N2101"),
+        (r#"func f(){let n=File::readLines(1)}"#, "N2101"),
+        (r#"func f(){let n=File::append("x")}"#, "N2201"),
+    ] {
+        std::fs::write(&file, source).unwrap();
+        let out = run(&["check", file.to_str().unwrap()]);
+        assert!(
+            !out.status.success() && String::from_utf8_lossy(&out.stderr).contains(code),
+            "{source}: {out:?}"
+        );
+    }
+}

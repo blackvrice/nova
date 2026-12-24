@@ -3618,6 +3618,91 @@ fn main() {
 #[path = "string_bench.rs"]
 mod string_bench;
 
+/// # Safety
+/// Path and text inputs are borrowed for the call. Mode 4 takes a live byte
+/// array handle. Reads require an aligned string or array output slot.
+#[no_mangle]
+pub unsafe extern "C" fn nova_file_path(
+    out: *mut u8,
+    path: *const u8,
+    len: u64,
+    input: *mut u8,
+    size: u64,
+    mode: u32,
+    file: u32,
+    start: u32,
+    end: u32,
+) -> u64 {
+    let raw = |ptr, len| unsafe {
+        bytes(
+            NovaString {
+                ptr,
+                len,
+                owner: std::ptr::null_mut(),
+            },
+            file,
+            start,
+            end,
+        )
+    };
+    let run = || -> io::Result<()> {
+        let path = raw(path, len);
+        if path.is_empty() || path.contains(&0) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let path = std::str::from_utf8(path).map_err(|_| io::ErrorKind::InvalidInput)?;
+        let own = |v| own_string(v, file, start, end);
+        match mode {
+            0 => {
+                let text = std::fs::read_to_string(path)?;
+                unsafe { out.cast::<NovaString>().write(own(text.into_bytes())) };
+            }
+            1 => {
+                let data = std::fs::read(path)?;
+                let length = data.len() as u64;
+                let handle = nova_array_new(length, 1, file, start, end);
+                if length != 0 {
+                    unsafe {
+                        std::ptr::copy_nonoverlapping(
+                            data.as_ptr(),
+                            nova_array_data(handle),
+                            data.len(),
+                        );
+                    }
+                }
+                unsafe {
+                    out.cast::<NovaArguments>().write(NovaArguments {
+                        handle,
+                        length,
+                        capacity: length,
+                    })
+                };
+            }
+            2 => {
+                let text = std::fs::read_to_string(path)?;
+                let lines = string_array(
+                    text.lines().map(|s| own(s.as_bytes().to_vec())),
+                    text.lines().count() as u64,
+                    file,
+                    start,
+                    end,
+                );
+                unsafe { out.cast::<NovaArguments>().write(lines) };
+            }
+            3 => std::fs::write(path, raw(input, size))?,
+            4 => std::fs::write(path, unsafe { utf8_input(input, size, file, start, end) })?,
+            5 => std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(path)?
+                .write_all(raw(input, size))?,
+            _ => return Err(io::ErrorKind::InvalidInput.into()),
+        }
+        Ok(())
+    };
+    run().err().map_or(0, packed_io_error)
+}
+
 fn read_scalar(input: &mut impl io::BufRead) -> io::Result<Option<char>> {
     let mut bytes = [0; 4];
     let Some(&first) = input.fill_buf()?.first() else {

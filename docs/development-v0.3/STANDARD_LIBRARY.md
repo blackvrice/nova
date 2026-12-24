@@ -291,3 +291,18 @@ math 모듈의 다음 순수 함수는 float64를 받아 float64를 반환한다
 | Stdin::readToEnd() | `Result<Option<string>, IoError>` | 남은 입력 전체를 줄바꿈까지 보존한다. |
 
 세 함수 모두 읽기 시작 시 EOF이면 성공 값이 None이다. 빈 줄은 readLine에서 Some("")이 된다. 잘못된 UTF-8이나 읽기 실패는 IoError를 반환하며 오류 이전에 읽은 바이트는 되돌리지 않는다. 바이너리 입력에는 기존 Stdin::read를 사용한다.
+
+## 경로로 파일 읽고 쓰기
+
+첫 인자는 string 경로다. 각 호출은 파일을 열고 작업 후 닫으며 Result의 오류 타입은 IoError다. 빈 경로와 NUL을 포함한 경로는 거부한다.
+
+| 호출 | 성공 값 | 동작 |
+| --- | --- | --- |
+| File::readAllText(path) | string | UTF-8을 검사하고 줄바꿈을 보존한다. |
+| File::readAllBytes(path) | Array<uint8> | 0과 255를 포함해 모든 바이트를 보존한다. |
+| File::readLines(path) | Array<string> | UTF-8을 검사하고 LF와 CRLF로 나눈다. 중간 빈 줄은 유지하고 마지막 줄바꿈 뒤에 빈 원소를 추가하지 않는다. |
+| File::writeAllText(path, text) | () | string을 UTF-8로 쓴다. |
+| File::writeAllBytes(path, data) | () | Array<uint8>의 바이트를 쓴다. |
+| File::append(path, text) | () | string을 줄바꿈 추가 없이 끝에 쓴다. |
+
+쓰기 함수는 파일이 없으면 생성한다. writeAllText와 writeAllBytes는 기존 내용을 덮어쓴다. 쓰기 중 실패하면 일부만 기록될 수 있다.

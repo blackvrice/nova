@@ -462,3 +462,8 @@ Linux Docker LLVM 21.1.8에서 문자열 프로필 18건, runtime_float 42건, c
 
 - Stdin::readLine, readChar, readToEnd에 Result<Option<T>, IoError>를 적용했다. UTF-8 오류와 EOF, 빈 줄을 구분한다.
 - Windows workspace 1,008건, Clippy, 런타임 ABI 2건과 추가 pure 및 인자 검사 통과. 네이티브 입력 7종을 debug와 release에서 각각 검증했다.
+
+## Phase 9 · V3-IO-C
+
+- File::readAllText, readAllBytes, readLines, writeAllText, writeAllBytes, append를 구현했다. 바이트 배열에 소유 원소 초기화 처리를 적용해 중단되던 문제를 수정했다.
+- Windows workspace 1,009건, Clippy, ABI 2건, debug와 release 파일 왕복 및 오류 처리 검증 통과. 파일 관리와 위치 제어는 V3-IO-D에서 진행한다.

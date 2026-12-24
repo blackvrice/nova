@@ -68,6 +68,7 @@ pub enum PrimitiveMethod {
     RandomFillSecure,
     RandomSeeded,
     RandomNext,
+    FilePath(nova_types::FilePathOp),
     FileOpen,
     FileClose,
     FileRead(TypeId),
@@ -155,6 +156,7 @@ impl PrimitiveMethod {
                 | Self::RandomFillSecure
                 | Self::RandomSeeded
                 | Self::RandomNext
+                | Self::FilePath(_)
                 | Self::FileOpen
                 | Self::FileClose
                 | Self::Stream(_)
@@ -174,6 +176,12 @@ impl PrimitiveMethod {
             Self::SliceScalars { .. } | Self::SliceBytes => {
                 [Some(Type::UInt64), Some(Type::UInt64), None, None]
             }
+            Self::FilePath(op) => [
+                Some(Type::String),
+                op.writes().then_some(receiver),
+                None,
+                None,
+            ],
             Self::FileOpen => [
                 Some(Type::String),
                 Some(Type::Enum(nova_types::FILE_MODE)),
@@ -459,6 +467,24 @@ impl Checker<'_> {
             "fillSecure" if owner == "Random" => Some(PrimitiveMethod::RandomFillSecure),
             "seeded" if owner == "Random" => Some(PrimitiveMethod::RandomSeeded),
             "next" if owner == "Random" => Some(PrimitiveMethod::RandomNext),
+            "readAllText" if owner == "File" => {
+                Some(PrimitiveMethod::FilePath(nova_types::FilePathOp::ReadText))
+            }
+            "readAllBytes" if owner == "File" => {
+                Some(PrimitiveMethod::FilePath(nova_types::FilePathOp::ReadBytes))
+            }
+            "readLines" if owner == "File" => {
+                Some(PrimitiveMethod::FilePath(nova_types::FilePathOp::ReadLines))
+            }
+            "writeAllText" if owner == "File" => {
+                Some(PrimitiveMethod::FilePath(nova_types::FilePathOp::WriteText))
+            }
+            "writeAllBytes" if owner == "File" => Some(PrimitiveMethod::FilePath(
+                nova_types::FilePathOp::WriteBytes,
+            )),
+            "append" if owner == "File" => {
+                Some(PrimitiveMethod::FilePath(nova_types::FilePathOp::Append))
+            }
             "open" if owner == "File" => Some(PrimitiveMethod::FileOpen),
             "close" if owner == "File" => Some(PrimitiveMethod::FileClose),
             "readLine" if owner == "Stdin" => Some(PrimitiveMethod::Stream(StreamOp::ReadLine)),
@@ -551,6 +577,8 @@ impl Checker<'_> {
             PrimitiveMethod::RandomFillSecure => Type::Span(self.result.types.intern(Type::UInt8)),
             PrimitiveMethod::RandomSeeded => Type::UInt64,
             PrimitiveMethod::RandomNext => self.prelude_enum(nova_types::RANDOM_STATE),
+            PrimitiveMethod::FilePath(nova_types::FilePathOp::WriteBytes) => self.byte_array_type(),
+            PrimitiveMethod::FilePath(_) => Type::String,
             PrimitiveMethod::FileOpen => {
                 self.prelude_enum(nova_types::FILE_MODE);
                 Type::String
@@ -1347,13 +1375,23 @@ None,
                     true,
                 )
             }
-            PrimitiveMethod::FileOpen
+            PrimitiveMethod::FilePath(_)
+            | PrimitiveMethod::FileOpen
             | PrimitiveMethod::FileClose
             | PrimitiveMethod::FileRead(_)
             | PrimitiveMethod::FileWrite(_)
             | PrimitiveMethod::FileFlush
             | PrimitiveMethod::Stream(_) => {
                 let success = match method {
+                    PrimitiveMethod::FilePath(op) => {
+                        use nova_types::FilePathOp::*;
+                        match op {
+                            ReadText => Type::String,
+                            ReadBytes => self.byte_array_type(),
+                            ReadLines => Type::Array(self.result.types.intern(Type::String)),
+                            _ => Type::Unit,
+                        }
+                    }
                     PrimitiveMethod::FileOpen => Type::File,
                     PrimitiveMethod::FileRead(_) | PrimitiveMethod::FileWrite(_) => Type::UInt64,
                     PrimitiveMethod::Stream(op) if op.text_mode().is_some() => self.intern_sum(

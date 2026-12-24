@@ -496,6 +496,17 @@ entry:
             "declare i64 @nova_stream_flush(i32)\n",
         ));
     }
+    if mir
+        .bodies
+        .iter()
+        .flat_map(|b| &b.blocks)
+        .flat_map(|b| &b.statements)
+        .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::FilePath(..))))
+    {
+        emitter
+            .output
+            .push_str("declare i64 @nova_file_path(ptr, ptr, i64, ptr, i64, i32, i32, i32, i32)\n");
+    }
     if mir.array_source().is_some()
         || mir.bodies.iter().any(|body| {
             body.locals
@@ -3842,6 +3853,15 @@ impl Emitter<'_> {
                     StatementKind::Assign(_, Rvalue::FileOpen(..))
                 ) {
                     self.line(format!("%file.open.{bb}.{s} = alloca ptr"));
+                } else if let StatementKind::Assign(_, Rvalue::FilePath(op, _, _, result)) =
+                    &statement.kind
+                {
+                    if !op.writes() {
+                        self.line(format!(
+                            "%file.path.{bb}.{s} = alloca {}",
+                            ty(self.mir.sums[result].arguments[0])
+                        ));
+                    }
                 }
                 if matches!(
                     statement.kind,
@@ -5397,6 +5417,38 @@ impl Emitter<'_> {
                         ));
                         Some((result, tuple))
                     }
+                    Rvalue::FilePath(op, path, data, result) => {
+                        let (_, path) = self.operand(body, path);
+                        let ptr = self.instruction(format!("extractvalue %String {path}, 0"));
+                        let len = self.instruction(format!("extractvalue %String {path}, 1"));
+                        let success = self.mir.sums[result].arguments[0];
+                        let llvm = ty(success);
+                        let (out, input, size) = if let Some(data) = data {
+                            let (t, v) = self.operand(body, data);
+                            let t = ty(t);
+                            (
+                                "null".to_string(),
+                                self.instruction(format!("extractvalue {t} {v}, 0")),
+                                self.instruction(format!("extractvalue {t} {v}, 1")),
+                            )
+                        } else {
+                            let out = format!("%file.path.{bb}.{s}");
+                            self.line(format!("store {llvm} zeroinitializer, ptr {out}"));
+                            (out, "null".to_string(), "0".to_string())
+                        };
+                        let status=self.instruction(format!("call i64 @nova_file_path(ptr {out}, ptr {ptr}, i64 {len}, ptr {input}, i64 {size}, i32 {}, {})",*op as u32,Self::location(statement.source)));
+                        let value = if op.writes() {
+                            "zeroinitializer".into()
+                        } else {
+                            self.instruction(format!("load {llvm}, ptr {out}"))
+                        };
+                        Some(self.io_result(
+                            *result,
+                            &status,
+                            (success, value),
+                            if op.writes() { 3 } else { 2 },
+                        ))
+                    }
                     Rvalue::FileOpen(path, mode, result) => {
                         let (_, path) = self.operand(body, path);
                         let (mode_type, mode) = self.operand(body, mode);
@@ -6199,6 +6251,7 @@ impl Emitter<'_> {
                             | Rvalue::StringSliceBytes(..)
                             | Rvalue::StringFromUtf8(..)
                             | Rvalue::EnvironmentGet(..)
+                            | Rvalue::FilePath(..)
                             | Rvalue::FileOpen(..)
                     );
                     if self.mir.needs_drop(type_) {

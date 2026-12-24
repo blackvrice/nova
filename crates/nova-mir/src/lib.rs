@@ -388,6 +388,12 @@ pub enum Rvalue {
         Vec<Operand>,
         nova_types::EnumId,
     ),
+    FilePath(
+        nova_types::FilePathOp,
+        Operand,
+        Option<Operand>,
+        nova_types::EnumId,
+    ),
     FileOpen(Operand, Operand, nova_types::EnumId),
     FileClose(Operand, nova_types::EnumId),
     FileRead(Operand, Operand, nova_types::EnumId),

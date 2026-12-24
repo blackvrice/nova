@@ -2879,3 +2879,41 @@ func main(){
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and a supported x64 native linker"]
+fn file_path_text_lines_and_binary_roundtrip() {
+    check_native_program(
+        r#"// nova: 0.2
+func exercise() -> Result<(), IoError> {
+    let path = "파일.txt"
+    try File::writeAllText(path, "한글\r\n\n")
+    try File::append(path, "끝")
+    let lines = try File::readLines(path)
+    println(lines.length())
+    println(lines[0])
+    println(lines[1])
+    println(lines[2])
+    try File::writeAllText(path, "🌏")
+    let text = try File::readAllText(path)
+    println(text)
+    let data: Array<uint8> = [0,255,1]
+    try File::writeAllBytes(path,data)
+    let raw = try File::readAllBytes(path)
+    println(raw[0])
+    println(raw[1])
+    println(raw[2])
+    println(File::readAllText(path).isError())
+    println(File::readLines(path).isError())
+    println(File::readAllBytes("missing").isError())
+    println(File::writeAllText("", "bad").isError())
+    try File::writeAllText(path, "")
+    let empty = try File::readAllBytes(path)
+    println(empty.length())
+    return Result::Success(())
+}
+func main(){if exercise().isError(){println("error")}}
+"#,
+        "3\n한글\n\n끝\n🌏\n0\n255\n1\ntrue\ntrue\ntrue\ntrue\n0\n",
+    );
+}

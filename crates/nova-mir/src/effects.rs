@@ -347,6 +347,7 @@ impl Effects {
                     | Rvalue::ThreadSpawn(..)
                     | Rvalue::ThreadJoin(..)
                     | Rvalue::MutexLock(..)
+                    | Rvalue::FilePath(..)
                     | Rvalue::FileOpen(..)
                     | Rvalue::FileClose(..)
                     | Rvalue::FileWrite(..)
