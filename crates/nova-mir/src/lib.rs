@@ -376,6 +376,7 @@ pub enum Rvalue {
     DurationFrom(nova_types::DurationUnit, Operand),
     DurationAs(nova_types::DurationUnit, Operand),
     DurationSince(Operand, Operand),
+    LocalOffset(Operand, nova_types::EnumId),
     Clock(nova_types::ClockOp, Option<Operand>),
     RandomFillSecure(Operand, nova_types::EnumId),
     RandomSeeded(Operand),

@@ -3182,3 +3182,40 @@ func main(){
     println(now.month() >= 1 && now.month() <= 12)
 }"#,"1969\n12\n31\n23\n59\n59\n999\n3\nfalse\n-1\n1969-12-31T23:59:59.999Z\ntrue\n-292275055-05-16T16:47:04.192Z\ntrue\n+292278994-08-17T07:12:55.807Z\ntrue\n1970-01-01T00:00:00.000Z\ntrue\n2000-02-29T00:00:00.000Z\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n");
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and a supported x64 native linker"]
+fn datetime_offset_roundtrip_and_local_now() {
+    check_native_program(r#"// nova: 0.2
+use datetime
+func main(){
+    match datetime::withOffset(0,-210){
+        Option::Some(d)=>{
+            println(d.format())
+            println(d.dayOfWeek())
+            println(d.offsetMinutes())
+        }
+        Option::None=>{println("missing")}
+    }
+    match datetime::parse("1970-01-01T05:30:00.000+05:30") {
+        Option::Some(d)=>{println(d.toUnixTimestamp())}
+        Option::None=>{println("missing")}
+    }
+    println(datetime::parse("1969-12-31T20:30:00.000-03:30").isSome())
+    println(datetime::parse("1970-01-01T00:00:00.000+24:00").isNone())
+    println(datetime::parse("1970-01-01T00:00:00.000+01:60").isNone())
+    println(datetime::withOffset(int64::maxValue(),1).isNone())
+    println(datetime::withOffset(int64::minValue(),-1).isNone())
+    println(datetime::utcNow().isUtc())
+    match datetime::now(){
+        Option::Some(local)=>{
+            println(local.isUtc())
+            match datetime::parse(local.format()){
+                Option::Some(other)=>{println(other.toUnixTimestamp()==local.toUnixTimestamp())}
+                Option::None=>{println("invalid")}
+            }
+        }
+        Option::None=>{println("missing")}
+    }
+}"#,"1969-12-31T20:30:00.000-03:30\n3\n-210\n0\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\nfalse\ntrue\n");
+}

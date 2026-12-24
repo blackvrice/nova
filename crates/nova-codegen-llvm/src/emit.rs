@@ -356,10 +356,16 @@ pub fn emit_ir(
         .iter()
         .flat_map(|b| &b.blocks)
         .flat_map(|b| &b.statements)
-        .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::Clock(..))))
+        .any(|s| {
+            matches!(
+                s.kind,
+                StatementKind::Assign(_, Rvalue::Clock(..) | Rvalue::LocalOffset(..))
+            )
+        })
     {
         emitter.output.push_str(concat!(
             "declare i64 @nova_clock_monotonic_now()\n",
+            "declare i64 @nova_clock_local_offset(i64)\n",
             "declare i64 @nova_clock_wall_now()\n",
             "declare i64 @nova_clock_elapsed(i64)\n",
         ));
@@ -5386,6 +5392,13 @@ impl Emitter<'_> {
                                 vec![(Type::UInt64, nanos)],
                             ),
                         ))
+                    }
+                    Rvalue::LocalOffset(stamp, result) => {
+                        let (_, stamp) = self.operand(body, stamp);
+                        let offset = self
+                            .instruction(format!("call i64 @nova_clock_local_offset(i64 {stamp})"));
+                        let ok = self.instruction(format!("icmp ne i64 {offset}, {}", i64::MIN));
+                        Some(self.sum_value(*result, &ok, (Type::Int64, offset), None))
                     }
                     Rvalue::Clock(operation, argument) => {
                         let (type_, call) = match (operation, argument) {

@@ -1399,6 +1399,18 @@ impl Validator<'_> {
                 }
                 Some(Type::Enum(nova_types::DURATION))
             }
+            Rvalue::LocalOffset(stamp, result) => {
+                if self.operand_type(body, stamp) != Some(Type::Int64)
+                    || !self.module.sums.get(result).is_some_and(|key| {
+                        key.family == nova_types::SumFamily::Option
+                            && key.arguments == [Type::Int64]
+                    })
+                {
+                    self.report(Violation::InvalidType);
+                    return None;
+                }
+                Some(Type::Enum(*result))
+            }
             Rvalue::Clock(operation, argument) => {
                 let valid = match (operation, argument) {
                     (nova_types::ClockOp::Elapsed, Some(start)) => {
@@ -3960,6 +3972,7 @@ impl Validator<'_> {
                     | Rvalue::EnvironmentGet(op, _)
                     | Rvalue::DurationFrom(_, op)
                     | Rvalue::DurationAs(_, op)
+                    | Rvalue::LocalOffset(op, _)
                     | Rvalue::Clock(_, Some(op))
                     | Rvalue::RandomFillSecure(op, _)
                     | Rvalue::RandomSeeded(op)

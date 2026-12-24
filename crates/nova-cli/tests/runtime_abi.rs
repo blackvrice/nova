@@ -199,6 +199,7 @@ fn runtime_preserves_v01_exports_and_only_declared_additions() {
         "void @nova_string_join(ptr, ptr, i64, ptr, i64, i32, i32, i32)".to_owned(),
         "i32 @nova_string_split_once(ptr, ptr, ptr, i64, ptr, i64, i32, i32, i32)".to_owned(),
         "void @nova_string_split(ptr, ptr, i64, ptr, i64, i32, i32, i32, i32)".to_owned(),
+        "i64 @nova_clock_local_offset(i64)".to_owned(),
         "i64 @nova_file_cursor(ptr, ptr, i64, i32)".to_owned(),
         "i64 @nova_file_path(ptr, ptr, i64, ptr, i64, i32, i32, i32, i32)".to_owned(),
         "i64 @nova_stdin_text(ptr, i32, i32, i32, i32)".to_owned(),

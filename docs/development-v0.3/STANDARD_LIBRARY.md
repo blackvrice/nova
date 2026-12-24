@@ -380,3 +380,11 @@ func main() {
 year, month, day, hour, minute, second, millisecond는 해당 값을 int64로 반환한다. dayOfWeek는 월요일 1부터 일요일 7까지다. isLeapYear는 그레고리력의 4년, 100년, 400년 규칙을 적용한다. 과거에도 같은 달력을 적용하며 0년을 포함한다.
 
 format()의 UTC 형식은 YYYY-MM-DDThh:mm:ss.sssZ다. 음수 연도에는 빼기 기호, 9999를 넘는 연도에는 더하기 기호를 붙인다. datetime::parse(text)는 이 표기와 일치하는 경우 Option::Some(DateTime)을 반환한다. 잘못된 날짜, 윤초, 밀리초 범위 초과는 none이다.
+
+### 지역 시각과 고정 오프셋
+
+datetime::now()와 datetime::localFromUnixTimestamp(millis)는 해당 시점의 운영체제 시간대 규칙을 적용해 Option<DateTime>을 반환한다. Clock::localOffsetMinutes(millis)는 UTC 동쪽을 양수로 하는 Option<int64>를 반환한다. 운영체제의 지원 범위를 벗어나거나 시차가 분 단위로 정확히 표현되지 않으면 none이다. 시간대 이름과 규칙 데이터베이스는 저장하지 않는다.
+
+datetime::withOffset(millis, minutes)는 -1439부터 1439까지의 분 단위 시차를 적용한다. 지역 달력으로 변환한 밀리초도 int64 범위 안에 있어야 한다. 범위를 벗어나면 none이다. toUnixTimestamp()는 원래 시각을 유지하며 offsetMinutes()는 적용된 시차를 반환한다.
+
+format()과 parse()는 UTC의 Z 외에 ±HH:MM 표기를 지원한다. isUtc()는 Z로 표시되는 UTC 값에서만 true다. 예를 들어 같은 Unix 밀리초 0을 UTC에서는 1970-01-01T00:00:00.000Z로, -210분에서는 1969-12-31T20:30:00.000-03:30으로 표현한다.

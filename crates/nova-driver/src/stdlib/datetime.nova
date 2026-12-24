@@ -1,4 +1,4 @@
-// UTC calendar. Unix timestamps use the same milliseconds as Clock::wallNow.
+// Calendar with a fixed offset at the sampled instant. Unix timestamps use the same milliseconds as Clock::wallNow.
 pure func floorDiv(value: int64, divisor: int64) -> int64 {
     let quotient = value / divisor
     if value % divisor < 0 { return quotient - 1 }
@@ -13,11 +13,15 @@ pure func modulo(value: int64, divisor: int64) -> int64 {
 
 public struct DateTime {
     private let unix: int64
+    private let localMillis: int64
+    private let offset: int64
+    private let utc: bool
     private let y: int64
     private let m: int64
     private let d: int64
 
-    private init(millis: int64) {
+    private init(stamp: int64, minutes: int64, isUtc: bool) {
+        let millis = stamp + minutes * 60000
         // Start each 400-year cycle on March 1, so leap days end the year.
         let days = floorDiv(millis, 86400000) + 719468
         let cycle = floorDiv(days, 146097)
@@ -31,22 +35,27 @@ public struct DateTime {
             monthValue -= 12
             yearValue += 1
         }
-        self.unix = millis
+        self.unix = stamp
+        self.localMillis = millis
+        self.offset = minutes
+        self.utc = isUtc
         self.y = yearValue
         self.m = monthValue
         self.d = doy - (153 * marchMonth + 2) / 5 + 1
     }
 
     public pure func toUnixTimestamp(self) -> int64 { return self.unix }
+    public pure func offsetMinutes(self) -> int64 { return self.offset }
+    public pure func isUtc(self) -> bool { return self.utc }
     public pure func year(self) -> int64 { return self.y }
     public pure func month(self) -> int64 { return self.m }
     public pure func day(self) -> int64 { return self.d }
-    public pure func hour(self) -> int64 { return modulo(self.unix, 86400000) / 3600000 }
-    public pure func minute(self) -> int64 { return modulo(self.unix, 3600000) / 60000 }
-    public pure func second(self) -> int64 { return modulo(self.unix, 60000) / 1000 }
-    public pure func millisecond(self) -> int64 { return modulo(self.unix, 1000) }
+    public pure func hour(self) -> int64 { return modulo(self.localMillis, 86400000) / 3600000 }
+    public pure func minute(self) -> int64 { return modulo(self.localMillis, 3600000) / 60000 }
+    public pure func second(self) -> int64 { return modulo(self.localMillis, 60000) / 1000 }
+    public pure func millisecond(self) -> int64 { return modulo(self.localMillis, 1000) }
     public pure func dayOfWeek(self) -> int64 {
-        return modulo(floorDiv(self.unix, 86400000) + 3, 7) + 1
+        return modulo(floorDiv(self.localMillis, 86400000) + 3, 7) + 1
     }
     public func format(self) -> string {
         var yearText = self.y.toString().padLeft(4, '0')
@@ -58,7 +67,17 @@ public struct DateTime {
         let min = self.minute().toString().padLeft(2, '0')
         let sec = self.second().toString().padLeft(2, '0')
         let ms = self.millisecond().toString().padLeft(3, '0')
-        return $"{yearText}-{mm}-{dd}T{h}:{min}:{sec}.{ms}Z"
+        let base = $"{yearText}-{mm}-{dd}T{h}:{min}:{sec}.{ms}"
+        if self.utc { return base.concat("Z") }
+        var sign = "+"
+        var magnitude = self.offset
+        if magnitude < 0 {
+            sign = "-"
+            magnitude = -magnitude
+        }
+        let oh = (magnitude / 60).toString().padLeft(2, '0')
+        let om = (magnitude % 60).toString().padLeft(2, '0')
+        return $"{base}{sign}{oh}:{om}"
     }
     public pure func isLeapYear(self) -> bool {
         return self.y % 4 == 0 && (self.y % 100 != 0 || self.y % 400 == 0)
@@ -66,13 +85,32 @@ public struct DateTime {
 }
 
 public func fromUnixTimestamp(millis: int64) -> DateTime {
-    return DateTime(millis)
+    return DateTime(millis, 0, true)
 }
 
 public func utcNow() -> DateTime {
     match Clock::wallNow() {
-        Timestamp::UnixMilliseconds(value) => { return DateTime(value) }
+        Timestamp::UnixMilliseconds(value) => { return DateTime(value, 0, true) }
     }
+}
+
+public func withOffset(stamp: int64, minutes: int64) -> Option<DateTime> {
+    if minutes < -1439 || minutes > 1439 { return none }
+    let delta = minutes * 60000
+    if delta > 0 && stamp > int64::maxValue() - delta { return none }
+    if delta < 0 && stamp < int64::minValue() - delta { return none }
+    return Option::Some(DateTime(stamp, minutes, false))
+}
+
+public func localFromUnixTimestamp(stamp: int64) -> Option<DateTime> {
+    match Clock::localOffsetMinutes(stamp) {
+        Option::Some(minutes) => { return withOffset(stamp, minutes) }
+        Option::None => { return none }
+    }
+}
+
+public func now() -> Option<DateTime> {
+    return localFromUnixTimestamp(utcNow().toUnixTimestamp())
 }
 
 func number(text: string, start: uint64, end: uint64) -> int64 {
@@ -89,8 +127,24 @@ func number(text: string, start: uint64, end: uint64) -> int64 {
 
 public func parse(text: string) -> Option<DateTime> {
     let count = text.length()
-    if count < 24 || count > 33 { return none }
-    let n = count - 20
+    if count < 24 || count > 35 { return none }
+    let utc = text.endsWith("Z")
+    var n = count - 20
+    var offset: int64 = 0
+    if !utc {
+        if count < 29 { return none }
+        n -= 5
+        let hours = number(text, count - 5, count - 3)
+        let minutes = number(text, count - 2, count)
+        if hours < 0 || hours > 23 || minutes < 0 || minutes > 59 { return none }
+        offset = hours * 60 + minutes
+        match text.slice(count - 6, count - 5) {
+            Result::Success(sign) => {
+                if sign.startsWith("-") { offset = -offset }
+            }
+            Result::Error(_) => { return none }
+        }
+    }
     var y = number(text, 0, n)
     if text.startsWith("+") { y = number(text, 1, n) }
     var m = number(text, n + 1, n + 3)
@@ -116,7 +170,10 @@ public func parse(text: string) -> Option<DateTime> {
     } else {
         stamp = days * 86400000 + within
     }
-    let value = DateTime(stamp)
+    let delta = offset * 60000
+    if delta > 0 && stamp < int64::minValue() + delta { return none }
+    if delta < 0 && stamp > int64::maxValue() + delta { return none }
+    let value = DateTime(stamp - delta, offset, utc)
     let canonical = value.format()
     if canonical.length() != count || !text.startsWith(canonical) { return none }
     return Option::Some(value)

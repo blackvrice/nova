@@ -3469,6 +3469,11 @@ impl Builder<'_> {
                                     Some(Type::Enum(result)),
                                 ) => Rvalue::EnvironmentGet(argument, result),
                                 (
+                                    PrimitiveMethod::LocalOffset,
+                                    Some(stamp),
+                                    Some(Type::Enum(result)),
+                                ) => Rvalue::LocalOffset(stamp, result),
+                                (
                                     PrimitiveMethod::Clock(operation),
                                     argument,
                                     Some(Type::Enum(result)),
@@ -3626,6 +3631,7 @@ impl Builder<'_> {
                                 | PrimitiveMethod::FromUtf8
                                 | PrimitiveMethod::EnvironmentGet
                                 | PrimitiveMethod::DurationFrom(_)
+                                | PrimitiveMethod::LocalOffset
                                 | PrimitiveMethod::Clock(_)
                                 | PrimitiveMethod::RandomFillSecure
                                 | PrimitiveMethod::RandomSeeded

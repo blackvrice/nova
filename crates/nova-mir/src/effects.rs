@@ -345,6 +345,7 @@ impl Effects {
                     | Rvalue::ForEach(..)
                     | Rvalue::ForeignCall(..)
                     | Rvalue::EnvironmentGet(..)
+                    | Rvalue::LocalOffset(..)
                     | Rvalue::Clock(..)
                     | Rvalue::Atomic(..)
                     | Rvalue::ThreadSpawn(..)

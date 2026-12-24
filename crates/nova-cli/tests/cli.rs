@@ -9681,6 +9681,8 @@ fn datetime_checks_inputs_and_utc_clock_effects() {
             "N2101",
         ),
         ("use datetime;func f(){let n=datetime::parse(42)}", "N2101"),
+        ("pure func f(){let n=Clock::localOffsetMinutes(0)}", "N3301"),
+        ("func f(){let n=Clock::localOffsetMinutes(true)}", "N2101"),
         (
             "use datetime;pure func f(){let n=datetime::utcNow()}",
             "N3301",

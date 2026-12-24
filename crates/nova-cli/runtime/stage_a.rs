@@ -2734,6 +2734,73 @@ fn unix_milliseconds(time: std::time::SystemTime) -> i64 {
     millis.clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64
 }
 
+// Resolve the offset at the supplied instant, including daylight saving rules.
+#[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+fn local_offset_seconds(millis: i64) -> Option<i64> {
+    #[repr(C)]
+    struct BrokenDown {
+        fields: [std::ffi::c_int; 9],
+        gmtoff: std::ffi::c_long,
+        zone: *const std::ffi::c_char,
+    }
+    extern "C" {
+        fn localtime_r(time: *const i64, result: *mut BrokenDown) -> *mut BrokenDown;
+    }
+    let seconds = millis.div_euclid(1000);
+    let mut result = std::mem::MaybeUninit::<BrokenDown>::uninit();
+    // Linux x64 time_t is signed 64-bit and struct tm ends in gmtoff and zone.
+    unsafe {
+        if localtime_r(&seconds, result.as_mut_ptr()).is_null() {
+            return None;
+        }
+        Some(result.assume_init().gmtoff)
+    }
+}
+
+#[cfg(windows)]
+fn local_offset_seconds(millis: i64) -> Option<i64> {
+    // FILETIME uses 100ns intervals since 1601. SYSTEMTIME has eight WORDs.
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn FileTimeToSystemTime(time: *const u64, utc: *mut [u16; 8]) -> i32;
+        fn SystemTimeToTzSpecificLocalTimeEx(
+            zone: *const std::ffi::c_void,
+            utc: *const [u16; 8],
+            local: *mut [u16; 8],
+        ) -> i32;
+        fn SystemTimeToFileTime(local: *const [u16; 8], time: *mut u64) -> i32;
+    }
+    let ticks = u64::try_from(millis.checked_add(11644473600000)?)
+        .ok()?
+        .checked_mul(10000)?;
+    let mut utc = [0; 8];
+    let mut local = [0; 8];
+    let mut adjusted = 0;
+    // A null zone selects the operating system's current dynamic time zone.
+    unsafe {
+        if FileTimeToSystemTime(&ticks, &mut utc) == 0
+            || SystemTimeToTzSpecificLocalTimeEx(std::ptr::null(), &utc, &mut local) == 0
+            || SystemTimeToFileTime(&local, &mut adjusted) == 0
+        {
+            return None;
+        }
+    }
+    Some((adjusted / 10000000) as i64 - (ticks / 10000000) as i64)
+}
+
+#[cfg(not(any(windows, all(target_os = "linux", target_pointer_width = "64"))))]
+fn local_offset_seconds(_: i64) -> Option<i64> {
+    None
+}
+
+#[no_mangle]
+pub extern "C" fn nova_clock_local_offset(millis: i64) -> i64 {
+    match local_offset_seconds(millis) {
+        Some(seconds) if seconds % 60 == 0 && (-86399..=86399).contains(&seconds) => seconds / 60,
+        _ => i64::MIN,
+    }
+}
+
 #[no_mangle]
 pub extern "C" fn nova_clock_wall_now() -> i64 {
     unix_milliseconds(std::time::SystemTime::now())

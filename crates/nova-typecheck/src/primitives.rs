@@ -68,6 +68,7 @@ pub enum PrimitiveMethod {
     DurationAs(nova_types::DurationUnit),
     InstantElapsed,
     DurationSince,
+    LocalOffset,
     Clock(ClockOp),
     RandomFillSecure,
     RandomSeeded,
@@ -158,6 +159,7 @@ impl PrimitiveMethod {
                 | Self::ParseInteger(_)
                 | Self::EnvironmentGet
                 | Self::DurationFrom(_)
+                | Self::LocalOffset
                 | Self::Clock(_)
                 | Self::RandomFillSecure
                 | Self::RandomSeeded
@@ -233,6 +235,7 @@ impl PrimitiveMethod {
             | Self::Wrapping(_)
             | Self::IsValidUtf8
             | Self::FromUtf8
+            | Self::LocalOffset
             | Self::Clock(ClockOp::Elapsed)
             | Self::RandomFillSecure
             | Self::RandomSeeded
@@ -493,6 +496,7 @@ impl Checker<'_> {
                 nova_types::DurationUnit::Hours,
             )),
             "now" if owner == "Instant" => Some(PrimitiveMethod::Clock(ClockOp::MonotonicNow)),
+            "localOffsetMinutes" if owner == "Clock" => Some(PrimitiveMethod::LocalOffset),
             "wallNow" if owner == "Clock" => Some(PrimitiveMethod::Clock(ClockOp::WallNow)),
             "elapsed" if owner == "Clock" => Some(PrimitiveMethod::Clock(ClockOp::Elapsed)),
             "fillSecure" if owner == "Random" => Some(PrimitiveMethod::RandomFillSecure),
@@ -689,6 +693,7 @@ impl Checker<'_> {
             | PrimitiveMethod::EnvironmentGet => Type::String,
             PrimitiveMethod::DurationFrom(_) => Type::UInt64,
             PrimitiveMethod::Clock(ClockOp::Elapsed) => self.prelude_enum(nova_types::INSTANT),
+            PrimitiveMethod::LocalOffset => Type::Int64,
             PrimitiveMethod::Clock(_) => Type::Unit,
             PrimitiveMethod::RandomFillSecure => Type::Span(self.result.types.intern(Type::UInt8)),
             PrimitiveMethod::RandomSeeded => Type::UInt64,
@@ -1505,6 +1510,14 @@ None,
             | PrimitiveMethod::InstantElapsed
             | PrimitiveMethod::DurationSince => self.prelude_enum(nova_types::DURATION),
             PrimitiveMethod::DurationAs(_) => Type::UInt64,
+            PrimitiveMethod::LocalOffset => self.intern_sum(
+                id,
+                SumKey {
+                    family: SumFamily::Option,
+                    arguments: vec![Type::Int64],
+                },
+                true,
+            ),
             PrimitiveMethod::Clock(op) => self.prelude_enum(op.result()),
             PrimitiveMethod::RandomSeeded => self.prelude_enum(nova_types::RANDOM_STATE),
             PrimitiveMethod::RandomNext => {

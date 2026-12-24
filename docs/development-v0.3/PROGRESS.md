@@ -497,3 +497,8 @@ Linux Docker LLVM 21.1.8에서 문자열 프로필 18건, runtime_float 42건, c
 
 - datetime 모듈에 UTC 시각, 그레고리력 필드와 요일, 윤년, Unix 밀리초 변환 및 정규 UTC 문자열 파싱을 추가했다.
 - Windows workspace 1,014건, Clippy, CLI 타입·효과 검사 및 debug/release 왕복 시험 통과. int64 양 끝, 범위 밖 1ms, 1970년 이전, 1900년과 2000년 윤년 규칙을 포함한다. 시스템 지역 시각은 V3-TIME-D에서 진행한다.
+
+## Phase 10 · V3-TIME-D
+
+- Clock::localOffsetMinutes, datetime::now, localFromUnixTimestamp, withOffset을 추가했다. 운영체제의 시각별 오프셋과 고정 분 단위 시차를 사용하며 ±HH:MM 표기를 지원한다.
+- Windows workspace 1,014건, Clippy, CLI, debug/release 날짜 2종, ABI 2건 통과. Linux의 계절별 오프셋 시험은 별도 TZ 환경으로 실행되도록 추가했으며 CI 결과를 기다린다.
