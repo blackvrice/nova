@@ -2959,3 +2959,48 @@ func main(){if exercise().isError(){println("error")}}
         "6\n6\n1\n1\ntrue\nfalse\ntrue\naZc한\ntrue\ntrue\n",
     );
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and a supported x64 native linker"]
+fn directory_operations_and_sorted_entries() {
+    check_native_program(
+        r#"// nova: 0.2
+func exercise()->Result<(), IoError>{
+let cwd=try Directory::current()
+let tmp=try Directory::temp()
+let here=try Directory::exists(cwd)
+println(here)
+println(tmp.length()>0)
+try Directory::create("tree")
+println(Directory::create("tree").isError())
+let empty=try Directory::list("tree")
+println(empty.length())
+try Directory::createAll("tree/한글/sub")
+try Directory::createAll("tree/한글/sub")
+try File::writeAllText("tree/z","abc")
+try File::writeAllText("tree/a","")
+let names=try Directory::list("tree")
+let dirs=try Directory::listDirectories("tree")
+let files=try Directory::listFiles("tree")
+println(names.length())
+println(dirs.length())
+println(dirs[0])
+println(files.length())
+println(files[0])
+println(files[1])
+let isDir=try Directory::exists("tree/z")
+println(isDir)
+println(Directory::remove("tree").isError())
+try Directory::remove("tree/한글/sub")
+try Directory::removeAll("tree")
+let remains=try Directory::exists("tree")
+println(remains)
+println(Directory::list("tree").isError())
+println(Directory::createAll("").isError())
+return Result::Success(())
+}
+func main(){if exercise().isError(){println("error")}}
+"#,
+        "true\ntrue\ntrue\n0\n3\n1\n한글\n2\na\nz\nfalse\ntrue\nfalse\ntrue\ntrue\n",
+    );
+}

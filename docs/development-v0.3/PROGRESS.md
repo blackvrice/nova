@@ -472,3 +472,8 @@ Linux Docker LLVM 21.1.8에서 문자열 프로필 18건, runtime_float 42건, c
 
 - File::create, exists, copy, move, remove와 핸들의 seek, position, size를 지원한다. :: 뒤의 exists와 후위 연산자를 파서 및 HIR에서 구분한다.
 - Windows workspace 1,010건, Clippy, ABI 2건, debug/release 파일 관련 네이티브 시험 2종 통과. 같은 경로 복사 거부와 한글 경로에서의 위치 변경 및 덮어쓰기를 검증했다.
+
+## Phase 9 · V3-IO-E
+
+- Directory 10개 API를 구현했다. 하위 항목 이름을 정렬하고 파일과 디렉터리 목록은 링크를 따라가지 않는다.
+- Windows workspace 1,011건, Clippy, CLI 오류 검사, debug/release에서 생성·목록·삭제 네이티브 시험 통과. 이전 V3-IO-D CI 51528256650은 확인 시점에 진행 중이다.

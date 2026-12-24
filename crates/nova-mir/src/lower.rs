@@ -3485,6 +3485,16 @@ impl Builder<'_> {
                                     Some(state),
                                     Some(Type::Tuple(pair)),
                                 ) => Rvalue::RandomNext(state, pair),
+                                (PrimitiveMethod::FilePath(op), None, Some(Type::Enum(result)))
+                                    if !op.needs_path() =>
+                                {
+                                    Rvalue::FilePath(
+                                        op,
+                                        Operand::Constant(Constant::String(String::new())),
+                                        None,
+                                        result,
+                                    )
+                                }
                                 (
                                     PrimitiveMethod::FilePath(op),
                                     Some(path),

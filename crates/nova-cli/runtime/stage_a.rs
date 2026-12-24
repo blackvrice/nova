@@ -3677,6 +3677,22 @@ pub unsafe extern "C" fn nova_file_path(
         )
     };
     let run = || -> io::Result<()> {
+        if matches!(mode, 19 | 20) {
+            let dir = if mode == 19 {
+                std::env::current_dir()?
+            } else {
+                std::env::temp_dir()
+            };
+            let text = dir
+                .into_os_string()
+                .into_string()
+                .map_err(|_| io::ErrorKind::InvalidData)?;
+            unsafe {
+                out.cast::<NovaString>()
+                    .write(own_string(text.into_bytes(), file, start, end))
+            };
+            return Ok(());
+        }
         let path = raw(path, len);
         if path.is_empty() || path.contains(&0) {
             return Err(io::ErrorKind::InvalidInput.into());
@@ -3727,9 +3743,15 @@ pub unsafe extern "C" fn nova_file_path(
                 .append(true)
                 .open(path)?
                 .write_all(raw(input, size))?,
-            7 => {
+            7 | 13 => {
                 let exists = match std::fs::metadata(path) {
-                    Ok(meta) => meta.is_file(),
+                    Ok(meta) => {
+                        if mode == 13 {
+                            meta.is_dir()
+                        } else {
+                            meta.is_file()
+                        }
+                    }
                     Err(e) if e.kind() == io::ErrorKind::NotFound => false,
                     Err(e) => return Err(e),
                 };
@@ -3756,6 +3778,37 @@ pub unsafe extern "C" fn nova_file_path(
                 }
             }
             10 => std::fs::remove_file(path)?,
+            11 => std::fs::create_dir(path)?,
+            12 => std::fs::create_dir_all(path)?,
+            14..=16 => {
+                let mut names = Vec::new();
+                for entry in std::fs::read_dir(path)? {
+                    let entry = entry?;
+                    if (mode == 15 && !entry.file_type()?.is_file())
+                        || (mode == 16 && !entry.file_type()?.is_dir())
+                    {
+                        continue;
+                    }
+                    names.push(
+                        entry
+                            .file_name()
+                            .into_string()
+                            .map_err(|_| io::ErrorKind::InvalidData)?,
+                    );
+                }
+                names.sort_unstable();
+                let count = names.len() as u64;
+                let result = string_array(
+                    names.into_iter().map(|s| own(s.into_bytes())),
+                    count,
+                    file,
+                    start,
+                    end,
+                );
+                unsafe { out.cast::<NovaArguments>().write(result) };
+            }
+            17 => std::fs::remove_dir(path)?,
+            18 => std::fs::remove_dir_all(path)?,
             _ => return Err(io::ErrorKind::InvalidInput.into()),
         }
         Ok(())

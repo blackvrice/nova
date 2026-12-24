@@ -1581,15 +1581,19 @@ impl Validator<'_> {
                     .copied();
                 let valid = match (op, success) {
                     (Create, Some(Type::File))
-                    | (Exists, Some(Type::Bool))
-                    | (Remove, Some(Type::Unit))
-                    | (ReadText, Some(Type::String)) => true,
+                    | (Exists | DirExists, Some(Type::Bool))
+                    | (
+                        Remove | DirCreate | DirCreateAll | DirRemove | DirRemoveAll,
+                        Some(Type::Unit),
+                    )
+                    | (ReadText | DirCurrent | DirTemp, Some(Type::String)) => true,
                     (ReadBytes, Some(Type::Array(id))) => {
                         self.module.array_element(id) == Some(Type::UInt8)
                     }
-                    (ReadLines, Some(Type::Array(id))) => {
-                        self.module.array_element(id) == Some(Type::String)
-                    }
+                    (
+                        ReadLines | DirList | DirListFiles | DirListDirectories,
+                        Some(Type::Array(id)),
+                    ) => self.module.array_element(id) == Some(Type::String),
                     (WriteText | Append | Copy | Move, Some(Type::Unit)) => {
                         data_type == Some(Type::String)
                     }
@@ -1599,6 +1603,8 @@ impl Validator<'_> {
                     _ => false,
                 };
                 if !valid
+                    || (!op.needs_path()
+                        && !matches!(path,Operand::Constant(Constant::String(s)) if s.is_empty()))
                     || op.has_input() != data.is_some()
                     || self.operand_type(body, path) != Some(Type::String)
                     || !success.is_some_and(|t| self.valid_io_result(*result, t))

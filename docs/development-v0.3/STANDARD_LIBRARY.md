@@ -317,3 +317,13 @@ math 모듈의 다음 순수 함수는 float64를 받아 float64를 반환한다
 - File::move(src, dst)는 운영체제의 이름 변경 연산을 사용한다. 대상 파일을 교체할 수 있고 파일 시스템 간 이동은 실패할 수 있다. copy와 move는 원본으로 일반 파일만 허용한다.
 - File::remove(path)는 파일 하나를 삭제한다. copy, move, remove의 성공 값은 ()이다.
 - 열린 핸들의 file.seek(offset)은 시작점 기준 바이트 위치로 이동한다. file.position()은 현재 위치를, file.size()는 커서를 옮기지 않고 파일 크기를 반환한다. 인자와 성공 값은 uint64다. 추가 모드의 쓰기는 항상 끝에 기록한다.
+
+## 디렉터리
+
+Directory 함수는 모두 Result로 성공 값 또는 IoError를 반환한다. 경로는 string이며 빈 문자열과 NUL을 포함한 경로는 거부한다.
+
+- create(path)는 한 단계만 생성하며 대상이 이미 있으면 실패한다. createAll(path)는 필요한 상위 디렉터리까지 만들며 이미 존재하는 디렉터리도 허용한다.
+- exists(path)는 링크를 따라 디렉터리인지 확인한다. 일반 파일이나 없는 경로라면 false다.
+- list(path), listFiles(path), listDirectories(path)는 바로 아래의 이름을 UTF-8 바이트 순으로 정렬한 Array<string>을 반환한다. list는 링크도 포함한다. 나머지 두 함수는 링크를 따라가지 않고 각각 일반 파일과 디렉터리만 반환한다. UTF-8로 표현할 수 없는 이름은 오류로 처리한다.
+- remove(path)는 빈 디렉터리를 삭제한다. removeAll(path)는 지정한 디렉터리와 하위 항목을 재귀적으로 삭제하며 오류 발생 시 이미 삭제한 항목을 복구하지 않는다. 생성과 삭제의 성공 값은 ()이다.
+- current()와 temp()는 각각 프로세스의 현재 작업 디렉터리와 운영체제의 임시 디렉터리 경로를 string으로 반환한다. temp()는 새 디렉터리를 만들지 않는다.

@@ -177,6 +177,7 @@ impl PrimitiveMethod {
             Self::SliceScalars { .. } | Self::SliceBytes => {
                 [Some(Type::UInt64), Some(Type::UInt64), None, None]
             }
+            Self::FilePath(op) if !op.needs_path() => [None; 4],
             Self::FilePath(op) => [
                 Some(Type::String),
                 op.has_input().then_some(receiver),
@@ -471,6 +472,36 @@ impl Checker<'_> {
             "fillSecure" if owner == "Random" => Some(PrimitiveMethod::RandomFillSecure),
             "seeded" if owner == "Random" => Some(PrimitiveMethod::RandomSeeded),
             "next" if owner == "Random" => Some(PrimitiveMethod::RandomNext),
+            "create" if owner == "Directory" => {
+                Some(PrimitiveMethod::FilePath(nova_types::FilePathOp::DirCreate))
+            }
+            "createAll" if owner == "Directory" => Some(PrimitiveMethod::FilePath(
+                nova_types::FilePathOp::DirCreateAll,
+            )),
+            "exists" if owner == "Directory" => {
+                Some(PrimitiveMethod::FilePath(nova_types::FilePathOp::DirExists))
+            }
+            "list" if owner == "Directory" => {
+                Some(PrimitiveMethod::FilePath(nova_types::FilePathOp::DirList))
+            }
+            "listFiles" if owner == "Directory" => Some(PrimitiveMethod::FilePath(
+                nova_types::FilePathOp::DirListFiles,
+            )),
+            "listDirectories" if owner == "Directory" => Some(PrimitiveMethod::FilePath(
+                nova_types::FilePathOp::DirListDirectories,
+            )),
+            "remove" if owner == "Directory" => {
+                Some(PrimitiveMethod::FilePath(nova_types::FilePathOp::DirRemove))
+            }
+            "removeAll" if owner == "Directory" => Some(PrimitiveMethod::FilePath(
+                nova_types::FilePathOp::DirRemoveAll,
+            )),
+            "current" if owner == "Directory" => Some(PrimitiveMethod::FilePath(
+                nova_types::FilePathOp::DirCurrent,
+            )),
+            "temp" if owner == "Directory" => {
+                Some(PrimitiveMethod::FilePath(nova_types::FilePathOp::DirTemp))
+            }
             "readAllText" if owner == "File" => {
                 Some(PrimitiveMethod::FilePath(nova_types::FilePathOp::ReadText))
             }
@@ -1412,10 +1443,12 @@ None,
                         use nova_types::FilePathOp::*;
                         match op {
                             Create => Type::File,
-                            Exists => Type::Bool,
-                            ReadText => Type::String,
+                            Exists | DirExists => Type::Bool,
+                            ReadText | DirCurrent | DirTemp => Type::String,
                             ReadBytes => self.byte_array_type(),
-                            ReadLines => Type::Array(self.result.types.intern(Type::String)),
+                            ReadLines | DirList | DirListFiles | DirListDirectories => {
+                                Type::Array(self.result.types.intern(Type::String))
+                            }
                             _ => Type::Unit,
                         }
                     }

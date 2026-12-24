@@ -139,8 +139,21 @@ pub enum FilePathOp {
     Copy = 8,
     Move = 9,
     Remove = 10,
+    DirCreate = 11,
+    DirCreateAll = 12,
+    DirExists = 13,
+    DirList = 14,
+    DirListFiles = 15,
+    DirListDirectories = 16,
+    DirRemove = 17,
+    DirRemoveAll = 18,
+    DirCurrent = 19,
+    DirTemp = 20,
 }
 impl FilePathOp {
+    pub fn needs_path(self) -> bool {
+        !matches!(self, Self::DirCurrent | Self::DirTemp)
+    }
     pub fn has_input(self) -> bool {
         matches!(
             self,
