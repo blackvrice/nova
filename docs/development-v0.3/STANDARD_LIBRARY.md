@@ -281,3 +281,13 @@ math 모듈의 다음 순수 함수는 float64를 받아 float64를 반환한다
 0.2 판본에서 print와 eprint는 각각 표준 출력과 표준 오류에 줄바꿈 없이 쓴다. println과 eprintln은 마지막에 LF를 추가하며 인자를 생략하면 LF만 쓴다. 각 호출은 해당 스트림을 비운다. 0.1 모듈의 print는 기존처럼 줄바꿈을 포함한다.
 
 0.3 컴파일러는 0.2 판본에서 flush()를 제공한다. 인자와 반환값이 없으며 두 스트림 모두에 flush를 시도한다. 실패하면 기존 출력 오류처럼 호출 위치에서 실행을 중단한다. 사용자 정의 함수가 우선한다. 런타임 nova_output의 모드 4는 문자열을 읽지 않으며 기존 모드 0~3은 유지한다.
+
+## 콘솔 입력
+
+| 호출 | 반환 타입 | 읽는 범위 |
+| --- | --- | --- |
+| Stdin::readLine() | `Result<Option<string>, IoError>` | 한 줄에서 마지막 LF 또는 CRLF를 제거한다. 끝에 줄바꿈이 없는 줄도 반환한다. |
+| Stdin::readChar() | `Result<Option<char>, IoError>` | UTF-8 유니코드 스칼라 하나를 읽는다. |
+| Stdin::readToEnd() | `Result<Option<string>, IoError>` | 남은 입력 전체를 줄바꿈까지 보존한다. |
+
+세 함수 모두 읽기 시작 시 EOF이면 성공 값이 None이다. 빈 줄은 readLine에서 Some("")이 된다. 잘못된 UTF-8이나 읽기 실패는 IoError를 반환하며 오류 이전에 읽은 바이트는 되돌리지 않는다. 바이너리 입력에는 기존 Stdin::read를 사용한다.

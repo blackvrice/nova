@@ -235,3 +235,5 @@ V3-TYPE-005-B와 V3-ERR-002-A/B의 [검증 기록](../development-v0.3/PROGRESS.
 - Nova 0.3 Phase 8 V3-MATH-C · 정수 및 보간 함수와 06_math_calculator 구현. 다음 V3-IO-A.
 
 - Nova 0.3 Phase 9 V3-IO-A에서 flush()와 혼합 판본 출력 테스트를 추가했다.
+
+- Nova 0.3 Phase 9 V3-IO-B에서 UTF-8 콘솔 입력 3종과 EOF 처리를 구현했다.

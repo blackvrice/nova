@@ -1255,6 +1255,10 @@ fn process_streams_require_byte_views_and_are_observable_effects() {
         ("func f(s:Span<uint8>){let n=Stdout::write(s)}", "N2101"),
         ("func f(){let n=Stdout::flush(0)}", "N2201"),
         ("pure func f(){let n=Stderr::flush()}", "N3301"),
+("pure func f(){let n=Stdin::readLine()}", "N3301"),
+("pure func f(){let n=Stdin::readChar()}", "N3301"),
+("pure func f(){let n=Stdin::readToEnd()}", "N3301"),
+("func f(){let n=Stdin::readLine(0)}", "N2201"),
         ("func f(s:Span<uint8>){let (left,right)=s.splitAt(1);let n=Stdin::read(s);let x=left[0]}", "N4201"),
     ] {
         std::fs::write(&file, source).unwrap();

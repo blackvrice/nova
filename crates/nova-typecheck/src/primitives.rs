@@ -461,6 +461,9 @@ impl Checker<'_> {
             "next" if owner == "Random" => Some(PrimitiveMethod::RandomNext),
             "open" if owner == "File" => Some(PrimitiveMethod::FileOpen),
             "close" if owner == "File" => Some(PrimitiveMethod::FileClose),
+            "readLine" if owner == "Stdin" => Some(PrimitiveMethod::Stream(StreamOp::ReadLine)),
+            "readChar" if owner == "Stdin" => Some(PrimitiveMethod::Stream(StreamOp::ReadChar)),
+            "readToEnd" if owner == "Stdin" => Some(PrimitiveMethod::Stream(StreamOp::ReadToEnd)),
             "read" if owner == "Stdin" => Some(PrimitiveMethod::Stream(StreamOp::Read)),
             "write" if matches!(owner, "Stdout" | "Stderr") => {
                 Some(PrimitiveMethod::Stream(StreamOp::Write {
@@ -559,7 +562,7 @@ impl Checker<'_> {
             PrimitiveMethod::Stream(StreamOp::Write { .. }) => {
                 Type::ReadOnlySpan(self.result.types.intern(Type::UInt8))
             }
-            PrimitiveMethod::Stream(StreamOp::Flush { .. }) => Type::Unit,
+            PrimitiveMethod::Stream(_) => Type::Unit,
             _ => unreachable!("primitive instance method"),
         }
     }
@@ -1353,6 +1356,14 @@ None,
                 let success = match method {
                     PrimitiveMethod::FileOpen => Type::File,
                     PrimitiveMethod::FileRead(_) | PrimitiveMethod::FileWrite(_) => Type::UInt64,
+                    PrimitiveMethod::Stream(op) if op.text_mode().is_some() => self.intern_sum(
+                        id,
+                        SumKey {
+                            family: SumFamily::Option,
+                            arguments: vec![op.value_type()],
+                        },
+                        true,
+                    ),
                     PrimitiveMethod::Stream(operation) => operation.value_type(),
                     _ => Type::Unit,
                 };

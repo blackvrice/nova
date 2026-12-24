@@ -457,3 +457,8 @@ Linux Docker LLVM 21.1.8에서 문자열 프로필 18건, runtime_float 42건, c
 
 - 0.2 판본에 flush()를 추가했다. 기존 출력 ABI의 모드 4로 stdout과 stderr를 비운다.
 - Windows에서 workspace 1,008건, Clippy, 혼합 판본 네이티브 출력(debug/release)을 통과했다. 입력 API와 EOF 처리는 V3-IO-B에서 검증한다.
+
+## Phase 9 · V3-IO-B
+
+- Stdin::readLine, readChar, readToEnd에 Result<Option<T>, IoError>를 적용했다. UTF-8 오류와 EOF, 빈 줄을 구분한다.
+- Windows workspace 1,008건, Clippy, 런타임 ABI 2건과 추가 pure 및 인자 검사 통과. 네이티브 입력 7종을 debug와 release에서 각각 검증했다.

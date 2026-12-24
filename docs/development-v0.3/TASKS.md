@@ -133,7 +133,8 @@ V3-MEM-002-A · P0 · V2-TEST-001 이후. validate.rs에서 Module을 빌려 오
 - V3-MATH-B · 기본 수학 함수와 삼각함수 31개, 실수 타입과 경계값 구현.
 - V3-MATH-C · gcd, lcm, factorial 및 보간 함수 3개 구현.
 - V3-IO-A · 구현. 표준 출력, 표준 오류와 flush의 판본별 동작을 검증한다.
-- V3-IO-B · 다음 작업. readLine, readChar, readToEnd에서 빈 입력과 EOF, 오류를 구분한다.
+- V3-IO-B · 구현. Stdin::readLine, readChar, readToEnd에서 빈 입력과 EOF, 오류를 구분한다.
+- V3-IO-C · 다음 작업. File의 전체 읽기와 쓰기, 오류 경로를 구현하고 검증한다.
 
 ## Phase 5.5 · STD-003-B보다 먼저 진행
 

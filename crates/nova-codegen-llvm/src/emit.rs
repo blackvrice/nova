@@ -490,6 +490,7 @@ entry:
         .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::Stream(..))))
     {
         emitter.output.push_str(concat!(
+            "declare i64 @nova_stdin_text(ptr, i32, i32, i32, i32)\n",
             "declare i64 @nova_stream_read(ptr, ptr, i64, i32, i32, i32)\n",
             "declare i64 @nova_stream_write(ptr, ptr, i64, i32, i32, i32, i32)\n",
             "declare i64 @nova_stream_flush(i32)\n",
@@ -3852,6 +3853,15 @@ impl Emitter<'_> {
                     )
                 ) {
                     self.line(format!("%io.count.{bb}.{s} = alloca i64"));
+                } else if let StatementKind::Assign(_, Rvalue::Stream(op, None, _)) =
+                    &statement.kind
+                {
+                    if op.text_mode().is_some() {
+                        self.line(format!(
+                            "%io.text.{bb}.{s} = alloca {}",
+                            ty(op.value_type())
+                        ));
+                    }
                 }
             }
         }
@@ -5447,7 +5457,26 @@ impl Emitter<'_> {
                         ))
                     }
                     Rvalue::Stream(operation, buffer, result) => {
-                        if let StreamOp::Flush { stderr } = operation {
+                        if let Some(mode) = operation.text_mode() {
+                            let Type::Enum(option) = self.mir.sums[result].arguments[0] else {
+                                unreachable!()
+                            };
+                            let out = format!("%io.text.{bb}.{s}");
+                            let location = Self::location(statement.source);
+                            let inner = operation.value_type();
+                            let llvm = ty(inner);
+                            self.line(format!("store {llvm} zeroinitializer, ptr {out}"));
+                            let status = self.instruction(format!(
+                                "call i64 @nova_stdin_text(ptr {out}, i32 {mode}, {location})"
+                            ));
+                            let value = self.instruction(format!("load {llvm}, ptr {out}"));
+                            let present = self.instruction(format!("icmp eq i64 {status}, 0"));
+                            let eof = self.instruction(format!("icmp eq i64 {status}, -1"));
+                            let status =
+                                self.instruction(format!("select i1 {eof}, i64 0, i64 {status}"));
+                            let success = self.sum_value(option, &present, (inner, value), None);
+                            Some(self.io_result(*result, &status, success, 2))
+                        } else if let StreamOp::Flush { stderr } = operation {
                             let stream = u32::from(*stderr);
                             let status = self
                                 .instruction(format!("call i64 @nova_stream_flush(i32 {stream})"));
@@ -5471,7 +5500,7 @@ impl Emitter<'_> {
                                     let stream = u32::from(*stderr);
                                     (format!("call i64 @nova_stream_write(ptr {out}, ptr {ptr}, i64 {len}, i32 {stream}, {location})"), 3)
                                 }
-                                StreamOp::Flush { .. } => unreachable!("handled stream flush"),
+                                _ => unreachable!("handled bufferless stream operation"),
                             };
                             let status = self.instruction(call);
                             let count = self.instruction(format!("load i64, ptr {out}"));

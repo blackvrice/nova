@@ -2802,3 +2802,80 @@ func main(){
     println(math::inverseLerp(-1.0e308,1.0e308,0.0))
 }"#,"6\n0\n18446744073709551615\n0\n36\n18446744073709551615\ntrue\n1\n2432902008176640000\ntrue\ntrue\n7\n0.75\ntrue\n0\n1\n0.84375\ntrue\n0\n0.5\n");
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and a supported x64 native linker"]
+fn console_input_utf8_empty_line_eof_and_errors() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/native-profile-tests")
+        .join(format!(
+            "stdin-{}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(
+        root.join("main.nova"),
+        r#"// nova: 0.2
+func consume() -> Result<(), IoError> {
+    let line = try Stdin::readLine()
+    println(line ?? "EOF")
+    let ch = try Stdin::readChar()
+    println(ch ?? '?')
+    let rest = try Stdin::readToEnd()
+    println(rest ?? "EOF")
+    let end = try Stdin::readToEnd()
+    println(end.isNone())
+    return Result::Success(())
+}
+func main(){
+    if consume().isError(){ println("error") }
+}"#,
+    )
+    .unwrap();
+    for profile in ["debug", "release"] {
+        let exe = root.join(format!("console-{profile}{}", std::env::consts::EXE_SUFFIX));
+        let build = Command::new(env!("CARGO_BIN_EXE_nova"))
+            .current_dir(&root)
+            .args(["build", "main.nova", "--profile", profile, "-o"])
+            .arg(&exe)
+            .output()
+            .unwrap();
+        assert!(
+            build.status.success(),
+            "{}",
+            String::from_utf8_lossy(&build.stderr)
+        );
+        for (input, expected) in [
+            ("平\r\n🌏한\n끝".as_bytes(), "平\n🌏\n한\n끝\ntrue\n"),
+            (b"\nX".as_slice(), "\nX\nEOF\ntrue\n"),
+            (b"", "EOF\n?\nEOF\ntrue\n"),
+            (b"last", "last\n?\nEOF\ntrue\n"),
+            (b"\xff\n", "error\n"),
+            (b"a\n\xf0\x90", "a\nerror\n"),
+            (b"a\nX\xff", "a\nX\nerror\n"),
+        ] {
+            let path = root.join("input.bin");
+            std::fs::write(&path, input).unwrap();
+            let run = Command::new(&exe)
+                .current_dir(&root)
+                .stdin(std::fs::File::open(path).unwrap())
+                .output()
+                .unwrap();
+            assert!(
+                run.status.success(),
+                "{}",
+                String::from_utf8_lossy(&run.stderr)
+            );
+            assert_eq!(
+                String::from_utf8_lossy(&run.stdout),
+                expected,
+                "{profile} {input:?}"
+            );
+            assert!(run.stderr.is_empty());
+        }
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}

@@ -3618,6 +3618,78 @@ fn main() {
 #[path = "string_bench.rs"]
 mod string_bench;
 
+fn read_scalar(input: &mut impl io::BufRead) -> io::Result<Option<char>> {
+    let mut bytes = [0; 4];
+    let Some(&first) = input.fill_buf()?.first() else {
+        return Ok(None);
+    };
+    input.consume(1);
+    bytes[0] = first;
+    let width = match first {
+        0..=127 => 1,
+        0xc2..=0xdf => 2,
+        0xe0..=0xef => 3,
+        0xf0..=0xf4 => 4,
+        _ => return Err(io::ErrorKind::InvalidData.into()),
+    };
+    for byte in &mut bytes[1..width] {
+        match input.fill_buf()?.first() {
+            Some(&next @ 0x80..=0xbf) => *byte = next,
+            _ => return Err(io::ErrorKind::InvalidData.into()),
+        }
+        input.consume(1);
+    }
+    Ok(std::str::from_utf8(&bytes[..width])
+        .map_err(|_| io::ErrorKind::InvalidData)?
+        .chars()
+        .next())
+}
+
+/// Zero means present, u64::MAX means EOF, other values encode IO errors.
+/// # Safety
+/// out must point to writable u32 storage for mode 1 or NovaString otherwise.
+#[no_mangle]
+pub unsafe extern "C" fn nova_stdin_text(
+    out: *mut u8,
+    mode: u32,
+    file: u32,
+    start: u32,
+    end: u32,
+) -> u64 {
+    use std::io::{BufRead, Read};
+    let mut input = io::stdin().lock();
+    if mode == 1 {
+        return match read_scalar(&mut input) {
+            Ok(Some(ch)) => {
+                unsafe { out.cast::<u32>().write(ch as u32) };
+                0
+            }
+            Ok(None) => u64::MAX,
+            Err(error) => packed_io_error(error),
+        };
+    }
+    let mut text = String::new();
+    let read = match mode {
+        0 => input.read_line(&mut text),
+        2 => input.read_to_string(&mut text),
+        _ => return packed_io_error(io::ErrorKind::InvalidInput.into()),
+    };
+    match read {
+        Ok(0) => return u64::MAX,
+        Err(error) => return packed_io_error(error),
+        Ok(_) => {}
+    }
+    if mode == 0 && text.ends_with('\n') {
+        text.pop();
+        if text.ends_with('\r') {
+            text.pop();
+        }
+    }
+    let value = own_string(text.into_bytes(), file, start, end);
+    unsafe { out.cast::<NovaString>().write(value) };
+    0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

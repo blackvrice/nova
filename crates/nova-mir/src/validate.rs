@@ -1604,10 +1604,29 @@ impl Validator<'_> {
                 let valid = match (operation, buffer) {
                     (StreamOp::Read, Some(buffer)) => self.byte_span(body, buffer, true),
                     (StreamOp::Write { .. }, Some(buffer)) => self.byte_span(body, buffer, false),
+                    (op, None) if op.text_mode().is_some() => true,
                     (StreamOp::Flush { .. }, None) => true,
                     _ => false,
                 };
-                if !valid || !self.valid_io_result(*result, operation.value_type()) {
+                let valid_result = if operation.text_mode().is_some() {
+                    self.module
+                        .sums
+                        .get(result)
+                        .and_then(|key| key.arguments.first())
+                        .is_some_and(|&success| {
+                            let Type::Enum(option) = success else {
+                                return false;
+                            };
+                            self.valid_io_result(*result, success)
+                                && self.module.sums.get(&option).is_some_and(|key| {
+                                    key.family == nova_types::SumFamily::Option
+                                        && key.arguments == [operation.value_type()]
+                                })
+                        })
+                } else {
+                    self.valid_io_result(*result, operation.value_type())
+                };
+                if !valid || !valid_result {
                     self.report(Violation::InvalidType);
                     return None;
                 }

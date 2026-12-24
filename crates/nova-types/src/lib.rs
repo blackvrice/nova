@@ -127,14 +127,27 @@ pub enum StringTransform {
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum StreamOp {
+    ReadLine,
+    ReadChar,
+    ReadToEnd,
     Read,
     Write { stderr: bool },
     Flush { stderr: bool },
 }
 
 impl StreamOp {
+    pub const fn text_mode(self) -> Option<u32> {
+        match self {
+            Self::ReadLine => Some(0),
+            Self::ReadChar => Some(1),
+            Self::ReadToEnd => Some(2),
+            _ => None,
+        }
+    }
     pub const fn value_type(self) -> Type {
         match self {
+            Self::ReadLine | Self::ReadToEnd => Type::String,
+            Self::ReadChar => Type::Char,
             Self::Read | Self::Write { .. } => Type::UInt64,
             Self::Flush { .. } => Type::Unit,
         }
