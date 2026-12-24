@@ -3870,6 +3870,7 @@ impl Builder<'_> {
                                 }
                                 operation @ (PrimitiveMethod::FileRead(_)
                                 | PrimitiveMethod::FileWrite(_)
+                                | PrimitiveMethod::FileCursor(_)
                                 | PrimitiveMethod::FileFlush) => {
                                     let Some(Type::Enum(result)) =
                                         self.checked.types.get(self.checked.type_table[id.0])
@@ -3885,6 +3886,15 @@ impl Builder<'_> {
                                         PrimitiveMethod::FileWrite(_) => Rvalue::FileWrite(
                                             receiver,
                                             self.value(node.children[1])?,
+                                            result,
+                                        ),
+                                        PrimitiveMethod::FileCursor(op) => Rvalue::FileCursor(
+                                            op,
+                                            receiver,
+                                            node.children
+                                                .get(1)
+                                                .map(|&x| self.value(x))
+                                                .transpose()?,
                                             result,
                                         ),
                                         PrimitiveMethod::FileFlush => {

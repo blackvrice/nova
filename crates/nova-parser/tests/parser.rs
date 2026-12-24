@@ -2521,3 +2521,15 @@ fn explicit_interpolation_has_bounded_nesting_with_widths() {
         assert_spans(&db, &parsed);
     }
 }
+
+#[test]
+fn qualified_exists_and_postfix_exists_are_distinct() {
+    let (db, _, p) = run(r#"func f(){let ok=File::exists("p");let present=maybe() exists}"#);
+    assert!(!p.has_errors(), "{:?}", p.diagnostics);
+    assert!(p.arena.iter().any(|(_,n)| matches!(n.kind, NodeKind::VariantPath { name, .. } if db.slice(name).unwrap()=="exists")));
+    assert!(p
+        .arena
+        .iter()
+        .any(|(_, n)| matches!(n.kind, NodeKind::Exists { .. })));
+    assert!(run("func f(){let exists=1}").2.has_errors());
+}

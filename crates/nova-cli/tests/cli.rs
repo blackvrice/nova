@@ -9570,6 +9570,10 @@ fn file_path_checks_arguments_and_effects() {
         ),
         (r#"func f(){let n=File::writeAllBytes("x","y")}"#, "N2101"),
         (r#"func f(){let n=File::readLines(1)}"#, "N2101"),
+        ("func f(){let n=File::exists(1)}", "N2101"),
+        ("func f(){let n=File::copy(1)}", "N2201"),
+        ("func f(x:File){let n=x.seek(true)}", "N2101"),
+        ("func f(x:File){let n=x.position(1)}", "N2201"),
         (r#"func f(){let n=File::append("x")}"#, "N2201"),
     ] {
         std::fs::write(&file, source).unwrap();

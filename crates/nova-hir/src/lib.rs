@@ -1512,7 +1512,9 @@ pub fn lower(
                 || !inside(node.span, name)
                 || owner.end() > name.start()
                 || !identifier(sources.slice(owner)?)
-                || !identifier(sources.slice(name)?)
+                || !(identifier(sources.slice(name)?)
+                    || (matches!(node.kind, NodeKind::VariantPath { .. })
+                        && sources.slice(name)? == "exists"))
             {
                 return Err(LoweringError::MalformedAst);
             }

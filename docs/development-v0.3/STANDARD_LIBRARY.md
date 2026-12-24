@@ -306,3 +306,14 @@ math 모듈의 다음 순수 함수는 float64를 받아 float64를 반환한다
 | File::append(path, text) | () | string을 줄바꿈 추가 없이 끝에 쓴다. |
 
 쓰기 함수는 파일이 없으면 생성한다. writeAllText와 writeAllBytes는 기존 내용을 덮어쓴다. 쓰기 중 실패하면 일부만 기록될 수 있다.
+
+## 파일 관리와 위치
+
+모든 호출은 Result로 성공 값 또는 IoError를 반환한다.
+
+- File::create(path)는 FileMode::Write로 연 File을 반환한다. 기존 파일의 길이를 0으로 줄인다. 명시적으로 닫으려면 File::close(take file)을 사용한다.
+- File::exists(path)는 일반 파일이면 true, 디렉터리이거나 파일이 없으면 false를 반환한다. 접근 실패는 오류로 전달한다.
+- File::copy(src, dst)는 새 파일에 내용을 복사한다. 대상이 이미 있으면 실패한다. 복사 도중 오류가 나면 일부 데이터가 남을 수 있다.
+- File::move(src, dst)는 운영체제의 이름 변경 연산을 사용한다. 대상 파일을 교체할 수 있고 파일 시스템 간 이동은 실패할 수 있다. copy와 move는 원본으로 일반 파일만 허용한다.
+- File::remove(path)는 파일 하나를 삭제한다. copy, move, remove의 성공 값은 ()이다.
+- 열린 핸들의 file.seek(offset)은 시작점 기준 바이트 위치로 이동한다. file.position()은 현재 위치를, file.size()는 커서를 옮기지 않고 파일 크기를 반환한다. 인자와 성공 값은 uint64다. 추가 모드의 쓰기는 항상 끝에 기록한다.

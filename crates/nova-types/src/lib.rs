@@ -134,11 +134,26 @@ pub enum FilePathOp {
     WriteText = 3,
     WriteBytes = 4,
     Append = 5,
+    Create = 6,
+    Exists = 7,
+    Copy = 8,
+    Move = 9,
+    Remove = 10,
 }
 impl FilePathOp {
-    pub fn writes(self) -> bool {
-        matches!(self, Self::WriteText | Self::WriteBytes | Self::Append)
+    pub fn has_input(self) -> bool {
+        matches!(
+            self,
+            Self::WriteText | Self::WriteBytes | Self::Append | Self::Copy | Self::Move
+        )
     }
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(u32)]
+pub enum FileCursorOp {
+    Seek = 0,
+    Position = 1,
+    Size = 2,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum StreamOp {

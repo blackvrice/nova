@@ -135,7 +135,8 @@ V3-MEM-002-A · P0 · V2-TEST-001 이후. validate.rs에서 Module을 빌려 오
 - V3-IO-A · 구현. 표준 출력, 표준 오류와 flush의 판본별 동작을 검증한다.
 - V3-IO-B · 구현. Stdin::readLine, readChar, readToEnd에서 빈 입력과 EOF, 오류를 구분한다.
 - V3-IO-C · 구현. File의 전체 읽기와 쓰기, 줄 단위 읽기와 텍스트 덧쓰기를 검증했다.
-- V3-IO-D · 다음 작업. File의 create, exists, copy, move, remove와 핸들 seek, position, size를 구현한다.
+- V3-IO-D · 구현. File의 create, exists, copy, move, remove와 핸들 seek, position, size를 검증했다.
+- V3-IO-E · 다음 작업. Directory의 생성, 조회, 목록과 삭제 API를 구현한다.
 
 ## Phase 5.5 · STD-003-B보다 먼저 진행
 

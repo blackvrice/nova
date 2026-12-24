@@ -1580,21 +1580,26 @@ impl Validator<'_> {
                     .and_then(|k| k.arguments.first())
                     .copied();
                 let valid = match (op, success) {
-                    (ReadText, Some(Type::String)) => true,
+                    (Create, Some(Type::File))
+                    | (Exists, Some(Type::Bool))
+                    | (Remove, Some(Type::Unit))
+                    | (ReadText, Some(Type::String)) => true,
                     (ReadBytes, Some(Type::Array(id))) => {
                         self.module.array_element(id) == Some(Type::UInt8)
                     }
                     (ReadLines, Some(Type::Array(id))) => {
                         self.module.array_element(id) == Some(Type::String)
                     }
-                    (WriteText | Append, Some(Type::Unit)) => data_type == Some(Type::String),
+                    (WriteText | Append | Copy | Move, Some(Type::Unit)) => {
+                        data_type == Some(Type::String)
+                    }
                     (WriteBytes, Some(Type::Unit)) => {
                         matches!(data_type,Some(Type::Array(id)) if self.module.array_element(id)==Some(Type::UInt8))
                     }
                     _ => false,
                 };
                 if !valid
-                    || op.writes() != data.is_some()
+                    || op.has_input() != data.is_some()
                     || self.operand_type(body, path) != Some(Type::String)
                     || !success.is_some_and(|t| self.valid_io_result(*result, t))
                 {
@@ -1607,6 +1612,25 @@ impl Validator<'_> {
                 if self.operand_type(body, path) != Some(Type::String)
                     || self.operand_type(body, mode) != Some(Type::Enum(nova_types::FILE_MODE))
                     || !self.valid_io_result(*result, Type::File)
+                {
+                    self.report(Violation::InvalidType);
+                    return None;
+                }
+                Some(Type::Enum(*result))
+            }
+            Rvalue::FileCursor(op, file, offset, result) => {
+                let valid = match (op, offset) {
+                    (nova_types::FileCursorOp::Seek, Some(value)) => {
+                        self.operand_type(body, value) == Some(Type::UInt64)
+                    }
+                    (nova_types::FileCursorOp::Position | nova_types::FileCursorOp::Size, None) => {
+                        true
+                    }
+                    _ => false,
+                };
+                if !valid
+                    || self.operand_type(body, file) != Some(Type::File)
+                    || !self.valid_io_result(*result, Type::UInt64)
                 {
                     self.report(Violation::InvalidType);
                     return None;
@@ -3996,7 +4020,7 @@ impl Validator<'_> {
                         read(self, &state, receiver, before);
                         read(self, &state, value, before);
                     }
-                    Rvalue::FilePath(_, path, data, _) => {
+                    Rvalue::FileCursor(_, path, data, _) | Rvalue::FilePath(_, path, data, _) => {
                         read(self, &state, path, before);
                         if let Some(v) = data {
                             read(self, &state, v, before);

@@ -351,6 +351,7 @@ impl Effects {
                     | Rvalue::FileOpen(..)
                     | Rvalue::FileClose(..)
                     | Rvalue::FileWrite(..)
+                    | Rvalue::FileCursor(..)
                     | Rvalue::FileFlush(..) => {
                         self.record(Effect::Io(caller), statement.source);
                     }

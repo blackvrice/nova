@@ -73,6 +73,7 @@ pub enum PrimitiveMethod {
     FileClose,
     FileRead(TypeId),
     FileWrite(TypeId),
+    FileCursor(nova_types::FileCursorOp),
     FileFlush,
     Stream(StreamOp),
     Concat,
@@ -178,7 +179,7 @@ impl PrimitiveMethod {
             }
             Self::FilePath(op) => [
                 Some(Type::String),
-                op.writes().then_some(receiver),
+                op.has_input().then_some(receiver),
                 None,
                 None,
             ],
@@ -199,6 +200,9 @@ impl PrimitiveMethod {
             Self::BuilderWrite(op) => [Some(op.argument()), None, None, None],
             Self::StringFormat(element) | Self::StringJoin(element) => {
                 [Some(Type::Array(element)), None, None, None]
+            }
+            Self::FileCursor(nova_types::FileCursorOp::Seek) => {
+                [Some(Type::UInt64), None, None, None]
             }
             Self::FileRead(byte) => [Some(Type::Span(byte)), None, None, None],
             Self::FileWrite(byte) => [Some(Type::ReadOnlySpan(byte)), None, None, None],
@@ -485,6 +489,21 @@ impl Checker<'_> {
             "append" if owner == "File" => {
                 Some(PrimitiveMethod::FilePath(nova_types::FilePathOp::Append))
             }
+            "create" if owner == "File" => {
+                Some(PrimitiveMethod::FilePath(nova_types::FilePathOp::Create))
+            }
+            "exists" if owner == "File" => {
+                Some(PrimitiveMethod::FilePath(nova_types::FilePathOp::Exists))
+            }
+            "copy" if owner == "File" => {
+                Some(PrimitiveMethod::FilePath(nova_types::FilePathOp::Copy))
+            }
+            "move" if owner == "File" => {
+                Some(PrimitiveMethod::FilePath(nova_types::FilePathOp::Move))
+            }
+            "remove" if owner == "File" => {
+                Some(PrimitiveMethod::FilePath(nova_types::FilePathOp::Remove))
+            }
             "open" if owner == "File" => Some(PrimitiveMethod::FileOpen),
             "close" if owner == "File" => Some(PrimitiveMethod::FileClose),
             "readLine" if owner == "Stdin" => Some(PrimitiveMethod::Stream(StreamOp::ReadLine)),
@@ -629,6 +648,11 @@ impl Checker<'_> {
                     "write" => Some(PrimitiveMethod::FileWrite(
                         self.result.types.intern(Type::UInt8),
                     )),
+                    "seek" => Some(PrimitiveMethod::FileCursor(nova_types::FileCursorOp::Seek)),
+                    "position" => Some(PrimitiveMethod::FileCursor(
+                        nova_types::FileCursorOp::Position,
+                    )),
+                    "size" => Some(PrimitiveMethod::FileCursor(nova_types::FileCursorOp::Size)),
                     "flush" => Some(PrimitiveMethod::FileFlush),
                     _ => None,
                 };
@@ -1380,12 +1404,15 @@ None,
             | PrimitiveMethod::FileClose
             | PrimitiveMethod::FileRead(_)
             | PrimitiveMethod::FileWrite(_)
+            | PrimitiveMethod::FileCursor(_)
             | PrimitiveMethod::FileFlush
             | PrimitiveMethod::Stream(_) => {
                 let success = match method {
                     PrimitiveMethod::FilePath(op) => {
                         use nova_types::FilePathOp::*;
                         match op {
+                            Create => Type::File,
+                            Exists => Type::Bool,
                             ReadText => Type::String,
                             ReadBytes => self.byte_array_type(),
                             ReadLines => Type::Array(self.result.types.intern(Type::String)),
@@ -1393,7 +1420,9 @@ None,
                         }
                     }
                     PrimitiveMethod::FileOpen => Type::File,
-                    PrimitiveMethod::FileRead(_) | PrimitiveMethod::FileWrite(_) => Type::UInt64,
+                    PrimitiveMethod::FileCursor(_)
+                    | PrimitiveMethod::FileRead(_)
+                    | PrimitiveMethod::FileWrite(_) => Type::UInt64,
                     PrimitiveMethod::Stream(op) if op.text_mode().is_some() => self.intern_sum(
                         id,
                         SumKey {

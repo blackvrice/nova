@@ -2528,7 +2528,11 @@ impl<'a> Parser<'a> {
             {
                 let owner = self.bump().span;
                 self.bump();
-                let name = self.expect(TokenKind::Identifier).span;
+                let name = if self.kind() == TokenKind::Keyword(Keyword::Exists) {
+                    self.bump().span
+                } else {
+                    self.expect(TokenKind::Identifier).span
+                };
                 if name.start() == name.end() {
                     return self.node(NodeKind::Error, start, vec![]);
                 }

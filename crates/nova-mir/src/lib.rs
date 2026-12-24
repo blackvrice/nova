@@ -398,6 +398,12 @@ pub enum Rvalue {
     FileClose(Operand, nova_types::EnumId),
     FileRead(Operand, Operand, nova_types::EnumId),
     FileWrite(Operand, Operand, nova_types::EnumId),
+    FileCursor(
+        nova_types::FileCursorOp,
+        Operand,
+        Option<Operand>,
+        nova_types::EnumId,
+    ),
     FileFlush(Operand, nova_types::EnumId),
     Stream(nova_types::StreamOp, Option<Operand>, nova_types::EnumId),
     Project(Operand, FieldId),

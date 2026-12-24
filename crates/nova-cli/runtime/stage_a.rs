@@ -3619,6 +3619,34 @@ fn main() {
 mod string_bench;
 
 /// # Safety
+/// Owner must be a live file and out must be a separate writable u64.
+#[no_mangle]
+pub unsafe extern "C" fn nova_file_cursor(
+    out: *mut u64,
+    owner: *mut NovaFile,
+    offset: u64,
+    mode: u32,
+) -> u64 {
+    use std::io::{Seek, SeekFrom};
+    let result = unsafe {
+        with_file(owner, |f| match mode {
+            0 => f.seek(SeekFrom::Start(offset)),
+            1 => f.stream_position(),
+            2 => f.metadata().map(|m| m.len()),
+            _ => Err(io::ErrorKind::InvalidInput.into()),
+        })
+    };
+    match result {
+        Ok(value) => {
+            unsafe { out.write(value) };
+            0
+        }
+        Err(e) => packed_io_error(e),
+    }
+}
+
+/// # Safety
+/// Create and exists require a file pointer slot and byte slot respectively.
 /// Path and text inputs are borrowed for the call. Mode 4 takes a live byte
 /// array handle. Reads require an aligned string or array output slot.
 #[no_mangle]
@@ -3633,6 +3661,9 @@ pub unsafe extern "C" fn nova_file_path(
     start: u32,
     end: u32,
 ) -> u64 {
+    if mode == 6 {
+        return unsafe { nova_file_open(out.cast(), path, len, 1, file, start, end) };
+    }
     let raw = |ptr, len| unsafe {
         bytes(
             NovaString {
@@ -3696,6 +3727,35 @@ pub unsafe extern "C" fn nova_file_path(
                 .append(true)
                 .open(path)?
                 .write_all(raw(input, size))?,
+            7 => {
+                let exists = match std::fs::metadata(path) {
+                    Ok(meta) => meta.is_file(),
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => false,
+                    Err(e) => return Err(e),
+                };
+                unsafe { out.write(u8::from(exists)) };
+            }
+            8 | 9 => {
+                let dest = std::str::from_utf8(raw(input, size))
+                    .map_err(|_| io::ErrorKind::InvalidInput)?;
+                if dest.is_empty()
+                    || dest.contains('\0')
+                    || !std::fs::symlink_metadata(path)?.is_file()
+                {
+                    return Err(io::ErrorKind::InvalidInput.into());
+                }
+                if mode == 8 {
+                    let mut source = std::fs::File::open(path)?;
+                    let mut target = std::fs::OpenOptions::new()
+                        .write(true)
+                        .create_new(true)
+                        .open(dest)?;
+                    io::copy(&mut source, &mut target)?;
+                } else {
+                    std::fs::rename(path, dest)?;
+                }
+            }
+            10 => std::fs::remove_file(path)?,
             _ => return Err(io::ErrorKind::InvalidInput.into()),
         }
         Ok(())

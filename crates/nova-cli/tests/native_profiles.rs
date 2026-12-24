@@ -2917,3 +2917,45 @@ func main(){if exercise().isError(){println("error")}}
         "3\n한글\n\n끝\n🌏\n0\n255\n1\ntrue\ntrue\ntrue\ntrue\n0\n",
     );
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and a supported x64 native linker"]
+fn file_path_management_and_cursor() {
+    check_native_program(
+        r#"// nova: 0.2
+func exercise()->Result<(), IoError>{
+let path="한.txt"
+let file=try File::create(path)
+let data="abc한"
+try file.write(data.bytes())
+let size=try file.size()
+println(size)
+let pos=try file.position()
+println(pos)
+let moved=try file.seek(1)
+println(moved)
+let next=try file.position()
+println(next)
+let replacement="Z"
+try file.write(replacement.bytes())
+try File::close(take file)
+println(File::copy(path,path).isError())
+try File::copy(path,"copy.txt")
+try File::move("copy.txt","moved.txt")
+let originalPresent=try File::exists("copy.txt")
+println(originalPresent)
+let present=try File::exists("moved.txt")
+println(present)
+let text=try File::readAllText("moved.txt")
+println(text)
+try File::remove("moved.txt")
+println(File::remove("moved.txt").isError())
+println(File::move(path,"").isError())
+try File::remove(path)
+return Result::Success(())
+}
+func main(){if exercise().isError(){println("error")}}
+"#,
+        "6\n6\n1\n1\ntrue\nfalse\ntrue\naZc한\ntrue\ntrue\n",
+    );
+}
