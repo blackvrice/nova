@@ -243,3 +243,5 @@ V3-TYPE-005-B와 V3-ERR-002-A/B의 [검증 기록](../development-v0.3/PROGRESS.
 - Nova 0.3 Phase 9 V3-IO-D에서 파일 관리와 위치 제어, 한정 이름 exists 처리를 구현했다.
 
 - Nova 0.3 Phase 9 V3-IO-E에서 Directory API 10개와 네이티브 검증을 추가했다.
+
+- Nova 0.3 Phase 9 V3-IO-F에서 Path 연산과 Windows 예제 검증을 진행했다.

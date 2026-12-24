@@ -3645,7 +3645,60 @@ pub unsafe extern "C" fn nova_file_cursor(
     }
 }
 
+fn normalize_path(path: &std::path::Path) -> std::path::PathBuf {
+    use std::path::{Component, PathBuf};
+    let mut result = PathBuf::new();
+    for c in path.components() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir
+                if matches!(result.components().next_back(), Some(Component::Normal(_))) =>
+            {
+                result.pop();
+            }
+            Component::ParentDir if result.has_root() => {}
+            _ => result.push(c.as_os_str()),
+        }
+    }
+    if result.as_os_str().is_empty() {
+        result.push(".");
+    }
+    result
+}
+fn relative_path(
+    base: &std::path::Path,
+    target: &std::path::Path,
+) -> io::Result<std::path::PathBuf> {
+    use std::path::{Component, PathBuf};
+    let base = normalize_path(&std::path::absolute(base)?);
+    let target = normalize_path(&std::path::absolute(target)?);
+    let mut from = base.components().peekable();
+    let mut to = target.components().peekable();
+    while from.peek().is_some() && from.peek() == to.peek() {
+        from.next();
+        to.next();
+    }
+    let mut result = PathBuf::new();
+    for part in from {
+        if !matches!(part, Component::Normal(_)) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        result.push("..");
+    }
+    for part in to {
+        if !matches!(part, Component::Normal(_)) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        result.push(part.as_os_str());
+    }
+    if result.as_os_str().is_empty() {
+        result.push(".");
+    }
+    Ok(result)
+}
+
 /// # Safety
+/// Path operations require writable NovaString storage, or one byte for predicates.
 /// Create and exists require a file pointer slot and byte slot respectively.
 /// Path and text inputs are borrowed for the call. Mode 4 takes a live byte
 /// array handle. Reads require an aligned string or array output slot.
@@ -3809,6 +3862,46 @@ pub unsafe extern "C" fn nova_file_path(
             }
             17 => std::fs::remove_dir(path)?,
             18 => std::fs::remove_dir_all(path)?,
+            29 | 30 => {
+                let absolute = std::path::Path::new(path).is_absolute();
+                unsafe { out.write(u8::from(absolute == (mode == 29))) };
+            }
+            21..=28 | 31..=33 => {
+                use std::path::{Path, PathBuf};
+                let p = Path::new(path);
+                let second = || -> io::Result<&str> {
+                    let text = std::str::from_utf8(raw(input, size))
+                        .map_err(|_| io::ErrorKind::InvalidInput)?;
+                    if text.contains('\0') || (mode != 28 && text.is_empty()) {
+                        return Err(io::ErrorKind::InvalidInput.into());
+                    }
+                    Ok(text)
+                };
+                let value = match mode {
+                    21 | 22 => p.join(second()?),
+                    23 => normalize_path(p),
+                    24 => p.parent().ok_or(io::ErrorKind::InvalidInput)?.to_owned(),
+                    25 => PathBuf::from(p.file_name().ok_or(io::ErrorKind::InvalidInput)?),
+                    26 => PathBuf::from(p.file_stem().ok_or(io::ErrorKind::InvalidInput)?),
+                    27 => PathBuf::from(p.extension().unwrap_or_default()),
+                    28 => {
+                        let ext = second()?;
+                        if ext.contains(std::path::is_separator) || p.file_name().is_none() {
+                            return Err(io::ErrorKind::InvalidInput.into());
+                        }
+                        p.with_extension(ext)
+                    }
+                    31 => std::path::absolute(p)?,
+                    32 => relative_path(p, Path::new(second()?))?,
+                    33 => p.canonicalize()?,
+                    _ => unreachable!(),
+                };
+                let text = value
+                    .into_os_string()
+                    .into_string()
+                    .map_err(|_| io::ErrorKind::InvalidData)?;
+                unsafe { out.cast::<NovaString>().write(own(text.into_bytes())) };
+            }
             _ => return Err(io::ErrorKind::InvalidInput.into()),
         }
         Ok(())

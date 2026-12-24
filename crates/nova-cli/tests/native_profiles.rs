@@ -3004,3 +3004,50 @@ func main(){if exercise().isError(){println("error")}}
         "true\ntrue\ntrue\n0\n3\n1\n한글\n2\na\nz\nfalse\ntrue\nfalse\ntrue\ntrue\n",
     );
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and a supported x64 native linker"]
+fn path_operations_native_separators_and_errors() {
+    let expected=format!("base{0}한.txt\nbase{0}한.txt\nbase\n한.txt\n한\ntxt\n한.md\n한\nchild\n..{0}two\n.\ntrue\ntrue\ntrue\ntrue\ntrue\n",std::path::MAIN_SEPARATOR);
+    check_native_program(
+        r#"// nova: 0.2
+func exercise()->Result<(),IoError>{
+let a=try Path::join("base","한.txt")
+let b=try Path::combine("base","한.txt")
+println(a)
+println(b)
+let parent=try Path::parent(a)
+println(parent)
+let name=try Path::fileName(a)
+println(name)
+let stem=try Path::fileStem(a)
+println(stem)
+let ext=try Path::extension(a)
+println(ext)
+let changed=try Path::changeExtension(name,"md")
+println(changed)
+let removed=try Path::changeExtension(changed,"")
+println(removed)
+let n=try Path::normalize("base/./../child")
+println(n)
+let rel=try Path::relative("base/one","base/two")
+println(rel)
+let same=try Path::relative("base","base")
+println(same)
+let absolute=try Path::absolute(a)
+let isAbs=try Path::isAbsolute(absolute)
+println(isAbs)
+let isRel=try Path::isRelative(a)
+println(isRel)
+let real=try Path::canonicalize(".")
+let valid=try Directory::exists(real)
+println(valid)
+println(Path::canonicalize("missing-dir").isError())
+println(Path::changeExtension("a.txt","a/b").isError())
+return Result::Success(())
+}
+func main(){if exercise().isError(){println("error")}}
+"#,
+        &expected,
+    );
+}

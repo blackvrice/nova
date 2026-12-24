@@ -5425,20 +5425,22 @@ impl Emitter<'_> {
                         let len = self.instruction(format!("extractvalue %String {path}, 1"));
                         let success = self.mir.sums[result].arguments[0];
                         let llvm = ty(success);
-                        let (out, input, size) = if let Some(data) = data {
-                            let (t, v) = self.operand(body, data);
-                            let t = ty(t);
-                            (
-                                "null".to_string(),
-                                self.instruction(format!("extractvalue {t} {v}, 0")),
-                                self.instruction(format!("extractvalue {t} {v}, 1")),
-                            )
-                        } else if success == Type::Unit {
-                            ("null".into(), "null".into(), "0".into())
+                        let out = if success == Type::Unit {
+                            "null".to_string()
                         } else {
                             let out = format!("%file.path.{bb}.{s}");
                             self.line(format!("store {llvm} zeroinitializer, ptr {out}"));
-                            (out, "null".to_string(), "0".to_string())
+                            out
+                        };
+                        let (input, size) = if let Some(data) = data {
+                            let (t, v) = self.operand(body, data);
+                            let t = ty(t);
+                            (
+                                self.instruction(format!("extractvalue {t} {v}, 0")),
+                                self.instruction(format!("extractvalue {t} {v}, 1")),
+                            )
+                        } else {
+                            ("null".to_string(), "0".to_string())
                         };
                         let status=self.instruction(format!("call i64 @nova_file_path(ptr {out}, ptr {ptr}, i64 {len}, ptr {input}, i64 {size}, i32 {}, {})",*op as u32,Self::location(statement.source)));
                         let value = if success == Type::Unit {

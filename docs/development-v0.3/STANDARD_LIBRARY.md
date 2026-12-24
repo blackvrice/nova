@@ -327,3 +327,13 @@ Directory 함수는 모두 Result로 성공 값 또는 IoError를 반환한다. 
 - list(path), listFiles(path), listDirectories(path)는 바로 아래의 이름을 UTF-8 바이트 순으로 정렬한 Array<string>을 반환한다. list는 링크도 포함한다. 나머지 두 함수는 링크를 따라가지 않고 각각 일반 파일과 디렉터리만 반환한다. UTF-8로 표현할 수 없는 이름은 오류로 처리한다.
 - remove(path)는 빈 디렉터리를 삭제한다. removeAll(path)는 지정한 디렉터리와 하위 항목을 재귀적으로 삭제하며 오류 발생 시 이미 삭제한 항목을 복구하지 않는다. 생성과 삭제의 성공 값은 ()이다.
 - current()와 temp()는 각각 프로세스의 현재 작업 디렉터리와 운영체제의 임시 디렉터리 경로를 string으로 반환한다. temp()는 새 디렉터리를 만들지 않는다.
+
+## 경로
+
+Path 함수는 운영체제의 경로 구문을 사용한다. 인자는 string이며 결과는 Result<string, IoError>다. isAbsolute와 isRelative는 Result<bool, IoError>를 반환한다. 빈 입력 경로와 NUL은 허용하지 않는다.
+
+- join(base, child)와 combine(base, child)는 동일하다. 절대 경로인 child는 base를 대체할 수 있다. 두 함수 모두 하위 디렉터리 제한을 보장하지 않는다.
+- normalize(path)는 파일 시스템을 조회하지 않고 현재 디렉터리와 상위 디렉터리 구성 요소를 정리한다. 상대 경로의 선행 ..는 보존하며 결과가 비면 .을 반환한다. 심볼릭 링크를 통과하는 경로의 실제 의미가 달라질 수 있다.
+- parent, fileName, fileStem은 해당 구성 요소가 없으면 실패한다. 파일명 하나의 parent는 빈 문자열이다. extension은 마지막 확장자를 점 없이 반환하며 없으면 빈 문자열이다. changeExtension(path, ext)는 확장자를 바꾸며 빈 ext는 확장자를 제거한다.
+- isAbsolute와 isRelative는 경로 형식을 판별한다. absolute는 현재 작업 디렉터리를 기준으로 절대 경로를 만들며 실제 파일이 없어도 된다. canonicalize는 파일 시스템에서 링크를 해석하며 대상이 없으면 실패한다.
+- relative(base, target)는 정규화한 두 절대 경로를 비교해 base 디렉터리에서 target까지의 경로를 만든다. 동일한 경로는 .을 반환하며 다른 드라이브처럼 루트를 공유하지 않는 경우 실패한다.

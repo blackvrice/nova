@@ -137,7 +137,7 @@ V3-MEM-002-A · P0 · V2-TEST-001 이후. validate.rs에서 Module을 빌려 오
 - V3-IO-C · 구현. File의 전체 읽기와 쓰기, 줄 단위 읽기와 텍스트 덧쓰기를 검증했다.
 - V3-IO-D · 구현. File의 create, exists, copy, move, remove와 핸들 seek, position, size를 검증했다.
 - V3-IO-E · 구현. Directory 생성, 조회, 목록과 삭제를 검증했다.
-- V3-IO-F · 다음 작업. Path 연산과 Windows·Linux의 차이를 검증한다.
+- V3-IO-F · Path 13개 연산 구현. Windows 네이티브 시험 통과. 12_using_file 예제에서 자동 정리, 명시적 close, 실패 시 defer 출력을 확인했다. Linux CI 확인이 남았다.
 
 ## Phase 5.5 · STD-003-B보다 먼저 진행
 

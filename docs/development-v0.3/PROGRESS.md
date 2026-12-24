@@ -477,3 +477,8 @@ Linux Docker LLVM 21.1.8에서 문자열 프로필 18건, runtime_float 42건, c
 
 - Directory 10개 API를 구현했다. 하위 항목 이름을 정렬하고 파일과 디렉터리 목록은 링크를 따라가지 않는다.
 - Windows workspace 1,011건, Clippy, CLI 오류 검사, debug/release에서 생성·목록·삭제 네이티브 시험 통과. 이전 V3-IO-D CI 51528256650은 확인 시점에 진행 중이다.
+
+## Phase 9 · V3-IO-F
+
+- Path 13개 연산과 두 경로 인자 및 반환 슬롯을 함께 쓰는 LLVM 호출을 구현했다.
+- Windows workspace 1,011건, Clippy, 경로 및 파일 네이티브 3건, CLI 검사, productivity_examples_match_their_golden_output 통과. 12_using_file 정리 경로를 포함하며 OS 핸들 수는 측정하지 않았다. Linux 결과는 별도 확인한다.

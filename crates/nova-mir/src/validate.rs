@@ -1581,12 +1581,17 @@ impl Validator<'_> {
                     .copied();
                 let valid = match (op, success) {
                     (Create, Some(Type::File))
-                    | (Exists | DirExists, Some(Type::Bool))
+                    | (Exists | DirExists | PathIsAbsolute | PathIsRelative, Some(Type::Bool))
                     | (
                         Remove | DirCreate | DirCreateAll | DirRemove | DirRemoveAll,
                         Some(Type::Unit),
                     )
-                    | (ReadText | DirCurrent | DirTemp, Some(Type::String)) => true,
+                    | (
+                        ReadText | DirCurrent | DirTemp | PathJoin | PathCombine | PathNormalize
+                        | PathParent | PathFileName | PathFileStem | PathExtension
+                        | PathChangeExtension | PathAbsolute | PathRelative | PathCanonicalize,
+                        Some(Type::String),
+                    ) => !op.has_input() || data_type == Some(Type::String),
                     (ReadBytes, Some(Type::Array(id))) => {
                         self.module.array_element(id) == Some(Type::UInt8)
                     }

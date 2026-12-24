@@ -149,6 +149,19 @@ pub enum FilePathOp {
     DirRemoveAll = 18,
     DirCurrent = 19,
     DirTemp = 20,
+    PathJoin = 21,
+    PathCombine = 22,
+    PathNormalize = 23,
+    PathParent = 24,
+    PathFileName = 25,
+    PathFileStem = 26,
+    PathExtension = 27,
+    PathChangeExtension = 28,
+    PathIsAbsolute = 29,
+    PathIsRelative = 30,
+    PathAbsolute = 31,
+    PathRelative = 32,
+    PathCanonicalize = 33,
 }
 impl FilePathOp {
     pub fn needs_path(self) -> bool {
@@ -157,7 +170,15 @@ impl FilePathOp {
     pub fn has_input(self) -> bool {
         matches!(
             self,
-            Self::WriteText | Self::WriteBytes | Self::Append | Self::Copy | Self::Move
+            Self::WriteText
+                | Self::WriteBytes
+                | Self::Append
+                | Self::Copy
+                | Self::Move
+                | Self::PathJoin
+                | Self::PathCombine
+                | Self::PathChangeExtension
+                | Self::PathRelative
         )
     }
 }

@@ -9590,6 +9590,9 @@ fn directory_checks_types_arity_and_effects() {
     let file = directory().join("dir.nova");
     for (source, code) in [
         ("func f(){let n=Directory::list(1)}", "N2101"),
+        ("func f(){let n=Path::normalize(1)}", "N2101"),
+        (r#"func f(){let n=Path::join("a",1)}"#, "N2101"),
+        (r#"func f(){let n=Path::relative("a")}"#, "N2201"),
         ("func f(){let n=Directory::temp(1)}", "N2201"),
         ("func f(){let n=Directory::removeAll()}", "N2201"),
         ("pure func f(){let n=Directory::current()}", "N3301"),

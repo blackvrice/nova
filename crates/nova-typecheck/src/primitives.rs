@@ -502,6 +502,45 @@ impl Checker<'_> {
             "temp" if owner == "Directory" => {
                 Some(PrimitiveMethod::FilePath(nova_types::FilePathOp::DirTemp))
             }
+            "join" if owner == "Path" => {
+                Some(PrimitiveMethod::FilePath(nova_types::FilePathOp::PathJoin))
+            }
+            "combine" if owner == "Path" => Some(PrimitiveMethod::FilePath(
+                nova_types::FilePathOp::PathCombine,
+            )),
+            "normalize" if owner == "Path" => Some(PrimitiveMethod::FilePath(
+                nova_types::FilePathOp::PathNormalize,
+            )),
+            "parent" if owner == "Path" => Some(PrimitiveMethod::FilePath(
+                nova_types::FilePathOp::PathParent,
+            )),
+            "fileName" if owner == "Path" => Some(PrimitiveMethod::FilePath(
+                nova_types::FilePathOp::PathFileName,
+            )),
+            "fileStem" if owner == "Path" => Some(PrimitiveMethod::FilePath(
+                nova_types::FilePathOp::PathFileStem,
+            )),
+            "extension" if owner == "Path" => Some(PrimitiveMethod::FilePath(
+                nova_types::FilePathOp::PathExtension,
+            )),
+            "changeExtension" if owner == "Path" => Some(PrimitiveMethod::FilePath(
+                nova_types::FilePathOp::PathChangeExtension,
+            )),
+            "isAbsolute" if owner == "Path" => Some(PrimitiveMethod::FilePath(
+                nova_types::FilePathOp::PathIsAbsolute,
+            )),
+            "isRelative" if owner == "Path" => Some(PrimitiveMethod::FilePath(
+                nova_types::FilePathOp::PathIsRelative,
+            )),
+            "absolute" if owner == "Path" => Some(PrimitiveMethod::FilePath(
+                nova_types::FilePathOp::PathAbsolute,
+            )),
+            "relative" if owner == "Path" => Some(PrimitiveMethod::FilePath(
+                nova_types::FilePathOp::PathRelative,
+            )),
+            "canonicalize" if owner == "Path" => Some(PrimitiveMethod::FilePath(
+                nova_types::FilePathOp::PathCanonicalize,
+            )),
             "readAllText" if owner == "File" => {
                 Some(PrimitiveMethod::FilePath(nova_types::FilePathOp::ReadText))
             }
@@ -1443,8 +1482,11 @@ None,
                         use nova_types::FilePathOp::*;
                         match op {
                             Create => Type::File,
-                            Exists | DirExists => Type::Bool,
-                            ReadText | DirCurrent | DirTemp => Type::String,
+                            Exists | DirExists | PathIsAbsolute | PathIsRelative => Type::Bool,
+                            ReadText | DirCurrent | DirTemp | PathJoin | PathCombine
+                            | PathNormalize | PathParent | PathFileName | PathFileStem
+                            | PathExtension | PathChangeExtension | PathAbsolute | PathRelative
+                            | PathCanonicalize => Type::String,
                             ReadBytes => self.byte_array_type(),
                             ReadLines | DirList | DirListFiles | DirListDirectories => {
                                 Type::Array(self.result.types.intern(Type::String))
