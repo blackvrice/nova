@@ -199,11 +199,16 @@ fn physical_identity(path: &Path) -> Result<PathBuf, InputError> {
 }
 // Verify spelling before canonicalization: case-insensitive Windows lookup is
 // insufficient for Nova's case-sensitive logical module paths.
+enum ModuleSource {
+    File(PathBuf),
+    Embedded(&'static str, &'static str),
+}
+
 fn exact_path(
     root: &Path,
     logical: &str,
     overlays: &BTreeMap<PathBuf, &str>,
-) -> Result<PathBuf, InputError> {
+) -> Result<ModuleSource, InputError> {
     let parts = logical.split("::").collect::<Vec<_>>();
     let mut path = root.to_path_buf();
     for (index, part) in parts.iter().enumerate() {
@@ -252,8 +257,16 @@ fn exact_path(
                     && overlays.contains_key(&candidate)
                     && !candidate.exists()
                 {
-                    return Ok(candidate);
+                    return Ok(ModuleSource::File(candidate));
                 }
+            }
+            // Only a missing exact module can fall back. Never hide read failures,
+            // invalid links, or a missing member of a project module.
+            if logical == "math" {
+                return Ok(ModuleSource::Embedded(
+                    "<std>/math.nova",
+                    include_str!("stdlib/math.nova"),
+                ));
             }
             return Err(InputError {
                 code: 2001,
@@ -277,7 +290,7 @@ fn exact_path(
             "module {logical} resolves outside source root"
         )));
     }
-    Ok(path)
+    Ok(ModuleSource::File(path))
 }
 
 /// Read only modules reached by direct item imports. Entry is FileId 0; other
@@ -412,8 +425,7 @@ fn discover(
     }
     .map_err(|e| input(format!("{}: {e}", entry.display())))?;
     let mut budget = SourceBudget::default();
-    let mut source =
-        |path: &Path| read_bounded(path, overlays.get(path).copied(), &mut budget.remaining);
+
     if !physical.starts_with(&root) {
         return Err(input(format!(
             "{}: entry resolves outside source root",
@@ -439,7 +451,11 @@ fn discover(
         })
         .collect::<Result<Vec<_>, _>>()?
         .join("::");
-    let text = source(&physical)?;
+    let text = read_bounded(
+        &physical,
+        overlays.get(&physical).copied(),
+        &mut budget.remaining,
+    )?;
     let mut discovery = SourceDatabase::default();
     let discovery_id = discovery.add(entry, text.clone()).map_err(internal)?;
     let mut files = BTreeMap::from([(
@@ -528,7 +544,7 @@ fn discover(
                 continue;
             }
             let lookup = match library {
-                Some(path) => Ok(path.to_owned()),
+                Some(path) => Ok(ModuleSource::File(path.to_owned())),
                 None if graph.is_some()
                     && segments[..module_len - 1]
                         .iter()
@@ -543,14 +559,16 @@ fn discover(
                 }
                 None => exact_path(base, &spelling, overlays),
             };
-            let path = match lookup {
-                Ok(path) => path,
+            let (path, embedded) = match lookup {
+                Ok(ModuleSource::File(path)) => (path, None),
+                Ok(ModuleSource::Embedded(name, text)) => (PathBuf::from(name), Some(text)),
                 Err(error) => {
                     diagnostics.push(diagnostic(error.code, node.span, error.message, None));
                     continue;
                 }
             };
-            let identity = if !path.exists() && overlays.contains_key(&path) {
+            let identity = if embedded.is_some() || (!path.exists() && overlays.contains_key(&path))
+            {
                 None
             } else {
                 match physical_identity(&path) {
@@ -579,7 +597,11 @@ fn discover(
                 ));
                 continue;
             }
-            let text = match source(&path) {
+            let text = match read_bounded(
+                &path,
+                embedded.or_else(|| overlays.get(&path).copied()),
+                &mut budget.remaining,
+            ) {
                 Ok(text) => text,
                 Err(error) => {
                     diagnostics.push(diagnostic(error.code, node.span, error.message, None));

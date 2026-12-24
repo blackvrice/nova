@@ -2,6 +2,7 @@
 
 |기능|상태|구현 경로|시험 경로와 근거|
 |---|---|---|---|
+|math 상수 6개|Implemented|crates/nova-driver/src/stdlib/math.nova|CLI 및 네이티브 math_constants 시험|
 |모듈 한정 호출|Implemented|nova-driver, nova-hir, nova-resolve|nova-cli/tests/native_profiles.rs의 qualified_module_calls_use_project_definitions|
 |Core Prelude 이름 해석|Implemented|crates/nova-resolve/src/lib.rs|nova-driver/tests/modules.rs와 nova-cli/tests/cli.rs의 core_prelude 시험|
 |Array.asReadOnlySpan|Implemented|crates/nova-mir/src/validate.rs|crates/nova-cli/tests/cli.rs의 read_only_spans_track_last_use_across_control_flow 통과|
@@ -32,7 +33,7 @@ crates/nova-typecheck/src/primitives.rs에서 같은 SumIsVariant로 해석한�
 | STD-003 | Partially Implemented | crates/nova-typecheck/src/arrays.rs의 동적 배열과 List. 배열·뷰의 isEmpty, first, last와 Map.isEmpty 및 가변 배열·Span의 set, 배열 및 뷰의 contains, indexOf, lastIndexOf 및 가변 배열·Span의 fill, reverse, sort 및 배열·뷰의 binarySearch, slice, copyTo, any, all, count, find, findLast, take, skip, filter, fold, reduce, map, enumerate, zip, iter 구현. swap은 가변 배열과 Span, clear, shrinkToFit, removeAt, swapRemove, insert, removeRange, extend, insertRange, remove, resize, retain은 가변 배열에 제공. examples/v03/07_array_operations.nova와 08_dynamic_list.nova | 캡처 람다, 이동 전용 원소 순회, 고정 길이 타입과 재할당 정책 |
 | V3-IO | Partially Implemented | File.read, write, close와 표준 스트림. file_handles_transfer_ownership_and_report_io_effects | EOF·디렉터리·경로별 오류 |
 | V3-TIME | Partially Implemented | Random.next와 시계 구분. seeded_random_preserves_nominal_state_and_is_pure 및 clock_types_separate_wall_time_from_elapsed_time | 편향 없는 구간 분포, 시간대 범위 |
-| STD-004 | Partially Implemented | crates/nova-cli/src/main.rs와 edition_output_fallback_respects_package_aliases_and_failed_imports | math 패키지 이름 충돌과 전체 Prelude 검증 |
+| STD-004 | Partially Implemented | crates/nova-cli/src/main.rs와 edition_output_fallback_respects_package_aliases_and_failed_imports | 전체 Prelude 검증 |
 
 ## 7.4 · Option과 Result 개발 트리
 

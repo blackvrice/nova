@@ -1,0 +1,6 @@
+public const PI:float64 = 3.141592653589793
+public const TAU:float64 = 6.283185307179586
+public const E:float64 = 2.718281828459045
+public const SQRT2:float64 = 1.4142135623730951
+public const LN2:float64 = 0.6931471805599453
+public const LN10:float64 = 2.302585092994046

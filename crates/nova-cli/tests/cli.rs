@@ -9444,3 +9444,69 @@ fn collection_iter_checks_binders_and_live_views() {
         );
     }
 }
+
+#[test]
+fn math_constants_respect_local_module_and_missing_members() {
+    let root = directory();
+    let file = root.join("main.nova");
+    let check = |source: &str, code: &str| {
+        std::fs::write(&file, source).unwrap();
+        let out = run(&["check", file.to_str().unwrap()]);
+        assert_eq!(out.status.success(), code.is_empty(), "{out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(code),
+            "{out:?}"
+        );
+    };
+    check(
+        "use math\nconst HALF:float64=math::PI/2.0\nfunc main(){let t:float64=HALF}",
+        "",
+    );
+    check("func main(){let x=PI}", "N2001");
+    check("use math::UNKNOWN\nfunc main(){}", "N2001");
+    std::fs::write(root.join("math.nova"), "public const PI:int=3").unwrap();
+    check("use math\nfunc main(){let x:int=math::PI}", "");
+    check("use math::TAU\nfunc main(){}", "N2001");
+}
+
+#[test]
+fn math_constants_yield_to_dependency_alias() {
+    let root = directory();
+    let app = root.join("app");
+    let dep = root.join("arithmetic");
+    for d in [&app, &dep] {
+        std::fs::create_dir_all(d.join("src")).unwrap();
+    }
+    std::fs::write(
+        app.join("nova.toml"),
+        include_str!("../../../examples/packages/app/nova.toml"),
+    )
+    .unwrap();
+    std::fs::write(
+        dep.join("nova.toml"),
+        include_str!("../../../examples/packages/arithmetic/nova.toml")
+            .split("[dependencies]")
+            .next()
+            .unwrap(),
+    )
+    .unwrap();
+    std::fs::write(dep.join("src/lib.nova"), "public const PI:int=3").unwrap();
+    for (source, ok) in [
+        ("use math::PI\nfunc main(){let p:int=PI}", true),
+        ("use math::TAU\nfunc main(){}", false),
+    ] {
+        std::fs::write(app.join("src/main.nova"), source).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_nova"))
+            .current_dir(&app)
+            .args(["check", "--manifest-path", "nova.toml", "--offline"])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.success(), ok, "{out:?}");
+        if !ok {
+            assert!(
+                String::from_utf8_lossy(&out.stderr).contains("N2001"),
+                "{out:?}"
+            );
+        }
+    }
+}

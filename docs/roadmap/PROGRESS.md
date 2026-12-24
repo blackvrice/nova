@@ -227,3 +227,5 @@ V3-TYPE-005-B와 V3-ERR-002-A/B의 [검증 기록](../development-v0.3/PROGRESS.
 - Nova 0.3 Phase 7 STD-003-T · enumerate, zip 구현. Windows workspace 1,003건 통과. 다음 STD-003-U.
 
 - Nova 0.3 Phase 7 STD-003-U · iter와 for 순회 구현. Windows workspace 1,004건 통과. 다음 V3-MATH-A.
+
+- Nova 0.3 Phase 8 V3-MATH-A · 내장 math 상수 6개 구현. Windows workspace 1,006건 통과. 다음 V3-MATH-B.

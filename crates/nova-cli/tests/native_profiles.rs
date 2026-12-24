@@ -2677,3 +2677,21 @@ func main(){
         "1\n3\n2\n3\n4\n1\n2\n3\n4\n4\n13\n14\n23\n24\nab\ncd\n5\n9\n",
     );
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn math_constants_support_module_item_and_alias_imports() {
+    check_native_program(r#"// nova: 0.2
+use math
+use math as m
+use math::PI as circle
+func main(){
+    println(math::PI)
+    println(m::TAU)
+    println(circle)
+    println(math::E)
+    println(m::SQRT2)
+    println(math::LN2)
+    println(math::LN10)
+}"#, "3.141592653589793\n6.283185307179586\n3.141592653589793\n2.718281828459045\n1.4142135623730951\n0.6931471805599453\n2.302585092994046\n");
+}
