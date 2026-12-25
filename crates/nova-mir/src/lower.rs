@@ -296,6 +296,8 @@ pub fn lower(
     let has_handles =
         !shared_payloads.is_empty() || checked.structs.values().any(|shape| shape.class);
     let mut result = Module {
+        assertions: Default::default(),
+        assertion_sites: Default::default(),
         entry: sources[hir.root().0],
         array_source,
         unsupported_array_source,
@@ -783,6 +785,9 @@ pub fn lower(
         let callee = *callees
             .get(&definition.0)
             .ok_or(LoweringError::InvalidAnalysis)?;
+        if hir.is_assertion(hir.nodes()[id.0].span, &result.callees[callee.0].name) {
+            result.assertions.insert(callee.0);
+        }
         let body = Body {
             callee,
             source: result.sources[id.0],
@@ -996,6 +1001,28 @@ pub fn lower(
             result.foreign_bodies.insert(callee.0, builder.body.clone());
         }
         result.bodies.push(builder.body);
+    }
+    if !result.assertions.is_empty() {
+        for term in result
+            .bodies
+            .iter()
+            .flat_map(|b| &b.blocks)
+            .filter_map(|b| b.terminator.as_ref())
+        {
+            if let TerminatorKind::Call {
+                callee: CallTarget::Direct(id),
+                ..
+            } = &term.kind
+            {
+                if result.is_assertion(*id) {
+                    if let Some(site) = hir.call_location(term.source.span) {
+                        result
+                            .assertion_sites
+                            .insert(term.source.hir.0, site.to_owned());
+                    }
+                }
+            }
+        }
     }
     let errors = validate(&result);
     if !errors.is_empty() {

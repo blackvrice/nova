@@ -413,6 +413,7 @@ pub struct Module {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ModuleUnit {
     debug_source: bool,
+    testing_source: bool,
     call_locations: std::collections::BTreeMap<usize, String>,
     pub edition_02: bool,
     pub path: String,
@@ -432,18 +433,20 @@ impl Module {
     pub fn record_debug_locations(
         &mut self,
         sources: &SourceDatabase,
-        debug: FileId,
+        debug: Option<FileId>,
+        testing: Option<FileId>,
     ) -> Result<(), LoweringError> {
         let mut units: std::collections::BTreeMap<_, _> = self
             .units
             .iter_mut()
             .map(|u| {
-                u.debug_source = u.file == debug;
+                u.debug_source = Some(u.file) == debug;
+                u.testing_source = Some(u.file) == testing;
                 (u.file, u)
             })
             .collect();
         for node in &self.nodes {
-            if node.kind != HirKind::Call || node.children.len() != 1 {
+            if node.kind != HirKind::Call {
                 continue;
             }
             let span = node.span;
@@ -468,10 +471,19 @@ impl Module {
             .iter()
             .any(|u| u.file == definition.file() && u.debug_source)
     }
+    pub fn is_assertion(&self, definition: Span, name: &str) -> bool {
+        self.units.iter().any(|u| {
+            u.file == definition.file()
+                && (u.testing_source || (u.debug_source && name == "debugAssert"))
+        })
+    }
     pub fn debug_location(&self, definition: Span, call: Span) -> Option<&str> {
         if !self.is_debug_source(definition) {
             return None;
         }
+        self.call_location(call)
+    }
+    pub fn call_location(&self, call: Span) -> Option<&str> {
         self.units
             .iter()
             .find(|u| u.file == call.file())?
@@ -835,6 +847,7 @@ impl Module {
             }
             out.units.push(ModuleUnit {
                 debug_source: module.units[0].debug_source,
+                testing_source: module.units[0].testing_source,
                 call_locations: module.units[0].call_locations.clone(),
                 edition_02: module.units[0].edition_02,
                 package: module.units[0].package.clone(),
@@ -2676,6 +2689,7 @@ pub fn lower(
     module.mark_interface_nodes();
     module.units.push(ModuleUnit {
         debug_source: false,
+        testing_source: false,
         call_locations: Default::default(),
         edition_02: nova_syntax::edition_02(sources.file(root_node.span.file())?.text()),
         package: None,

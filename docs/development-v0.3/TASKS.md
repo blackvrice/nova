@@ -174,4 +174,4 @@ V3-STR-001~011 완료. [시험 범위와 미실행 항목](PROGRESS.md). STD-003
 - V3-TEST-A · testing 모듈의 11개 함수와 N8401 진단.
 - V3-TEST-B · debugPrint, debugAssert, sourceLocation 직접 호출 구현.
 - V3-TEST-C · typeName, sizeOf, alignOf 구현.
-- V3-TEST-D · CLI 지원 점검 완료. 실패한 검사의 사용자 호출 위치 표시는 남아 있다.
+- V3-TEST-D · CLI 지원 점검 및 testing과 debugAssert 직접 호출의 사용자 위치 표시 구현.

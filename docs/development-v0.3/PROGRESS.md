@@ -541,3 +541,8 @@ Linux Docker LLVM 21.1.8에서 문자열 프로필 18건, runtime_float 42건, c
 
 - 내장 debug 모듈의 typeName, sizeOf, alignOf를 구체화된 매개변수 타입과 x64 배치로 계산한다. 문자열은 24/8, bool과 int 필드를 갖는 Sample은 8/4로 확인했다.
 - Windows workspace 1,022건, 별도 debug 네이티브 2건 및 Clippy 통과. check, build, run, test, version 명령을 확인했다. bench는 미지원이며 기존 측정 도구를 유지한다. Linux 재검증 및 실패 호출 위치 개선은 남아 있다.
+
+## Phase 12 · V3-TEST-D
+
+- 내장 testing 및 debugAssert 직접 호출에서 사용자 파일명, 행, 유니코드 열과 바이트 범위를 전달한다. 내부 fail 호출도 원래 위치를 유지한다. 함수 포인터 간접 호출에는 사용자 위치가 없다.
+- Windows workspace 1,022건, Clippy 및 별도 네이티브 4건 통과. debug와 release에서 한글 뒤의 assertEqual, 별칭으로 가져온 assertSome, debugAssert의 위치와 실패 후 실행 중단을 확인했다. Linux 재검증은 남아 있다.

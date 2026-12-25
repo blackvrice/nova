@@ -442,7 +442,7 @@ func main() {
 - assertEqual(actual, expected)과 assertNotEqual(actual, expected)은 정수, 실수, bool, char, string에 대한 오버로드를 제공한다. 문자열은 정규화 없이 비교한다.
 - assertApproxEqual(actual, expected, tolerance)은 float64의 절대 오차가 허용값 이하인지 검사한다. 허용값은 유한한 음이 아닌 수여야 한다. NaN은 비교에 실패하고 같은 부호의 무한대는 일치한다.
 - assertSome, assertNone은 Option의 상태를, assertOk, assertErr는 Result의 상태를 검사한다.
-- fail(message)는 항상 실패한다. 실패 시 표준 오류에 N8401과 원인을 표시하고 현재 프로세스를 중단한다. nova explain N8401으로 설명을 확인한다. 표시되는 파일 번호와 바이트 범위는 현재 testing 모듈의 panicMessage 호출 위치다.
+- fail(message)는 항상 실패한다. 실패 시 표준 오류에 N8401과 원인을 표시하고 현재 프로세스를 중단한다. nova explain N8401으로 설명을 확인한다. 내장 testing과 debug::debugAssert의 직접 호출은 사용자 파일명, 1부터 시작하는 행과 유니코드 스칼라 열, 파일 번호와 바이트 범위를 표시한다. 예를 들어 main.nova:4:23: Nova panic: N8401 testing: assertEqual expected 3, got 2로 시작한다. 검사 내부에서 fail을 호출해도 최초 검사 위치를 유지한다. 함수 포인터를 통한 간접 호출은 원래 호출 규약을 유지하며 사용자 위치를 전달하지 않는다.
 
 성공한 검사는 출력하지 않는다. 0.2 판본에서 제공하는 panicMessage는 런타임 오류로 실행을 중단하므로 자원 정리가 필요한 일반적인 오류 처리에는 Result를 사용한다.
 

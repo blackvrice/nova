@@ -709,12 +709,17 @@ fn discover(
         None
     } else {
         let mut bundle = Module::bundle(inputs).map_err(internal)?;
-        if let Some(debug) = files
-            .values()
-            .find(|f| f.path == Path::new("<std>/debug.nova"))
-        {
+        let embedded = |path: &str| {
+            files
+                .values()
+                .find(|f| f.path == Path::new(path))
+                .map(|f| mapping[&f.discovery_id])
+        };
+        let debug = embedded("<std>/debug.nova");
+        let testing = embedded("<std>/testing.nova");
+        if debug.is_some() || testing.is_some() {
             bundle
-                .record_debug_locations(&sources, mapping[&debug.discovery_id])
+                .record_debug_locations(&sources, debug, testing)
                 .map_err(internal)?;
         }
         Some(bundle)

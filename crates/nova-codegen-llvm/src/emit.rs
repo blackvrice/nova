@@ -3639,6 +3639,15 @@ impl Emitter<'_> {
             return_ty(signature.return_type),
             body.callee.0
         );
+        // Preserve the ordinary function-pointer ABI. Direct assertion calls
+        // enter the second body and carry their original source through fail().
+        let assertion = self.mir.is_assertion(body.callee);
+        if assertion {
+            let id = body.callee.0;
+            let site = Self::location(body.source);
+            let _=writeln!(self.output,"  call fastcc void @nova_assert_{id}({parameters}, ptr null, i64 0, {site})\n  ret void\n}}\ndefine internal fastcc void @nova_assert_{id}({parameters}, ptr %caller_file, i64 %caller_len, i32 %caller_id, i32 %caller_start, i32 %caller_end) {{\nentry:");
+        }
+        let caller_span = "i32 %caller_id, i32 %caller_start, i32 %caller_end";
         // Scratch storage is shared per used Enum schema, never allocated in a loop.
         let mut used = std::collections::BTreeSet::new();
         let mut pending = body
@@ -6560,6 +6569,12 @@ impl Emitter<'_> {
                                 "panicMessage" => 5,
                                 _ => unreachable!("validated output builtin"),
                             };
+                            let location = if assertion && mode == 5 {
+                                self.line(format!("call void @nova_output(ptr %caller_file, i64 %caller_len, i32 2, {caller_span})"));
+                                caller_span
+                            } else {
+                                &location
+                            };
                             self.line(format!("call void @nova_output(ptr {ptr}, i64 {len}, i32 {mode}, {location})"));
                         } else {
                             self.line(format!(
@@ -6591,13 +6606,34 @@ impl Emitter<'_> {
                                 arguments.push(format!("{} {value}", ty(*type_)));
                             }
                         }
-                        let arguments = arguments.join(", ");
                         let function = match callee {
+                            CallTarget::Direct(id) if self.mir.is_assertion(*id) => {
+                                if assertion {
+                                    arguments.push(format!(
+                                        "ptr %caller_file, i64 %caller_len, {caller_span}"
+                                    ));
+                                } else {
+                                    let site = self
+                                        .mir
+                                        .assertion_site(terminator.source)
+                                        .unwrap_or("<unknown>");
+                                    let text = format!("{site}: ");
+                                    let len = text.len();
+                                    let next = self.strings.len();
+                                    let string = self.strings.entry(text).or_insert(next);
+                                    arguments.push(format!(
+                                        "ptr @nova_str_{string}, i64 {len}, {}",
+                                        Self::location(terminator.source)
+                                    ));
+                                }
+                                format!("@nova_assert_{}", id.0)
+                            }
                             CallTarget::Direct(id) => format!("@nova_fn_{}", id.0),
                             CallTarget::Indirect { pointer, .. } => {
                                 self.operand(body, &Operand::Place(*pointer)).1
                             }
                         };
+                        let arguments = arguments.join(", ");
                         let call = format!(
                             "call fastcc {} {function}({arguments})",
                             return_ty(callee_.return_type)

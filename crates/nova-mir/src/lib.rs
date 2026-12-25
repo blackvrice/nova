@@ -578,6 +578,8 @@ struct NamedConstructorCertificate {
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Module {
+    assertions: std::collections::BTreeSet<usize>,
+    assertion_sites: std::collections::BTreeMap<usize, String>,
     map_key_methods: std::collections::BTreeMap<StructId, (CalleeId, CalleeId)>,
     destructors: std::collections::BTreeMap<StructId, CalleeId>,
     initializer_slots: std::collections::BTreeMap<usize, (StructId, Vec<Place>)>,
@@ -638,6 +640,12 @@ pub struct Module {
     pub sources: Vec<SourceInfo>,
 }
 impl Module {
+    pub fn is_assertion(&self, id: CalleeId) -> bool {
+        self.assertions.contains(&id.0)
+    }
+    pub fn assertion_site(&self, source: SourceInfo) -> Option<&str> {
+        self.assertion_sites.get(&source.hir.0).map(String::as_str)
+    }
     pub fn array_source(&self) -> Option<SourceInfo> {
         self.array_source
     }

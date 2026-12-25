@@ -3315,29 +3315,46 @@ fn testing_failures_report_reason_and_stop() {
         .join("../../target/native-profile-tests")
         .join(format!("assert-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
-    std::fs::write(
-        root.join("main.nova"),
-        r#"// nova: 0.2
+    for (source, location, reason) in [
+        (
+            r#"// nova: 0.2
 use testing
 func main(){
-    testing::assertEqual(2,3)
+    let marker = "한"; testing::assertEqual(2,3)
     println("continued")
 }"#,
-    )
-    .unwrap();
-    for profile in ["debug", "release"] {
-        let run = Command::new(env!("CARGO_BIN_EXE_nova"))
-            .current_dir(&root)
-            .args(["run", "main.nova", "--profile", profile])
-            .output()
-            .unwrap();
-        let message = String::from_utf8_lossy(&run.stderr);
-        assert!(
-            !run.status.success()
-                && run.stdout.is_empty()
-                && message.contains("N8401 testing: assertEqual expected 3, got 2"),
-            "{profile}: {message}"
-        );
+            "4:23",
+            "assertEqual expected 3, got 2",
+        ),
+        (
+            r#"// nova: 0.2
+use testing as t
+func main(){
+    let empty:Option<int>=none
+    t::assertSome(empty)
+    println("continued")
+}"#,
+            "5:5",
+            "assertSome found None",
+        ),
+    ] {
+        std::fs::write(root.join("main.nova"), source).unwrap();
+        for profile in ["debug", "release"] {
+            let run = Command::new(env!("CARGO_BIN_EXE_nova"))
+                .current_dir(&root)
+                .args(["run", "main.nova", "--profile", profile])
+                .output()
+                .unwrap();
+            let message = String::from_utf8_lossy(&run.stderr);
+            assert!(
+                !run.status.success()
+                    && run.stdout.is_empty()
+                    && message.starts_with(&format!(
+                        "main.nova:{location}: Nova panic: N8401 testing: {reason} at file#0:"
+                    )),
+                "{profile}: {message}"
+            );
+        }
     }
     std::fs::remove_dir_all(root).unwrap();
 }
@@ -3385,7 +3402,9 @@ let n:int }"#
             );
             if fail {
                 assert!(
-                    run.stdout.is_empty() && message.contains("N8402 debugAssert: broken"),
+                    run.stdout.is_empty()
+                        && message.contains("\nmain.nova:15:5: Nova panic: ")
+                        && message.contains("N8402 debugAssert: broken"),
                     "{message}"
                 );
             } else {
