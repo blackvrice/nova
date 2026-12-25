@@ -4427,6 +4427,18 @@ impl Builder<'_> {
                         HirKind::Call => {
                             let definition =
                                 self.checked.calls[id.0].ok_or(LoweringError::InvalidAnalysis)?;
+                            let def = &self.resolved.definitions[definition.0];
+                            if def.name == "sourceLocation" {
+                                if let Some(location) = def
+                                    .span
+                                    .and_then(|span| self.hir.debug_location(span, node.span))
+                                {
+                                    self.values[id.0] = Some(Operand::Constant(Constant::String(
+                                        location.to_owned(),
+                                    )));
+                                    continue;
+                                }
+                            }
                             if matches!(
                                 self.resolved.definitions[definition.0].kind,
                                 DefinitionKind::Struct(_)

@@ -445,3 +445,17 @@ func main() {
 - fail(message)는 항상 실패한다. 실패 시 표준 오류에 N8401과 원인을 표시하고 현재 프로세스를 중단한다. nova explain N8401으로 설명을 확인한다. 표시되는 파일 번호와 바이트 범위는 현재 testing 모듈의 panicMessage 호출 위치다.
 
 성공한 검사는 출력하지 않는다. 0.2 판본에서 제공하는 panicMessage는 런타임 오류로 실행을 중단하므로 자원 정리가 필요한 일반적인 오류 처리에는 Result를 사용한다.
+
+## debug
+
+```nova
+use debug
+func main() {
+    debug::debugPrint(debug::sourceLocation())
+    debug::debugAssert(true, "expected a valid state")
+}
+```
+
+debugPrint는 eprintln이 지원하는 값을 표준 오류에 한 줄로 출력한다. debugAssert는 debug와 release 모두에서 조건을 검사하며 실패하면 N8402와 메시지를 출력하고 중단한다. 두 번째 인자는 생략할 수 있다.
+
+sourceLocation() 직접 호출은 파일명, 1부터 세는 행과 유니코드 문자 기준 열을 main.nova:3:23 형식으로 반환한다. 디렉터리 경로나 메모리 주소를 포함하지 않는다. 함수 포인터 등 간접 호출은 <unknown>을 반환한다. 프로젝트의 debug 모듈은 내장 모듈보다 우선한다.

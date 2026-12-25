@@ -531,3 +531,8 @@ Linux Docker LLVM 21.1.8에서 문자열 프로필 18건, runtime_float 42건, c
 
 - testing 모듈 함수 11개와 panicMessage, N8401 설명을 추가했다. 사용자 호출부의 행·열 표시는 남아 있다.
 - Windows workspace 1,022건, Clippy, 잘못된 호출과 explain 검사, debug/release 성공·실패 네이티브 시험 통과.
+
+## Phase 12 · V3-TEST-B
+
+- debugPrint, debugAssert, sourceLocation을 지원한다. 직접 호출 위치는 파일명과 1부터 시작하는 행 및 유니코드 열로 표시한다.
+- Windows workspace 1,022건, Clippy와 별도 네이티브 검사 2건 통과. 모듈 별칭, 한글 열, 사용자 모듈 우선순위, 두 프로필의 표준 오류와 실패 동작을 확인했다.

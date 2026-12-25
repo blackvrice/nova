@@ -262,6 +262,12 @@ fn exact_path(
             }
             // Only a missing exact module can fall back. Never hide read failures,
             // invalid links, or a missing member of a project module.
+            if logical == "debug" {
+                return Ok(ModuleSource::Embedded(
+                    "<std>/debug.nova",
+                    include_str!("stdlib/debug.nova"),
+                ));
+            }
             if logical == "testing" {
                 return Ok(ModuleSource::Embedded(
                     "<std>/testing.nova",
@@ -702,7 +708,16 @@ fn discover(
     let module = if diagnostics.iter().any(|d| d.severity == Severity::Error) {
         None
     } else {
-        Some(Module::bundle(inputs).map_err(internal)?)
+        let mut bundle = Module::bundle(inputs).map_err(internal)?;
+        if let Some(debug) = files
+            .values()
+            .find(|f| f.path == Path::new("<std>/debug.nova"))
+        {
+            bundle
+                .record_debug_locations(&sources, mapping[&debug.discovery_id])
+                .map_err(internal)?;
+        }
+        Some(bundle)
     };
     Ok(Loaded {
         sources,

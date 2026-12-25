@@ -1,0 +1,13 @@
+// nova: 0.2
+public func debugPrint<T>(value: T) {
+    eprintln(value)
+}
+
+public func debugAssert(condition: bool, message: string = "condition was false") {
+    if !condition { panicMessage($"N8402 debugAssert: {message}") }
+}
+
+// Direct calls are replaced with the caller's location during MIR lowering.
+public pure func sourceLocation() -> string {
+    return "<unknown>"
+}

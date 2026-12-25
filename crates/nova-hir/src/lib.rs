@@ -412,6 +412,8 @@ pub struct Module {
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ModuleUnit {
+    debug_source: bool,
+    call_locations: std::collections::BTreeMap<usize, String>,
     pub edition_02: bool,
     pub path: String,
     pub package: Option<String>,
@@ -427,6 +429,55 @@ pub struct ImportEdge {
 }
 impl Module {
     /// The driver applies package defaults before combining modules.
+    pub fn record_debug_locations(
+        &mut self,
+        sources: &SourceDatabase,
+        debug: FileId,
+    ) -> Result<(), LoweringError> {
+        let mut units: std::collections::BTreeMap<_, _> = self
+            .units
+            .iter_mut()
+            .map(|u| {
+                u.debug_source = u.file == debug;
+                (u.file, u)
+            })
+            .collect();
+        for node in &self.nodes {
+            if node.kind != HirKind::Call || node.children.len() != 1 {
+                continue;
+            }
+            let span = node.span;
+            let file = sources.file(span.file())?;
+            let location = file.location(span.start())?;
+            let name = file
+                .path()
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy();
+            if let Some(unit) = units.get_mut(&span.file()) {
+                unit.call_locations.insert(
+                    span.start(),
+                    format!("{name}:{}:{}", location.line, location.column),
+                );
+            }
+        }
+        Ok(())
+    }
+    pub fn debug_location(&self, definition: Span, call: Span) -> Option<&str> {
+        if !self
+            .units
+            .iter()
+            .any(|u| u.file == definition.file() && u.debug_source)
+        {
+            return None;
+        }
+        self.units
+            .iter()
+            .find(|u| u.file == call.file())?
+            .call_locations
+            .get(&call.start())
+            .map(String::as_str)
+    }
     pub fn enable_edition_02(&mut self) {
         for unit in &mut self.units {
             unit.edition_02 = true;
@@ -782,6 +833,8 @@ impl Module {
                 out.root = root;
             }
             out.units.push(ModuleUnit {
+                debug_source: module.units[0].debug_source,
+                call_locations: module.units[0].call_locations.clone(),
                 edition_02: module.units[0].edition_02,
                 package: module.units[0].package.clone(),
                 import_targets: module.units[0].import_targets.clone(),
@@ -2621,6 +2674,8 @@ pub fn lower(
     module.mark_template_nodes();
     module.mark_interface_nodes();
     module.units.push(ModuleUnit {
+        debug_source: false,
+        call_locations: Default::default(),
         edition_02: nova_syntax::edition_02(sources.file(root_node.span.file())?.text()),
         package: None,
         import_targets: Default::default(),

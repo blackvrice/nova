@@ -3341,3 +3341,83 @@ func main(){
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and a supported x64 native linker"]
+fn debug_module_locations_streams_and_assertions() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/native-profile-tests")
+        .join(format!("dbg-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    for profile in ["debug", "release"] {
+        for fail in [false, true] {
+            let source = r#"// nova: 0.2
+use debug as dbg
+func main(){
+    let loc = dbg::sourceLocation()
+    dbg::debugPrint(loc)
+    dbg::debugPrint(42)
+    dbg::debugAssert(true)
+    dbg::debugAssert(CONDITION, "broken")
+    println("done")
+}"#
+            .replace("CONDITION", if fail { "false" } else { "true" });
+            std::fs::write(root.join("main.nova"), source).unwrap();
+            let run = Command::new(env!("CARGO_BIN_EXE_nova"))
+                .current_dir(&root)
+                .args(["run", "main.nova", "--profile", profile])
+                .output()
+                .unwrap();
+            let message = String::from_utf8_lossy(&run.stderr);
+            assert_eq!(run.status.success(), !fail, "{profile}: {message}");
+            assert!(
+                message.starts_with("main.nova:4:15\n42\n"),
+                "{profile}: {message}"
+            );
+            if fail {
+                assert!(
+                    run.stdout.is_empty() && message.contains("N8402 debugAssert: broken"),
+                    "{message}"
+                );
+            } else {
+                assert_eq!(run.stdout, b"done\n");
+            }
+        }
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and a supported x64 native linker"]
+fn debug_module_location_unicode_columns_and_local_precedence() {
+    check_native_program(
+        r#"// nova: 0.2
+use debug::sourceLocation
+func main(){
+    print("한"); println(sourceLocation())
+}"#,
+        "한main.nova:4:25\n",
+    );
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/native-profile-tests")
+        .join(format!("localdbg-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(
+        root.join("debug.nova"),
+        r#"public func sourceLocation()->string{return "custom"}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("main.nova"),
+        "use debug;func main(){print(debug::sourceLocation())}",
+    )
+    .unwrap();
+    let run = Command::new(env!("CARGO_BIN_EXE_nova"))
+        .current_dir(&root)
+        .args(["run", "main.nova", "--source-root", "."])
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{run:?}");
+    assert_eq!(run.stdout, b"custom\n");
+    std::fs::remove_dir_all(root).unwrap();
+}
