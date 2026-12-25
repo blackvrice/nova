@@ -6557,6 +6557,7 @@ impl Emitter<'_> {
                                 "println" => 1,
                                 "eprint" => 2,
                                 "eprintln" => 3,
+                                "panicMessage" => 5,
                                 _ => unreachable!("validated output builtin"),
                             };
                             self.line(format!("call void @nova_output(ptr {ptr}, i64 {len}, i32 {mode}, {location})"));

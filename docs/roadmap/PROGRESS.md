@@ -263,3 +263,5 @@ V3-TYPE-005-B와 V3-ERR-002-A/B의 [검증 기록](../development-v0.3/PROGRESS.
 - Nova 0.3 Phase 11에서 중복 내장 복제 진단을 추가했다.
 
 - Nova 0.3 Phase 11에서 시간 값의 표준 문자열 표현과 보간을 추가했다.
+
+- Nova 0.3 Phase 12 testing 모듈과 실패 진단을 추가했다.

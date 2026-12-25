@@ -235,7 +235,7 @@ fn validate_declarations(module: &Module, validator: &mut Validator<'_>) -> BTre
                 crate::Builtin::Output => {
                     matches!(
                         callee.name.as_str(),
-                        "print" | "println" | "eprint" | "eprintln"
+                        "print" | "println" | "eprint" | "eprintln" | "panicMessage"
                     ) && callee.parameters == [Type::String]
                         && callee.return_type == Type::Unit
                 }

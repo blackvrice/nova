@@ -3276,6 +3276,9 @@ pub unsafe extern "C" fn nova_output(
             end,
         )
     };
+    if mode == 5 {
+        fatal(String::from_utf8_lossy(value), file, start, end)
+    }
     let write = |output: &mut dyn Write| -> io::Result<()> {
         output.write_all(value)?;
         if mode & 1 != 0 {

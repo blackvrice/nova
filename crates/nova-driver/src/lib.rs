@@ -262,6 +262,12 @@ fn exact_path(
             }
             // Only a missing exact module can fall back. Never hide read failures,
             // invalid links, or a missing member of a project module.
+            if logical == "testing" {
+                return Ok(ModuleSource::Embedded(
+                    "<std>/testing.nova",
+                    include_str!("stdlib/testing.nova"),
+                ));
+            }
             if logical == "random" {
                 return Ok(ModuleSource::Embedded(
                     "<std>/random.nova",

@@ -425,3 +425,23 @@ func main() {
 ```
 
 첫 줄은 elapsed=2000000ns, 둘째 줄은 2000000ns다. 정수 자릿수 지정이 필요하면 asNanos() 등으로 단위를 선택한 뒤 정수에 적용한다. Instant는 직접 보간하지 않고 elapsed() 또는 durationSince()로 구한 Duration을 사용한다. 달력 형식은 datetime 모듈의 DateTime.format()을 사용한다.
+
+## testing
+
+```nova
+use testing
+func main() {
+    testing::assertEqual(2 + 3, 5)
+    testing::assertApproxEqual(0.1 + 0.2, 0.3, 0.000001)
+    let value: Option<int> = none
+    testing::assertNone(value)
+}
+```
+
+- assert와 assertTrue는 true를, assertFalse는 false를 요구한다.
+- assertEqual(actual, expected)과 assertNotEqual(actual, expected)은 정수, 실수, bool, char, string에 대한 오버로드를 제공한다. 문자열은 정규화 없이 비교한다.
+- assertApproxEqual(actual, expected, tolerance)은 float64의 절대 오차가 허용값 이하인지 검사한다. 허용값은 유한한 음이 아닌 수여야 한다. NaN은 비교에 실패하고 같은 부호의 무한대는 일치한다.
+- assertSome, assertNone은 Option의 상태를, assertOk, assertErr는 Result의 상태를 검사한다.
+- fail(message)는 항상 실패한다. 실패 시 표준 오류에 N8401과 원인을 표시하고 현재 프로세스를 중단한다. nova explain N8401으로 설명을 확인한다. 표시되는 파일 번호와 바이트 범위는 현재 testing 모듈의 panicMessage 호출 위치다.
+
+성공한 검사는 출력하지 않는다. 0.2 판본에서 제공하는 panicMessage는 런타임 오류로 실행을 중단하므로 자원 정리가 필요한 일반적인 오류 처리에는 Result를 사용한다.

@@ -3279,3 +3279,65 @@ let line=$"{wall}"
 println(line.startsWith(text) && line.length()==text.length())
 }"#,"18446744073709551615ns\n18446744073709551615ns\nvalue=18446744073709551615ns 007\ntrue\ntrue\n");
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and a supported x64 native linker"]
+fn testing_assertions_accept_matching_values() {
+    check_native_program(
+        r#"// nova: 0.2
+use testing
+func main(){
+    testing::assert(true)
+    testing::assertTrue(true)
+    testing::assertFalse(false)
+    testing::assertEqual(42,42)
+    testing::assertNotEqual(true,false)
+    testing::assertApproxEqual(1.25,1.0,0.25)
+    let some:Option<int>=Option::Some(3)
+    let empty:Option<int>=none
+    let ok:Result<int,string>=Result::Success(1)
+    let bad:Result<int,string>=Result::Error("bad")
+    testing::assertSome(some)
+    testing::assertNone(empty)
+    testing::assertOk(ok)
+    testing::assertErr(bad)
+    testing::assertEqual("한","한")
+    testing::assertNotEqual("한글","한")
+    println("passed")
+}"#,
+        "passed\n",
+    );
+}
+#[test]
+#[ignore = "requires LLVM 21.1.8 and a supported x64 native linker"]
+fn testing_failures_report_reason_and_stop() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/native-profile-tests")
+        .join(format!("assert-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(
+        root.join("main.nova"),
+        r#"// nova: 0.2
+use testing
+func main(){
+    testing::assertEqual(2,3)
+    println("continued")
+}"#,
+    )
+    .unwrap();
+    for profile in ["debug", "release"] {
+        let run = Command::new(env!("CARGO_BIN_EXE_nova"))
+            .current_dir(&root)
+            .args(["run", "main.nova", "--profile", profile])
+            .output()
+            .unwrap();
+        let message = String::from_utf8_lossy(&run.stderr);
+        assert!(
+            !run.status.success()
+                && run.stdout.is_empty()
+                && message.contains("N8401 testing: assertEqual expected 3, got 2"),
+            "{profile}: {message}"
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}

@@ -1,0 +1,150 @@
+// nova: 0.2
+public func fail(message: string) {
+    panicMessage($"N8401 testing: {message}")
+}
+
+public func assert(condition: bool) {
+    if !condition { fail("assert expected true") }
+}
+
+public func assertTrue(condition: bool) {
+    if !condition { fail("assertTrue expected true") }
+}
+
+public func assertFalse(condition: bool) {
+    if condition { fail("assertFalse expected false") }
+}
+
+public func assertEqual(actual: int, expected: int) {
+    if actual != expected { fail($"assertEqual expected {expected}, got {actual}") }
+}
+
+public func assertNotEqual(actual: int, expected: int) {
+    if actual == expected { fail($"assertNotEqual both values are {actual}") }
+}
+
+public func assertEqual(actual: int8, expected: int8) {
+    if actual != expected { fail($"assertEqual expected {expected}, got {actual}") }
+}
+
+public func assertNotEqual(actual: int8, expected: int8) {
+    if actual == expected { fail($"assertNotEqual both values are {actual}") }
+}
+
+public func assertEqual(actual: int16, expected: int16) {
+    if actual != expected { fail($"assertEqual expected {expected}, got {actual}") }
+}
+
+public func assertNotEqual(actual: int16, expected: int16) {
+    if actual == expected { fail($"assertNotEqual both values are {actual}") }
+}
+
+public func assertEqual(actual: int64, expected: int64) {
+    if actual != expected { fail($"assertEqual expected {expected}, got {actual}") }
+}
+
+public func assertNotEqual(actual: int64, expected: int64) {
+    if actual == expected { fail($"assertNotEqual both values are {actual}") }
+}
+
+public func assertEqual(actual: uint8, expected: uint8) {
+    if actual != expected { fail($"assertEqual expected {expected}, got {actual}") }
+}
+
+public func assertNotEqual(actual: uint8, expected: uint8) {
+    if actual == expected { fail($"assertNotEqual both values are {actual}") }
+}
+
+public func assertEqual(actual: uint16, expected: uint16) {
+    if actual != expected { fail($"assertEqual expected {expected}, got {actual}") }
+}
+
+public func assertNotEqual(actual: uint16, expected: uint16) {
+    if actual == expected { fail($"assertNotEqual both values are {actual}") }
+}
+
+public func assertEqual(actual: uint32, expected: uint32) {
+    if actual != expected { fail($"assertEqual expected {expected}, got {actual}") }
+}
+
+public func assertNotEqual(actual: uint32, expected: uint32) {
+    if actual == expected { fail($"assertNotEqual both values are {actual}") }
+}
+
+public func assertEqual(actual: uint64, expected: uint64) {
+    if actual != expected { fail($"assertEqual expected {expected}, got {actual}") }
+}
+
+public func assertNotEqual(actual: uint64, expected: uint64) {
+    if actual == expected { fail($"assertNotEqual both values are {actual}") }
+}
+
+public func assertEqual(actual: float32, expected: float32) {
+    if actual != expected { fail($"assertEqual expected {expected}, got {actual}") }
+}
+
+public func assertNotEqual(actual: float32, expected: float32) {
+    if actual == expected { fail($"assertNotEqual both values are {actual}") }
+}
+
+public func assertEqual(actual: float64, expected: float64) {
+    if actual != expected { fail($"assertEqual expected {expected}, got {actual}") }
+}
+
+public func assertNotEqual(actual: float64, expected: float64) {
+    if actual == expected { fail($"assertNotEqual both values are {actual}") }
+}
+
+public func assertEqual(actual: bool, expected: bool) {
+    if actual != expected { fail($"assertEqual expected {expected}, got {actual}") }
+}
+
+public func assertNotEqual(actual: bool, expected: bool) {
+    if actual == expected { fail($"assertNotEqual both values are {actual}") }
+}
+
+public func assertEqual(actual: char, expected: char) {
+    if actual != expected { fail($"assertEqual expected {expected}, got {actual}") }
+}
+
+public func assertNotEqual(actual: char, expected: char) {
+    if actual == expected { fail($"assertNotEqual both values are {actual}") }
+}
+
+public func assertApproxEqual(actual: float64, expected: float64, tolerance: float64) {
+    if !tolerance.isFinite() || tolerance < 0.0 {
+        fail("assertApproxEqual requires a finite nonnegative tolerance")
+    }
+    if actual == expected { return }
+    if !actual.isFinite() || !expected.isFinite() || (actual - expected).abs() > tolerance {
+        fail($"assertApproxEqual expected {expected}, got {actual}, tolerance {tolerance}")
+    }
+}
+
+public func assertSome<T>(value: Option<T>) {
+    if value.isNone() { fail("assertSome found None") }
+}
+
+public func assertNone<T>(value: Option<T>) {
+    if value.isSome() { fail("assertNone found Some") }
+}
+
+public func assertOk<T, E>(value: Result<T, E>) {
+    if value.isErr() { fail("assertOk found Error") }
+}
+
+public func assertErr<T, E>(value: Result<T, E>) {
+    if value.isOk() { fail("assertErr found Success") }
+}
+
+public func assertEqual(actual: string, expected: string) {
+    if actual.length() != expected.length() || !actual.startsWith(expected) {
+        fail($"assertEqual expected {expected}, got {actual}")
+    }
+}
+
+public func assertNotEqual(actual: string, expected: string) {
+    if actual.length() == expected.length() && actual.startsWith(expected) {
+        fail("assertNotEqual expected different strings")
+    }
+}

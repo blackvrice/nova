@@ -526,3 +526,8 @@ Linux Docker LLVM 21.1.8에서 문자열 프로필 18건, runtime_float 42건, c
 
 - Duration과 Timestamp의 문자열 보간, toString과 직접 출력에서 ns와 ms 단위를 표시한다.
 - Windows workspace 1,021건, ABI 2건, Clippy와 debug/release 네이티브 표시 시험 통과. 음수 밀리초와 경계값을 포함한다.
+
+## Phase 12 · V3-TEST-A
+
+- testing 모듈 함수 11개와 panicMessage, N8401 설명을 추가했다. 사용자 호출부의 행·열 표시는 남아 있다.
+- Windows workspace 1,022건, Clippy, 잘못된 호출과 explain 검사, debug/release 성공·실패 네이티브 시험 통과.

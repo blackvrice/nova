@@ -9918,3 +9918,28 @@ print(text)
     );
     assert_eq!(std::fs::read_to_string(&file).unwrap(), source);
 }
+
+#[test]
+fn testing_assertions_check_signatures_and_explain_failures() {
+    let file = directory().join("main.nova");
+    for body in [
+        "testing::assert(1)",
+        "testing::assertSome(true)",
+        "testing::assertApproxEqual(1.0,1.0)",
+        "testing::fail()",
+    ] {
+        std::fs::write(&file, format!("use testing;func main(){{{body}}}")).unwrap();
+        let out = run(&["check", file.to_str().unwrap()]);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success() && err.contains("error[N2"),
+            "{body}: {out:?}"
+        );
+    }
+    let out = run(&["explain", "N8401"]);
+    assert!(
+        out.status.success()
+            && String::from_utf8_lossy(&out.stdout).contains("Test assertion failed"),
+        "{out:?}"
+    );
+}
