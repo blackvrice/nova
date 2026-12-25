@@ -3292,6 +3292,23 @@ pub unsafe extern "C" fn nova_output(
     }
 }
 #[no_mangle]
+pub unsafe extern "C" fn nova_format_time(
+    out: *mut NovaString,
+    bits: u64,
+    timestamp: u32,
+    file: u32,
+    start: u32,
+    end: u32,
+) {
+    let text = if timestamp == 0 {
+        format!("{bits}ns")
+    } else {
+        format!("{}ms", bits as i64)
+    };
+    unsafe { out.write(own_string(text.into_bytes(), file, start, end)) };
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn nova_format_int(
     out: *mut NovaString,
     value: i32,
@@ -4050,6 +4067,18 @@ pub unsafe extern "C" fn nova_stdin_text(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn time_display_signed_milliseconds() {
+        for stamp in [-1i64, i64::MIN, 0] {
+            let mut out = std::mem::MaybeUninit::uninit();
+            unsafe {
+                super::nova_format_time(out.as_mut_ptr(), stamp as u64, 1, 0, 0, 0);
+                let text = out.assume_init();
+                assert_eq!(super::bytes(text, 0, 0, 0), format!("{stamp}ms").as_bytes());
+                super::nova_string_release(text.owner.cast());
+            }
+        }
+    }
     use super::*;
     use std::cell::RefCell;
 

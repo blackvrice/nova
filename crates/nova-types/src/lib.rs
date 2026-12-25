@@ -305,6 +305,9 @@ impl Type {
             _ => None,
         }
     }
+    pub const fn display_time(self) -> bool {
+        matches!(self, Self::Enum(DURATION | TIMESTAMP))
+    }
     pub const fn numeric(self) -> bool {
         self.integer().is_some() || self.float().is_some()
     }

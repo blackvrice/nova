@@ -742,6 +742,9 @@ impl Checker<'_> {
                     _ => return None,
                 });
             }
+            if ty.display_time() && name == "toString" {
+                return Some(PrimitiveMethod::ToString);
+            }
             if ty == Type::Enum(nova_types::DURATION) {
                 return match name {
                     "asNanos" => Some(PrimitiveMethod::DurationAs(nova_types::DurationUnit::Nanos)),

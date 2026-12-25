@@ -410,3 +410,18 @@ random::seed와 Random::seed는 기존 Random::seeded와 같은 RandomState를 �
 - choice(change state, items)는 배열 원소 하나를 Option으로 반환한다. 빈 배열이면 none이다. shuffle(change state, change items)는 Fisher–Yates 방식으로 배열을 섞는다. 원소가 두 개 미만이면 상태를 소비하지 않는다.
 
 시드 기반 난수는 시뮬레이션과 재현 가능한 시험에 사용한다. 키, 토큰 등 예측할 수 없어야 하는 값에는 운영체제의 Random::fillSecure를 사용하고 오류를 처리한다.
+
+## 시간 값의 문자열 표현
+
+Duration은 나노초 값에 ns를 붙이고 Timestamp는 Unix 밀리초 값에 ms를 붙인다. 보간과 toString()은 같은 형식을 사용한다. 0.2 판본의 print, println, eprint, eprintln에서도 직접 출력할 수 있다.
+
+```nova
+// nova: 0.2
+func main() {
+    let duration = Duration::fromMillis(2)
+    println($"elapsed={duration}")
+    println(duration.toString())
+}
+```
+
+첫 줄은 elapsed=2000000ns, 둘째 줄은 2000000ns다. 정수 자릿수 지정이 필요하면 asNanos() 등으로 단위를 선택한 뒤 정수에 적용한다. Instant는 직접 보간하지 않고 elapsed() 또는 durationSince()로 구한 Duration을 사용한다. 달력 형식은 datetime 모듈의 DateTime.format()을 사용한다.

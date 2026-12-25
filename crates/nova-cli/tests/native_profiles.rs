@@ -3261,3 +3261,21 @@ func main(){
     println(nums[0]+nums[1]+nums[2]+nums[3])
 }"#,"16294208416658607535\nfalse\ntrue\n4\n14\na\nbecad\ntrue\ntrue\ntrue\ntrue\n16294208416658607535\n8686239339925766635\n1961750202426094747\n18446744073709551614\ntrue\n10\n");
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and a supported x64 native linker"]
+fn time_display_interpolation_output_and_conversion() {
+    check_native_program(r#"// nova: 0.2
+func main(){
+let d=Duration::fromNanos(uint64::maxValue())
+println(d)
+println(d.toString())
+let n=7
+println($"value={d} {n:03}")
+let wall=Clock::wallNow()
+let text=wall.toString()
+println(text.endsWith("ms"))
+let line=$"{wall}"
+println(line.startsWith(text) && line.length()==text.length())
+}"#,"18446744073709551615ns\n18446744073709551615ns\nvalue=18446744073709551615ns 007\ntrue\ntrue\n");
+}

@@ -3344,7 +3344,9 @@ impl Checker<'_> {
                     {
                         let ty = self.ty(self.result.type_table[argument.0]);
                         let mismatch = !(output
-                            && (ty.numeric() || matches!(ty, Type::Bool | Type::Char)))
+                            && (ty.numeric()
+                                || ty.display_time()
+                                || matches!(ty, Type::Bool | Type::Char)))
                             && self.mismatch(argument, expected, signature.parameter_spans[index]);
                         wrong |=
                             mismatch || self.ty(self.result.type_table[argument.0]) == Type::Error;
@@ -3414,12 +3416,13 @@ impl Checker<'_> {
                 let value = node.children[0];
                 let actual = self.ty(self.result.type_table[value.0]);
                 if !actual.numeric()
+                    && !actual.display_time()
                     && !matches!(actual, Type::Bool | Type::Char | Type::String | Type::Error)
                 {
                     self.report(
                         2101,
                         self.module.nodes()[value.0].span,
-                        "interpolation requires numeric, Bool, Char or String",
+                        "interpolation requires numeric, Bool, Char, String, Duration or Timestamp",
                         None,
                     );
                     self.set(id, Type::Error);

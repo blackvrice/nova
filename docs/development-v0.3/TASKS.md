@@ -167,3 +167,4 @@ V3-STR-001~011 완료. [시험 범위와 미실행 항목](PROGRESS.md). STD-003
 - V3-TOOLS-A · [호출 결과 경고와 명시적 무시](LINT.md). 타입 검사 후 Result와 그 외 반환값을 구분한다.
 - V3-TOOLS-B · 지역 var의 쓰기·가변 대여 추적과 도달 불가능한 문장 진단.
 - V3-TOOLS-C · 내장 clone의 임시 값과 연속 복제를 구분해 경고한다.
+- V3-TOOLS-D · Duration과 Timestamp의 보간, toString 및 직접 출력 지원.

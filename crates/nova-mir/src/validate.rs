@@ -2816,6 +2816,7 @@ impl Validator<'_> {
                 for part in parts {
                     let ty = self.operand_type(body, part);
                     if !ty.is_some_and(Type::numeric)
+                        && !ty.is_some_and(Type::display_time)
                         && !matches!(ty, Some(Type::Bool | Type::Char | Type::String))
                     {
                         self.report(Violation::TypeMismatch);

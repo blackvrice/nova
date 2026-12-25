@@ -722,6 +722,13 @@ entry:
             .output
             .push_str("declare void @nova_format_char(ptr, i32, i32, i32, i32)\n");
     }
+    if mir.enums.contains_key(&nova_types::DURATION)
+        || mir.enums.contains_key(&nova_types::TIMESTAMP)
+    {
+        emitter
+            .output
+            .push_str("declare void @nova_format_time(ptr, i64, i32, i32, i32, i32)\n");
+    }
     emitter.output.push_str("declare void @nova_format_bool(ptr, i32)\ndeclare void @nova_concat(ptr, ptr, i64, i32, i32, i32)\n");
     let float_used = mir.callees.iter().flat_map(|c| c.parameters.iter().copied().chain([c.return_type]))
         .chain(mir.bodies.iter().flat_map(|b| b.locals.iter().map(|l| l.ty))).any(|ty| ty.float().is_some())
@@ -6272,6 +6279,18 @@ impl Emitter<'_> {
                                 Type::String => {
                                     self.retain_owner(Type::String, &value);
                                     self.line(format!("store %String {value}, ptr {pointer}"));
+                                }
+                                Type::Enum(enumeration) if type_.display_time() => {
+                                    let (_, bits) = self.enum_payload(
+                                        &value,
+                                        VariantId {
+                                            enumeration,
+                                            index: 0,
+                                        },
+                                        0,
+                                    );
+                                    let timestamp = u32::from(enumeration == nova_types::TIMESTAMP);
+                                    self.line(format!("call void @nova_format_time(ptr {pointer}, i64 {bits}, i32 {timestamp}, {})",Self::location(statement.source)));
                                 }
                                 Type::Int32 => self.line(format!(
                                     "call void @nova_format_int(ptr {pointer}, i32 {value}, {})",

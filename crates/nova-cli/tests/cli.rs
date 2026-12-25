@@ -7464,6 +7464,12 @@ fn padded_interpolation_checks_edition_type_and_width() {
         ("", r#"$"{1:04}""#, "N2101"),
         ("// nova: 0.2\n", r#""{1:04}""#, "N1101"),
         ("// nova: 0.2\n", r#"$"{true:04}""#, "N2101"),
+        (
+            "// nova: 0.2\n",
+            r#"$"{Duration::fromSeconds(1):04}""#,
+            "N2101",
+        ),
+        ("// nova: 0.2\n", r#"$"{Instant::now()}""#, "N2101"),
         ("// nova: 0.2\n", r#"$"{1.5:04}""#, "N2101"),
         ("// nova: 0.2\n", r#"$"{1:065}""#, "N1101"),
         ("// nova: 0.2\n", r#"$"{1:01}""#, ""),

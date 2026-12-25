@@ -521,3 +521,8 @@ Linux Docker LLVM 21.1.8에서 문자열 프로필 18건, runtime_float 42건, c
 ## Phase 11 · V3-TOOLS-C
 
 - redundant-clone은 내장 복제와 사용자 메서드를 구분한다. Windows workspace 1,020건, lint CLI 6건과 Clippy 통과. --fix가 원본을 보존함을 확인했다.
+
+## Phase 11 · V3-TOOLS-D
+
+- Duration과 Timestamp의 문자열 보간, toString과 직접 출력에서 ns와 ms 단위를 표시한다.
+- Windows workspace 1,021건, ABI 2건, Clippy와 debug/release 네이티브 표시 시험 통과. 음수 밀리초와 경계값을 포함한다.
