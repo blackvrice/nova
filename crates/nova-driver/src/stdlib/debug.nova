@@ -11,3 +11,8 @@ public func debugAssert(condition: bool, message: string = "condition was false"
 public pure func sourceLocation() -> string {
     return "<unknown>"
 }
+
+// The compiler fills each specialized body from its concrete parameter type.
+public pure func typeName<T>(value: T) -> string { return "<unknown>" }
+public pure func sizeOf<T>(value: T) -> int { return 0 }
+public pure func alignOf<T>(value: T) -> int { return 0 }

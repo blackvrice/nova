@@ -536,3 +536,8 @@ Linux Docker LLVM 21.1.8에서 문자열 프로필 18건, runtime_float 42건, c
 
 - debugPrint, debugAssert, sourceLocation을 지원한다. 직접 호출 위치는 파일명과 1부터 시작하는 행 및 유니코드 열로 표시한다.
 - Windows workspace 1,022건, Clippy와 별도 네이티브 검사 2건 통과. 모듈 별칭, 한글 열, 사용자 모듈 우선순위, 두 프로필의 표준 오류와 실패 동작을 확인했다.
+
+## Phase 12 · V3-TEST-C
+
+- 내장 debug 모듈의 typeName, sizeOf, alignOf를 구체화된 매개변수 타입과 x64 배치로 계산한다. 문자열은 24/8, bool과 int 필드를 갖는 Sample은 8/4로 확인했다.
+- Windows workspace 1,022건, 별도 debug 네이티브 2건 및 Clippy 통과. check, build, run, test, version 명령을 확인했다. bench는 미지원이며 기존 측정 도구를 유지한다. Linux 재검증 및 실패 호출 위치 개선은 남아 있다.

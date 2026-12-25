@@ -3357,11 +3357,20 @@ func main(){
     let loc = dbg::sourceLocation()
     dbg::debugPrint(loc)
     dbg::debugPrint(42)
+    dbg::debugPrint(dbg::typeName(42))
+    dbg::debugPrint(dbg::sizeOf(loc))
+    dbg::debugPrint(dbg::alignOf(loc))
+    let sample = Sample(true, 7)
+    dbg::debugPrint(dbg::typeName(sample))
+    dbg::debugPrint(dbg::sizeOf(sample))
+    dbg::debugPrint(dbg::alignOf(sample))
     dbg::debugAssert(true)
     dbg::debugAssert(CONDITION, "broken")
     println("done")
-}"#
-            .replace("CONDITION", if fail { "false" } else { "true" });
+}
+struct Sample { let flag:bool
+let n:int }"#
+                .replace("CONDITION", if fail { "false" } else { "true" });
             std::fs::write(root.join("main.nova"), source).unwrap();
             let run = Command::new(env!("CARGO_BIN_EXE_nova"))
                 .current_dir(&root)
@@ -3371,7 +3380,7 @@ func main(){
             let message = String::from_utf8_lossy(&run.stderr);
             assert_eq!(run.status.success(), !fail, "{profile}: {message}");
             assert!(
-                message.starts_with("main.nova:4:15\n42\n"),
+                message.starts_with("main.nova:4:15\n42\nint\n24\n8\nSample\n8\n4\n"),
                 "{profile}: {message}"
             );
             if fail {

@@ -852,7 +852,17 @@ pub fn lower(
             .children
             .last()
             .ok_or(LoweringError::InvalidAnalysis)?;
-        builder.walk(body_id)?;
+        let signature = &result.callees[callee.0];
+        if let Some(value) = hir
+            .is_debug_source(hir.nodes()[id.0].span)
+            .then(|| debug_query(signature, checked))
+            .transpose()?
+            .flatten()
+        {
+            builder.end(TerminatorKind::Return(Operand::Constant(value)), body_id)?;
+        } else {
+            builder.walk(body_id)?;
+        }
         if builder.current.is_some() {
             if builder.initializer.is_some() {
                 builder.finish_initializer(body_id)?;
@@ -5338,4 +5348,77 @@ impl Builder<'_> {
         }
         Ok(())
     }
+}
+
+fn debug_query(callee: &Callee, checked: &Checked) -> Result<Option<Constant>, LoweringError> {
+    let [ty] = callee.parameters.as_slice() else {
+        return Ok(None);
+    };
+    let Some((op, _)) = callee.name.split_once("$mono") else {
+        return Ok(None);
+    };
+    match op {
+        "typeName" => Ok(Some(Constant::String(
+            debug_type_name(*ty, checked).ok_or(LoweringError::InvalidAnalysis)?,
+        ))),
+        "sizeOf" | "alignOf" => {
+            let (size, align) = if ty.span_element().is_some() {
+                (16, 8)
+            } else {
+                let field = nova_types::StructField {
+                    name: String::new(),
+                    ty: *ty,
+                    mutable: false,
+                };
+                let layout = nova_types::struct_layout(&[field], &checked.structs)
+                    .map_err(|_| LoweringError::InvalidAnalysis)?;
+                (layout.size, layout.align)
+            };
+            Ok(Some(Constant::Int32(
+                if op == "sizeOf" { size } else { align } as i32,
+            )))
+        }
+        _ => Ok(None),
+    }
+}
+
+fn debug_type_name(ty: Type, checked: &Checked) -> Option<String> {
+    let child = |id| debug_type_name(checked.types.get(id)?, checked);
+    Some(match ty {
+        Type::Int32 => "int".into(),
+        Type::StringBuilder | Type::File => format!("{ty:?}"),
+        Type::Array(id) => format!("Array<{}>", child(id)?),
+        Type::Map(k, v) => format!("Map<{}, {}>", child(k)?, child(v)?),
+        Type::Shared(id) => format!("Shared<{}>", child(id)?),
+        Type::Weak(id) => format!("Weak<{}>", child(id)?),
+        Type::Span(id) => format!("Span<{}>", child(id)?),
+        Type::ReadOnlySpan(id) => format!("ReadOnlySpan<{}>", child(id)?),
+        Type::RawPointer { .. } => "pointer".into(),
+        Type::FunctionPointer(_) => "func".into(),
+        Type::Tuple(id) => format!(
+            "({})",
+            checked
+                .structs
+                .get(&id)?
+                .fields
+                .iter()
+                .map(|f| debug_type_name(f.ty, checked))
+                .collect::<Option<Vec<_>>>()?
+                .join(", ")
+        ),
+        Type::Enum(id) if checked.sums.contains_key(&id) => {
+            let key = &checked.sums[&id];
+            format!(
+                "{:?}<{}>",
+                key.family,
+                key.arguments
+                    .iter()
+                    .map(|t| debug_type_name(*t, checked))
+                    .collect::<Option<Vec<_>>>()?
+                    .join(", ")
+            )
+        }
+        Type::Struct(_) | Type::Enum(_) => checked.structs.get(&ty.aggregate()?)?.name.clone(),
+        _ => format!("{ty:?}").to_ascii_lowercase(),
+    })
 }

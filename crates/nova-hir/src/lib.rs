@@ -463,12 +463,13 @@ impl Module {
         }
         Ok(())
     }
-    pub fn debug_location(&self, definition: Span, call: Span) -> Option<&str> {
-        if !self
-            .units
+    pub fn is_debug_source(&self, definition: Span) -> bool {
+        self.units
             .iter()
             .any(|u| u.file == definition.file() && u.debug_source)
-        {
+    }
+    pub fn debug_location(&self, definition: Span, call: Span) -> Option<&str> {
+        if !self.is_debug_source(definition) {
             return None;
         }
         self.units

@@ -267,3 +267,8 @@ V3-TYPE-005-B와 V3-ERR-002-A/B의 [검증 기록](../development-v0.3/PROGRESS.
 - Nova 0.3 Phase 12 testing 모듈과 실패 진단을 추가했다.
 
 - Nova 0.3 Phase 12에서 debug 모듈과 직접 호출 위치 출력을 추가했다.
+
+## Phase 12 · V3-TEST-C
+
+- 내장 debug 모듈의 typeName, sizeOf, alignOf를 구체화된 매개변수 타입과 x64 배치로 계산한다. 문자열은 24/8, bool과 int 필드를 갖는 Sample은 8/4로 확인했다.
+- Windows workspace 1,022건, 별도 debug 네이티브 2건 및 Clippy 통과. check, build, run, test, version 명령을 확인했다. bench는 미지원이며 기존 측정 도구를 유지한다. Linux 재검증 및 실패 호출 위치 개선은 남아 있다.

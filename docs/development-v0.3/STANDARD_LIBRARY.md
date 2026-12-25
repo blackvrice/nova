@@ -459,3 +459,13 @@ func main() {
 debugPrint는 eprintln이 지원하는 값을 표준 오류에 한 줄로 출력한다. debugAssert는 debug와 release 모두에서 조건을 검사하며 실패하면 N8402와 메시지를 출력하고 중단한다. 두 번째 인자는 생략할 수 있다.
 
 sourceLocation() 직접 호출은 파일명, 1부터 세는 행과 유니코드 문자 기준 열을 main.nova:3:23 형식으로 반환한다. 디렉터리 경로나 메모리 주소를 포함하지 않는다. 함수 포인터 등 간접 호출은 <unknown>을 반환한다. 프로젝트의 debug 모듈은 내장 모듈보다 우선한다.
+
+### debug 타입 조회
+
+debug::typeName(value)는 정적 타입 이름을 string으로 반환한다. 함수 포인터는 func, 원시 포인터는 pointer로 요약한다. 반환값은 진단용이며 타입의 고유 식별자로 사용하지 않는다.
+
+debug::sizeOf(value)와 debug::alignOf(value)는 x64에서 값의 저장 크기와 정렬을 바이트 단위 int로 반환한다. 구조체 패딩은 포함하고 힙에 따로 저장된 내용은 제외한다. 예를 들어 string은 내용 길이에 관계없이 크기 24, 정렬 8이다. 세 함수 모두 인자를 일반 호출처럼 평가한다.
+
+### 테스트 및 성능 명령
+
+nova check, nova build, nova run, nova test, nova version을 사용한다. nova test는 --check로 실행 없이 검사할 수 있다. nova bench는 현재 지원하지 않는다. 컴파일러 측정은 cargo bench -p nova-cli --bench conformance, 문자열 런타임 측정은 [기존 절차](STRING_BENCHMARK.md)를 사용한다. 두 측정의 입력과 지표가 달라 통합 명령은 공통 결과 형식과 대상 선택 방식을 정한 뒤 검토한다.
