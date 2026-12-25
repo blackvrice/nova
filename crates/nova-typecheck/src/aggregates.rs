@@ -869,6 +869,9 @@ impl Checker<'_> {
             );
             return false;
         }
+        if let nova_resolve::DefinitionKind::Local(binding) = d.kind {
+            self.result.mutable_uses.insert(binding);
+        }
         for id in path.into_iter().rev() {
             let Some(field) = self.result.projections[id.0] else {
                 return false;

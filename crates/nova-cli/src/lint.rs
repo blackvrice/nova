@@ -12,6 +12,8 @@ use std::path::Path;
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum Rule {
+    UnreachableCode,
+    UnnecessaryVar,
     UnusedResult,
     UnusedReturn,
     UnusedLocal,
@@ -22,6 +24,8 @@ enum Rule {
 impl Rule {
     fn parse(name: &str) -> Option<Self> {
         match name {
+            "unreachable-code" => Some(Self::UnreachableCode),
+            "unnecessary-var" => Some(Self::UnnecessaryVar),
             "unused-result" => Some(Self::UnusedResult),
             "unused-return" => Some(Self::UnusedReturn),
             "unused-local" => Some(Self::UnusedLocal),
@@ -33,6 +37,8 @@ impl Rule {
 
     fn id(self) -> &'static str {
         match self {
+            Self::UnreachableCode => "unreachable-code",
+            Self::UnnecessaryVar => "unnecessary-var",
             Self::UnusedResult => "unused-result",
             Self::UnusedReturn => "unused-return",
             Self::UnusedLocal => "unused-local",
@@ -126,7 +132,7 @@ fn diagnostic(rule: Rule, span: Span, severity: Severity, message: String) -> Di
     }
 }
 
-fn discarded_calls(
+fn typed_diagnostics(
     hir: &Module,
     checked: &nova_typecheck::Checked,
     policy: &Policy,
@@ -170,24 +176,40 @@ fn discarded_calls(
             .or_insert((span, false))
             .1 |= result;
     }
-    calls
-        .into_values()
-        .filter_map(|(span, result)| {
-            let (rule, message) = if result {
-                (
-                    Rule::UnusedResult,
-                    "Result is ignored; handle the error or bind the value explicitly",
-                )
-            } else {
-                (
-                    Rule::UnusedReturn,
-                    "return value is ignored; use an explicit binding to discard it",
-                )
-            };
-            let severity = policy.severity(modules[&span.file()], rule)?;
-            Some(diagnostic(rule, span, severity, message.into()))
-        })
-        .collect()
+    let mut diagnostics = Vec::new();
+    let mut exits = BTreeSet::new();
+    for id in &checked.unreachable_starts {
+        let span = hir.nodes()[id.0].span;
+        let Some(module) = modules.get(&span.file()) else {
+            continue;
+        };
+        if exits.insert((span.file(), span.start())) {
+            if let Some(severity) = policy.severity(module, Rule::UnreachableCode) {
+                diagnostics.push(diagnostic(
+                    Rule::UnreachableCode,
+                    span,
+                    severity,
+                    "statement cannot be reached after the preceding control flow exits".into(),
+                ));
+            }
+        }
+    }
+    diagnostics.extend(calls.into_values().filter_map(|(span, result)| {
+        let (rule, message) = if result {
+            (
+                Rule::UnusedResult,
+                "Result is ignored; handle the error or bind the value explicitly",
+            )
+        } else {
+            (
+                Rule::UnusedReturn,
+                "return value is ignored; use an explicit binding to discard it",
+            )
+        };
+        let severity = policy.severity(modules[&span.file()], rule)?;
+        Some(diagnostic(rule, span, severity, message.into()))
+    }));
+    diagnostics
 }
 
 fn collect(
@@ -197,8 +219,21 @@ fn collect(
     format: RenderFormat,
 ) -> Result<Vec<Diagnostic>, Failure> {
     let mut diagnostics = vec![];
+    let mut mutability = BTreeMap::new();
     match frontend_unit_with_dump(hir.clone(), None, |module, checked| {
-        diagnostics = discarded_calls(module, checked, policy)
+        for (index, node) in module.nodes().iter().enumerate() {
+            if let HirKind::Binding {
+                mutable: true,
+                name_span,
+                ..
+            } = node.kind
+            {
+                *mutability
+                    .entry((name_span.file(), name_span.start()))
+                    .or_insert(false) |= checked.mutable_uses.contains(&nova_hir::HirId(index));
+            }
+        }
+        diagnostics = typed_diagnostics(module, checked, policy)
     }) {
         Ok(_) => {}
         Err(FrontendFailure::Diagnostics(errors)) => {
@@ -271,6 +306,19 @@ fn collect(
         };
         if !matches!(hir.nodes()[id.0].kind, HirKind::Binding { .. }) || def.name.starts_with('_') {
             continue;
+        }
+        if def.mutable
+            && used.contains(&index)
+            && mutability.get(&(span.file(), span.start())) == Some(&false)
+        {
+            if let Some(severity) = policy.severity(&unit.path, Rule::UnnecessaryVar) {
+                diagnostics.push(diagnostic(
+                    Rule::UnnecessaryVar,
+                    span,
+                    severity,
+                    format!("{} does not require mutation, use let", def.name),
+                ));
+            }
         }
         if let Some(severity) = policy
             .severity(&unit.path, Rule::UnusedLocal)

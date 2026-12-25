@@ -512,3 +512,8 @@ Linux Docker LLVM 21.1.8에서 문자열 프로필 18건, runtime_float 42건, c
 
 - nova lint에서 호출 반환 타입에 따라 unused-result와 unused-return을 분리한다. 구체화된 제네릭의 호출 위치를 중복 보고하지 않고 기존 밑줄 바인딩을 명시적 무시로 사용한다.
 - Windows workspace 1,017건, Clippy, lint CLI 3건 통과. 모듈별 수준 조정, JSON, --fix 호출 보존, 제네릭 경고 중복 방지를 확인했다.
+
+## Phase 11 · V3-TOOLS-B
+
+- 타입 검사에서 가변 대여와 변경을 추적하고 블록별 첫 도달 불가능 문장을 기록한다. nova lint에서 unnecessary-var와 unreachable-code를 제공한다.
+- Windows workspace 1,019건과 Clippy, lint CLI 5건 통과. 두 코드 생성 모듈의 문서 검사도 정상 종료했다.

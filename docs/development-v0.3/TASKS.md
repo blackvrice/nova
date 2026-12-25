@@ -158,11 +158,11 @@ V3-STR-001~011 완료. [시험 범위와 미실행 항목](PROGRESS.md). STD-003
 - V3-TIME-A · Duration 생성·변환과 Instant 단조 시계 API 검증.
 - V3-TIME-B · time::Stopwatch의 상태 전이와 누적 시간 검증.
 - V3-TIME-C · UTC DateTime, Unix 밀리초, 그레고리력, UTC 문자열 변환 검증.
-- V3-TIME-D · 시스템 지역 시각과 고정 UTC 오프셋 지원. Linux 계절별 오프셋은 CI에서 확인한다.
+- V3-TIME-D · 시스템 지역 시각과 고정 UTC 오프셋 지원. Linux 계절별 오프셋 시험을 포함한 CI 51533850178의 check와 native-linux 통과.
 - V3-TIME-E · random 모듈의 시드 재현성, 범위 추출, choice와 shuffle 검증.
 
 ## Phase 11 · V3-TOOLS
 
 - 기존 제네릭 별칭은 generic_aliases_expand_in_declaration_scope_and_preserve_constraints, 배열·슬라이스 순회와 enumerate는 Phase 7의 STD-003-T/U에서 다룬다.
 - V3-TOOLS-A · [호출 결과 경고와 명시적 무시](LINT.md). 타입 검사 후 Result와 그 외 반환값을 구분한다.
-- V3-TOOLS-B · 다음 작업. 변경이 필요하지 않은 지역 var 진단과 실제 쓰기·가변 대여 구분.
+- V3-TOOLS-B · 지역 var의 쓰기·가변 대여 추적과 도달 불가능한 문장 진단.

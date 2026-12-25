@@ -79,6 +79,8 @@ pub struct Checked {
     pub primitive_methods: std::collections::BTreeMap<HirId, PrimitiveMethod>,
     pub foreign_calls: std::collections::BTreeMap<HirId, ForeignFunction>,
     pub foreign_exports: std::collections::BTreeMap<HirId, String>,
+    /// Local bindings for which a write or exclusive view requires var.
+    pub mutable_uses: std::collections::BTreeSet<HirId>,
     pub pointer_null_tests: std::collections::BTreeSet<HirId>,
     /// P22 direct method projection identity; no bound function values.
     pub method_callees: Vec<Option<DefId>>,
@@ -128,6 +130,8 @@ pub struct Checked {
     pub float_literals: Vec<Option<FloatValue>>,
     /// Destination at each expression use; type_table retains its source type.
     pub coercions: Vec<Option<TypeId>>,
+    /// First unreachable statement after an unconditional exit in each block.
+    pub unreachable_starts: Vec<HirId>,
     pub always_returns: Vec<bool>,
     /// P05/P06 evaluation state, indexed by resolved DefId.
     pub const_values: Vec<ConstEvaluation>,
@@ -485,6 +489,7 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
         primitive_methods: Default::default(),
         foreign_calls: Default::default(),
         foreign_exports: Default::default(),
+        mutable_uses: Default::default(),
         pointer_null_tests: Default::default(),
         method_callees: vec![None; size],
         interface_method_sites: Vec::new(),
@@ -525,6 +530,7 @@ pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError
         integer_literals: vec![None; size],
         float_literals: vec![None; size],
         coercions: vec![None; size],
+        unreachable_starts: vec![],
         always_returns: vec![false; size],
         const_destructuring_values: module
             .nodes()
@@ -3117,12 +3123,16 @@ impl Checker<'_> {
                         }
                     }
                 }
-                self.flow[id.0] = node
-                    .children
-                    .iter()
-                    .map(|c| self.flow[c.0])
-                    .find(|flow| *flow != Flow::Fallthrough)
-                    .unwrap_or(Flow::Fallthrough);
+                for (i, child) in node.children.iter().enumerate() {
+                    let exit = self.flow[child.0];
+                    if exit != Flow::Fallthrough {
+                        self.flow[id.0] = exit;
+                        if let Some(&next) = node.children.get(i + 1) {
+                            self.result.unreachable_starts.push(next);
+                        }
+                        break;
+                    }
+                }
                 self.set(id, Type::Unit);
             }
             HirKind::Coalesce | HirKind::FillNone => {

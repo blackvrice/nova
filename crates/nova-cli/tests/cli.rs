@@ -9797,3 +9797,80 @@ fn lint_deduplicates_discarded_calls_across_generic_instances() {
     ]);
     assert!(allowed.status.success(), "{allowed:?}");
 }
+
+#[test]
+fn lint_unnecessary_var_respects_assignments_change_and_mutable_views() {
+    let file = directory().join("main.nova");
+    std::fs::write(
+        &file,
+        r#"func replace(change x:int){x=2}
+struct Cell{var n:int}
+func main(){
+    var readOnly=1
+    var updated=2
+    updated+=1
+    var passed=1
+    replace(change passed)
+    var array=[1,2]
+    array[0]=3
+    var viewSource=[1,2]
+    let writable=viewSource.asSpan()
+    writable[0]=0
+    var cell=Cell(1)
+    cell.n=3
+    var items=[1,2]
+    items.push(3)
+    print("{readOnly} {updated} {passed} {cell.n}")
+}"#,
+    )
+    .unwrap();
+    let out = run(&[
+        "lint",
+        file.to_str().unwrap(),
+        "--allow",
+        "all",
+        "--deny",
+        "unnecessary-var",
+    ]);
+    let messages = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success() && messages.contains("readOnly does not require mutation"),
+        "{out:?}"
+    );
+    assert_eq!(
+        messages.matches("[unnecessary-var]").count(),
+        1,
+        "{messages}"
+    );
+}
+
+#[test]
+fn lint_unreachable_reports_first_statement_after_each_definite_exit() {
+    let file = directory().join("main.nova");
+    std::fs::write(
+        &file,
+        r#"func f(flag:bool){
+    if flag {return}
+    print("reachable")
+    while flag {
+        if flag {break} else {continue}
+        print("dead loop")
+        print("dead again")
+    }
+    if flag {return} else {return}
+    print("dead branch")
+}"#,
+    )
+    .unwrap();
+    let out = run(&["lint", file.to_str().unwrap(), "--deny", "unreachable-code"]);
+    let messages = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success() && messages.contains("dead loop") && messages.contains("dead branch"),
+        "{out:?}"
+    );
+    assert_eq!(
+        messages.matches("[unreachable-code]").count(),
+        2,
+        "{messages}"
+    );
+}

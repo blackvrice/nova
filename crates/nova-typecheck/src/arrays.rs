@@ -1050,6 +1050,15 @@ impl Checker<'_> {
                     ) =>
             {
                 if mutable {
+                    if let Some(nova_resolve::Resolution::Definition(def)) =
+                        self.resolved.references[place.0]
+                    {
+                        if let nova_resolve::DefinitionKind::Local(binding) =
+                            self.resolved.definitions[def.0].kind
+                        {
+                            self.result.mutable_uses.insert(binding);
+                        }
+                    }
                     Type::Span(element)
                 } else {
                     Type::ReadOnlySpan(element)

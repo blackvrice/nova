@@ -257,3 +257,5 @@ V3-TYPE-005-B와 V3-ERR-002-A/B의 [검증 기록](../development-v0.3/PROGRESS.
 - Nova 0.3 Phase 10에서 random 모듈의 범위 난수와 셔플을 구현하고 검증했다.
 
 - Nova 0.3 Phase 11에서 사용하지 않는 호출 반환값 경고를 추가했다.
+
+- Nova 0.3 Phase 11에서 불필요한 var와 도달 불가능한 코드 진단을 추가했다.
