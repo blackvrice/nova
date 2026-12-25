@@ -517,3 +517,7 @@ Linux Docker LLVM 21.1.8에서 문자열 프로필 18건, runtime_float 42건, c
 
 - 타입 검사에서 가변 대여와 변경을 추적하고 블록별 첫 도달 불가능 문장을 기록한다. nova lint에서 unnecessary-var와 unreachable-code를 제공한다.
 - Windows workspace 1,019건과 Clippy, lint CLI 5건 통과. 두 코드 생성 모듈의 문서 검사도 정상 종료했다.
+
+## Phase 11 · V3-TOOLS-C
+
+- redundant-clone은 내장 복제와 사용자 메서드를 구분한다. Windows workspace 1,020건, lint CLI 6건과 Clippy 통과. --fix가 원본을 보존함을 확인했다.

@@ -9874,3 +9874,41 @@ fn lint_unreachable_reports_first_statement_after_each_definite_exit() {
         "{messages}"
     );
 }
+
+#[test]
+fn lint_redundant_clone_preserves_named_owners_and_user_methods() {
+    let file = directory().join("main.nova");
+    let source = r#"struct S{let n:int;func clone(self)->S{return S(self.n+1)}}
+func main(){
+let text="hello"
+let _keep=text.clone()
+let _double=text.clone().clone()
+let _literal="abc".clone()
+let values=[1,2]
+let _snapshot=values.clone()
+let _array=values.clone().clone()
+let _temporary=[3,4].clone()
+let _custom=S(1).clone().clone()
+print(text)
+}"#;
+    std::fs::write(&file, source).unwrap();
+    let out = run(&[
+        "lint",
+        file.to_str().unwrap(),
+        "--allow",
+        "all",
+        "--deny",
+        "redundant-clone",
+        "--fix",
+    ]);
+    let message = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "{out:?}");
+    assert_eq!(message.matches("[redundant-clone]").count(), 4, "{message}");
+    assert!(
+        !message.contains("_custom")
+            && !message.contains("_keep")
+            && !message.contains("_snapshot"),
+        "{message}"
+    );
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), source);
+}

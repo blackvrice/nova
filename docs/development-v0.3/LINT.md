@@ -35,3 +35,9 @@ unnecessary-var는 사용하지만 변경할 필요가 없는 지역 var 바인�
 ## 도달 불가능한 문장
 
 unreachable-code는 블록 안에서 return, break, continue 또는 모든 분기가 빠져나가는 조건문 뒤의 첫 문장에 경고한다. 한쪽 분기만 반환하거나 반복문이 한 번도 실행되지 않을 수 있으면 그 다음 문장에 경고하지 않는다. 도달할 수 없는 코드에도 이름과 타입 검사가 적용된다. 두 규칙 모두 기본 수준은 경고이며 --allow, --warn, --deny로 조절할 수 있다.
+
+## 중복 복제
+
+redundant-clone은 문자열 리터럴, 보간 문자열, 배열 리터럴에 대한 내장 clone 호출과 string, Array, StringBuilder의 연속된 내장 clone 호출을 경고한다. 예를 들어 values.clone().clone()에서는 두 번째 복제를 생략할 수 있다.
+
+이름으로 참조하는 원본과 별도 소유자가 필요할 수 있으므로 values.clone() 자체는 경고하지 않는다. 사용자가 정의한 clone 메서드도 제외한다. --fix는 복제 호출을 삭제하지 않는다. 경고를 오류로 취급하려면 nova lint main.nova --deny redundant-clone을 사용한다.

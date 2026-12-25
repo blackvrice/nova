@@ -13,6 +13,7 @@ use std::path::Path;
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum Rule {
     UnreachableCode,
+    RedundantClone,
     UnnecessaryVar,
     UnusedResult,
     UnusedReturn,
@@ -25,6 +26,7 @@ impl Rule {
     fn parse(name: &str) -> Option<Self> {
         match name {
             "unreachable-code" => Some(Self::UnreachableCode),
+            "redundant-clone" => Some(Self::RedundantClone),
             "unnecessary-var" => Some(Self::UnnecessaryVar),
             "unused-result" => Some(Self::UnusedResult),
             "unused-return" => Some(Self::UnusedReturn),
@@ -38,6 +40,7 @@ impl Rule {
     fn id(self) -> &'static str {
         match self {
             Self::UnreachableCode => "unreachable-code",
+            Self::RedundantClone => "redundant-clone",
             Self::UnnecessaryVar => "unnecessary-var",
             Self::UnusedResult => "unused-result",
             Self::UnusedReturn => "unused-return",
@@ -132,6 +135,33 @@ fn diagnostic(rule: Rule, span: Span, severity: Severity, message: String) -> Di
     }
 }
 
+// Match compiler-recognized value clones only. A user method named clone
+// may have observable effects, and a named receiver may need its own owner.
+fn clone_receiver(
+    hir: &Module,
+    checked: &nova_typecheck::Checked,
+    id: nova_hir::HirId,
+) -> Option<nova_hir::HirId> {
+    use nova_typecheck::{ArrayMethod, PrimitiveMethod};
+    let call = &hir.nodes()[id.0];
+    if call.kind != HirKind::Call {
+        return None;
+    }
+    let head = call.children[0];
+    if checked.array_methods[head.0] != Some(ArrayMethod::Clone)
+        && !matches!(
+            checked.primitive_methods.get(&head),
+            Some(PrimitiveMethod::StringClone | PrimitiveMethod::BuilderClone)
+        )
+    {
+        return None;
+    }
+    hir.nodes()[head.0]
+        .children
+        .first()
+        .map(|&receiver| hir.ungroup(receiver))
+}
+
 fn typed_diagnostics(
     hir: &Module,
     checked: &nova_typecheck::Checked,
@@ -177,6 +207,33 @@ fn typed_diagnostics(
             .1 |= result;
     }
     let mut diagnostics = Vec::new();
+    let mut clones = BTreeSet::new();
+    for (index, node) in hir.nodes().iter().enumerate() {
+        let Some(receiver) = clone_receiver(hir, checked, nova_hir::HirId(index)) else {
+            continue;
+        };
+        if !matches!(
+            hir.nodes()[receiver.0].kind,
+            HirKind::String(_) | HirKind::InterpolatedString | HirKind::Array
+        ) && clone_receiver(hir, checked, receiver).is_none()
+        {
+            continue;
+        }
+        let span = node.span;
+        let Some(module) = modules.get(&span.file()) else {
+            continue;
+        };
+        if clones.insert((span.file(), span.start(), span.end())) {
+            if let Some(severity) = policy.severity(module, Rule::RedundantClone) {
+                diagnostics.push(diagnostic(
+                    Rule::RedundantClone,
+                    span,
+                    severity,
+                    "this temporary already provides an independent value".into(),
+                ));
+            }
+        }
+    }
     let mut exits = BTreeSet::new();
     for id in &checked.unreachable_starts {
         let span = hir.nodes()[id.0].span;
