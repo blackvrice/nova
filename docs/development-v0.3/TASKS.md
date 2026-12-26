@@ -175,3 +175,8 @@ V3-STR-001~011 완료. [시험 범위와 미실행 항목](PROGRESS.md). STD-003
 - V3-TEST-B · debugPrint, debugAssert, sourceLocation 직접 호출 구현.
 - V3-TEST-C · typeName, sizeOf, alignOf 구현.
 - V3-TEST-D · CLI 지원 점검 및 testing과 debugAssert 직접 호출의 사용자 위치 표시 구현.
+
+## Phase 13 · PERF-020
+
+- PERF-020-A · [토큰 처리 최적화 및 기존 14건 재측정](perf-020/README.md).
+- PERF-020-B · 남은 Windows 크기·타입 검사·MIR, Linux LLVM IR 생성과 신규 초과 지표 분석. 단계별 추가 계측 및 재검증 필요.

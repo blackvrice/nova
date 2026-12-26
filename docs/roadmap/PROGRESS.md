@@ -277,3 +277,8 @@ V3-TYPE-005-B와 V3-ERR-002-A/B의 [검증 기록](../development-v0.3/PROGRESS.
 
 - 내장 testing 및 debugAssert 직접 호출에서 사용자 파일명, 행, 유니코드 열과 바이트 범위를 전달한다. 내부 fail 호출도 원래 위치를 유지한다. 함수 포인터 간접 호출에는 사용자 위치가 없다.
 - Windows workspace 1,022건, Clippy 및 별도 네이티브 4건 통과. debug와 release에서 한글 뒤의 assertEqual, 별칭으로 가져온 assertSome, debugAssert의 위치와 실패 후 실행 중단을 확인했다. Linux 재검증은 남아 있다.
+
+## Phase 13 · PERF-020-A
+
+- 렉서와 줄바꿈 정규화를 최적화했다. Windows와 Linux에서 각각 5회씩 세 묶음으로 전후를 비교했다. 기존 예외 14건 중 9건이 이번 측정에서 기준 이내다. 기존 초과 5건과 신규 초과가 남아 있다. 기준 및 승인 범위는 변경하지 않았다.
+- Windows workspace 1,024건, fmt, Clippy 통과. Linux 렉서 25건 및 testing·debug 네이티브 4건 통과. Linux 전체 workspace는 이번에 실행하지 않았다.

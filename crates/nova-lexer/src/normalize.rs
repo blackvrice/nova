@@ -12,15 +12,10 @@ enum Delimiter {
 /// Produce parser-facing tokens; the raw stream remains available for source
 /// reconstruction. END retains the original newline/semicolon byte span.
 pub fn normalize_ends(tokens: &[Token]) -> Vec<Token> {
-    let mut next = vec![None; tokens.len()];
-    let mut following = None;
-    for (index, token) in tokens.iter().enumerate().rev() {
-        next[index] = following;
-        if !token.kind.is_trivia() && token.kind != TokenKind::NewLine {
-            following = Some(token.kind);
-        }
-    }
-    let mut output = Vec::new();
+    // Only newlines need lookahead. Share one monotonic cursor across
+    // consecutive blank and comment lines so even long runs stay linear.
+    let mut lookahead = 0;
+    let mut output = Vec::with_capacity(tokens.len().min(16384));
     let mut delimiters = Vec::new();
     let mut previous = None;
     let mut previous_type_close = false;
@@ -39,6 +34,14 @@ pub fn normalize_ends(tokens: &[Token]) -> Vec<Token> {
             continue;
         }
         if kind == TokenKind::NewLine {
+            lookahead = lookahead.max(index + 1);
+            while tokens
+                .get(lookahead)
+                .is_some_and(|t| t.kind.is_trivia() || t.kind == TokenKind::NewLine)
+            {
+                lookahead += 1;
+            }
+            let next = tokens.get(lookahead).map(|t| t.kind);
             let nested_expression = matches!(
                 delimiters.last(),
                 Some(
@@ -55,8 +58,8 @@ pub fn normalize_ends(tokens: &[Token]) -> Vec<Token> {
                 ))
             );
             let continuation = (!previous_type_close && previous.is_some_and(continues_after))
-                || next[index].is_some_and(continues_before)
-                || (header && next[index] == Some(TokenKind::LeftBrace));
+                || next.is_some_and(continues_before)
+                || (header && next == Some(TokenKind::LeftBrace));
             if !nested_expression
                 && (previous_type_close || previous.is_some_and(can_finish))
                 && (bare_jump || !continuation)

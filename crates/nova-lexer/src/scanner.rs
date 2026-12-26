@@ -38,7 +38,8 @@ impl<'a> Scanner<'a> {
             updates: extended && (edition_02 || nova_syntax::edition_02(text)),
             extended,
             cursor: 0,
-            tokens: Vec::new(),
+            // Bound the initial allocation even for a single large literal.
+            tokens: Vec::with_capacity((text.len() / 2 + 1).min(4096)),
             diagnostics: SourceErrors::default(),
             modes: vec![Mode::Code],
         }
@@ -139,7 +140,8 @@ impl<'a> Scanner<'a> {
         match character {
             '\r' | '\n' => self.newline(),
             ' ' | '\t' => {
-                while matches!(self.current(), Some(' ' | '\t')) {
+                self.cursor += 1;
+                while matches!(self.text.as_bytes().get(self.cursor), Some(b' ' | b'\t')) {
                     self.cursor += 1;
                 }
                 self.emit(TokenKind::Whitespace, start, self.cursor);
@@ -166,9 +168,19 @@ impl<'a> Scanner<'a> {
             '\'' => self.character_literal(),
             '0'..='9' => self.number(),
             c if c == '_' || unicode_ident::is_xid_start(c) => {
-                self.advance();
-                while self.current().is_some_and(unicode_ident::is_xid_continue) {
-                    self.advance();
+                self.cursor += c.len_utf8();
+                while let Some(&byte) = self.text.as_bytes().get(self.cursor) {
+                    if byte.is_ascii_alphanumeric() || byte == b'_' {
+                        self.cursor += 1;
+                    } else if !byte.is_ascii() {
+                        let ch = self.current().expect("cursor is inside source");
+                        if !unicode_ident::is_xid_continue(ch) {
+                            break;
+                        }
+                        self.cursor += ch.len_utf8();
+                    } else {
+                        break;
+                    }
                 }
                 let word = &self.text[start..self.cursor];
                 let kind = Keyword::from_spelling(word)
@@ -209,34 +221,25 @@ impl<'a> Scanner<'a> {
 
     fn punctuation(&mut self) {
         let start = self.cursor;
-        if self.updates && (self.starts("++") || self.starts("--")) {
-            let op = if self.starts("++") {
-                Symbol::Increment
-            } else {
-                Symbol::Decrement
-            };
-            self.cursor += 2;
-            self.emit(TokenKind::Symbol(op), start, self.cursor);
-            return;
-        }
-        let pairs = [
-            ("&&", Symbol::AndAnd),
-            ("||", Symbol::OrOr),
-            ("==", Symbol::EqualEqual),
-            ("!=", Symbol::BangEqual),
-            ("<=", Symbol::LessEqual),
-            (">=", Symbol::GreaterEqual),
-            ("->", Symbol::Arrow),
-            ("=>", Symbol::FatArrow),
-            ("::", Symbol::ColonColon),
-        ];
-        for (spelling, symbol) in pairs {
-            if self.starts(spelling) {
-                self.cursor += 2;
-                self.emit(TokenKind::Symbol(symbol), start, self.cursor);
-                return;
-            }
-        }
+        let pair = match self.text.as_bytes().get(start..start + 2) {
+            Some(b"++") if self.updates => Symbol::Increment,
+            Some(b"--") if self.updates => Symbol::Decrement,
+            Some(b"&&") => Symbol::AndAnd,
+            Some(b"||") => Symbol::OrOr,
+            Some(b"==") => Symbol::EqualEqual,
+            Some(b"!=") => Symbol::BangEqual,
+            Some(b"<=") => Symbol::LessEqual,
+            Some(b">=") => Symbol::GreaterEqual,
+            Some(b"->") => Symbol::Arrow,
+            Some(b"=>") => Symbol::FatArrow,
+            Some(b"::") => Symbol::ColonColon,
+            _ => return self.single_punctuation(start),
+        };
+        self.cursor += 2;
+        self.emit(TokenKind::Symbol(pair), start, self.cursor);
+    }
+
+    fn single_punctuation(&mut self, start: usize) {
         let kind = match self.advance().expect("punctuation scanner runs before EOF") {
             '(' => TokenKind::LeftParen,
             ')' => TokenKind::RightParen,

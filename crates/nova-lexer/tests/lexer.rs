@@ -671,3 +671,49 @@ fn explicit_interpolation_is_lossless_and_versioned() {
         assert!(nova_lexer::lex(&db, file).unwrap().has_errors());
     }
 }
+
+#[test]
+fn lookahead_skips_long_comment_runs_and_preserves_first_end_span() {
+    let gap = " // comment\r\n\t\n".repeat(4096);
+    let text = format!("abc\u{d55c}_9\r\n{gap}==\u{3b2}2\r\n{gap}next");
+    let (_, lexed) = scan(&text);
+    assert!(!lexed.has_errors());
+    let normalized = normalize_ends(&lexed.tokens);
+    assert_eq!(normalized[0].kind, TokenKind::Identifier);
+    assert_eq!(normalized[0].span.end(), "abc\u{d55c}_9".len());
+    assert_eq!(normalized[1].kind, TokenKind::Symbol(Symbol::EqualEqual));
+    assert_eq!(normalized[2].kind, TokenKind::Identifier);
+    assert_eq!(normalized[3].kind, TokenKind::End(EndOrigin::NewLine));
+    assert_eq!(
+        normalized[3].span.start(),
+        text.find("\u{3b2}2").unwrap() + "\u{3b2}2".len()
+    );
+    assert_eq!(normalized[3].span.end(), normalized[3].span.start() + 2);
+    assert_eq!(normalized[4].kind, TokenKind::Identifier);
+    assert_eq!(normalize_ends(&lexed.tokens[..2]).len(), 2);
+}
+
+#[test]
+fn adjacent_updates_require_the_edition_marker_even_at_eof() {
+    for (prefix, enabled) in [("", false), ("// nova: 0.2\n", true)] {
+        let mut sources = SourceDatabase::default();
+        let file = sources.add("ops.nova", format!("{prefix}x++--")).unwrap();
+        let result = nova_lexer::lex_v02(&sources, file).unwrap();
+        let ops: Vec<_> = result
+            .tokens
+            .iter()
+            .filter_map(|t| match t.kind {
+                TokenKind::Symbol(s) => Some(s),
+                _ => None,
+            })
+            .collect();
+        if enabled {
+            assert_eq!(ops, [Symbol::Increment, Symbol::Decrement]);
+        } else {
+            assert_eq!(
+                ops,
+                [Symbol::Plus, Symbol::Plus, Symbol::Minus, Symbol::Minus]
+            );
+        }
+    }
+}
