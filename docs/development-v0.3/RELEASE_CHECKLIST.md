@@ -10,7 +10,7 @@
 - [x] V3-ERR-002 완료 · [noPanic 증명 범위](ERROR_HANDLING.md)는 비제네릭 자유 함수로 제한
 - [x] V3-LANG-006 완료
 - [ ] PERF-020 검증 및 미해결 회귀 해소
-- [ ] Core Prelude 구현
+- [x] [Core Prelude](STANDARD_LIBRARY.md) 구현 · FixedArray는 Phase 7 컬렉션에서 별도 추적
 - [x] Option 및 Result 기본 API 완성
 - [x] String 및 UTF-8 안전성 검증
 - [ ] Numeric 기본 API 완성

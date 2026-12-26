@@ -8639,6 +8639,29 @@ fn core_prelude_import_priority_and_errors() {
     )
     .unwrap();
     for (program, expected) in [
+        ("func main(){assert(true);panic(\"stop\")}", None),
+        ("func main(){assert(1)}", Some("N2101")),
+        ("func main(){panic(false)}", Some("N2101")),
+        ("func main(){assert()}", Some("N2201")),
+        ("func main(){panic(\"a\",\"b\")}", Some("N2201")),
+        ("noPanic func test(x:bool){assert(x)}", Some("N3302")),
+        ("noPanic func test(){panic(\"stop\")}", Some("N3302")),
+        (
+            "func assert(x:int)->int{return x}func main(){let n:int=assert(3)}",
+            None,
+        ),
+        (
+            "use math::sqrt as panic\nfunc main(){let n:int=panic(4)}",
+            None,
+        ),
+        (
+            "use math::missing as assert\nfunc main(){assert(true)}",
+            Some("N2001"),
+        ),
+        (
+            "use math::hidden as panic\nfunc main(){panic(\"x\")}",
+            Some("N2004"),
+        ),
         (
             "use math::sqrt\nfunc main(){let n:int=sqrt(4);println(n)}",
             None,

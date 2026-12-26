@@ -2826,7 +2826,10 @@ fn identifier(text: &str) -> bool {
         .next()
         .is_some_and(|c| c == '_' || unicode_ident::is_xid_start(c))
         && chars.all(unicode_ident::is_xid_continue)
-        && nova_syntax::Keyword::from_spelling(text).is_none()
+        && matches!(
+            nova_syntax::Keyword::from_spelling(text),
+            None | Some(nova_syntax::Keyword::Panic)
+        )
 }
 
 fn token_boundary(text: &str, span: Span) -> bool {

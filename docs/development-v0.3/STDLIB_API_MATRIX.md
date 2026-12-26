@@ -55,3 +55,7 @@ crates/nova-typecheck/src/primitives.rs에서 같은 SumIsVariant로 해석한�
 ## Phase 5.5 · UTF-8 문자열 편집
 
 구현 및 네이티브 검증 완료 · [string 수정 12종, capacity, clone, toStringBuilder](STRING_AND_UNICODE.md). 기존 Builder API 유지.
+
+## Core Prelude · 확장 모드
+
+[assert(bool), panic(string)](STANDARD_LIBRARY.md)은 이름 탐색에서 명시적 선언과 use 뒤에 적용한다. core_prelude_import_priority_and_errors, core_prelude_does_not_leak_across_editions, panic_is_contextual_only_for_extended_sources_and_packages 및 core_assert_and_panic_report_the_original_call로 검증했다. 새 assert 실패 사유 코드 14는 동봉 런타임에서 assertion failed로 출력한다.

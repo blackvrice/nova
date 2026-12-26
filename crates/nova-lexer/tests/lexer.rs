@@ -694,6 +694,25 @@ fn lookahead_skips_long_comment_runs_and_preserves_first_end_span() {
 }
 
 #[test]
+fn panic_is_contextual_only_for_extended_sources_and_packages() {
+    let mut sources = SourceDatabase::default();
+    let old = sources.add("old.nova", "panic".into()).unwrap();
+    let new = sources
+        .add("new.nova", "// nova: 0.2\npanic".into())
+        .unwrap();
+    assert_eq!(
+        nova_lexer::lex_v02(&sources, old).unwrap().tokens[0].kind,
+        TokenKind::Keyword(nova_syntax::Keyword::Panic)
+    );
+    for lexed in [
+        nova_lexer::lex_v02(&sources, new).unwrap(),
+        nova_lexer::lex_package_02(&sources, old).unwrap(),
+    ] {
+        assert!(lexed.tokens.iter().any(|t| t.kind == TokenKind::Identifier));
+    }
+}
+
+#[test]
 fn adjacent_updates_require_the_edition_marker_even_at_eof() {
     for (prefix, enabled) in [("", false), ("// nova: 0.2\n", true)] {
         let mut sources = SourceDatabase::default();

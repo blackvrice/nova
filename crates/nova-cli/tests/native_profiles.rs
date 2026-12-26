@@ -773,6 +773,35 @@ fn run_native_profile(source: &str, profile: &str) -> std::process::Output {
 
 #[test]
 #[ignore = "requires LLVM 21.1.8 and native linking"]
+fn core_assert_and_panic_report_the_original_call() {
+    check_native_program("// nova: 0.2\nfunc probe()->bool{println(7);return true}func main(){assert(probe());println(8)}","7\n8\n");
+    check_native_program("// nova: 0.2\nfunc assert(x:int)->int{return x}func panic(x:int)->int{return x}func main(){print(assert(panic(7)))}","7");
+    for (call, reason) in [
+        ("assert(false)", "assertion failed"),
+        (r#"panic("stop")"#, "stop"),
+    ] {
+        let source = format!("// nova: 0.2\nfunc main(){{{call};println(99)}}");
+        let start = source.find(call).unwrap();
+        for profile in ["debug", "release"] {
+            let out = run_native_profile(&source, profile);
+            let err = String::from_utf8_lossy(&out.stderr);
+            assert!(
+                !out.status.success() && out.stdout.is_empty(),
+                "{profile} {out:?}"
+            );
+            assert!(
+                err.contains(&format!(
+                    "Nova panic: {reason} at file#0:{start}..{}",
+                    start + call.len()
+                )),
+                "{profile}: {err}"
+            );
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
 fn forced_extraction_reports_call_span_without_printing_payload() {
     for profile in ["debug", "release"] {
         for (binding, call, reason, message) in [

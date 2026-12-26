@@ -6386,6 +6386,13 @@ impl Emitter<'_> {
                             destination.0,
                             Self::location(terminator.source)
                         ));
+                    } else if callee_.builtin == Some(Builtin::Assert) {
+                        let failed = self.instruction(format!("xor i1 {}, true", args[0].1));
+                        self.guard(&failed, 14, terminator.source);
+                        self.line(format!(
+                            "store {{}} zeroinitializer, ptr %p{}",
+                            destination.0
+                        ));
                     } else if callee_.builtin == Some(Builtin::Output) && args.is_empty() {
                         let location = Self::location(terminator.source);
                         self.line(format!(
@@ -6409,7 +6416,7 @@ impl Emitter<'_> {
                                 "println" => 1,
                                 "eprint" => 2,
                                 "eprintln" => 3,
-                                "panicMessage" => 5,
+                                "panicMessage" | "panic" => 5,
                                 _ => unreachable!("validated output builtin"),
                             };
                             let location = if assertion && mode == 5 {

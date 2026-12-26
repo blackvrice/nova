@@ -34,6 +34,7 @@ pub struct SourceInfo {
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Builtin {
+    Assert,
     Output,
     Print,
     Args,

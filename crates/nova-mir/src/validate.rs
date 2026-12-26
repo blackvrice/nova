@@ -229,13 +229,18 @@ fn validate_declarations(module: &Module, validator: &mut Validator<'_>) -> BTre
                         && callee.parameters == [Type::String]
                         && callee.return_type == Type::Unit
                 }
+                crate::Builtin::Assert => {
+                    callee.name == "assert"
+                        && callee.parameters == [Type::Bool]
+                        && callee.return_type == Type::Unit
+                }
                 crate::Builtin::Output if callee.name == "flush" => {
                     callee.parameters.is_empty() && callee.return_type == Type::Unit
                 }
                 crate::Builtin::Output => {
                     matches!(
                         callee.name.as_str(),
-                        "print" | "println" | "eprint" | "eprintln" | "panicMessage"
+                        "print" | "println" | "eprint" | "eprintln" | "panicMessage" | "panic"
                     ) && callee.parameters == [Type::String]
                         && callee.return_type == Type::Unit
                 }

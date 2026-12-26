@@ -1,6 +1,6 @@
 # 미완료 범위
 
-0.3 판본 선택과 전체 Prelude 검증이 남아 있다. 기본 판본은 0.1이다. defer와 using은 0.2 확장 모드에서 [문서화한 범위](RESOURCE_MANAGEMENT.md)만 지원한다. 패닉이나 프로세스 강제 종료 시 정리는 보장하지 않는다. 검증된 예제와 남은 릴리스 조건은 [체크리스트](RELEASE_CHECKLIST.md)를 참조한다.
+0.3 판본 선택이 남아 있다. assert와 panic은 현재 0.2 확장 모드에서 제공한다. 기본 판본은 0.1이다. defer와 using은 0.2 확장 모드에서 [문서화한 범위](RESOURCE_MANAGEMENT.md)만 지원한다. 패닉이나 프로세스 강제 종료 시 정리는 보장하지 않는다. 검증된 예제와 남은 릴리스 조건은 [체크리스트](RELEASE_CHECKLIST.md)를 참조한다.
 
 ## Phase 5.5 · UTF-8 문자열 편집
 

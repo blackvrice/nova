@@ -184,6 +184,7 @@ impl<'a> Scanner<'a> {
                 }
                 let word = &self.text[start..self.cursor];
                 let kind = Keyword::from_spelling(word)
+                    .filter(|keyword| !self.updates || *keyword != Keyword::Panic)
                     .map(TokenKind::Keyword)
                     .unwrap_or(TokenKind::Identifier);
                 self.emit(kind, start, self.cursor);

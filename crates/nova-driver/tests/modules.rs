@@ -2891,12 +2891,12 @@ fn core_prelude_does_not_leak_across_editions() {
     let loaded = fixture(&[
         (
             "main.nova",
-            "// nova: 0.2\nuse lib::f\nfunc main(){println(1);f()}",
+            "// nova: 0.2\nuse lib::f\nfunc main(){println(1);assert(true);f()}",
         ),
-        ("lib.nova", "public func f(){println(2)}"),
+        ("lib.nova", "public func f(){println(2);assert(true)}"),
     ]);
     let (_, checked) = analyzed(&loaded);
-    assert_eq!(codes(&checked), ["N2001"]);
+    assert_eq!(codes(&checked), ["N2001", "N2001"]);
 }
 
 #[test]

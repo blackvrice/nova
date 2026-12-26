@@ -1022,6 +1022,8 @@ impl Checker<'_> {
                     self.result.signatures[index] = Some(Signature {
                         parameters: if definition.name == "flush" {
                             vec![]
+                        } else if definition.name == "assert" {
+                            vec![self.result.types.intern(Type::Bool)]
                         } else {
                             vec![self.result.types.intern(Type::String)]
                         },
@@ -3372,6 +3374,11 @@ impl Checker<'_> {
                         self.resolved.definitions[def.0].kind,
                         DefinitionKind::BuiltinOutput
                     );
+                    let output = output
+                        && !matches!(
+                            self.resolved.definitions[def.0].name.as_str(),
+                            "assert" | "panic"
+                        );
                     let blank = output
                         && node.children.len() == 1
                         && matches!(

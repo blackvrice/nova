@@ -183,6 +183,7 @@ pub extern "C" fn nova_panic(reason: i32, file: u32, start: u32, end: u32) -> ! 
             11 => "expected Some, found None",
             12 => "expected Success, found Error",
             13 => "expected Error, found Success",
+            14 => "assertion failed",
             _ => "runtime invariant failure",
         },
         file,

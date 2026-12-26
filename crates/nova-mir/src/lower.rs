@@ -514,6 +514,9 @@ fn lower_checked(
             return_type: ty(signature.return_type)?,
             builtin: match definition.kind {
                 DefinitionKind::BuiltinPrint => Some(crate::Builtin::Print),
+                DefinitionKind::BuiltinOutput if definition.name == "assert" => {
+                    Some(crate::Builtin::Assert)
+                }
                 DefinitionKind::BuiltinOutput => Some(crate::Builtin::Output),
                 DefinitionKind::BuiltinArgs => Some(crate::Builtin::Args),
                 _ => None,
@@ -4574,8 +4577,10 @@ impl Builder<'_> {
                             if matches!(
                                 self.resolved.definitions[definition.0].kind,
                                 DefinitionKind::BuiltinOutput
-                            ) && self.resolved.definitions[definition.0].name != "flush"
-                            {
+                            ) && !matches!(
+                                self.resolved.definitions[definition.0].name.as_str(),
+                                "flush" | "assert" | "panic"
+                            ) {
                                 if arguments.is_empty() {
                                     arguments
                                         .push(Operand::Constant(Constant::String(String::new())));

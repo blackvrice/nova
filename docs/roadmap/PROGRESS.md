@@ -327,3 +327,5 @@ V3-TYPE-005-B와 V3-ERR-002-A/B의 [검증 기록](../development-v0.3/PROGRESS.
 - V3-ERR-002 · 클래스 생성 및 배열 삭제의 할당 위험 누락 수정. change 인수의 인덱스 접근과 호출자 위치 구분. Windows와 Linux 각각 CLI 222건 및 MIR 148건 통과. noPanic 선언 증명은 남아 있다.
 
 - V3-ERR-002 · 7.4 기본 API와 비제네릭 자유 함수의 noPanic 계약 검사 완료. N3302는 확인할 수 없는 호출과 재귀도 거부한다. AST/HIR 선언 필드 출력 갱신 후 Windows workspace 1,031건과 Linux 1,038건, fmt, Clippy 통과. Windows에서 두 프로필 실행 및 build 거부 위치를 확인했다.
+
+- STD-004 완료. assert와 panic의 지역 선언 및 use 우선순위, 실패한 import, 판본 격리 검증. Windows workspace 1,032건, Linux 1,039건 및 두 플랫폼의 별도 debug/release 네이티브 시험 통과. FixedArray는 Phase 7에서 별도 추적한다.
