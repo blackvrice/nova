@@ -8,7 +8,7 @@
 - [x] V3-MEM-002 완료
 - [x] V3-TYPE-005 완료
 - [ ] V3-ERR-002 완료
-- [ ] V3-LANG-006 완료
+- [x] V3-LANG-006 완료
 - [ ] PERF-020 검증 및 미해결 회귀 해소
 - [ ] Core Prelude 구현
 - [ ] Option 및 Result 기본 API 완성

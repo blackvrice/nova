@@ -8189,6 +8189,13 @@ fn lexical_cleanup_preserves_identifiers_and_rejects_invalid_captures() {
         .replace("let id:", "var id:")
         .replace("let sharedTicket", "var sharedTicket");
     for (body, expected) in [
+        ("defer inspect(take sharedTicket)", Some("N2101")),
+        ("let other = Ticket(31)\ndefer settle(sharedTicket, take other)", None),
+        ("defer settle(sharedTicket, take sharedTicket)", Some("N4201")),
+        ("defer reverseSettle(take sharedTicket, sharedTicket)", Some("N4101")),
+        ("let other = Ticket(31)\ndefer settle(sharedTicket, take other)\nfinish(take sharedTicket)", Some("N4201")),
+        ("let other = Ticket(31)\ndefer settle(sharedTicket, take other)\ninspect(other)", Some("N4101")),
+        ("let other = Ticket(31)\ndefer reverseSettle(take other, sharedTicket)\nsharedTicket.id = 4", Some("N4201")),
         ("defer inspectPair(sharedTicket, sharedTicket)", None),
         ("var other = Ticket(31)\ndefer inspectPair(sharedTicket, other)\nother.id = 7", Some("N4201")),
         ("var other = Ticket(31)\ndefer inspectPair(sharedTicket, other)\nfinish(take sharedTicket)", Some("N4201")),

@@ -588,3 +588,5 @@ Linux Docker LLVM 21.1.8에서 문자열 프로필 18건, runtime_float 42건, c
 - V3-TYPE-005 완료. 모호한 호출에서 미결정 변수에 관련된 제약만 표시하고 두 반환 주석의 성공을 확인했다. Windows CLI 221건, frontend 215건, Clippy 및 Linux workspace 1,034건 통과.
 
 - V3-LANG-006 · defer 다중 읽기 빌림 지원. Windows와 Linux에서 lexical_cleanup 및 productivity_examples의 debug/release 출력 대조 통과. 동일 자원 반복 읽기 허용, 양쪽 인수의 이동·수정 차단과 블록 종료 후 이동 검증.
+
+- V3-LANG-006 완료. defer의 읽기와 take 혼용, 재초기화, 동일 자원 충돌 및 try 실패 정리를 검증했다. 예제 11 Windows·Linux debug/release 통과. Windows CLI 221건, frontend 215건, Clippy와 Linux workspace 1,034건 통과.

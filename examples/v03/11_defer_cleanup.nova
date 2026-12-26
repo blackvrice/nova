@@ -8,6 +8,8 @@ func finish(take ticket: Ticket) {
 }
 func inspect(ticket: Ticket) { println($"inspect {ticket.id}") }
 func inspectPair(a: Ticket, b: Ticket) { println($"pair {a.id} {b.id}") }
+func settle(a: Ticket, take b: Ticket) { println($"settle {a.id} {b.id}") }
+func reverseSettle(take a: Ticket, b: Ticket) { println($"reverse {a.id} {b.id}") }
 func first() { println("first") }
 func last() { println("last") }
 func fail() -> Result<int, int> {
@@ -20,6 +22,8 @@ func run(stop: bool) -> Result<int, int> {
         if stop {
             return Result::Success(0)
         }
+        let transferred = Ticket(3)
+        defer settle(ticket, take transferred)
         defer inspect(ticket)
         defer last()
         let inner = Ticket(2)
@@ -49,6 +53,10 @@ func main() {
     let sharedTicket = Ticket(30)
     if true {
         let second = Ticket(31)
+        var moved = Ticket(32)
+        defer settle(sharedTicket, take moved)
+        moved = Ticket(33)
+        defer reverseSettle(take moved, second)
         defer inspectPair(sharedTicket, second)
         defer inspect(sharedTicket)
         println("borrowed")

@@ -1250,6 +1250,57 @@ impl Checker<'_> {
             self.set(id, Type::Error);
         }
     }
+    // Normal call checking rejects overlapping read/take arguments. Only read
+    // loans survive registration; take arguments move into MIR temporaries.
+    fn deferred_captures(&self, call: HirId) -> Option<Vec<DefId>> {
+        let expr = &self.module.nodes()[call.0];
+        if !matches!(expr.kind, HirKind::Call)
+            || self.result.named_calls[call.0].is_some()
+            || self.ty(self.result.type_table[call.0]) != Type::Unit
+        {
+            return None;
+        }
+        let (&head, args) = expr.children.split_first()?;
+        if !matches!(self.module.nodes()[head.0].kind, HirKind::Name(_)) {
+            return None;
+        }
+        let Resolution::Definition(def) = self.resolved.references[head.0]? else {
+            return None;
+        };
+        let DefinitionKind::Function(function) = self.resolved.definitions[def.0].kind else {
+            return None;
+        };
+        let params = self.module.function_parameters(function);
+        if args.len() != params.len() {
+            return None;
+        }
+        let mut reads = Vec::new();
+        for (&arg, param) in args.iter().zip(params) {
+            let ty = self.ty(self.result.type_table[arg.0]);
+            if !self.needs_drop(ty) {
+                return None;
+            }
+            match (
+                self.module.nodes()[param.0].kind.passing_mode(),
+                &self.module.nodes()[arg.0].kind,
+            ) {
+                (PassingMode::Take, HirKind::Take { .. }) => (),
+                (PassingMode::Read, HirKind::Name(_)) if matches!(ty, Type::Struct(_)) => {
+                    let owner = self.loan_place(arg)?.root;
+                    if !matches!(
+                        self.resolved.definitions[owner.0].kind,
+                        DefinitionKind::Local(_)
+                    ) {
+                        return None;
+                    }
+                    reads.push(owner);
+                }
+                _ => return None,
+            }
+        }
+        Some(reads)
+    }
+
     fn check_deferred_read(&mut self, place: HirId) -> bool {
         if self.deferred_reads.is_empty() {
             return false;
@@ -3076,52 +3127,16 @@ impl Checker<'_> {
             }
             HirKind::Defer => {
                 let call = node.children[0];
-                let expr = &self.module.nodes()[call.0];
-                // Validate all captures before registering loans. A failed argument
-                // must not extend the lifetime of a preceding valid read.
-                let borrowed = expr
-                    .children
-                    .iter()
-                    .skip(1)
-                    .map(|&arg| {
-                        let ty = self.ty(self.result.type_table[arg.0]);
-                        if !matches!(self.module.nodes()[arg.0].kind, HirKind::Name(_))
-                            || !matches!(ty, Type::Struct(_))
-                            || !self.needs_drop(ty)
-                        {
-                            return None;
-                        }
-                        let owner = self.loan_place(arg)?.root;
-                        matches!(
-                            self.resolved.definitions[owner.0].kind,
-                            DefinitionKind::Local(_)
-                        )
-                        .then_some(owner)
-                    })
-                    .collect::<Option<Vec<_>>>();
-                if !matches!(expr.kind, HirKind::Call)
-                    || borrowed.is_none()
-                        && expr.children[1..].iter().any(|arg| {
-                            !matches!(self.module.nodes()[arg.0].kind, HirKind::Take { .. })
-                                || !self.needs_drop(self.ty(self.result.type_table[arg.0]))
-                        })
-                    || self.result.named_calls[call.0].is_some()
-                    || self.ty(self.result.type_table[call.0]) != Type::Unit
-                    || !matches!(
-                        self.module.nodes()[expr.children[0].0].kind,
-                        HirKind::Name(_)
-                    )
-                    || !matches!(self.resolved.references[expr.children[0].0],Some(Resolution::Definition(def)) if matches!(self.resolved.definitions[def.0].kind,DefinitionKind::Function(_)))
-                {
+                if let Some(owners) = self.deferred_captures(call) {
+                    self.deferred_reads
+                        .extend(owners.into_iter().map(|owner| (owner.0, node.span)));
+                } else {
                     self.report(
                         2101,
                         node.span,
                         "defer requires a direct unit function with borrowed local resources or explicit owned take arguments",
                         None,
                     );
-                } else if let Some(owners) = borrowed {
-                    self.deferred_reads
-                        .extend(owners.into_iter().map(|owner| (owner.0, node.span)));
                 }
                 self.set(id, Type::Unit);
             }
