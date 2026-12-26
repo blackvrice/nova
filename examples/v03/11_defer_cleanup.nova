@@ -7,6 +7,7 @@ func finish(take ticket: Ticket) {
     println($"finish {ticket.id}")
 }
 func inspect(ticket: Ticket) { println($"inspect {ticket.id}") }
+func inspectPair(a: Ticket, b: Ticket) { println($"pair {a.id} {b.id}") }
 func first() { println("first") }
 func last() { println("last") }
 func fail() -> Result<int, int> {
@@ -47,6 +48,8 @@ func main() {
     }
     let sharedTicket = Ticket(30)
     if true {
+        let second = Ticket(31)
+        defer inspectPair(sharedTicket, second)
         defer inspect(sharedTicket)
         println("borrowed")
     }

@@ -3077,25 +3077,28 @@ impl Checker<'_> {
             HirKind::Defer => {
                 let call = node.children[0];
                 let expr = &self.module.nodes()[call.0];
-                // Borrow a single local directly. Mixed move/read captures are not supported.
-                let borrowed = match expr.children.as_slice() {
-                    [_, arg]
-                        if matches!(self.module.nodes()[arg.0].kind, HirKind::Name(_))
-                            && matches!(
-                                self.ty(self.result.type_table[arg.0]),
-                                Type::Struct(_)
-                            )
-                            && self.needs_drop(self.ty(self.result.type_table[arg.0])) =>
-                    {
-                        self.loan_place(*arg).filter(|p| {
-                            matches!(
-                                self.resolved.definitions[p.root.0].kind,
-                                DefinitionKind::Local(_)
-                            )
-                        })
-                    }
-                    _ => None,
-                };
+                // Validate all captures before registering loans. A failed argument
+                // must not extend the lifetime of a preceding valid read.
+                let borrowed = expr
+                    .children
+                    .iter()
+                    .skip(1)
+                    .map(|&arg| {
+                        let ty = self.ty(self.result.type_table[arg.0]);
+                        if !matches!(self.module.nodes()[arg.0].kind, HirKind::Name(_))
+                            || !matches!(ty, Type::Struct(_))
+                            || !self.needs_drop(ty)
+                        {
+                            return None;
+                        }
+                        let owner = self.loan_place(arg)?.root;
+                        matches!(
+                            self.resolved.definitions[owner.0].kind,
+                            DefinitionKind::Local(_)
+                        )
+                        .then_some(owner)
+                    })
+                    .collect::<Option<Vec<_>>>();
                 if !matches!(expr.kind, HirKind::Call)
                     || borrowed.is_none()
                         && expr.children[1..].iter().any(|arg| {
@@ -3113,11 +3116,12 @@ impl Checker<'_> {
                     self.report(
                         2101,
                         node.span,
-                        "defer requires a direct unit function with one borrowed local resource or explicit owned take arguments",
+                        "defer requires a direct unit function with borrowed local resources or explicit owned take arguments",
                         None,
                     );
-                } else if let Some(owner) = borrowed {
-                    self.deferred_reads.push((owner.root.0, node.span));
+                } else if let Some(owners) = borrowed {
+                    self.deferred_reads
+                        .extend(owners.into_iter().map(|owner| (owner.0, node.span)));
                 }
                 self.set(id, Type::Unit);
             }

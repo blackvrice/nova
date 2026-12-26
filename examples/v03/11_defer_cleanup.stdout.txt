@@ -21,6 +21,8 @@ drop 20
 last
 borrowed
 inspect 30
+pair 30 31
+drop 31
 finish 30
 drop 30
 done

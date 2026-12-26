@@ -586,3 +586,5 @@ Linux Docker LLVM 21.1.8에서 문자열 프로필 18건, runtime_float 42건, c
 - V3-TYPE-005 · 복수 제약에서 실패한 중첩 인터페이스와 기존 구현 예시 표시. 조건부 구현과 열거형의 구체 인수도 검증했다. Windows CLI 221건, frontend 215건 및 두 패키지 Clippy 통과.
 
 - V3-TYPE-005 완료. 모호한 호출에서 미결정 변수에 관련된 제약만 표시하고 두 반환 주석의 성공을 확인했다. Windows CLI 221건, frontend 215건, Clippy 및 Linux workspace 1,034건 통과.
+
+- V3-LANG-006 · defer 다중 읽기 빌림 지원. Windows와 Linux에서 lexical_cleanup 및 productivity_examples의 debug/release 출력 대조 통과. 동일 자원 반복 읽기 허용, 양쪽 인수의 이동·수정 차단과 블록 종료 후 이동 검증.
