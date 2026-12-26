@@ -35,9 +35,33 @@ set -- "$stage_d/classes.nova" "$stage_d/generic-enums.nova" "$stage_d/generic-s
     "$stage_d/generics.nova" "$stage_d/interfaces.nova" "$stage_d/lambdas.nova" \
     "$stage_d/pure.nova" "$stage_d/shared.nova" \
     "$repo/examples/utf8.nova" "$repo/examples/primitives.nova" "$repo/examples/sums.nova"
+# The 0.2 examples require the edition marker and its output semantics.
+if grep -Fq '"language_version":"0.2"' old.version.json; then
+    case $(uname -s) in
+        Linux) host=linux ;;
+        MINGW*|MSYS*) host=windows ;;
+        *) echo "unsupported native host" >&2; exit 2 ;;
+    esac
+    v02="$repo/examples/v02"
+    for name in calculator captured_visits collections file_processor game_simulation \
+        generic_library generic_visits inventory_system list_visits map_visits \
+        mutual_visits object_oriented recursive_visits span_visits student_management \
+        todo_list vector_math "c_interop/$host"; do
+        set -- "$@" "$v02/$name.nova"
+    done
+    cp -R "$v02/package" "$scratch/checkout"
+fi
+for input do
+    test -f "${input%.nova}.stdout.txt"
+done
+printf 'Checking %s fixtures per compiler and profile.\n' "$#"
 for profile in debug release; do
     for compiler in "$baseline" "$candidate"; do
         "$compiler" test "$@" --profile "$profile" --jobs 2
+        if [ -d checkout ]; then
+            "$compiler" run --manifest-path checkout/nova.toml --offline --profile "$profile" >checkout.out
+            cmp checkout/src/main.stdout.txt checkout.out
+        fi
     done
 done
 
