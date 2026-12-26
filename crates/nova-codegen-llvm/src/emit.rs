@@ -13,6 +13,94 @@ pub struct IrArtifact {
     pub text: String,
     pub sources: Vec<SourceInfo>,
 }
+// Collect optional runtime declarations in one pass. Emit them in the fixed
+// order below regardless of statement order or repeated calls.
+#[derive(Default)]
+struct RuntimeUsage {
+    string_scalar_length: bool,
+    string_count: bool,
+    string_search: bool,
+    string_format: bool,
+    string_join: bool,
+    string_pad: bool,
+    string_repeat: bool,
+    string_replace: bool,
+    string_transform: bool,
+    string_is_blank: bool,
+    string_split_once: bool,
+    string_split: bool,
+    string_to_utf8: bool,
+    string_is_valid_utf8: bool,
+    string_chars: bool,
+    string_scalar_at: bool,
+    string_slice_scalars: bool,
+    string_slice_bytes: bool,
+    string_from_utf8: bool,
+    integer_parse: bool,
+    integer_format: bool,
+    environment_get: bool,
+    clock: bool,
+    random_fill_secure: bool,
+    stream: bool,
+    file_path: bool,
+    formatted_interpolate: bool,
+    checked_cast: bool,
+    float_math: bool,
+    float_parse: bool,
+    string_edit: bool,
+}
+
+impl RuntimeUsage {
+    fn collect(mir: &Module) -> Self {
+        let mut usage = Self::default();
+        for statement in mir
+            .bodies
+            .iter()
+            .flat_map(|b| &b.blocks)
+            .flat_map(|b| &b.statements)
+        {
+            let StatementKind::Assign(_, value) = &statement.kind;
+            match value {
+                Rvalue::StringScalarLength(_) | Rvalue::StringGraphemeLength(_) => {
+                    usage.string_scalar_length = true
+                }
+                Rvalue::StringCount(..) | Rvalue::StringIndex(..) => usage.string_count = true,
+                Rvalue::StringSearch(..) => usage.string_search = true,
+                Rvalue::StringFormat(..) => usage.string_format = true,
+                Rvalue::StringJoin(..) => usage.string_join = true,
+                Rvalue::StringPad(..) => usage.string_pad = true,
+                Rvalue::StringRepeat(..) => usage.string_repeat = true,
+                Rvalue::StringReplace(..) => usage.string_replace = true,
+                Rvalue::StringTransform(..) => usage.string_transform = true,
+                Rvalue::StringIsBlank(_) => usage.string_is_blank = true,
+                Rvalue::StringSplitOnce(..) => usage.string_split_once = true,
+                Rvalue::StringSplit(..) => usage.string_split = true,
+                Rvalue::StringToUtf8(..) => usage.string_to_utf8 = true,
+                Rvalue::StringIsValidUtf8(..) => usage.string_is_valid_utf8 = true,
+                Rvalue::StringChars(..) => usage.string_chars = true,
+                Rvalue::StringScalarAt(..) => usage.string_scalar_at = true,
+                Rvalue::StringSliceScalars(..) => usage.string_slice_scalars = true,
+                Rvalue::StringSliceBytes(..) => usage.string_slice_bytes = true,
+                Rvalue::StringFromUtf8(..) => usage.string_from_utf8 = true,
+                Rvalue::IntegerParse(..) => usage.integer_parse = true,
+                Rvalue::IntegerFormat(..) => usage.integer_format = true,
+                Rvalue::EnvironmentGet(..) => usage.environment_get = true,
+                Rvalue::Clock(..) | Rvalue::LocalOffset(..) => usage.clock = true,
+                Rvalue::RandomFillSecure(..) => usage.random_fill_secure = true,
+                Rvalue::Stream(..) => usage.stream = true,
+                Rvalue::FilePath(..) => usage.file_path = true,
+                Rvalue::FormattedInterpolate(..) => usage.formatted_interpolate = true,
+                Rvalue::CheckedCast(_, _) | Rvalue::FloatRound(_, _) => usage.checked_cast = true,
+                Rvalue::FloatMath(..) => usage.float_math = true,
+                Rvalue::FloatParse(..) => usage.float_parse = true,
+                Rvalue::StringEdit(..) | Rvalue::StringCapacity(_) => usage.string_edit = true,
+                _ => {}
+            }
+        }
+        usage
+    }
+}
+
 pub fn emit_ir(
     unit: &CodegenUnit,
     target: TargetSpec,
@@ -73,296 +161,116 @@ pub fn emit_ir(
         "declare void @nova_string_element_retain(ptr)\n",
         "declare void @nova_string_element_release(ptr)\n",
     ));
-    if mir
-        .bodies
-        .iter()
-        .flat_map(|b| &b.blocks)
-        .flat_map(|b| &b.statements)
-        .any(|s| {
-            matches!(
-                s.kind,
-                StatementKind::Assign(
-                    _,
-                    Rvalue::StringScalarLength(_) | Rvalue::StringGraphemeLength(_)
-                )
-            )
-        })
-    {
+    let usage = RuntimeUsage::collect(mir);
+    if usage.string_scalar_length {
         emitter
             .output
             .push_str("declare i64 @nova_string_count(ptr, i64, i32, i32, i32, i32)\n");
     }
-    if mir
-        .bodies
-        .iter()
-        .flat_map(|b| &b.blocks)
-        .flat_map(|b| &b.statements)
-        .any(|s| {
-            matches!(
-                s.kind,
-                StatementKind::Assign(_, Rvalue::StringCount(..) | Rvalue::StringIndex(..))
-            )
-        })
-    {
+    if usage.string_count {
         emitter
             .output
             .push_str("declare i64 @nova_string_match(ptr, i64, ptr, i64, i32, i32, i32, i32)\n");
     }
-    if mir
-        .bodies
-        .iter()
-        .flat_map(|b| &b.blocks)
-        .flat_map(|b| &b.statements)
-        .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::StringSearch(..))))
-    {
+    if usage.string_search {
         emitter
             .output
             .push_str("declare i32 @nova_string_search(ptr, i64, ptr, i64, i32, i32, i32, i32)\n");
     }
-    if mir
-        .bodies
-        .iter()
-        .flat_map(|b| &b.blocks)
-        .flat_map(|b| &b.statements)
-        .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::StringFormat(..))))
-    {
+    if usage.string_format {
         emitter
             .output
             .push_str("declare i64 @nova_string_format(ptr, ptr, i64, ptr, i64, i32, i32, i32)\n");
     }
-    if mir
-        .bodies
-        .iter()
-        .flat_map(|b| &b.blocks)
-        .flat_map(|b| &b.statements)
-        .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::StringJoin(..))))
-    {
+    if usage.string_join {
         emitter
             .output
             .push_str("declare void @nova_string_join(ptr, ptr, i64, ptr, i64, i32, i32, i32)\n");
     }
-    if mir
-        .bodies
-        .iter()
-        .flat_map(|b| &b.blocks)
-        .flat_map(|b| &b.statements)
-        .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::StringPad(..))))
-    {
+    if usage.string_pad {
         emitter.output.push_str(
             "declare void @nova_string_pad(ptr, ptr, i64, i64, i32, i32, i32, i32, i32)\n",
         );
     }
-    if mir
-        .bodies
-        .iter()
-        .flat_map(|b| &b.blocks)
-        .flat_map(|b| &b.statements)
-        .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::StringRepeat(..))))
-    {
+    if usage.string_repeat {
         emitter
             .output
             .push_str("declare void @nova_string_repeat(ptr, ptr, i64, i64, i32, i32, i32)\n");
     }
-    if mir
-        .bodies
-        .iter()
-        .flat_map(|b| &b.blocks)
-        .flat_map(|b| &b.statements)
-        .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::StringReplace(..))))
-    {
+    if usage.string_replace {
         emitter.output.push_str("declare void @nova_string_replace(ptr, ptr, i64, ptr, i64, ptr, i64, i32, i32, i32, i32)\n");
     }
-    if mir
-        .bodies
-        .iter()
-        .flat_map(|b| &b.blocks)
-        .flat_map(|b| &b.statements)
-        .any(|s| {
-            matches!(
-                s.kind,
-                StatementKind::Assign(_, Rvalue::StringTransform(..))
-            )
-        })
-    {
+    if usage.string_transform {
         emitter
             .output
             .push_str("declare void @nova_string_transform(ptr, ptr, i64, i32, i32, i32, i32)\n");
     }
-    if mir
-        .bodies
-        .iter()
-        .flat_map(|b| &b.blocks)
-        .flat_map(|b| &b.statements)
-        .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::StringIsBlank(_))))
-    {
+    if usage.string_is_blank {
         emitter
             .output
             .push_str("declare i32 @nova_string_is_blank(ptr, i64, i32, i32, i32)\n");
     }
-    if mir
-        .bodies
-        .iter()
-        .flat_map(|b| &b.blocks)
-        .flat_map(|b| &b.statements)
-        .any(|s| {
-            matches!(
-                s.kind,
-                StatementKind::Assign(_, Rvalue::StringSplitOnce(..))
-            )
-        })
-    {
+    if usage.string_split_once {
         emitter.output.push_str(
             "declare i32 @nova_string_split_once(ptr, ptr, ptr, i64, ptr, i64, i32, i32, i32)\n",
         );
     }
-    if mir
-        .bodies
-        .iter()
-        .flat_map(|b| &b.blocks)
-        .flat_map(|b| &b.statements)
-        .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::StringSplit(..))))
-    {
+    if usage.string_split {
         emitter.output.push_str(
             "declare void @nova_string_split(ptr, ptr, i64, ptr, i64, i32, i32, i32, i32)\n",
         );
     }
-    if mir
-        .bodies
-        .iter()
-        .flat_map(|b| &b.blocks)
-        .flat_map(|b| &b.statements)
-        .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::StringToUtf8(..))))
-    {
+    if usage.string_to_utf8 {
         emitter
             .output
             .push_str("declare void @nova_string_to_utf8(ptr, ptr, i64, i32, i32, i32)\n");
     }
-    if mir
-        .bodies
-        .iter()
-        .flat_map(|b| &b.blocks)
-        .flat_map(|b| &b.statements)
-        .any(|s| {
-            matches!(
-                s.kind,
-                StatementKind::Assign(_, Rvalue::StringIsValidUtf8(..))
-            )
-        })
-    {
+    if usage.string_is_valid_utf8 {
         emitter
             .output
             .push_str("declare i32 @nova_string_is_valid_utf8(ptr, i64, i32, i32, i32)\n");
     }
-    if mir
-        .bodies
-        .iter()
-        .flat_map(|b| &b.blocks)
-        .flat_map(|b| &b.statements)
-        .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::StringChars(..))))
-    {
+    if usage.string_chars {
         emitter
             .output
             .push_str("declare void @nova_string_chars(ptr, ptr, i64, i32, i32, i32)\n");
     }
-    if mir
-        .bodies
-        .iter()
-        .flat_map(|b| &b.blocks)
-        .flat_map(|b| &b.statements)
-        .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::StringScalarAt(..))))
-    {
+    if usage.string_scalar_at {
         emitter
             .output
             .push_str("declare i32 @nova_string_scalar_at(ptr, i64, i64, i32, i32, i32)\n");
     }
-    if mir
-        .bodies
-        .iter()
-        .flat_map(|b| &b.blocks)
-        .flat_map(|b| &b.statements)
-        .any(|s| {
-            matches!(
-                s.kind,
-                StatementKind::Assign(_, Rvalue::StringSliceScalars(..))
-            )
-        })
-    {
+    if usage.string_slice_scalars {
         emitter.output.push_str(
             "declare i32 @nova_string_slice_scalars(ptr, ptr, i64, i64, i64, i32, i32, i32, i32)\n",
         );
     }
-    if mir
-        .bodies
-        .iter()
-        .flat_map(|b| &b.blocks)
-        .flat_map(|b| &b.statements)
-        .any(|s| {
-            matches!(
-                s.kind,
-                StatementKind::Assign(_, Rvalue::StringSliceBytes(..))
-            )
-        })
-    {
+    if usage.string_slice_bytes {
         emitter.output.push_str(
             "declare i32 @nova_string_slice_bytes(ptr, ptr, i64, i64, i64, i32, i32, i32)\n",
         );
     }
-    if mir
-        .bodies
-        .iter()
-        .flat_map(|b| &b.blocks)
-        .flat_map(|b| &b.statements)
-        .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::StringFromUtf8(..))))
-    {
+    if usage.string_from_utf8 {
         emitter
             .output
             .push_str("declare i64 @nova_string_from_utf8(ptr, ptr, i64, i32, i32, i32)\n");
     }
-    if mir
-        .bodies
-        .iter()
-        .flat_map(|b| &b.blocks)
-        .flat_map(|b| &b.statements)
-        .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::IntegerParse(..))))
-    {
+    if usage.integer_parse {
         emitter
             .output
             .push_str("declare i32 @nova_integer_parse(ptr, ptr, i64, i64, i64, i32, i32, i32)\ndeclare i32 @nova_integer_parse_radix(ptr, ptr, i64, i64, i64, i64, i32, i32, i32)\n");
     }
-    if mir
-        .bodies
-        .iter()
-        .flat_map(|b| &b.blocks)
-        .flat_map(|b| &b.statements)
-        .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::IntegerFormat(..))))
-    {
+    if usage.integer_format {
         emitter.output.push_str(
             "declare i32 @nova_integer_format_radix(ptr, i64, i32, i64, i32, i32, i32)\n",
         );
     }
-    if mir
-        .bodies
-        .iter()
-        .flat_map(|b| &b.blocks)
-        .flat_map(|b| &b.statements)
-        .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::EnvironmentGet(..))))
-    {
+    if usage.environment_get {
         emitter
             .output
             .push_str("declare i32 @nova_environment_get(ptr, ptr, i64, i32, i32, i32)\n");
     }
-    if mir
-        .bodies
-        .iter()
-        .flat_map(|b| &b.blocks)
-        .flat_map(|b| &b.statements)
-        .any(|s| {
-            matches!(
-                s.kind,
-                StatementKind::Assign(_, Rvalue::Clock(..) | Rvalue::LocalOffset(..))
-            )
-        })
-    {
+    if usage.clock {
         emitter.output.push_str(concat!(
             "declare i64 @nova_clock_monotonic_now()\n",
             "declare i64 @nova_clock_local_offset(i64)\n",
@@ -370,18 +278,7 @@ pub fn emit_ir(
             "declare i64 @nova_clock_elapsed(i64)\n",
         ));
     }
-    if mir
-        .bodies
-        .iter()
-        .flat_map(|b| &b.blocks)
-        .flat_map(|b| &b.statements)
-        .any(|s| {
-            matches!(
-                s.kind,
-                StatementKind::Assign(_, Rvalue::RandomFillSecure(..))
-            )
-        })
-    {
+    if usage.random_fill_secure {
         emitter
             .output
             .push_str("declare i32 @nova_random_fill_secure(ptr, i64, i32, i32, i32)\n");
@@ -489,13 +386,7 @@ entry:
             "declare ptr @nova_mutex_guard_data(ptr)\n",
         ));
     }
-    if mir
-        .bodies
-        .iter()
-        .flat_map(|b| &b.blocks)
-        .flat_map(|b| &b.statements)
-        .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::Stream(..))))
-    {
+    if usage.stream {
         emitter.output.push_str(concat!(
             "declare i64 @nova_stdin_text(ptr, i32, i32, i32, i32)\n",
             "declare i64 @nova_stream_read(ptr, ptr, i64, i32, i32, i32)\n",
@@ -503,13 +394,7 @@ entry:
             "declare i64 @nova_stream_flush(i32)\n",
         ));
     }
-    if mir
-        .bodies
-        .iter()
-        .flat_map(|b| &b.blocks)
-        .flat_map(|b| &b.statements)
-        .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::FilePath(..))))
-    {
+    if usage.file_path {
         emitter
             .output
             .push_str("declare i64 @nova_file_path(ptr, ptr, i64, ptr, i64, i32, i32, i32, i32)\n");
@@ -687,18 +572,7 @@ entry:
             matches!(&s.kind, StatementKind::Assign(_, Rvalue::Interpolate(parts) | Rvalue::FormattedInterpolate(parts, _)) if parts.iter().any(|p| matches!(p, Operand::Constant(Constant::Integer(_)))))
         });
     emitter.output.push_str("declare void @nova_panic(i32, i32, i32, i32) noreturn\ndeclare void @nova_print(ptr, i64, i32, i32, i32)\ndeclare void @nova_format_int(ptr, i32, i32, i32, i32)\n");
-    if mir
-        .bodies
-        .iter()
-        .flat_map(|b| &b.blocks)
-        .flat_map(|b| &b.statements)
-        .any(|s| {
-            matches!(
-                &s.kind,
-                StatementKind::Assign(_, Rvalue::FormattedInterpolate(..))
-            )
-        })
-    {
+    if usage.formatted_interpolate {
         emitter
             .output
             .push_str("declare void @nova_format_padded(ptr, ptr, i64, i32, i32)\n");
@@ -738,18 +612,7 @@ entry:
     if float_used {
         emitter.output.push_str("declare void @nova_format_f32(ptr, i32, i32, i32, i32)\ndeclare void @nova_format_f64(ptr, i64, i32, i32, i32)\n");
     }
-    if mir
-        .bodies
-        .iter()
-        .flat_map(|b| &b.blocks)
-        .flat_map(|b| &b.statements)
-        .any(|s| {
-            matches!(
-                &s.kind,
-                StatementKind::Assign(_, Rvalue::CheckedCast(_, _) | Rvalue::FloatRound(_, _))
-            )
-        })
-    {
+    if usage.checked_cast {
         emitter.output.push_str(
             "declare float @llvm.trunc.f32(float)\ndeclare double @llvm.trunc.f64(double)\n",
         );
@@ -777,40 +640,17 @@ entry:
             writeln!(emitter.output,"declare float @llvm.{name}.f32(float, float)\ndeclare double @llvm.{name}.f64(double, double)").unwrap();
         }
     }
-    if mir
-        .bodies
-        .iter()
-        .flat_map(|b| &b.blocks)
-        .flat_map(|b| &b.statements)
-        .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::FloatMath(..))))
-    {
+    if usage.float_math {
         emitter
             .output
             .push_str("declare i64 @nova_float_math(i32, i32, i64, i64)\n");
     }
-    if mir
-        .bodies
-        .iter()
-        .flat_map(|b| &b.blocks)
-        .flat_map(|b| &b.statements)
-        .any(|s| matches!(s.kind, StatementKind::Assign(_, Rvalue::FloatParse(..))))
-    {
+    if usage.float_parse {
         emitter
             .output
             .push_str("declare i32 @nova_float_parse(ptr, ptr, i64, i32, i32, i32, i32)\n");
     }
-    if mir
-        .bodies
-        .iter()
-        .flat_map(|b| &b.blocks)
-        .flat_map(|b| &b.statements)
-        .any(|s| {
-            matches!(
-                s.kind,
-                StatementKind::Assign(_, Rvalue::StringEdit(..) | Rvalue::StringCapacity(_))
-            )
-        })
-    {
+    if usage.string_edit {
         emitter.output.push_str("declare i64 @nova_string_capacity(ptr, i64)\ndeclare i32 @nova_string_edit(ptr, i32, ptr, i64, ptr, i64, i32, i32, i32)\n");
     }
     let bit_ops = mir
@@ -2967,12 +2807,15 @@ impl Emitter<'_> {
         format!("v{id}")
     }
     fn instruction(&mut self, text: impl AsRef<str>) -> String {
-        let id = self.next();
-        let _ = writeln!(self.output, "  %{id} = {}", text.as_ref());
-        format!("%{id}")
+        let id = format!("%v{}", self.sequence);
+        self.sequence += 1;
+        let _ = writeln!(self.output, "  {id} = {}", text.as_ref());
+        id
     }
     fn line(&mut self, text: impl AsRef<str>) {
-        let _ = writeln!(self.output, "  {}", text.as_ref());
+        self.output.push_str("  ");
+        self.output.push_str(text.as_ref());
+        self.output.push('\n');
     }
     fn source(&mut self, source: SourceInfo) {
         let _ = writeln!(

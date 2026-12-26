@@ -103,3 +103,9 @@ Windows x64에서 [측정 도구](../../tools/tests/bench-view-loans.mjs)의 --a
 [분석 표와 검증된 MIR 재사용 결과](perf-020/ANALYSIS.md). 네 입력 모두 양 플랫폼에서 mir_validate 중앙값이 낮아졌다. 대형 소스는 Windows 53.8%, Linux 74.9% 감소했다. 각각 세 묶음의 범위도 겹치지 않았다. 개별 최적화의 기여도는 분리하지 않았다.
 
 직전 대비 Windows containers/mir_validate가 bf8d08b 기준 안으로 들어왔고 generic_ownership/verified_object_build는 다시 초과했다. Windows의 다른 두 항목과 Linux의 두 IR 생성 항목도 계속 초과했다. 직전 대비 Windows 20건과 Linux 8건이 최대를 넘었다. Windows 대형 소스의 첫 묶음에서 수정하지 않은 parse, normalize, runtime_compile_link 시간도 직전 중앙값의 1.7배 이상이었다. 측정값은 전부 포함했으며 변동 원인을 단정하지 않는다. PERF-020은 미완료다.
+
+## Phase 13 · PERF-020-C
+
+[LLVM 선언 수집 및 문자열 출력 최적화](perf-020/IR.md). Windows 네 입력의 emit_ir 중앙값은 19.6~30.5% 감소했다. Linux 대형 소스와 제네릭은 11.2%, 4.6% 감소했으나 containers와 stdout_loop는 4.1%, 19.4% 증가했다. 직전 최대 대비 전자는 초과했고 후자는 이내였다. 예비 측정과 최종 측정은 구분했다.
+
+기존 14건 중 Windows 실행 파일 크기, Linux 대형 소스 HIR 및 제네릭 IR 생성이 bf8d08b 최대를 넘었다. 전체 49개를 비교하면 Windows 10개와 Linux 22개가 이 기준을 초과했다. 0.2 후보 3b82c4c 대비로는 각각 13개와 29개가 초과했다. PERF-020은 미완료다.

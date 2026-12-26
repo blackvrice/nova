@@ -287,3 +287,8 @@ V3-TYPE-005-B와 V3-ERR-002-A/B의 [검증 기록](../development-v0.3/PROGRESS.
 
 - CLI에서 검증된 분석 결과를 재사용한다. 외부에서 수정 가능한 표와 MIR의 검증은 유지한다. 대형 소스 mir_validate 중앙값이 Windows 9.5995 → 4.4311 ms, Linux 3.591524 → 0.899921 ms로 감소했다. 기존 예외 14건 중 5건과 신규 초과가 남아 있다.
 - Windows workspace 1,025건, fmt 및 Clippy 통과. Linux 코드 생성 경계 3건, testing·debug 네이티브 4건 통과. Linux 전체 workspace는 이번에 실행하지 않았다.
+
+## Phase 13 · PERF-020-C
+
+- LLVM 런타임 선언 31개 그룹의 사용 여부를 한 번에 수집한다. Windows emit-ir 76개 결과가 2cb6eae와 바이트 단위로 일치했다. 두 플랫폼 각 emission 91건, Windows workspace 1,026건 및 Clippy 통과.
+- 기존 14건 중 3건과 신규 초과 지표가 남아 있다. Linux 전체 workspace는 이번에 실행하지 않았다.

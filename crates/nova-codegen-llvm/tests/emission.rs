@@ -2512,3 +2512,35 @@ fn collection_endpoints_guard_empty_views_before_offsetting() {
         assert!(tail.contains("getelementptr i32"));
     }
 }
+
+#[test]
+fn runtime_declarations_are_unique_ordered_and_local_to_each_module() {
+    let edits =
+        "func edit(s:string,n:uint64)->string{return s.replace(s,s).replaceFirst(s,s).repeat(n)}";
+    let search = "func hits(s:string,p:string)->uint64{return s.count(p)}";
+    let first = unit(&format!("{edits}\n{search}"));
+    let second = unit(&format!("{search}\n{edits}"));
+    let empty = unit("func main(){}");
+    for target in [TargetSpec::WindowsX64Msvc, TargetSpec::LinuxX64Gnu] {
+        let declarations = |module: &CodegenUnit| {
+            let ir = emit_ir(module, target, false).unwrap();
+            ir.text
+                .lines()
+                .filter(|l| l.starts_with("declare "))
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let text = declarations(&first);
+        assert_eq!(text, declarations(&second));
+        let unused = declarations(&empty);
+        for symbol in [
+            "@nova_string_match(",
+            "@nova_string_repeat(",
+            "@nova_string_replace(",
+        ] {
+            assert_eq!(text.matches(symbol).count(), 1, "{symbol}");
+            assert!(!unused.contains(symbol));
+        }
+        assert!(!text.contains("@nova_string_split("));
+    }
+}
