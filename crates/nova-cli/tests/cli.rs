@@ -3628,6 +3628,22 @@ fn interfaces_prove_explicit_implementations_and_constrained_calls() {
         "{diagnostic}"
     );
     assert!(!diagnostic.contains("Constraint cycle"), "{diagnostic}");
+    let nested = invoke(
+        "interface I{}interface J<T>{}struct Box<T>{let v:T}struct S implements I,J<Array<Box<bool>>>{}func f<A,B>(x:A,y:B) where A implements I + J<Array<Box<B>>> {}func main(){let n:int32=1;f(S(),n)}",
+        "check",
+    );
+    let error = String::from_utf8_lossy(&nested.stderr);
+    assert_eq!(nested.status.code(), Some(1), "{error}");
+    assert!(
+        error.contains("S does not implement J<Array<Box<int32>>>"),
+        "{error}"
+    );
+    assert!(
+        error.contains("Implementations include J<Array<Box<bool>>>"),
+        "{error}"
+    );
+    assert!(!error.contains("does not implement I"), "{error}");
+    assert!(error.contains("Check the type arguments"), "{error}");
     let missing = invoke(&mutual.replace("B implements I<S>", "B"), "check");
     assert_eq!(missing.status.code(), Some(1));
     assert!(
@@ -3767,6 +3783,7 @@ fn generic_structs_infer_nominal_arguments_and_check_unused_declarations() {
         ("struct Box<T>{let item:Unknown}", "undefined type name"),
         ("struct Box<T>{let item:T;func f(self)->int{return self.item.m()}}", "the type parameter needs an interface constraint"),
         ("struct Pair<T>{let values:Array<T>}func value<T>(p:Pair<T>)->int{return p.values[0].m()}", "the type parameter needs an interface constraint"),
+        ("interface Marker{}interface Ready{}struct S{}struct Guard<T> implements Ready where T implements Marker{let v:T}func useGuard<A>(g:A) where A implements Ready {}func main(){useGuard(Guard(S()))}", "Guard<S> does not implement Ready. Check the type arguments against the where clause"),
         ("struct Phantom<T>{}func main(){let p=Phantom()}", "cannot infer type argument T"),
         ("struct Box<T>{let value:T}func same<T>(x:T,y:T){}func main(){let a:int32=1;same(Box(Box(a)),Box(Box(true)))}", "expected Box<Box<int32>>, found Box<Box<bool>>"),
         ("struct Box<T>{let value:T}func main(){let n:Box<bool>=Box(1)}", "N2101"),
@@ -4704,7 +4721,7 @@ fn generic_enums_infer_variants_and_check_nominal_identity() {
             "interface I<T>{}enum E<T> implements I<T>,I<int>{V(T)}",
             "overlapping generic interface implementations",
         ),
-        ("interface Tag<T>{}enum E<T> implements Tag<T>{V(T)} func f<A>(a:A) where A implements Tag<bool> {}func main(){f(E::V(3))}", "E does not implement Tag"),
+        ("interface Tag<T>{}enum E<T> implements Tag<T>{V(T)} func f<A>(a:A) where A implements Tag<bool> {}func main(){f(E::V(3))}", "E<int32> does not implement Tag<bool>"),
         ("enum E<T>{V(E<T>)}func f(x:E<int>){}", "N2101"),
         ("enum E<T>{V(E<Array<T>>)}func f(x:E<int>){}", "N8901"),
     ] {
@@ -4751,7 +4768,7 @@ fn conditional_implementations_require_a_proven_inner_witness() {
         ("use library::Wrap;func main(){let n=Wrap(9).read()}", "method requires the conditional interface bounds"),
         ("use library::Wrap;use library::Read;func f<T>(x:T) where T implements Read {}func main(){f(Wrap(Wrap(9)))}", "does not implement Read"),
         ("interface M<T>{}interface N{}struct S implements M<bool>{}struct X<T> implements N where T implements M<int>{let v:T}func f<A>(a:A) where A implements N {}func main(){f(X(S()))}", "does not implement N"),
-        ("interface A{}interface B{}interface C{}struct S implements A{}struct W<T> implements C where T implements A+B{let v:T}func f<X>(x:X) where X implements C {}func main(){f(W(S()))}", "W does not implement C"),
+        ("interface A{}interface B{}interface C{}struct S implements A{}struct W<T> implements C where T implements A+B{let v:T}func f<X>(x:X) where X implements C {}func main(){f(W(S()))}", "W<S> does not implement C"),
         ("interface I{}struct W<T> implements I where T implements I{let item:T}type Loop=W<Loop>", "cyclic type alias"),
         ("interface I{}struct Bad<T> implements I where U implements I {}", "where must constrain a declared type parameter"),
         ("interface I{}struct Bad<T> where T implements I {}", "a struct where clause requires generic parameters and implements"),

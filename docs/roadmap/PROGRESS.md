@@ -313,3 +313,5 @@ V3-TYPE-005-B와 V3-ERR-002-A/B의 [검증 기록](../development-v0.3/PROGRESS.
 - STD-005 문자열과 StringBuilder 검증 완료. Windows 및 Linux에서 동일한 native_profiles 20건씩 통과. 문자열 성능과 할당량은 Windows 측정값이다.
 
 - V3-TYPE-005 · N2101 중첩 제네릭 인수 표시와 공유 타입 확장 한도 검증. Windows CLI 221건, frontend 215건 및 두 패키지 Clippy 통과.
+
+- V3-TYPE-005 · 복수 제약에서 실패한 중첩 인터페이스와 기존 구현 예시 표시. 조건부 구현과 열거형의 구체 인수도 검증했다. Windows CLI 221건, frontend 215건 및 두 패키지 Clippy 통과.

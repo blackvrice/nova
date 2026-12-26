@@ -585,7 +585,6 @@ impl Checker<'_> {
                         call.template,
                         &call.signature.bounds,
                         &types,
-                        &call.variables,
                     ) {
                         self.result.specialization_requests.push(Request {
                             template: call.template,
@@ -786,7 +785,11 @@ impl Checker<'_> {
             .unwrap_or_else(|| "...".into())
     }
 
-    fn argument_name(&self, ty: &SpecializationType, remaining: &mut usize) -> Option<String> {
+    pub(super) fn argument_name(
+        &self,
+        ty: &SpecializationType,
+        remaining: &mut usize,
+    ) -> Option<String> {
         // Nominal arguments form a shared graph outside the canonical type tree.
         *remaining = remaining.checked_sub(1)?;
         let mut list = |args: &[SpecializationType]| {

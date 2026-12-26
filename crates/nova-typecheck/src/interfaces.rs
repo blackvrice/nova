@@ -1022,69 +1022,93 @@ impl Checker<'_> {
         })
     }
 
+    // Render the required contract without instantiating a missing nominal type.
+    fn bound_argument_name(
+        &self,
+        arg: &Argument,
+        types: &[SpecializationType],
+        budget: &mut usize,
+    ) -> Option<String> {
+        let children = match arg {
+            Argument::Variable(i) => return self.argument_name(types.get(*i)?, budget),
+            Argument::Concrete(ty) => return self.argument_name(ty, budget),
+            Argument::Tuple(args)
+            | Argument::Builtin(_, args)
+            | Argument::Nominal(_, args)
+            | Argument::Function(_, args) => args,
+        };
+        *budget = budget.checked_sub(1)?;
+        let mut names = children
+            .iter()
+            .map(|a| self.bound_argument_name(a, types, budget))
+            .collect::<Option<Vec<_>>>()?;
+        Some(match arg {
+            Argument::Tuple(_) => format!("({})", names.join(", ")),
+            Argument::Builtin(BuiltinType::Pointer { mutable }, _) => format!(
+                "*{}{}",
+                if *mutable { "change " } else { "" },
+                names.first()?
+            ),
+            Argument::Builtin(kind, _) if names.is_empty() => format!("{kind:?}"),
+            Argument::Builtin(kind, _) => format!("{kind:?}<{}>", names.join(", ")),
+            Argument::Nominal(id, _) => {
+                let name = self.argument_name(&SpecializationType::Nominal(*id), budget)?;
+                format!("{name}<{}>", names.join(", "))
+            }
+            Argument::Function(modes, _) => {
+                let result = names.pop()?;
+                for (mode, name) in modes.iter().zip(&mut names) {
+                    match mode {
+                        PassingMode::Read => (),
+                        PassingMode::Take => name.insert_str(0, "take "),
+                        PassingMode::Change => name.insert_str(0, "change "),
+                    }
+                }
+                format!("func({}) -> {result}", names.join(", "))
+            }
+            Argument::Variable(_) | Argument::Concrete(_) => unreachable!(),
+        })
+    }
+
     pub(super) fn check_interface_arguments(
         &mut self,
         call: HirId,
         template: HirId,
         bounds: &[Bound],
         types: &[SpecializationType],
-        variables: &[Option<TypeId>],
     ) -> bool {
         let mut valid = true;
         for bound in bounds {
             if self.satisfies_bound(bound, types) {
                 continue;
             }
-            let ty = self.ty(variables[bound.index].expect("inferred type argument"));
+            let actual = self
+                .argument_name(&types[bound.index], &mut 64)
+                .unwrap_or_else(|| "...".into());
             let name = &self.resolved.definitions[bound.interface.0].name;
-            let actual = match ty {
-                Type::Struct(_) | Type::Enum(_) => {
-                    let id = ty.aggregate().expect("nominal type");
-                    let name = &self.result.structs[&id].name;
-                    name.split_once("$mono")
-                        .map_or(name.as_str(), |(original, _)| original)
-                        .to_owned()
-                }
-                _ => format!("{ty:?}"),
-            };
             let mut message = format!("{actual} does not implement {name}");
             if !bound.arguments.is_empty() {
-                // Use canonical primitive names after substitution. Never expose
-                // internal HIR indices or imply that the first overload is unique.
-                let signature = |args: Vec<&str>| format!("{name}<{}>", args.join(", "));
+                let mut budget = 64;
                 let required = bound
                     .arguments
                     .iter()
-                    .map(|arg| {
-                        let ty = match arg {
-                            Argument::Variable(i) => types.get(*i)?,
-                            Argument::Concrete(ty) => ty,
-                            _ => return None,
-                        };
-                        match ty {
-                            SpecializationType::Primitive(name) => Some(*name),
-                            _ => None,
-                        }
-                    })
-                    .collect::<Option<Vec<_>>>();
-                if let Some(args) = required {
-                    message = format!("{actual} does not implement {}", signature(args));
-                } else {
-                    message.push_str(" with the required type arguments");
-                }
+                    .map(|arg| self.bound_argument_name(arg, types, &mut budget))
+                    .collect::<Option<Vec<_>>>()
+                    .map(|args| args.join(", "))
+                    .unwrap_or_else(|| "...".into());
+                message.push_str(&format!("<{required}>"));
                 if let Some(contracts) = self.interface_contracts(bound, types) {
                     let available = contracts
                         .keys()
-                        .filter_map(|args| {
-                            args.iter()
-                                .map(|ty| match ty {
-                                    SpecializationType::Primitive(name) => Some(*name),
-                                    _ => None,
-                                })
-                                .collect::<Option<Vec<_>>>()
-                                .map(signature)
-                        })
                         .take(3)
+                        .filter_map(|args| {
+                            let mut budget = 64;
+                            let names = args
+                                .iter()
+                                .map(|ty| self.argument_name(ty, &mut budget))
+                                .collect::<Option<Vec<_>>>()?;
+                            Some(format!("{name}<{}>", names.join(", ")))
+                        })
                         .collect::<Vec<_>>();
                     if !available.is_empty() {
                         message.push_str(&format!(
@@ -1102,8 +1126,8 @@ impl Checker<'_> {
                         message.push_str(&format!(". Constraint cycle: {}", names.join(" -> ")));
                     }
                 }
-                message.push_str(". Check the type arguments against the where clause");
             }
+            message.push_str(". Check the type arguments against the where clause");
             self.report(
                 2101,
                 self.module.nodes()[call.0].span,
@@ -1140,16 +1164,7 @@ impl Checker<'_> {
                 }
                 continue;
             }
-            for bound in &signature.bounds {
-                if !self.satisfies_bound(bound, arguments) {
-                    self.report(
-                        2101,
-                        self.module.nodes()[instance.0].span,
-                        "specialized type does not satisfy its interface constraint",
-                        Some(bound.span),
-                    );
-                }
-            }
+            self.check_interface_arguments(instance, template, &signature.bounds, arguments);
         }
     }
 
