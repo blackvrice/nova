@@ -1,0 +1,28 @@
+// nova: 0.2
+func same(a: string, b: string) -> bool {
+    return a.length() == b.length() && a.startsWith(b)
+}
+
+func analyze(source: string, output: string, term: string, replacement: string) -> Result<(), IoError> {
+    let text = try File::readAllText(source)
+    let rows = text.lines()
+    let changed = text.replace(term, replacement)
+    try File::writeAllText(output, changed)
+    println($"lines={rows.length()} scalars={text.scalarLength()} matches={text.count(term)}")
+    return Result::Success(())
+}
+
+func main() {
+    let paths = args()
+    if paths.length() != 4 {
+        println("usage: input output search replacement")
+        return
+    }
+    if same(paths[0], paths[1]) || paths[2].isEmpty() {
+        println("choose separate paths and a nonempty search term")
+        return
+    }
+    if analyze(paths[0], paths[1], paths[2], paths[3]).isError() {
+        println("file error")
+    }
+}

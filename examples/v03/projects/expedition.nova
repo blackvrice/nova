@@ -1,0 +1,23 @@
+// nova: 0.2
+use random
+use time::Stopwatch
+
+func main() {
+    var watch = Stopwatch()
+    var state = random::seed(42)
+    var supplies: Array<int> = [2, 3, 4]
+    var energy = 6
+    var distance = 0
+    watch.start()
+    for turn in 0 until 8 {
+        if energy < 3 { energy = energy + (supplies.pop() ?? 0) }
+        let cost = random::nextBool(change state) ? 3 : 2
+        if energy < cost { break }
+        energy = energy - cost
+        distance = distance + 1
+        println($"step={distance} energy={energy}")
+    }
+    watch.stop()
+    println($"distance={distance} supplies={supplies.length()}")
+    println($"elapsed={watch.elapsed()}")
+}

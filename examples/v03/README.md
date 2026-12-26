@@ -42,3 +42,35 @@ Clang과 네이티브 링커를 준비한 뒤 다음 명령으로 debug 및 rele
 ```sh
 cargo test --locked -p nova-cli --test native_profiles -- --ignored v03_examples_match_fixtures_and_real_input
 ```
+
+## 통합 프로젝트
+
+아래 경로는 저장소 루트를 기준으로 한다. 출력 파일이 있으면 덮어쓴다. 입력과 출력에는 서로 다른 파일을 지정한다. 경로 문자열만 비교하므로 같은 파일을 가리키는 별칭이나 링크는 피한다.
+
+### A. [한 줄 계산기](projects/calculator.nova)
+
+`nova run examples/v03/projects/calculator.nova` 실행 후 `3 hypot 4`를 입력하면 5를 출력한다. 수와 연산자 사이는 공백 한 칸으로 구분한다. 사칙연산과 hypot을 지원하고 잘못된 숫자, 0으로 나누기, 비유한 결과를 구분한다.
+
+### B. [텍스트 분석기](projects/text_analyzer.nova)
+
+`nova run examples/v03/projects/text_analyzer.nova -- input.txt output.txt Nova nova`는 UTF-8 입력에서 Nova를 nova로 바꿔 저장한다. 원본의 줄 수, 줄바꿈을 포함한 유니코드 스칼라 수 및 일치 횟수를 출력한다.
+
+### C. [성적 관리](projects/grades.nova)
+
+`nova run examples/v03/projects/grades.nova -- scores.csv ranked.csv`는 한 줄에 학생 번호와 점수를 쉼표로 구분한 파일을 읽는다. 헤더나 따옴표 없는 두 정수만 허용한다. 학생 번호는 양수, 점수는 0~100이다. 소규모 학급용으로 삽입 정렬을 사용한다. 동점은 입력 순서를 유지한다. 출력 파일을 다음 실행의 입력으로 사용할 수 있다.
+
+```csv
+1,60
+2,90
+3,90
+```
+
+위 입력에서는 2, 3, 1 순으로 저장하고 학생 수 3명, 평균 80점, 최고 90점을 출력한다.
+
+### D. [탐험 시뮬레이션](projects/expedition.nova)
+
+`nova run examples/v03/projects/expedition.nova`는 시드 42로 이동 비용을 정하고 남은 에너지가 부족하면 배낭에서 보급품을 꺼낸다. 마지막에 이동 거리, 남은 보급품 수와 소요 시간을 출력한다. 같은 시드로 반복할 때 시간은 달라질 수 있다.
+
+### 프로젝트 실행 검사
+
+`cargo test --locked -p nova-cli --test native_profiles -- --ignored v03_projects_process_real_data`로 임시 폴더에서 두 빌드의 실행 결과와 저장 파일을 검사한다.

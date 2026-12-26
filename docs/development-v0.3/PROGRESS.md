@@ -566,3 +566,8 @@ Linux Docker LLVM 21.1.8에서 문자열 프로필 18건, runtime_float 42건, c
 
 - 누락된 02, 05, 13~17, 20과 기대 출력 추가. Windows 및 Linux의 debug와 release에서 번호 예제 20개와 실제 입력 5건을 각각 검증했다. 한글 콘솔 입력, CRLF와 빈 줄, 디렉터리 목록과 존재하지 않는 경로를 포함한다.
 - Windows cargo check, fmt 및 Clippy 통과. 추가 프로젝트 A~D는 별도 작업이다.
+
+## Phase 14 · V3-EX-B
+
+- 계산기, UTF-8 텍스트 분석기, 성적 관리, 탐험 시뮬레이션을 추가했다. Windows와 Linux 모두 debug와 release에서 v03_projects_process_real_data 통과. 숫자 오류와 0 나누기, CRLF와 다국어 치환, 동점 순서 및 성적 파일 재입력, 잘못된 점수에서 기존 파일 유지, 시드 재현과 경과 시간 형식을 확인했다.
+- Windows fmt 및 Clippy 통과. 번호 예제 20개와 프로젝트 4개의 검증 근거로 릴리스 체크리스트의 통합 예제 항목을 완료했다. 전체 버전 판정은 남아 있다.

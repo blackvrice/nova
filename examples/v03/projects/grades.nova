@@ -1,0 +1,64 @@
+// nova: 0.2
+struct Student {
+    let id: int
+    let score: int
+}
+
+func same(a: string, b: string) -> bool {
+    return a.length() == b.length() && a.startsWith(b)
+}
+
+func rank(input: string, output: string) -> Result<(), IoError> {
+    let rows = try File::readLines(input)
+    var students: Array<Student> = []
+    var total: float64 = 0.0
+    for row in rows.iter() {
+        let pair = row.split(",")
+        if pair.length() != 2 {
+            println("expected id,score")
+            return Result::Success(())
+        }
+        let id = int::parse(pair[0]).unwrapOr(-1)
+        let score = int::parse(pair[1]).unwrapOr(-1)
+        if id < 1 || score < 0 || score > 100 {
+            println("invalid student")
+            return Result::Success(())
+        }
+        students.push(Student(id, score))
+        total = total + Convert::toDouble(score).unwrap()
+    }
+    if students.isEmpty() {
+        println("empty class")
+        return Result::Success(())
+    }
+    // Stable insertion sort for a small class.
+    var i: uint64 = 1
+    while i < students.length() {
+        let current = students[i]
+        var j = i
+        while j > 0 && students[j - 1].score < current.score {
+            let previous = students[j - 1]
+            students[j] = previous
+            j = j - 1
+        }
+        students[j] = current
+        i = i + 1
+    }
+    var csv = ""
+    for student in students.iter() {
+        csv += $"{student.id},{student.score}\n"
+    }
+    try File::writeAllText(output, csv)
+    let average = total / Convert::toDouble(students.length()).unwrap()
+    println($"students={students.length()} average={average} best={students[0].score}")
+    return Result::Success(())
+}
+
+func main() {
+    let paths = args()
+    if paths.length() != 2 || same(paths[0], paths[1]) {
+        println("usage: input.csv output.csv")
+        return
+    }
+    if rank(paths[0], paths[1]).isError() { println("file error") }
+}

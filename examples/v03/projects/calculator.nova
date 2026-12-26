@@ -1,0 +1,52 @@
+// nova: 0.2
+use math
+
+func same(a: string, b: string) -> bool {
+    return a.length() == b.length() && a.startsWith(b)
+}
+
+func calculate(line: string) {
+    let fields = line.trim().split(" ")
+    if fields.length() != 3 {
+        println("usage: number operator number")
+        return
+    }
+    let a = float64::parse(fields[0])
+    let b = float64::parse(fields[2])
+    if a.isError() || b.isError() {
+        println("invalid number")
+        return
+    }
+    let x = a.unwrap()
+    let y = b.unwrap()
+    if !x.isFinite() || !y.isFinite() {
+        println("finite numbers only")
+        return
+    }
+    let op = fields[1]
+    var answer: float64 = 0.0
+    if same(op, "+") { answer = x + y }
+    else if same(op, "-") { answer = x - y }
+    else if same(op, "*") { answer = x * y }
+    else if same(op, "/") {
+        if y == 0.0 {
+            println("division by zero")
+            return
+        }
+        answer = x / y
+    }
+    else if same(op, "hypot") { answer = math::hypot(x, y) }
+    else {
+        println("unknown operator")
+        return
+    }
+    if answer.isFinite() { println(answer) }
+    else { println("out of range") }
+}
+
+func main() {
+    match Stdin::readLine() {
+        Result::Success(line) => { calculate(line ?? "") }
+        Result::Error(_) => { println("input error") }
+    }
+}

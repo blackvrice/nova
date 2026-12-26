@@ -17,7 +17,7 @@
 - [ ] Collections 기본 API 완성
 - [ ] 채택된 P1 기능 구현 및 검증
 - [ ] 표준 라이브러리 API 문서 작성
-- [ ] 실제 실행 가능한 통합 예제 검증
+- [x] 실제 실행 가능한 [통합 예제](../../examples/v03/README.md) 검증. Windows와 Linux 양쪽 debug 및 release에서 v03_examples_match_fixtures_and_real_input과 v03_projects_process_real_data 통과.
 - [ ] 기존 테스트 회귀 없음
 - [ ] 신규 기능의 정상 및 실패 테스트 통과
 - [ ] Windows 및 Linux 지원 범위 검증

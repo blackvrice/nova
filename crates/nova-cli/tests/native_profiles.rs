@@ -3525,3 +3525,122 @@ fn v03_examples_match_fixtures_and_real_input() {
     }
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn v03_projects_process_real_data() {
+    use std::fs;
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/v03/projects")
+        .canonicalize()
+        .unwrap();
+    let dir = std::env::temp_dir().join(format!(
+        "nova-projects-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir(&dir).unwrap();
+    for profile in ["debug", "release"] {
+        let build = |name: &str| {
+            let path = dir.join(format!("{name}-{profile}{}", std::env::consts::EXE_SUFFIX));
+            let out = Command::new(env!("CARGO_BIN_EXE_nova"))
+                .current_dir(&dir)
+                .arg("build")
+                .arg(root.join(format!("{name}.nova")))
+                .args(["--profile", profile, "-o"])
+                .arg(&path)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "{profile} {name}: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            path
+        };
+        let run = |exe: &PathBuf, args: &[&str], input: &str| {
+            let stdin = dir.join("stdin.txt");
+            fs::write(&stdin, input).unwrap();
+            let out = Command::new(exe)
+                .current_dir(&dir)
+                .args(args)
+                .stdin(fs::File::open(stdin).unwrap())
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success() && out.stderr.is_empty(),
+                "{profile} {exe:?}: {out:?}"
+            );
+            String::from_utf8(out.stdout).unwrap()
+        };
+        let calc = build("calculator");
+        for (input, expected) in [
+            ("3 hypot 4", "5"),
+            ("3 / 2", "1.5"),
+            ("1 / 0", "division by zero"),
+            ("x + 1", "invalid number"),
+            ("2 ^ 4", "unknown operator"),
+            ("1e308 * 1e308", "out of range"),
+        ] {
+            assert_eq!(run(&calc, &[], input), format!("{expected}\n"), "{input}");
+        }
+        let text = build("text_analyzer");
+        fs::write(dir.join("in.txt"), "한🙂\r\n한\n").unwrap();
+        assert_eq!(
+            run(&text, &["in.txt", "out.txt", "한", "글"], ""),
+            "lines=2 scalars=6 matches=2\n"
+        );
+        assert_eq!(
+            fs::read_to_string(dir.join("out.txt")).unwrap(),
+            "글🙂\r\n글\n"
+        );
+        assert_eq!(
+            run(&text, &["missing", "out.txt", "a", "b"], ""),
+            "file error\n"
+        );
+        let grades = build("grades");
+        fs::write(dir.join("scores.csv"), "1,60\n2,90\n3,90\n").unwrap();
+        for (input, output) in [("scores.csv", "rank.csv"), ("rank.csv", "again.csv")] {
+            assert_eq!(
+                run(&grades, &[input, output], ""),
+                "students=3 average=80 best=90\n"
+            );
+            assert_eq!(
+                fs::read_to_string(dir.join(output)).unwrap(),
+                "2,90\n3,90\n1,60\n"
+            );
+        }
+        fs::write(dir.join("scores.csv"), "1,101\n").unwrap();
+        assert_eq!(
+            run(&grades, &["scores.csv", "rank.csv"], ""),
+            "invalid student\n"
+        );
+        assert_eq!(
+            fs::read_to_string(dir.join("rank.csv")).unwrap(),
+            "2,90\n3,90\n1,60\n"
+        );
+        let game = build("expedition");
+        let play = || {
+            let log = run(&game, &[], "");
+            let (steps, time) = log.split_once("elapsed=").unwrap();
+            time.trim()
+                .strip_suffix("ns")
+                .unwrap()
+                .parse::<u64>()
+                .unwrap();
+            let mut lines = steps.lines().collect::<Vec<_>>();
+            let summary = lines.pop().unwrap();
+            assert!((5..=7).contains(&lines.len()), "{log}");
+            assert_eq!(summary, format!("distance={} supplies=0", lines.len()));
+            for (i, line) in lines.iter().enumerate() {
+                assert!(line.starts_with(&format!("step={} energy=", i + 1)));
+            }
+            steps.to_owned()
+        };
+        assert_eq!(play(), play());
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
