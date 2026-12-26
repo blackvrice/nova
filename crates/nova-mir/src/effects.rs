@@ -61,7 +61,6 @@ impl Module {
                         Rvalue::Use(_)
                         | Rvalue::Take(_)
                         | Rvalue::Project(..)
-                        | Rvalue::Aggregate(..)
                         | Rvalue::Enum(..)
                         | Rvalue::DropProduct(_)
                         | Rvalue::DropEnum(_)
@@ -97,7 +96,7 @@ impl Module {
                         | Rvalue::Widen(..)
                         | Rvalue::ExactConvert(..)
                         | Rvalue::NumericConvert(..)
-                        | Rvalue::CollectionSearch(..)
+                        | Rvalue::CollectionSearch(_, _, SearchMode::First | SearchMode::Last | SearchMode::Binary, _)
                         | Rvalue::CollectionIsEmpty(_)
                         | Rvalue::ArrayLength(_)
                         | Rvalue::ArrayCapacity(_)
@@ -107,20 +106,33 @@ impl Module {
                         // the first step of a move. Cleanup is tracked separately.
                         | Rvalue::EnumPayload(..) => {}
                         Rvalue::TakePayload(_, path) if path.len() == 1 => {}
+                        // Field-only change borrows compute an address. Index
+                        // projections also check bounds and may detach storage.
+                        Rvalue::BorrowChange(_, path)
+                            if path.iter().all(|step| matches!(step, PlaceProjection::Field(..))) => {}
+                        // Classes allocate through nova_class_new. RemoveFirst
+                        // may detach a shared buffer even without growing it.
+                        Rvalue::Aggregate(id, _) if !self.structs[id].class => {}
                         _ => effects.record(caller, statement.source),
                     }
                 }
                 let term = block.terminator.as_ref().expect("validated terminator");
-                if matches!(term.kind, TerminatorKind::SumPanic { .. }) {
-                    effects.record(caller, term.source);
-                }
-                if let TerminatorKind::Call { callee, .. } = &term.kind {
-                    match callee {
-                        CallTarget::Direct(id) if defined[id.0] => {
-                            effects.link(Effect::Panic(id.0), caller, Some(term.source));
-                        }
-                        _ => effects.record(caller, term.source),
+                match &term.kind {
+                    TerminatorKind::Call {
+                        callee: CallTarget::Direct(id),
+                        ..
+                    } if defined[id.0] => {
+                        effects.link(Effect::Panic(id.0), caller, Some(term.source));
                     }
+                    TerminatorKind::Call { .. } | TerminatorKind::SumPanic { .. } => {
+                        effects.record(caller, term.source);
+                    }
+                    TerminatorKind::Try { .. }
+                    | TerminatorKind::Match { .. }
+                    | TerminatorKind::Goto(_)
+                    | TerminatorKind::Branch { .. }
+                    | TerminatorKind::Return(_)
+                    | TerminatorKind::Unreachable => {}
                 }
             }
         }

@@ -592,3 +592,5 @@ Linux Docker LLVM 21.1.8에서 문자열 프로필 18건, runtime_float 42건, c
 - V3-LANG-006 완료. defer의 읽기와 take 혼용, 재초기화, 동일 자원 충돌 및 try 실패 정리를 검증했다. 예제 11 Windows·Linux debug/release 통과. Windows CLI 221건, frontend 215건, Clippy와 Linux workspace 1,034건 통과.
 
 - V3-ERR-002 · Option 11개, Result 13개 기본 API 완료. MIR 위험 판정 변경 후 Windows workspace 1,029건, Linux 1,036건 통과. 이후 양쪽에서 예제 09 및 강제 추출 실패 5종을 debug/release로 확인했다. noPanic 선언 검사는 미완료다.
+
+- V3-ERR-002 · 클래스 생성 및 배열 삭제의 할당 위험 누락 수정. change 인수의 인덱스 접근과 호출자 위치 구분. Windows와 Linux 각각 CLI 222건 및 MIR 148건 통과. noPanic 선언 증명은 남아 있다.

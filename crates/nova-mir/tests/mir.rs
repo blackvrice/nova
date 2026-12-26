@@ -82,6 +82,46 @@ fn panic_risks_follow_owned_cleanup_but_skip_borrows_and_returns() {
 }
 
 #[test]
+fn panic_risks_distinguish_heap_construction_and_mutating_search() {
+    let source = "
+        class Counter {var n:int}
+        struct Value {var n:int}
+        func make()->Counter{return Counter(1)}
+        func wrap()->Counter{return make()}
+        func plain()->Value{return Value(1)}
+        func erase(change a:Array<int>)->bool{return a.remove(1)}
+        func search(a:Array<int>)->bool{return a.contains(1)}
+        func forward(change a:Array<int>)->bool{return erase(change a)}
+        func reset(change n:int){n=0}
+        func field(change v:Value){reset(change v.n)}
+        func indexed(change a:Array<int>){reset(change a[0])}
+    ";
+    let module = pass(source);
+    let mut risks = module
+        .panic_risks()
+        .into_iter()
+        .map(|(id, witness)| {
+            let span = witness.span;
+            (
+                module.callees[id.0].name.as_str(),
+                &source[span.start()..span.end()],
+            )
+        })
+        .collect::<Vec<_>>();
+    risks.sort();
+    assert_eq!(
+        risks,
+        [
+            ("erase", "a.remove(1)"),
+            ("forward", "erase(change a)"),
+            ("indexed", "change a[0]"),
+            ("make", "Counter(1)"),
+            ("wrap", "make()")
+        ]
+    );
+}
+
+#[test]
 fn panic_risks_propagate_through_cycles_and_preserve_call_site() {
     let module = pass(
         "
