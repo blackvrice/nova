@@ -1903,7 +1903,7 @@ impl Validator<'_> {
                 let receiver = self.place_type(body, *root);
                 let element = match receiver {
                     Some(Type::Span(e)) => self.module.array_element(e),
-                    Some(Type::Array(e)) => {
+                    Some(t @ (Type::Array(_) | Type::Tuple(_))) => {
                         if !body
                             .locals
                             .get(root.0 .0)
@@ -1912,7 +1912,11 @@ impl Validator<'_> {
                         {
                             self.report(Violation::InvalidLocal);
                         }
-                        self.module.array_element(e)
+                        if let Type::Array(e) = t {
+                            self.module.array_element(e)
+                        } else {
+                            self.module.fixed_array(t).map(|(item, _)| item)
+                        }
                     }
                     _ => None,
                 };

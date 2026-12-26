@@ -679,6 +679,11 @@ impl Checker<'_> {
                         | "indexOf"
                         | "lastIndexOf"
                         | "binarySearch"
+                        | "set"
+                        | "swap"
+                        | "fill"
+                        | "reverse"
+                        | "sort"
                 )
             ) {
                 self.array_method_projection(id, name, span, direct);

@@ -868,6 +868,7 @@ impl Checker<'_> {
             if method == ArrayMethod::Sort {
                 let element = match receiver_ty {
                     Type::Array(e) | Type::Span(e) => self.ty(e),
+                    Type::Tuple(sid) => self.ty(self.result.fixed_arrays[&sid]),
                     _ => unreachable!(),
                 };
                 if !(element.map_key() || element.float().is_some()) {
@@ -885,7 +886,7 @@ impl Checker<'_> {
                 self.report(
                     3004,
                     node.span,
-                    "bulk mutation requires a local Array or Span",
+                    "bulk mutation requires a local Array, FixedArray or Span",
                     None,
                 );
                 false
@@ -928,6 +929,7 @@ impl Checker<'_> {
             let (element, span) = match receiver_ty {
                 Type::Array(e) => (e, false),
                 Type::Span(e) => (e, true),
+                Type::Tuple(sid) => (self.result.fixed_arrays[&sid], false),
                 _ => unreachable!(),
             };
             let index = args[0];
@@ -964,7 +966,7 @@ impl Checker<'_> {
                 self.report(
                     3004,
                     node.span,
-                    "element mutation requires a local Array or Span",
+                    "element mutation requires a local Array, FixedArray or Span",
                     None,
                 );
                 valid = false;

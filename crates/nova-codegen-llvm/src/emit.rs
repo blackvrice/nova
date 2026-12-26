@@ -2350,6 +2350,22 @@ impl Emitter<'_> {
         fits
     }
 
+    // Fixed arrays expose the local address directly. Dynamic collections carry
+    // a descriptor that must survive until the guarded copy-on-write step.
+    fn collection_storage(&mut self, body: &Body, root: Place) -> (Type, Type, String, String) {
+        let receiver = body.locals[root.0 .0].ty;
+        if let Some((item, n)) = self.mir.fixed_array(receiver) {
+            return (receiver, item, format!("%p{}", root.0 .0), n.to_string());
+        }
+        let (Type::Array(id) | Type::Span(id)) = receiver else {
+            unreachable!("verified writable collection")
+        };
+        let item = self.mir.array_element(id).expect("verified element");
+        let (_, array) = self.operand(body, &Operand::Place(root));
+        let length = self.instruction(format!("extractvalue {} {array}, 1", ty(receiver)));
+        (receiver, item, array, length)
+    }
+
     fn writable_collection_data(
         &mut self,
         root: Place,
@@ -2359,7 +2375,9 @@ impl Emitter<'_> {
         item: Type,
         source: SourceInfo,
     ) -> String {
-        if receiver.span_element().is_some() {
+        if self.mir.fixed_array(receiver).is_some() {
+            array.to_owned()
+        } else if receiver.span_element().is_some() {
             self.instruction(format!("extractvalue %Span {array}, 0"))
         } else {
             let capacity = self.array_capacity(array, self.mir.has_user_drop(item));
@@ -2386,12 +2404,7 @@ impl Emitter<'_> {
         second: &Operand,
         source: SourceInfo,
     ) -> String {
-        let (receiver, array) = self.operand(body, &Operand::Place(root));
-        let (Type::Array(id) | Type::Span(id)) = receiver else {
-            unreachable!("verified swap")
-        };
-        let item = self.mir.array_element(id).expect("verified element");
-        let length = self.instruction(format!("extractvalue {} {array}, 1", ty(receiver)));
+        let (receiver, item, array, length) = self.collection_storage(body, root);
         let i = self.index_as_i64(body, first);
         let j = self.index_as_i64(body, second);
         let left = self.instruction(format!("icmp ult i64 {i}, {length}"));
@@ -2458,14 +2471,9 @@ impl Emitter<'_> {
         sort: bool,
         source: SourceInfo,
     ) {
-        let (receiver, array) = self.operand(body, &Operand::Place(root));
-        let (Type::Span(id) | Type::Array(id)) = receiver else {
-            unreachable!("verified mutable collection")
-        };
-        let item = self.mir.array_element(id).expect("verified array element");
+        let (receiver, item, array, length) = self.collection_storage(body, root);
         let llvm = ty(item);
         let replacement = fill.map(|arg| self.operand(body, arg).1);
-        let length = self.instruction(format!("extractvalue {} {array}, 1", ty(receiver)));
         let limit = if fill.is_some() {
             length.clone()
         } else {
@@ -5773,9 +5781,8 @@ impl Emitter<'_> {
                     Rvalue::ArrayInsert(receiver, index, value)
                     | Rvalue::ArraySet(receiver, index, value) => {
                         let insert = matches!(rvalue, Rvalue::ArrayInsert(..));
-                        let (collection, handle) = self.operand(body, &Operand::Place(*receiver));
-                        let length = self
-                            .instruction(format!("extractvalue {} {handle}, 1", ty(collection)));
+                        let (collection, _, handle, length) =
+                            self.collection_storage(body, *receiver);
                         let offset = self.index_as_i64(body, index);
                         let pred = if insert { "ule" } else { "ult" };
                         let valid = self.instruction(format!("icmp {pred} i64 {offset}, {length}"));

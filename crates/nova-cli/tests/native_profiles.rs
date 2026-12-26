@@ -776,6 +776,46 @@ fn run_native_profile(source: &str, profile: &str) -> std::process::Output {
 fn fixed_array_inline_values_keep_length_and_check_indices() {
     check_native_program(
         r#"// nova: 0.2
+func edit(change a:FixedArray<int,4>){
+    println(a.set(1,-3))
+    a.sort()
+    println(a[0])
+    println(a[3])
+    a.reverse()
+    println(a[0])
+    println(a.swap(0,3))
+    println(a[0])
+}
+func main(){
+    var a:FixedArray<int,4>=[8,0,5,5]
+    let snapshot=a.clone()
+    edit(change a)
+    println(a.set(-1,9))
+    println(a.set(4,9))
+    println(a.swap(0,4))
+    println(a[0])
+    println(snapshot[1])
+    a.fill(a[2])
+    println(a[0])
+    println(a[3])
+    var empty:FixedArray<bool,0>=[]
+    empty.reverse()
+    empty.sort()
+    empty.fill(true)
+    println(empty.set(0,false))
+    println(empty.swap(0,0))
+    var bytes:FixedArray<uint8,1>=[0]
+    bytes.fill(255)
+    bytes.reverse()
+    bytes.sort()
+    println(bytes.swap(0,0))
+    println(bytes[0])
+}"#,
+        "true\n-3\n8\n8\ntrue\n-3\nfalse\nfalse\nfalse\n-3\n0\n5\n5\nfalse\nfalse\ntrue\n255\n",
+    );
+
+    check_native_program(
+        r#"// nova: 0.2
 func showIndex(x:Option<uint64>){
 match x {
 Option::Some(i)=>{println(i)}

@@ -8647,6 +8647,10 @@ fn fixed_array_annotations_check_length_identity_and_mutability() {
             "let a:FixedArray<bool,1>=[true];println(a.contains(1))",
             "N2101",
         ),
+        ("let a:FixedArray<int,2>=[1,2];a.sort()", "N3004"),
+        ("let a:FixedArray<int,2>=[1,2];a.set(0,3)", "N3004"),
+        ("var a:FixedArray<int,2>=[1,2];a.fill(false)", "N2101"),
+        ("var a:FixedArray<int,2>=[1,2];a.swap(0,true)", "N2101"),
         ("var a:FixedArray<int,2>=[1,2];a.push(3)", "length is fixed"),
         (
             "let a:FixedArray<int,2>=[1,2];let b:FixedArray<int,1>=a",

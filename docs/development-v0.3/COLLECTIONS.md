@@ -391,7 +391,13 @@ func main() {
 | contains(x) | 일치하는 원소가 있으면 true. O(N) |
 | indexOf(x), lastIndexOf(x) | 첫 번째 또는 마지막 일치 위치를 Option<uint64>로 반환한다. O(N) |
 | binarySearch(x) | 오름차순 입력에서 첫 일치 위치를 Option<uint64>로 반환한다. 정렬 여부를 검사하지 않는다. O(log N) |
+| set(i,x) | 범위 안이면 값을 교체하고 true, 음수 또는 길이 이상이면 원본을 유지하고 false. O(1) |
+| swap(i,j) | 두 인덱스 모두 유효하면 교환하고 true. 같은 위치도 유효하다. 하나라도 범위 밖이면 변경 없이 false. O(1) |
+| fill(x), reverse() | 각각 전체를 같은 값으로 채우거나 순서를 뒤집는다. O(N) |
+| sort() | Array와 같은 비교 규칙으로 오름차순 정렬한다 |
 | push 등 길이 변경 | N2101. 크기가 변하는 데이터에는 Array 또는 List를 사용한다 |
+
+set, swap, fill, reverse, sort에는 var 또는 change가 필요하다. 빈 배열에서도 fill, reverse, sort를 호출할 수 있다. 이 메서드들은 인라인 원소를 직접 변경한다.
 
 검색은 Array와 같은 비교 규칙을 사용한다. 빈 배열이나 불일치 시 contains는 false, 위치 검색은 none을 반환한다.
 
