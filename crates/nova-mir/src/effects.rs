@@ -102,7 +102,11 @@ impl Module {
                         | Rvalue::ArrayLength(_)
                         | Rvalue::ArrayCapacity(_)
                         | Rvalue::PointerIsNull(_)
-                        | Rvalue::SumIsVariant(..) => {}
+                        | Rvalue::SumIsVariant(..)
+                        // Validation proves the active variant for reads and
+                        // the first step of a move. Cleanup is tracked separately.
+                        | Rvalue::EnumPayload(..) => {}
+                        Rvalue::TakePayload(_, path) if path.len() == 1 => {}
                         _ => effects.record(caller, statement.source),
                     }
                 }

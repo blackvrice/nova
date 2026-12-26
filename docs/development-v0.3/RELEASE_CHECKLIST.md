@@ -11,7 +11,7 @@
 - [x] V3-LANG-006 완료
 - [ ] PERF-020 검증 및 미해결 회귀 해소
 - [ ] Core Prelude 구현
-- [ ] Option 및 Result 기본 API 완성
+- [x] Option 및 Result 기본 API 완성
 - [x] String 및 UTF-8 안전성 검증
 - [ ] Numeric 기본 API 완성
 - [ ] Collections 기본 API 완성

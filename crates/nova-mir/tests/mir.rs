@@ -5668,6 +5668,27 @@ fn loan_dataflow_tracks_overlaps_without_charging_scalar_bodies() {
 }
 
 #[test]
+fn guarded_payload_moves_preserve_destructor_risks() {
+    let module = pass(
+        "
+        struct Safe { var n:int; drop { let x = self.n.wrappingAdd(1) } }
+        struct Risk { var n:int; drop { let x = self.n + 1 } }
+        func safe(take x:Option<Safe>,take y:Safe)->Safe{return (take x).unwrapOr(take y)}
+        func risky(take x:Option<Risk>,take y:Risk)->Risk{return (take x).unwrapOr(take y)}
+    ",
+    );
+    let risks = module.panic_risks();
+    for name in ["safe", "risky"] {
+        let id = module.callees.iter().position(|c| c.name == name).unwrap();
+        assert_eq!(
+            risks.iter().any(|(callee, _)| callee.0 == id),
+            name == "risky",
+            "{name}"
+        );
+    }
+}
+
+#[test]
 fn forced_extraction_records_panic_edges_and_propagates_risk() {
     let mut module = pass(
         "

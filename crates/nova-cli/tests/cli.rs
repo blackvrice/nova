@@ -5757,6 +5757,55 @@ fn mir_function_filters_bodies_and_rejects_missing_or_ambiguous_names() {
 }
 
 #[test]
+fn panic_gate_distinguishes_sum_recovery_from_forced_extraction() {
+    let root = directory();
+    let source = root.join("main.nova");
+    std::fs::write(
+        &source,
+        r#"func fallback(x:Option<int>)->int{return x.unwrapOr(2)}
+func resultValue(x:Result<int,int>)->int{return x.unwrapOr(2)}
+func convert(x:Option<int>)->Result<int,int>{return x.okOr(2)}
+func extract(x:Option<int>)->int{return x.unwrap()}
+func outer(x:Option<int>)->int{return extract(x)}
+func recovered(x:Result<int,int>)->Option<int>{return x.ok()}
+func propagate(x:Result<int,int>)->Result<int,int>{let n=try x;return Result::Success(n)}
+func checked(x:Result<int,int>)->int{return x.expect("failed")}
+func eager(x:Option<int>,y:Option<int>)->int{return x.unwrapOr(y.unwrap())}"#,
+    )
+    .unwrap();
+    let deny = |name: &str| {
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("mir")
+            .arg(&source)
+            .args(["--deny-panic-risks", "--function", name])
+            .current_dir(&root)
+            .output()
+            .unwrap()
+    };
+    for name in [
+        "fallback",
+        "resultValue",
+        "convert",
+        "recovered",
+        "propagate",
+    ] {
+        let out = deny(name);
+        assert!(out.status.success(), "{name}: {out:?}");
+    }
+    for (name, line) in [("extract", 4), ("outer", 5), ("checked", 8), ("eager", 9)] {
+        let out = deny(name);
+        assert_eq!(out.status.code(), Some(1), "{name}: {out:?}");
+        let text = String::from_utf8(out.stdout).unwrap();
+        assert!(
+            text.contains(&format!("main.nova:{line}:"))
+                && text.contains(&format!("possible panic in {name} ")),
+            "{text}"
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn mir_panic_risks_trace_across_modules_before_filtering() {
     let root = directory();
     let source = root.join("main.nova");
