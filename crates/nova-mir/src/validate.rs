@@ -1949,26 +1949,31 @@ impl Validator<'_> {
                     }
                 }
                 let source = match self.operand_type(body, src) {
-                    Some(Type::Array(e) | Type::Span(e) | Type::ReadOnlySpan(e)) => Some(e),
-                    _ => None,
-                };
-                let target = match self.place_type(body, *dest) {
-                    Some(Type::Span(e)) => Some(e),
-                    Some(Type::Array(e))
-                        if body
-                            .locals
-                            .get(dest.0 .0)
-                            .and_then(|l| l.definition)
-                            .is_some_and(|d| self.module.mutable_definitions.contains(&d.0)) =>
+                    Some(Type::Array(e) | Type::Span(e) | Type::ReadOnlySpan(e)) => {
+                        self.module.array_element(e)
+                    }
+                    Some(t @ Type::Tuple(_))
+                        if matches!(value, Rvalue::ArrayCopyTo(..))
+                            && matches!(src, Operand::Place(_)) =>
                     {
-                        Some(e)
+                        self.module.fixed_array(t).map(|(item, _)| item)
                     }
                     _ => None,
                 };
-                if source != target
-                    || !source
-                        .and_then(|e| self.module.array_element(e))
-                        .is_some_and(|item| !self.module.requires_move(item))
+                let mutable = body
+                    .locals
+                    .get(dest.0 .0)
+                    .and_then(|l| l.definition)
+                    .is_some_and(|d| self.module.mutable_definitions.contains(&d.0));
+                let target = match self.place_type(body, *dest) {
+                    Some(Type::Span(e)) => self.module.array_element(e),
+                    Some(Type::Array(e)) if mutable => self.module.array_element(e),
+                    Some(t @ Type::Tuple(_)) if mutable => {
+                        self.module.fixed_array(t).map(|(item, _)| item)
+                    }
+                    _ => None,
+                };
+                if source != target || !source.is_some_and(|item| !self.module.requires_move(item))
                 {
                     self.report(Violation::InvalidType);
                 }

@@ -2254,15 +2254,12 @@ impl Emitter<'_> {
         if *source == Operand::Place(target) {
             return "true".into();
         }
-        let (input, src) = self.operand(body, source);
-        let (output, dst) = self.operand(body, &Operand::Place(target));
-        let (Type::Array(id) | Type::Span(id)) = output else {
-            unreachable!("verified destination")
+        let Operand::Place(source) = source else {
+            unreachable!("collection operands are places")
         };
-        let item = self.mir.array_element(id).expect("verified element");
+        let (input, _, src, count) = self.collection_storage(body, *source);
+        let (output, item, dst, length) = self.collection_storage(body, target);
         let llvm = ty(item);
-        let count = self.instruction(format!("extractvalue {} {src}, 1", ty(input)));
-        let length = self.instruction(format!("extractvalue {} {dst}, 1", ty(output)));
         let insertion = match operation {
             Rvalue::ArrayInsertRange(_, _, index) => Some(
                 index
@@ -2284,11 +2281,15 @@ impl Emitter<'_> {
         let p = self.next();
         self.line(format!("br i1 {write}, label %{p}.copy, label %{p}.done"));
         let _ = writeln!(self.output, "{p}.copy:");
-        let handle = self.instruction(format!("extractvalue {} {src}, 0", ty(input)));
-        let from = if input.span_element().is_some() {
-            handle
+        let from = if self.mir.fixed_array(input).is_some() {
+            src
         } else {
-            self.instruction(format!("call ptr @nova_array_data(ptr {handle})"))
+            let handle = self.instruction(format!("extractvalue {} {src}, 0", ty(input)));
+            if input.span_element().is_some() {
+                handle
+            } else {
+                self.instruction(format!("call ptr @nova_array_data(ptr {handle})"))
+            }
         };
         let mut publish = None;
         let to = if let Some(at) = &insertion {
@@ -2303,6 +2304,8 @@ impl Emitter<'_> {
             }
             publish = Some((buffer, size));
             gap
+        } else if self.mir.fixed_array(output).is_some() {
+            dst
         } else if output.span_element().is_some() {
             self.instruction(format!("extractvalue %Span {dst}, 0"))
         } else {
@@ -2357,8 +2360,8 @@ impl Emitter<'_> {
         if let Some((item, n)) = self.mir.fixed_array(receiver) {
             return (receiver, item, format!("%p{}", root.0 .0), n.to_string());
         }
-        let (Type::Array(id) | Type::Span(id)) = receiver else {
-            unreachable!("verified writable collection")
+        let (Type::Array(id) | Type::Span(id) | Type::ReadOnlySpan(id)) = receiver else {
+            unreachable!("verified collection")
         };
         let item = self.mir.array_element(id).expect("verified element");
         let (_, array) = self.operand(body, &Operand::Place(root));

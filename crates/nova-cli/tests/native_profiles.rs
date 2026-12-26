@@ -776,6 +776,36 @@ fn run_native_profile(source: &str, profile: &str) -> std::process::Output {
 fn fixed_array_inline_values_keep_length_and_check_indices() {
     check_native_program(
         r#"// nova: 0.2
+func main(){
+    let a:FixedArray<int,2>=[7,9]
+    var b:FixedArray<int,3>=[0,0,5]
+    println(a.copyTo(change b))
+    println(b[1])
+    println(b[2])
+    println(b.copyTo(change b))
+    var dst=[1,2,3]
+    let before=dst.clone()
+    println(a.copyTo(change dst))
+    println(dst[0])
+    println(before[0])
+    println(a.copyTo(dst.asSpan().slice(1,3)))
+    println(dst[2])
+    println(dst.slice(1,3).copyTo(change b))
+    println(b[0])
+    println(dst.copyTo(change b))
+    println(b[2])
+    var small:FixedArray<int,1>=[42]
+    println(a.copyTo(change small))
+    println(small[0])
+    let z:FixedArray<int,0>=[]
+    println(z.copyTo(change small))
+    println(small[0])
+}"#,
+        "true\n9\n5\ntrue\ntrue\n7\n1\ntrue\n9\ntrue\n7\ntrue\n9\nfalse\n42\ntrue\n42\n",
+    );
+
+    check_native_program(
+        r#"// nova: 0.2
 func edit(change a:FixedArray<int,4>){
     println(a.set(1,-3))
     a.sort()

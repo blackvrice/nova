@@ -680,6 +680,7 @@ impl Checker<'_> {
                         | "lastIndexOf"
                         | "binarySearch"
                         | "set"
+                        | "copyTo"
                         | "swap"
                         | "fill"
                         | "reverse"

@@ -755,6 +755,7 @@ impl Checker<'_> {
             let src = self.ty(self.result.type_table[receiver.0]);
             let element = match src {
                 Type::Array(e) | Type::Span(e) | Type::ReadOnlySpan(e) => e,
+                Type::Tuple(sid) => self.result.fixed_arrays[&sid],
                 _ => unreachable!(),
             };
             let arg = self.module.ungroup(args[0]);
@@ -775,12 +776,13 @@ impl Checker<'_> {
             }
             let valid = (if change {
                 matches!(self.module.nodes()[target.0].kind, HirKind::Name(_))
-                    && dest == Type::Array(element)
+                    && (dest == Type::Array(element)
+                        || matches!(dest,Type::Tuple(sid) if self.result.fixed_arrays.get(&sid)==Some(&element)))
             } else {
                 dest == Type::Span(element)
             }) && !self.result.requires_move(self.ty(element));
             if !valid && dest != Type::Error {
-                self.report(2101,node.span,"copyTo requires clonable elements and a matching change Array local or writable Span",None);
+                self.report(2101,node.span,"copyTo requires clonable elements and a matching change Array or FixedArray local or writable Span",None);
             }
             self.set(id, if valid { Type::Bool } else { Type::Error });
             return;

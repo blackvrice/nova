@@ -76,9 +76,9 @@ binarySearch(value)는 같은 비교 규칙으로 이미 오름차순 정렬된 
 
 Array<T>와 List<T>의 지역 변수 또는 매개변수에서 slice(start, end)는 ReadOnlySpan<T>를 반환한다. 시작을 포함하고 끝을 제외한다. 0 ≤ start ≤ end ≤ length 범위에서 빈 구간도 유효하다. 잘못된 범위는 기존 Span과 같은 범위 오류로 중단한다. 상수 시간에 저장소를 빌리며 원소를 복제하지 않는다. 가변 뷰가 필요하면 asSpan()을 먼저 호출한 후 slice를 사용한다.
 
-Array, List, Span, ReadOnlySpan에서 copyTo는 원본의 모든 원소를 대상의 시작부터 복사하고 bool을 반환한다. 대상의 원소 타입은 원본과 같아야 한다.
+Array, List, FixedArray, Span, ReadOnlySpan에서 copyTo는 원본의 모든 원소를 대상의 시작부터 복사하고 bool을 반환한다. 대상의 원소 타입은 원본과 같아야 한다.
 
-- 배열은 src.copyTo(change dst)로 쓰기 가능한 지역 변수에 복사한다. dst의 현재 길이가 짧으면 false를 반환하고 변경하지 않는다. 예약 용량은 길이에 포함되지 않는다.
+- Array, List, FixedArray는 서로 다른 길이와 저장 방식을 사용할 수 있다. src.copyTo(change dst)로 쓰기 가능한 지역 변수에 복사한다. dst의 현재 길이가 짧으면 false를 반환하고 변경하지 않는다. 예약 용량은 길이에 포함되지 않는다.
 - 쓰기 가능한 뷰는 src.copyTo(dst.asSpan().slice(1,3))처럼 전달한다. 원본이 비었거나 자기 자신에게 복사하면 true를 반환한다. 대상의 나머지 원소와 길이는 그대로 유지한다.
 - Copy 원소는 겹침에 안전한 memmove로 복사한다. 소유 값은 대상 배열을 필요할 때 한 번 분리하고 각 원소를 보유한 후 이전 원소를 해제한다. 이동 전용 원소는 거부한다.
 - 원본과 대상 양쪽의 대여 수명을 검사한다. 마지막 사용에서도 원본과 그 원본의 변경 가능한 뷰를 동시에 사용하거나 하위 뷰를 빌린 상태로 상위 뷰를 변경할 수 없다. splitAt으로 분리한 두 구간은 서로 복사할 수 있다.
@@ -395,6 +395,7 @@ func main() {
 | swap(i,j) | 두 인덱스 모두 유효하면 교환하고 true. 같은 위치도 유효하다. 하나라도 범위 밖이면 변경 없이 false. O(1) |
 | fill(x), reverse() | 각각 전체를 같은 값으로 채우거나 순서를 뒤집는다. O(N) |
 | sort() | Array와 같은 비교 규칙으로 오름차순 정렬한다 |
+| copyTo(change dst), copyTo(span) | 대상의 시작부터 N개를 복사한다. 대상이 짧으면 변경 없이 false. 쓰기 가능한 Span이나 가변 Array, List, FixedArray를 받는다 |
 | push 등 길이 변경 | N2101. 크기가 변하는 데이터에는 Array 또는 List를 사용한다 |
 
 set, swap, fill, reverse, sort에는 var 또는 change가 필요하다. 빈 배열에서도 fill, reverse, sort를 호출할 수 있다. 이 메서드들은 인라인 원소를 직접 변경한다.

@@ -606,3 +606,5 @@ Linux Docker LLVM 21.1.8에서 문자열 프로필 18건, runtime_float 42건, c
 - STD-003 · FixedArray의 contains, indexOf, lastIndexOf, binarySearch 구현. Windows workspace 1,033건과 Linux 1,040건 통과. 두 플랫폼에서 별도 debug/release 시험으로 빈 배열, 중복값, 임시 값, 실수 및 uint8 검색 확인. 고정 배열 공통 API는 계속 진행 중이다.
 
 - STD-003 · FixedArray set, swap, fill, reverse, sort 구현. Windows workspace 1,033건, Linux 1,040건과 두 플랫폼 별도 네이티브 시험 통과. Windows 기존 컬렉션 변경·정렬 네이티브 시험 5건 통과.
+
+- STD-003 · FixedArray copyTo를 Array, List, Span 및 다른 길이의 고정 배열과 연결했다. Windows와 Linux 각각 네이티브 시험 4건과 타입 검사 1건 통과. 대상 길이 부족, 자기 복사, 빈 입력, 공유 버퍼 보존, 범위 삽입 회귀를 확인했다. Windows fmt와 Clippy 통과.

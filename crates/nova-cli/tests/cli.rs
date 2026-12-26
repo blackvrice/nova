@@ -8651,6 +8651,15 @@ fn fixed_array_annotations_check_length_identity_and_mutability() {
         ("let a:FixedArray<int,2>=[1,2];a.set(0,3)", "N3004"),
         ("var a:FixedArray<int,2>=[1,2];a.fill(false)", "N2101"),
         ("var a:FixedArray<int,2>=[1,2];a.swap(0,true)", "N2101"),
+        (
+            "let a:FixedArray<int,1>=[1];var b:FixedArray<bool,1>=[false];a.copyTo(change b)",
+            "N2101",
+        ),
+        (
+            "let a:FixedArray<int,1>=[1];let b:FixedArray<int,1>=[2];a.copyTo(change b)",
+            "N3004",
+        ),
+        ("let a:FixedArray<int,1>=[1];var b=[1];a.copyTo(b)", "N2101"),
         ("var a:FixedArray<int,2>=[1,2];a.push(3)", "length is fixed"),
         (
             "let a:FixedArray<int,2>=[1,2];let b:FixedArray<int,1>=a",
