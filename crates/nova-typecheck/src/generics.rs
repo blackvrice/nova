@@ -830,6 +830,9 @@ impl Checker<'_> {
             SpecializationType::Builtin(BuiltinType::Pointer { mutable }, args) => {
                 format!("*{}{}", if *mutable { "change " } else { "" }, list(args)?)
             }
+            SpecializationType::Builtin(BuiltinType::FixedArray(n), args) => {
+                format!("FixedArray<{}, {n}>", list(args)?)
+            }
             SpecializationType::Builtin(kind, args) if args.is_empty() => format!("{kind:?}"),
             SpecializationType::Builtin(kind, args) => format!("{kind:?}<{}>", list(args)?),
             SpecializationType::FunctionPointer(args, result) => {
@@ -911,6 +914,7 @@ impl Checker<'_> {
             }
         }
         let builtin = match node.kind {
+            HirKind::FixedArrayType { length, .. } => Some(BuiltinType::FixedArray(length)),
             HirKind::BuiltinType(kind) => Some(kind),
             HirKind::NullableType => Some(BuiltinType::Option),
             HirKind::GenericType { name, .. } if self.builtin_array(id, name) => {
@@ -1010,6 +1014,9 @@ impl Checker<'_> {
             }
             Pattern::Tuple(fields) => {
                 let Type::Tuple(id) = ty else { return false };
+                if self.result.fixed_arrays.contains_key(&id) {
+                    return false;
+                }
                 (
                     fields,
                     self.result.structs[&id]
@@ -1152,6 +1159,9 @@ impl Checker<'_> {
             (BuiltinType::RandomError, &[]) => self.prelude_enum(nova_types::RANDOM_ERROR),
             (BuiltinType::RandomState, &[]) => self.prelude_enum(nova_types::RANDOM_STATE),
             (BuiltinType::Map, &[key, value]) => self.map_type(origin, key, value),
+            (BuiltinType::FixedArray(length), &[element]) => {
+                self.intern_fixed_array(origin, element, length, self.module.nodes()[origin.0].span)
+            }
             (BuiltinType::Array, &[element]) => Type::Array(element),
             (BuiltinType::Atomic, &[element]) => self.atomic_of(origin, self.ty(element)),
             (BuiltinType::Pointer { mutable }, &[pointee]) => {
@@ -1218,6 +1228,11 @@ impl Checker<'_> {
                 if mutable == expected =>
             {
                 Some(vec![self.ty(pointee)])
+            }
+            (Type::Tuple(id), BuiltinType::FixedArray(n))
+                if self.result.structs[&id].fields.len() == n =>
+            {
+                Some(vec![self.ty(*self.result.fixed_arrays.get(&id)?)])
             }
             (Type::Map(k, v), BuiltinType::Map) => Some(vec![self.ty(k), self.ty(v)]),
             (Type::Shared(element), BuiltinType::Shared)
@@ -1364,6 +1379,13 @@ impl Checker<'_> {
                 return Some(SpecializationType::Nominal(declaration));
             }
             Type::Tuple(id) => {
+                if let Some(&element) = self.result.fixed_arrays.get(&id) {
+                    let n = self.result.structs[&id].fields.len();
+                    return Some(SpecializationType::Builtin(
+                        BuiltinType::FixedArray(n),
+                        vec![self.specialization_type(self.ty(element), depth + 1, budget)?],
+                    ));
+                }
                 let fields = self
                     .result
                     .structs

@@ -103,6 +103,7 @@ pub struct Checked {
     pub destructuring_bindings: Vec<Option<DestructuringBinding>>,
     pub nested_matches: std::collections::BTreeSet<usize>,
     pub exhaustive_matches: std::collections::BTreeSet<usize>,
+    pub fixed_arrays: std::collections::BTreeMap<nova_types::StructId, TypeId>,
     pub tuple_ids: std::collections::BTreeSet<nova_types::StructId>,
     pub tuple_origins: std::collections::BTreeMap<nova_types::StructId, HirId>,
     pub field_sources: std::collections::BTreeMap<nova_types::StructId, Vec<HirId>>,
@@ -302,8 +303,8 @@ struct Checker<'a> {
     sum_sources: std::collections::HashMap<nova_types::SumKey, HirId>,
     attempted_variants: std::collections::BTreeSet<usize>,
     type_syntax_seen: std::collections::BTreeSet<usize>,
-    tuple_shapes: std::collections::HashMap<Vec<Type>, nova_types::StructId>,
-    tuple_shape_sources: std::collections::HashMap<Vec<Type>, HirId>,
+    tuple_shapes: std::collections::HashMap<(Vec<Type>, Option<TypeId>), nova_types::StructId>,
+    tuple_shape_sources: std::collections::HashMap<(Vec<Type>, Option<TypeId>), HirId>,
     module: &'a Module,
     resolved: &'a Resolved,
     result: Checked,
@@ -521,6 +522,7 @@ fn check_resolved(module: &Module, resolved: &Resolved) -> Result<Checked, Check
         destructuring_bindings: vec![None; size],
         nested_matches: Default::default(),
         exhaustive_matches: Default::default(),
+        fixed_arrays: Default::default(),
         tuple_ids: Default::default(),
         tuple_origins: Default::default(),
         field_sources: Default::default(),
@@ -863,7 +865,8 @@ impl Checker<'_> {
             let node = &self.module.nodes()[at.0];
             if matches!(
                 node.kind,
-                HirKind::TupleType
+                HirKind::FixedArrayType { .. }
+                    | HirKind::TupleType
                     | HirKind::FunctionType
                     | HirKind::FunctionParameterType { .. }
                     | HirKind::LambdaReturn(_)
@@ -899,6 +902,18 @@ impl Checker<'_> {
                 self.result.type_table[at.0] = expected;
             } else if node.kind == HirKind::FunctionType {
                 let ty = self.function_pointer_type(at);
+                self.set(at, ty);
+            } else if let HirKind::FixedArrayType {
+                length,
+                length_span,
+            } = node.kind
+            {
+                let ty = self.intern_fixed_array(
+                    at,
+                    self.result.type_table[node.children[0].0],
+                    length,
+                    length_span,
+                );
                 self.set(at, ty);
             } else if node.kind == HirKind::TupleType {
                 let fields = node
@@ -1204,6 +1219,15 @@ impl Checker<'_> {
         }
     }
     fn diagnostic_type(&self, id: TypeId) -> String {
+        if let Type::Tuple(sid) = self.ty(id) {
+            if let Some(element) = self.result.fixed_arrays.get(&sid) {
+                return format!(
+                    "FixedArray<{}, {}>",
+                    self.inferred_name(*element),
+                    self.result.structs[&sid].fields.len()
+                );
+            }
+        }
         match self.ty(id) {
             Type::Array(_) | Type::Map(..) | Type::Struct(_) | Type::Enum(_) | Type::Tuple(_) => {
                 self.inferred_name(id)
@@ -2456,7 +2480,9 @@ impl Checker<'_> {
                     }
                 }
                 HirKind::Array => {
-                    let expected = self.array_element(context.expected);
+                    let expected = self
+                        .fixed_element(context.expected)
+                        .or_else(|| self.array_element(context.expected));
                     // Defer only expressions that cannot supply their own type.
                     // The HIR children and MIR evaluation order stay unchanged.
                     let peer = if expected.is_none() && node.children.len() > 1 {
@@ -3520,6 +3546,7 @@ impl Checker<'_> {
             }
             HirKind::TypeName(_)
             | HirKind::UnitType
+            | HirKind::FixedArrayType { .. }
             | HirKind::TupleType
             | HirKind::GenericType { .. }
             | HirKind::BuiltinType(_)

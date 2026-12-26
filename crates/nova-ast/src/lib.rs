@@ -240,6 +240,10 @@ pub enum NodeKind {
         take: Option<Span>,
         change: Option<Span>,
     },
+    FixedArrayType {
+        name: Span,
+        length: Span,
+    },
     GenericType {
         name: Span,
     },

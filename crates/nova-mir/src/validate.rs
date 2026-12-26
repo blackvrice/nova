@@ -942,6 +942,7 @@ impl Validator<'_> {
         }
         let element = match receiver {
             Some(Type::Array(element)) => self.module.array_element(element),
+            Some(t @ Type::Tuple(_)) => self.module.fixed_array(t).map(|(element, _)| element),
             _ => None,
         }
         .filter(|ty| {
@@ -1878,7 +1879,19 @@ impl Validator<'_> {
                 Some(Type::Array(*element))
             }
             Rvalue::CheckedIndex(array, index) => {
-                let receiver = match self.operand_type(body, array) {
+                let base = self.operand_type(body, array);
+                if let Some((element, _)) = base.and_then(|t| self.module.fixed_array(t)) {
+                    if !matches!(array, Operand::Place(_))
+                        || self
+                            .operand_type(body, index)
+                            .and_then(Type::integer)
+                            .is_none()
+                    {
+                        self.report(Violation::InvalidType);
+                    }
+                    return Some(element);
+                }
+                let receiver = match base {
                     Some(Type::ReadOnlySpan(element) | Type::Span(element)) => {
                         Some(Type::Array(element))
                     }

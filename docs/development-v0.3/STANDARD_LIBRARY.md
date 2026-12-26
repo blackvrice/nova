@@ -88,7 +88,7 @@ Result 또는 Option 기반의 일관된 API로 통합한다.
 |println, eprint, eprintln 및 확장 print|호출이 있는 소스 파일의 0.2 판본 표시를 확인한다. 같은 컴파일 안에서 같은 출력 정의를 재사용한다.|
 |assert(condition: bool)|0.2 확장 모드에서 조건을 한 번 평가한다. 참이면 출력 없이 끝나고 거짓이면 assertion failed와 호출 위치를 보고한 뒤 중단한다. Release에서도 실행한다.|
 |panic(message: string)|0.2 확장 모드에서 문자열과 호출 위치를 표준 오류에 출력한 뒤 중단한다. 숫자나 bool은 자동으로 문자열화하지 않는다.|
-|FixedArray|길이가 타입에 포함되는 컬렉션이다. Phase 7에서 다루며 기존 Array에 별칭으로 등록하지 않는다.|
+|FixedArray|[길이가 타입에 포함되는 인라인 값](COLLECTIONS.md)이다. 스칼라 원소와 0~1024 길이를 지원한다.|
 
 두 함수는 반환 타입이 ()인 직접 호출이다. 실패 시 unwind나 defer 실행을 보장하지 않는다. noPanic 함수에서 두 내장 함수를 호출하면 N3302다. assert는 testing::assert와 달리 testing 모듈을 가져오지 않아도 된다. panicMessage는 기존 코드를 위해 유지한다. panic은 구판에서 예약어이며 확장 모드에서는 일반 식별자로 해석한다.
 

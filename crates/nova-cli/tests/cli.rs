@@ -8630,6 +8630,44 @@ fn sum_conversions_check_predicates_arity_and_ownership() {
 }
 
 #[test]
+fn fixed_array_annotations_check_length_identity_and_mutability() {
+    let root = directory();
+    let file = root.join("fixed.nova");
+    for (body, reason) in [
+        (
+            "let a:FixedArray<int,3>=[1,2]",
+            "requires 3 elements, found 2",
+        ),
+        ("let a:FixedArray<int,1025>=[]", "N8901"),
+        ("let a:FixedArray<int,1_0>=[]", "N1102"),
+        ("let a:FixedArray<int,1>=[true]", "N2101"),
+        ("let a:FixedArray<uint8,1>=[256]", "N2102"),
+        ("let a:FixedArray<int,2>=[1,2];a[0]=3", "N3004"),
+        ("var a:FixedArray<int,2>=[1,2];a.push(3)", "length is fixed"),
+        (
+            "let a:FixedArray<int,2>=[1,2];let b:FixedArray<int,1>=a",
+            "expected FixedArray<int32, 1>, found FixedArray<int32, 2>",
+        ),
+        ("let a:FixedArray<int,2>=(1,2)", "N2101"),
+        ("let a:FixedArray<int,2>=[1,2];let n=a.0", "use brackets"),
+        (
+            "let a:FixedArray<int,0>=[];let b:FixedArray<bool,0>=a",
+            "N2101",
+        ),
+        ("let a:FixedArray<int,2>=[1,2];let b:Array<int>=a", "N2101"),
+    ] {
+        std::fs::write(&file, format!("// nova: 0.2\nfunc main(){{{body}}}")).unwrap();
+        let out = run(&["check", file.to_str().unwrap()]);
+        assert_eq!(out.status.code(), Some(1), "{body}: {out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(reason),
+            "{body}: {out:?}"
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn core_prelude_import_priority_and_errors() {
     let root = directory();
     let source = root.join("main.nova");

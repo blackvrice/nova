@@ -226,7 +226,8 @@ impl Checker<'_> {
             if !self.module.is_abstract_node(HirId(index))
                 && matches!(
                     node.kind,
-                    HirKind::TupleType
+                    HirKind::FixedArrayType { .. }
+                        | HirKind::TupleType
                         | HirKind::NullableType
                         | HirKind::GenericType { .. }
                         | HirKind::BuiltinType(_)
@@ -398,11 +399,46 @@ impl Checker<'_> {
         if !valid {
             return Type::Error;
         }
-        self.intern_tuple_shape(id, elements, ready, false)
+        self.intern_tuple_shape(id, elements, ready, false, None)
     }
 
     pub(super) fn intern_span_pair(&mut self, id: HirId, span: Type) -> Type {
-        self.intern_tuple_shape(id, vec![span; 2], true, true)
+        self.intern_tuple_shape(id, vec![span; 2], true, true, None)
+    }
+
+    pub(super) fn intern_fixed_array(
+        &mut self,
+        id: HirId,
+        element: nova_types::TypeId,
+        length: usize,
+        length_span: Span,
+    ) -> Type {
+        let node = &self.module.nodes()[id.0];
+        let ty = self.ty(element);
+        if !self
+            .module
+            .owner(id)
+            .is_some_and(|i| self.module.units()[i].edition_02)
+        {
+            self.report(
+                2101,
+                node.span,
+                "FixedArray requires Nova 0.2 extended syntax",
+                None,
+            );
+        } else if length > 1024 {
+            self.report(8901, length_span, "FixedArray length limit: 1024", None);
+        } else if ty.numeric() || matches!(ty, Type::Bool | Type::Char) {
+            return self.intern_tuple_shape(id, vec![ty; length], true, false, Some(element));
+        } else if ty != Type::Error {
+            self.report(
+                2101,
+                node.span,
+                "FixedArray requires a numeric, bool or char element",
+                None,
+            );
+        }
+        Type::Error
     }
 
     fn intern_tuple_shape(
@@ -411,6 +447,7 @@ impl Checker<'_> {
         elements: Vec<Type>,
         ready: bool,
         span_pair: bool,
+        fixed: Option<nova_types::TypeId>,
     ) -> Type {
         let node = &self.module.nodes()[id.0];
         let key = |at: HirId| {
@@ -419,12 +456,12 @@ impl Checker<'_> {
         };
         let first = self
             .tuple_shape_sources
-            .entry(elements.clone())
+            .entry((elements.clone(), fixed))
             .or_insert(id);
         if key(id) < key(*first) {
             *first = id;
         }
-        if let Some(&sid) = self.tuple_shapes.get(&elements) {
+        if let Some(&sid) = self.tuple_shapes.get(&(elements.clone(), fixed)) {
             return if ready && self.result.structs[&sid].layout.is_none() {
                 Type::Error
             } else {
@@ -473,10 +510,18 @@ impl Checker<'_> {
         } else {
             None
         };
-        self.tuple_shapes.insert(elements, sid);
+        self.tuple_shapes.insert((elements, fixed), sid);
         self.result.tuple_ids.insert(sid);
         self.result.tuple_origins.insert(sid, id);
-        self.result.field_sources.insert(sid, node.children.clone());
+        if let Some(element) = fixed {
+            self.result.fixed_arrays.insert(sid, element);
+            self.result.field_sources.insert(
+                sid,
+                vec![node.children.first().copied().unwrap_or(id); fields.len()],
+            );
+        } else {
+            self.result.field_sources.insert(sid, node.children.clone());
+        }
         self.result.structs.insert(
             sid,
             StructShape {
@@ -518,6 +563,11 @@ impl Checker<'_> {
             self.set(id, Type::Error);
             return;
         };
+        if self.result.fixed_arrays.contains_key(&sid) {
+            self.report(2101, span, "use brackets to index a FixedArray", None);
+            self.set(id, Type::Error);
+            return;
+        }
         let index = self
             .module
             .symbol(index)
@@ -616,6 +666,23 @@ impl Checker<'_> {
         }
         if ty.shared_payload().is_some() {
             self.shared_projection(id, name, span, direct, ty);
+            return;
+        }
+        if matches!(ty,Type::Tuple(sid) if self.result.fixed_arrays.contains_key(&sid)) {
+            if matches!(
+                self.module.symbol(name),
+                Some("length" | "isEmpty" | "clone")
+            ) {
+                self.array_method_projection(id, name, span, direct);
+            } else {
+                self.report(
+                    2101,
+                    span,
+                    "unsupported FixedArray method; length is fixed",
+                    None,
+                );
+                self.set(id, Type::Error);
+            }
             return;
         }
         if matches!(ty, Type::Array(_) | Type::Map(..)) || ty.span_element().is_some() {

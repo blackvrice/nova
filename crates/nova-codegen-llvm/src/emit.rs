@@ -1595,6 +1595,17 @@ impl Emitter<'_> {
                 }
                 PlaceProjection::Index(index, source) => (index, source),
             };
+            if let Some((element, len)) = self.mir.fixed_array(current_type) {
+                let index = self.index_as_i64(body, index);
+                let invalid = self.instruction(format!("icmp uge i64 {index}, {len}"));
+                self.guard(&invalid, 5, *source);
+                pointer = self.instruction(format!(
+                    "getelementptr {}, ptr {pointer}, i64 {index}",
+                    ty(element)
+                ));
+                current_type = element;
+                continue;
+            }
             let array = self.instruction(format!("load %Array, ptr {pointer}"));
             let (element_type, index) =
                 self.array_index_value(body, current_type, &array, index, *source);
@@ -2788,6 +2799,19 @@ impl Emitter<'_> {
         index: &Operand,
         source: SourceInfo,
     ) -> (Type, String) {
+        if let Operand::Place(place) = array {
+            if let Some((element, len)) = self.mir.fixed_array(body.locals[place.0 .0].ty) {
+                let index = self.index_as_i64(body, index);
+                let invalid = self.instruction(format!("icmp uge i64 {index}, {len}"));
+                self.guard(&invalid, 5, source);
+                let llvm = ty(element);
+                let ptr = self.instruction(format!(
+                    "getelementptr {llvm}, ptr %p{}, i64 {index}",
+                    place.0 .0
+                ));
+                return (element, self.instruction(format!("load {llvm}, ptr {ptr}")));
+            }
+        }
         let (receiver, array) = self.operand(body, array);
         let (ty_, index) = self.array_index_value(body, receiver, &array, index, source);
         let handle = self.instruction(format!("extractvalue {} {array}, 0", ty(receiver)));

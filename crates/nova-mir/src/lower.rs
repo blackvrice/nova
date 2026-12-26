@@ -410,6 +410,12 @@ fn lower_checked(
         try_controls: BTreeMap::new(),
         structs_original: checked.structs.clone(),
         tuple_ids: checked.tuple_ids.clone(),
+        fixed_arrays: checked.fixed_arrays.iter().map(|(&id,&element)|{
+            let element=ty(element)?;
+            let shape=checked.structs.get(&id).ok_or(LoweringError::InvalidAnalysis)?;
+            if !checked.tuple_ids.contains(&id) || !(element.numeric() || matches!(element,Type::Bool|Type::Char)) || shape.fields.iter().any(|f|f.ty!=element) {return Err(LoweringError::InvalidAnalysis);}
+            Ok((id,element))
+        }).collect::<Result<_,_>>()?,
         callee_provenance: vec![],
         projection_provenance: checked
             .projections
@@ -587,7 +593,10 @@ fn lower_checked(
                 (ty(checked.type_table[node.children[0].0])?, patterns),
             );
         }
-        if node.kind == HirKind::Tuple {
+        if node.kind == HirKind::Tuple
+            || (node.kind == HirKind::Array
+                && result.fixed_array(ty(checked.type_table[index])?).is_some())
+        {
             result.constructor_provenance.insert(
                 index,
                 ty(checked.type_table[index])?
@@ -3301,17 +3310,25 @@ impl Builder<'_> {
                                     .ok_or(LoweringError::InvalidAnalysis)?,
                             )
                         }
-                        HirKind::Tuple => Rvalue::Aggregate(
-                            self.checked
+                        HirKind::Tuple | HirKind::Array
+                            if self
+                                .checked
                                 .types
                                 .get(self.checked.type_table[id.0])
-                                .and_then(Type::aggregate)
-                                .ok_or(LoweringError::InvalidAnalysis)?,
-                            node.children
-                                .iter()
-                                .map(|&c| self.value(c))
-                                .collect::<Result<_, _>>()?,
-                        ),
+                                .is_some_and(|t| matches!(t, Type::Tuple(_))) =>
+                        {
+                            Rvalue::Aggregate(
+                                self.checked
+                                    .types
+                                    .get(self.checked.type_table[id.0])
+                                    .and_then(Type::aggregate)
+                                    .ok_or(LoweringError::InvalidAnalysis)?,
+                                node.children
+                                    .iter()
+                                    .map(|&c| self.value(c))
+                                    .collect::<Result<_, _>>()?,
+                            )
+                        }
                         HirKind::Array => {
                             let Some(Type::Array(element)) =
                                 self.checked.types.get(self.checked.type_table[id.0])
@@ -4275,6 +4292,34 @@ impl Builder<'_> {
                                         },
                                         option,
                                     )
+                                }
+                                method @ (ArrayMethod::Length | ArrayMethod::IsEmpty)
+                                    if matches!(
+                                        self.checked.types.get(self.checked.type_table[receiver.0]),
+                                        Some(Type::Tuple(_))
+                                    ) =>
+                                {
+                                    let Some(Type::Tuple(sid)) =
+                                        self.checked.types.get(self.checked.type_table[receiver.0])
+                                    else {
+                                        return Err(LoweringError::InvalidAnalysis);
+                                    };
+                                    let n = self.checked.structs[&sid].fields.len();
+                                    Rvalue::Use(match method {
+                                        ArrayMethod::Length => {
+                                            Operand::Constant(Constant::Integer(
+                                                nova_types::IntegerValue::new(
+                                                    nova_types::IntKind::U64,
+                                                    n as i128,
+                                                )
+                                                .unwrap(),
+                                            ))
+                                        }
+                                        ArrayMethod::IsEmpty => {
+                                            Operand::Constant(Constant::Bool(n == 0))
+                                        }
+                                        _ => unreachable!(),
+                                    })
                                 }
                                 ArrayMethod::IsEmpty => {
                                     Rvalue::CollectionIsEmpty(self.value(receiver)?)

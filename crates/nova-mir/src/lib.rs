@@ -627,6 +627,7 @@ pub struct Module {
     match_provenance: std::collections::BTreeMap<usize, (Type, Vec<nova_typecheck::MatchPattern>)>,
     structs_original: StructRegistry,
     tuple_ids: std::collections::BTreeSet<StructId>,
+    fixed_arrays: std::collections::BTreeMap<StructId, Type>,
     callee_provenance: Vec<Callee>,
     projection_provenance: std::collections::BTreeMap<usize, FieldId>,
     constructor_provenance: std::collections::BTreeMap<usize, StructId>,
@@ -794,6 +795,16 @@ impl Module {
     }
     pub fn array_types(&self) -> impl Iterator<Item = Type> + '_ {
         self.array_elements.keys().copied().map(Type::Array)
+    }
+
+    pub fn fixed_array(&self, ty: Type) -> Option<(Type, usize)> {
+        let Type::Tuple(id) = ty else {
+            return None;
+        };
+        Some((
+            *self.fixed_arrays.get(&id)?,
+            self.structs.get(&id)?.fields.len(),
+        ))
     }
 
     pub fn array_element(&self, id: nova_types::TypeId) -> Option<Type> {

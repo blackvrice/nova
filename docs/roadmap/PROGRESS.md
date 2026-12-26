@@ -331,3 +331,5 @@ V3-TYPE-005-B와 V3-ERR-002-A/B의 [검증 기록](../development-v0.3/PROGRESS.
 - STD-004 완료. assert와 panic의 지역 선언 및 use 우선순위, 실패한 import, 판본 격리 검증. Windows workspace 1,032건, Linux 1,039건 및 두 플랫폼의 별도 debug/release 네이티브 시험 통과. FixedArray는 Phase 7에서 별도 추적한다.
 
 - V3-NUM 완료. 고정 폭 정수 8개 타입에서 산술 10종의 기준 출력 1,080개 대조. Windows 및 Linux 네이티브 17건씩 두 프로필 통과. Windows에서 integer_parse와 primitives 예제도 두 프로필 통과.
+
+- STD-003 · FixedArray<T, N> 스칼라 원소 인라인 값, 길이·타입 검사, 제네릭 전달, 인덱스 읽기·쓰기, clone 및 길이 조회 구현. Windows workspace 1,033건, Linux 1,040건과 두 플랫폼의 별도 debug/release 네이티브 시험 통과. Linux 최초 libm 링크 실패 후 새 컨테이너에서 작업 수 2, Rust 디버그 정보와 증분 빌드를 끄고 재검증했다. 나머지 공통 API는 진행 중이다.

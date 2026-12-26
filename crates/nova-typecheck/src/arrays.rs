@@ -1486,6 +1486,13 @@ impl Checker<'_> {
             })
     }
 
+    pub(super) fn fixed_element(&self, expected: Option<TypeId>) -> Option<TypeId> {
+        let Type::Tuple(sid) = self.ty(expected?) else {
+            return None;
+        };
+        self.result.fixed_arrays.get(&sid).copied()
+    }
+
     pub(super) fn array_element(&self, expected: Option<TypeId>) -> Option<TypeId> {
         match self.ty(expected?) {
             Type::Array(element) => Some(element),
@@ -1501,6 +1508,27 @@ impl Checker<'_> {
         expected_span: Option<Span>,
     ) {
         let node = &self.module.nodes()[id.0];
+        if let Some(element) = self.fixed_element(expected) {
+            let ty = self.ty(expected.unwrap());
+            let length = self.result.structs[&ty.aggregate().unwrap()].fields.len();
+            let mut valid = node.children.len() == length;
+            if !valid {
+                self.report(
+                    2101,
+                    node.span,
+                    &format!(
+                        "FixedArray requires {length} elements, found {}",
+                        node.children.len()
+                    ),
+                    expected_span,
+                );
+            }
+            for &child in &node.children {
+                valid &= !self.mismatch(child, element, expected_span);
+            }
+            self.set(id, if valid { ty } else { Type::Error });
+            return;
+        }
         if node.children.is_empty() {
             let ty = self.empty_array_type(node.span, expected, expected_span);
             self.set(id, ty);
@@ -1826,6 +1854,9 @@ impl Checker<'_> {
             );
         }
         let element = match base_type {
+            Type::Tuple(sid) if self.result.fixed_arrays.contains_key(&sid) => {
+                self.ty(self.result.fixed_arrays[&sid])
+            }
             Type::Array(element) | Type::ReadOnlySpan(element) | Type::Span(element) => {
                 let ty = self.ty(element);
                 // CheckedIndex retains immutable strings before the array can be

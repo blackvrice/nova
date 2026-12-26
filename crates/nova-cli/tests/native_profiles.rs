@@ -773,6 +773,49 @@ fn run_native_profile(source: &str, profile: &str) -> std::process::Output {
 
 #[test]
 #[ignore = "requires LLVM 21.1.8 and native linking"]
+fn fixed_array_inline_values_keep_length_and_check_indices() {
+    check_native_program(
+        r#"// nova: 0.2
+func make()->FixedArray<int,3>{return [4,5,6]}
+func pick<T>(a:FixedArray<T,3>,i:int)->T{return a[i]}
+func identity<T>(x:T)->T{return x}
+func update(change x:FixedArray<int,3>,i:int){x[i]=9}
+func main(){
+    var a:FixedArray<int,3>=make()
+    let b=identity(a.clone())
+    update(change a,1)
+    println(pick(a,1))
+    println(pick(b,1))
+    println(b.length())
+    let z:FixedArray<bool,0>=[]
+    println(z.isEmpty())
+    let flags:FixedArray<bool,3>=[true,false,true]
+    println(pick(flags,2))
+    let bytes:FixedArray<uint8,2>=[0,255]
+    println(bytes[1])
+    let letters:FixedArray<char,1>=['한']
+    println(letters[0])
+    let f:FixedArray<float64,2>=[1.5,2.5]
+    println(f[1])
+}"#,
+        "9\n5\n3\ntrue\ntrue\n255\n한\n2.5\n",
+    );
+    for statement in ["println(x[-1])", "x[2]=0", "println(z[0])"] {
+        let program=format!("// nova: 0.2\nfunc main(){{var x:FixedArray<int,2>=[1,2];let z:FixedArray<int,0>=[];{statement};println(99)}}");
+        for profile in ["debug", "release"] {
+            let out = run_native_profile(&program, profile);
+            assert!(
+                !out.status.success()
+                    && out.stdout.is_empty()
+                    && String::from_utf8_lossy(&out.stderr).contains("Array index out of bounds"),
+                "{profile} {statement}: {out:?}"
+            );
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
 fn core_assert_and_panic_report_the_original_call() {
     check_native_program("// nova: 0.2\nfunc probe()->bool{println(7);return true}func main(){assert(probe());println(8)}","7\n8\n");
     check_native_program("// nova: 0.2\nfunc assert(x:int)->int{return x}func panic(x:int)->int{return x}func main(){print(assert(panic(7)))}","7");

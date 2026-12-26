@@ -1398,7 +1398,7 @@ impl<'a> Parser<'a> {
             let mut args = vec![];
             let angles = if self.kind() == TokenKind::Symbol(Symbol::Less) {
                 let left = self.bump().span;
-                let right = self.type_arguments(&mut args);
+                let (right, _) = self.type_arguments(&mut args, false);
                 Some((left, right))
             } else {
                 None
@@ -1768,7 +1768,12 @@ impl<'a> Parser<'a> {
             self.bump();
         }
     }
-    fn type_arguments(&mut self, children: &mut Vec<AstNodeId>) -> nova_source::Span {
+    fn type_arguments(
+        &mut self,
+        children: &mut Vec<AstNodeId>,
+        fixed: bool,
+    ) -> (nova_source::Span, Option<nova_source::Span>) {
+        let mut length = None;
         loop {
             let before = self.cursor;
             children.push(self.type_node());
@@ -1781,8 +1786,22 @@ impl<'a> Parser<'a> {
             {
                 break;
             }
+            if fixed && children.len() == 1 && self.kind() == TokenKind::Integer {
+                let span = self.bump().span;
+                if !self.text[span.start()..span.end()]
+                    .bytes()
+                    .all(|b| b.is_ascii_digit())
+                {
+                    self.report(1102, span, "FixedArray length must be a decimal integer");
+                    self.eat(TokenKind::Comma);
+                    return (self.close_type_arguments(), None);
+                }
+                length = Some(span);
+                self.eat(TokenKind::Comma);
+                break;
+            }
         }
-        self.close_type_arguments()
+        (self.close_type_arguments(), length)
     }
 
     fn close_type_arguments(&mut self) -> nova_source::Span {
@@ -1881,10 +1900,16 @@ impl<'a> Parser<'a> {
                 let name = self.bump().span;
                 if !comparison && self.eat(TokenKind::Symbol(Symbol::Less)) {
                     let mut children = vec![];
-                    let close = self.type_arguments(&mut children);
+                    let (close, length) = self.type_arguments(
+                        &mut children,
+                        self.extended
+                            && self.text.get(name.start()..name.end()) == Some("FixedArray"),
+                    );
                     self.node(
                         if close.start() == close.end() {
                             NodeKind::Error
+                        } else if let Some(length) = length {
+                            NodeKind::FixedArrayType { name, length }
                         } else {
                             NodeKind::GenericType { name }
                         },

@@ -12,6 +12,7 @@ pub enum BuiltinType {
     Guard,
     MutexError,
     Array,
+    FixedArray(usize),
     Map,
     Shared,
     Weak,

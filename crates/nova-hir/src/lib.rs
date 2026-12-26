@@ -222,6 +222,10 @@ pub enum HirKind {
         take: Option<Span>,
         change: Option<Span>,
     },
+    FixedArrayType {
+        length: usize,
+        length_span: Span,
+    },
     GenericType {
         name: SymbolId,
         name_span: Span,
@@ -1767,6 +1771,36 @@ pub fn lower(
                 return Err(LoweringError::MalformedAst);
             }
         }
+        if let NodeKind::FixedArrayType { name, length } = node.kind {
+            let element = arena
+                .get(*node.children.first().ok_or(LoweringError::MalformedAst)?)
+                .ok_or(LoweringError::MalformedAst)?
+                .span;
+            if !inside(node.span, name)
+                || !inside(node.span, element)
+                || !inside(node.span, length)
+                || name.start() != node.span.start()
+                || name.end() > element.start()
+                || element.end() > length.start()
+                || sources.slice(name)? != "FixedArray"
+                || length.start() == length.end()
+                || !sources.slice(length)?.bytes().all(|b| b.is_ascii_digit())
+                || !type_punctuation(
+                    sources.slice(Span::new(node.span.file(), name.end(), element.start())?)?,
+                    &["<"],
+                )
+                || !type_punctuation(
+                    sources.slice(Span::new(node.span.file(), element.end(), length.start())?)?,
+                    &[","],
+                )
+                || !type_punctuation(
+                    sources.slice(Span::new(node.span.file(), length.end(), node.span.end())?)?,
+                    &[">", ",>"],
+                )
+            {
+                return Err(LoweringError::MalformedAst);
+            }
+        }
         if let NodeKind::GenericType { name } = node.kind {
             let first = arena
                 .get(*node.children.first().ok_or(LoweringError::MalformedAst)?)
@@ -2521,6 +2555,10 @@ pub fn lower(
             NodeKind::FunctionParameterType { take, change } => {
                 HirKind::FunctionParameterType { take, change }
             }
+            NodeKind::FixedArrayType { length, .. } => HirKind::FixedArrayType {
+                length: sources.slice(length)?.parse().unwrap_or(usize::MAX),
+                length_span: length,
+            },
             NodeKind::GenericType { name } => HirKind::GenericType {
                 name: intern(name, &mut module, &mut interned)?,
                 name_span: name,
@@ -3232,6 +3270,7 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
                 | NodeKind::UnitType
                 | NodeKind::TupleType
                 | NodeKind::FunctionType
+                | NodeKind::FixedArrayType { .. }
                 | NodeKind::GenericType { .. }
                 | NodeKind::PointerType { .. }
                 | NodeKind::SharedType { .. }
@@ -3604,6 +3643,7 @@ fn valid_shape(arena: &Arena, node: &AstNode) -> bool {
         NodeKind::Tuple => !kinds.is_empty() && kinds.iter().all(|k| expr(*k)),
         NodeKind::Array => kinds.iter().all(|k| expr(*k)),
         NodeKind::Index => kinds.len() == 2 && kinds.iter().all(|k| expr(*k)),
+        NodeKind::FixedArrayType { .. } => kinds.len() == 1 && ty(kinds[0]),
         NodeKind::GenericType { .. } => !kinds.is_empty() && kinds.iter().all(|k| ty(*k)),
         NodeKind::PointerType { .. } | NodeKind::SharedType { .. } | NodeKind::NullableType => {
             kinds.len() == 1 && ty(kinds[0])
