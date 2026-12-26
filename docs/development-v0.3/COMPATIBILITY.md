@@ -47,3 +47,16 @@ Windows x64에서 이전 0.1.0과 0.2.0의 release 실행 파일, 이번 개발 
 ## STD-003-E · 정렬 런타임
 
 sort와 binarySearch는 내부 심볼 nova_collection_order를 사용한다. 기존 Array와 Span의 필드와 공개 FFI 타입은 유지한다. 새 메서드를 사용하는 프로그램은 같은 빌드의 런타임과 연결한다.
+
+## b186f7a 개발 패키지 설치 검증
+
+Windows의 tools/tests/windows-release.ps1과 네트워크를 끈 Linux LLVM 21.1.8 환경의 tools/tests/linux/native.sh에서 오프라인 설치, 제거, 반복 패키징, SHA-256 대조, 압축 해제 후 버전과 hello 실행을 확인했다.
+
+| 패키지 | SHA-256 |
+|---|---|
+| nova-windows-x64-msvc.zip | 323ac00f4dd4c8fc2f8718f3ba5ce77ca35df2eb39a7972c42f6d98c32511b3a |
+| nova-linux-x64-gnu.tar.gz | 0251d6a2b9f7f3f4e45cb56274bde17be86d76c9b0c54f506ba9772d63dbbbdf |
+
+공통 source_digest는 63a1eb3e5da1001f76cb49b87fe35876cc60a962aef7a7cc0bd0fe73a6d4fd9f다. 컴파일러 0.2.0, 언어 0.2, 기본 edition 0.1, 지원 edition 0.1과 0.2, ABI 2다. 배포 후보에서 다시 검사한다.
+
+Linux 초기 실행 중 링크 실패와 Docker 연결 종료가 있었다. 원인은 확정하지 못했다. 새 환경에서 두 실패 사례를 개별 재검증하고 전체 native_profiles 80건, LSP 20건, broken_pipe 1건을 통과했다. 위 패키지는 Linux 검사에 초기화와 해제 순서 두 사례를 추가하기 전에 만들었다.

@@ -68,3 +68,15 @@ Windows release 실행 파일로 캡처 선언 위치 2종, 분기 안의 쓰기
 ## Phase 5.5 · UTF-8 문자열 편집
 
 string.bytes() 뷰의 마지막 사용 전 원본 변경은 N4201이다. 이후에는 원본을 수정할 수 있다. 이전 버퍼 주소를 보관하려면 뷰 대신 clone으로 값을 유지한다. [소유권과 해제](STRING_MEMORY_MODEL.md)
+
+## V3-MEM-002 최종 회귀 검사
+
+| 검사 대상 | 회귀 테스트와 판정 |
+|---|---|
+| 마지막 읽기와 저장소 교체 | read_only_spans_track_last_use_across_control_flow에 두 단계 slice 추가. break와 조기 반환 경로 허용, continue와 후속 읽기 경로 N4201 |
+| 반환과 가변 별칭 | span_returns_extend_the_source_loan_and_reject_local_escapes, span_parameters_reborrow_only_for_the_call_and_reject_overlaps, span_split_keeps_the_parent_suspended_until_both_halves_end |
+| 분기별 이동과 재초기화 | owned_moves_reject_reads_after_moves_and_allow_reinitialization, array_fields_move_with_their_owner_and_reject_partial_moves. 필드만 이동하는 코드는 거부 |
+| 캡처와 반복 범위 | lambda_capture_loans_follow_branches_loops_and_reborrows, mir_drops_loop_arrays_in_reverse_order_on_each_scope_exit |
+| 부분 초기화와 중복 해제 | stage-c/initializers와 drop-order의 출력 대조. Linux에서도 debug와 release 모두 두 사례 통과 |
+
+loan_dataflow_tracks_overlaps_without_charging_scalar_bodies에서 순차, 중첩, 반복의 블록 방문 상한을 각각 1, 1, 5로 고정했다. 최대 활성 뷰는 각각 1, 2, 1이다. 스칼라 전용 본문은 두 값 모두 0이다. 이 한도는 해당 입력에만 적용한다. 컴파일 시간은 [기존 비교 측정](PERFORMANCE.md)을 참조한다.

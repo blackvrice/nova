@@ -52,6 +52,7 @@ for profile in debug release; do
         ../../examples/random_seeded.nova ../../examples/array_new.nova ../../examples/array_get.nova ../../examples/map.nova ../../examples/map_keys.nova ../../examples/iterable.nova ../../examples/overloads.nova ../../examples/atomics.nova ../../examples/threads.nova \
         ../../examples/mutex.nova \
         ../../examples/string_bytes.nova ../../examples/string_slice.nova ../../examples/string_from_utf8.nova \
+        ../../tools/tests/fixtures/stage-c/drop-order.nova ../../tools/tests/fixtures/stage-c/initializers.nova \
         ../../tools/tests/fixtures/stage-d/*.nova --profile "$profile" --jobs 2
     env -u NOVA_TEST_ENV_UNSET NOVA_TEST_ENV_PRESENT='한🙂' NOVA_TEST_ENV_EMPTY='' \
         NOVA_TEST_ENV_NONUNICODE="$(printf '\377')" \

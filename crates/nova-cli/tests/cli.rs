@@ -3220,6 +3220,9 @@ fn read_only_spans_track_last_use_across_control_flow() {
     };
     for source in [
         "func f(){var a=[1];let s=a.asReadOnlySpan();let n=s[0];a.push(2)}",
+        // A loop exit ends the last use of a view derived through two slices.
+        "func f(flag:bool){var a=[1,2,3];let s=a.asReadOnlySpan().slice(0,3).slice(1,2);while flag{let n=s[0];if n>0{a.clear();break}};a.push(4)}",
+        "func f(flag:bool){var a=[1,2,3];let s=a.asReadOnlySpan().slice(0,3).slice(1,2);if flag{a.clear();return};let n=s[0];a.push(n)}",
         "func f(flag:bool){var a=[1];let s=a.asReadOnlySpan();while flag{let n=s[0];a=[2];break}}",
         "func f(){var a=[1,2];let full=a.asReadOnlySpan();let end=full.length();let s=full.slice(1,end);let n=s[0];a[1]=3}",
         "func f(flag:bool){var a=[1];let s=a.asReadOnlySpan();if flag{let n=s.length()}else{a[0]=2}}",
@@ -3231,6 +3234,8 @@ fn read_only_spans_track_last_use_across_control_flow() {
     }
     for (source, code) in [
         ("func f(){var a=[1];let s=a.asReadOnlySpan();a.push(2);let n=s[0]}", "N4201"),
+        ("func f(flag:bool){var a=[1,2,3];let s=a.asReadOnlySpan().slice(0,3).slice(1,2);while flag{let n=s[0];if n>0{a.clear();continue}}}", "N4201"),
+        ("func f(flag:bool){var a=[1,2,3];let s=a.asReadOnlySpan().slice(0,3).slice(1,2);if flag{a.clear()};let n=s[0]}", "N4201"),
         ("func f(){let a=[1];let s=a.asReadOnlySpan();let moved=take a;let n=s.length()}", "N4201"),
         ("func f(flag:bool){var a=[1];let s=a.asReadOnlySpan();if flag{a=[2]};let n=s[0]}", "N4201"),
         ("func f(flag:bool){var a=[1];let s=a.asReadOnlySpan();while flag{let n=s[0];a.reserve(2)}}", "N4201"),
