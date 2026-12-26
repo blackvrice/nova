@@ -4213,6 +4213,15 @@ impl Emitter<'_> {
                         };
                         Some((view, self.span_value(&data, "1")))
                     }
+                    Rvalue::BorrowArray(owner) | Rvalue::BorrowArrayMut(owner)
+                        if self.mir.fixed_array(body.locals[owner.0 .0].ty).is_some() =>
+                    {
+                        let (_, _, data, length) = self.collection_storage(body, *owner);
+                        Some((
+                            body.locals[destination.0].ty,
+                            self.span_value(&data, &length),
+                        ))
+                    }
                     Rvalue::BorrowArray(owner) | Rvalue::BorrowArrayMut(owner) => {
                         let (Type::Array(element), array) =
                             self.operand(body, &Operand::Place(*owner))

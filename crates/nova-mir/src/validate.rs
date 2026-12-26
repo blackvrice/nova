@@ -2212,7 +2212,12 @@ impl Validator<'_> {
                 })
             }
             Rvalue::BorrowArray(owner) | Rvalue::BorrowArrayMut(owner) => {
-                if let Some(Type::Array(element)) = self.place_type(body, *owner) {
+                let element = match self.place_type(body, *owner) {
+                    Some(Type::Array(e)) => Some(e),
+                    Some(Type::Tuple(id)) => self.module.fixed_arrays.get(&id).copied(),
+                    _ => None,
+                };
+                if let Some(element) = element {
                     if matches!(value, Rvalue::BorrowArrayMut(_)) {
                         if !body.locals[owner.0 .0]
                             .definition

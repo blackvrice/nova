@@ -627,7 +627,7 @@ pub struct Module {
     match_provenance: std::collections::BTreeMap<usize, (Type, Vec<nova_typecheck::MatchPattern>)>,
     structs_original: StructRegistry,
     tuple_ids: std::collections::BTreeSet<StructId>,
-    fixed_arrays: std::collections::BTreeMap<StructId, Type>,
+    fixed_arrays: std::collections::BTreeMap<StructId, nova_types::TypeId>,
     callee_provenance: Vec<Callee>,
     projection_provenance: std::collections::BTreeMap<usize, FieldId>,
     constructor_provenance: std::collections::BTreeMap<usize, StructId>,
@@ -802,7 +802,7 @@ impl Module {
             return None;
         };
         Some((
-            *self.fixed_arrays.get(&id)?,
+            self.array_element(*self.fixed_arrays.get(&id)?)?,
             self.structs.get(&id)?.fields.len(),
         ))
     }

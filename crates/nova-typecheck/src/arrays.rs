@@ -692,7 +692,7 @@ impl Checker<'_> {
                         }
                     }
                     ArrayMethod::Take | ArrayMethod::Skip | ArrayMethod::Slice
-                        if matches!(receiver_ty, Type::Array(_)) =>
+                        if receiver_ty.span_element().is_none() =>
                     {
                         self.array_span_type(receiver, false, node.span)
                     }
@@ -1045,8 +1045,13 @@ impl Checker<'_> {
                 if matches!(self.resolved.definitions[def.0].kind,
                     nova_resolve::DefinitionKind::Local(_) | nova_resolve::DefinitionKind::Parameter(_))
                     && (!mutable || self.resolved.definitions[def.0].mutable));
-        match self.ty(self.result.type_table[receiver.0]) {
-            Type::Array(element)
+        let ty = self.result.type_table[receiver.0];
+        let element = match self.ty(ty) {
+            Type::Array(e) => Some(e),
+            _ => self.fixed_element(Some(ty)),
+        };
+        match element {
+            Some(element)
                 if local
                     && nova_types::supports_span_element(
                         self.ty(element),

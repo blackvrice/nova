@@ -74,7 +74,7 @@ binarySearch(value)는 같은 비교 규칙으로 이미 오름차순 정렬된 
 
 ## STD-003-F · 구간 대여와 복사
 
-Array<T>와 List<T>의 지역 변수 또는 매개변수에서 slice(start, end)는 ReadOnlySpan<T>를 반환한다. 시작을 포함하고 끝을 제외한다. 0 ≤ start ≤ end ≤ length 범위에서 빈 구간도 유효하다. 잘못된 범위는 기존 Span과 같은 범위 오류로 중단한다. 상수 시간에 저장소를 빌리며 원소를 복제하지 않는다. 가변 뷰가 필요하면 asSpan()을 먼저 호출한 후 slice를 사용한다.
+Array<T>, List<T>, FixedArray<T, N>의 지역 변수 또는 매개변수에서 slice(start, end)는 ReadOnlySpan<T>를 반환한다. 시작을 포함하고 끝을 제외한다. 0 ≤ start ≤ end ≤ length 범위에서 빈 구간도 유효하다. 잘못된 범위는 기존 Span과 같은 범위 오류로 중단한다. 상수 시간에 저장소를 빌리며 원소를 복제하지 않는다. 가변 뷰가 필요하면 asSpan()을 먼저 호출한 후 slice를 사용한다.
 
 Array, List, FixedArray, Span, ReadOnlySpan에서 copyTo는 원본의 모든 원소를 대상의 시작부터 복사하고 bool을 반환한다. 대상의 원소 타입은 원본과 같아야 한다.
 
@@ -388,6 +388,11 @@ func main() {
 | length(), isEmpty() | 각각 uint64와 bool 상수로 낮춘다. O(1) |
 | a[i], a[i] = x | 정수 인덱스를 검사한다. 음수와 길이 이상은 런타임 오류다. 수정에는 가변 바인딩이 필요하다. O(1) 주소 계산 |
 | clone(), 값 대입 | 원소를 포함한 값을 복사한다. O(N) |
+| first(), last(), get(i) | 일치하는 위치의 원소 한 개를 Option<ReadOnlySpan<T>>로 빌린다. 빈 배열이나 유효하지 않은 인덱스에는 none을 반환한다 |
+| getChange(i) | 가변 원소 한 개를 Option<Span<T>>로 빌린다. 유효하지 않은 인덱스에는 none을 반환한다 |
+| readAt(i), changeAt(i) | 읽기 전용 또는 가변 원소 뷰를 빌린다. 범위를 벗어나면 실행을 중단한다 |
+| asReadOnlySpan(), iter(), asSpan() | 앞의 두 메서드는 전체 읽기 전용 뷰, 마지막 메서드는 전체 가변 뷰를 반환한다 |
+| slice(start,end), take(n), skip(n) | 읽기 전용 부분 뷰를 반환한다. slice는 끝을 제외하고 범위를 검사한다. take와 skip은 개수를 0과 길이 사이로 제한한다 |
 | contains(x) | 일치하는 원소가 있으면 true. O(N) |
 | indexOf(x), lastIndexOf(x) | 첫 번째 또는 마지막 일치 위치를 Option<uint64>로 반환한다. O(N) |
 | binarySearch(x) | 오름차순 입력에서 첫 일치 위치를 Option<uint64>로 반환한다. 정렬 여부를 검사하지 않는다. O(log N) |
@@ -402,4 +407,28 @@ set, swap, fill, reverse, sort에는 var 또는 change가 필요하다. 빈 배�
 
 검색은 Array와 같은 비교 규칙을 사용한다. 빈 배열이나 불일치 시 contains는 false, 위치 검색은 none을 반환한다.
 
-기존 인라인 집합체 레이아웃과 호출 규약을 재사용한다. 동적 배열 버퍼를 만들지 않으며 물리적인 스택 배치는 보장하지 않는다. 길이는 기존 집합체의 원소 수 한도를 적용하며 초과 시 N8901이다. 길이 매개변수의 추론, 자원 소유 원소 및 나머지 공통 API는 후속 작업이다.
+기존 인라인 집합체 레이아웃과 호출 규약을 재사용한다. 동적 배열 버퍼를 만들지 않으며 물리적인 스택 배치는 보장하지 않는다. 길이는 기존 집합체의 원소 수 한도를 적용하며 초과 시 N8901이다. 길이 매개변수의 추론과 자원 소유 원소는 후속 작업이다.
+
+### 뷰와 함수형 연산
+
+뷰는 지역 변수 또는 매개변수의 인라인 원소 주소와 길이를 사용한다. 생성은 O(1)이며 별도 버퍼를 할당하지 않는다. 읽기 전용 뷰가 마지막으로 사용될 때까지 원본 변경이 금지된다. 가변 뷰는 var 또는 change에서만 빌릴 수 있으며 대여 중 원본 읽기도 금지된다(N4201). 지역 배열의 뷰를 함수 밖으로 반환할 수 없다(N4202).
+
+함수형 연산은 iter()가 반환한 ReadOnlySpan에서 호출한다. 예제에서는 가변 부분 뷰로 두 원소를 뒤집고, 전체를 빌려 짝수만 새 배열에 저장한다. fold에서 마지막으로 읽은 뒤 원본을 비워도 결과 배열은 유지된다.
+
+~~~nova
+// nova: 0.2
+func main() {
+    var values: FixedArray<int, 4> = [3, 1, 4, 2]
+    let middle = values.asSpan().slice(1, 3)
+    middle.reverse()
+    let items = values.iter()
+    let even = items.filter(lambda(n:int)=>n%2==0)
+    println(items.fold(0, lambda(sum:int,n:int)=>sum+n))
+    values.fill(0)
+    for n in even.iter() {
+        println(n)
+    }
+}
+~~~
+
+출력은 순서대로 10, 4, 2다. filter와 fold는 즉시 평가하며 이 예제의 람다는 외부 변수를 캡처하지 않는다.

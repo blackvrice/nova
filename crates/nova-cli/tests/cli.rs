@@ -8633,6 +8633,12 @@ fn sum_conversions_check_predicates_arity_and_ownership() {
 fn fixed_array_annotations_check_length_identity_and_mutability() {
     let root = directory();
     let file = root.join("fixed.nova");
+    std::fs::write(&file,"// nova: 0.2\nfunc escape()->ReadOnlySpan<int>{let a:FixedArray<int,1>=[1];return a.iter()}").unwrap();
+    let out = run(&["check", file.to_str().unwrap()]);
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("N4202"),
+        "{out:?}"
+    );
     for (body, reason) in [
         (
             "let a:FixedArray<int,3>=[1,2]",
@@ -8660,6 +8666,26 @@ fn fixed_array_annotations_check_length_identity_and_mutability() {
             "N3004",
         ),
         ("let a:FixedArray<int,1>=[1];var b=[1];a.copyTo(b)", "N2101"),
+        (
+            "var a:FixedArray<int,2>=[1,2];let s=a.slice(0,1);a[0]=3;println(s[0])",
+            "N4201",
+        ),
+        (
+            "var a:FixedArray<int,2>=[1,2];let s=a.iter();a.fill(9);println(s[0])",
+            "N4201",
+        ),
+        (
+            "let a:FixedArray<int,2>=[1,2];let s=a.asSpan()",
+            "N4202",
+        ),
+        (
+            "var a:FixedArray<int,2>=[1,2];let s=a.asSpan();println(a[1]);println(s[0])",
+            "N4201",
+        ),
+        (
+            "var a:FixedArray<int,2>=[1,2];match a.first(){Option::Some(s)=>{a.reverse();println(s[0])},none=>{}}",
+            "N4201",
+        ),
         ("var a:FixedArray<int,2>=[1,2];a.push(3)", "length is fixed"),
         (
             "let a:FixedArray<int,2>=[1,2];let b:FixedArray<int,1>=a",

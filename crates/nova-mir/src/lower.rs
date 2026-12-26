@@ -247,6 +247,9 @@ fn lower_checked(
     let mut unsupported_array_source = None;
     let mut map_types = BTreeMap::new();
     let mut array_elements = BTreeMap::new();
+    for &id in checked.fixed_arrays.values() {
+        array_elements.insert(id, ty(id)?);
+    }
     let mut shared_payloads = BTreeMap::new();
     let mut pointer_pointees = std::collections::BTreeSet::new();
     for (index, &id) in checked.type_table.iter().enumerate() {
@@ -410,11 +413,11 @@ fn lower_checked(
         try_controls: BTreeMap::new(),
         structs_original: checked.structs.clone(),
         tuple_ids: checked.tuple_ids.clone(),
-        fixed_arrays: checked.fixed_arrays.iter().map(|(&id,&element)|{
-            let element=ty(element)?;
+        fixed_arrays: checked.fixed_arrays.iter().map(|(&id,&element_id)|{
+            let element=ty(element_id)?;
             let shape=checked.structs.get(&id).ok_or(LoweringError::InvalidAnalysis)?;
             if !checked.tuple_ids.contains(&id) || !(element.numeric() || matches!(element,Type::Bool|Type::Char)) || shape.fields.iter().any(|f|f.ty!=element) {return Err(LoweringError::InvalidAnalysis);}
-            Ok((id,element))
+            Ok((id,element_id))
         }).collect::<Result<_,_>>()?,
         callee_provenance: vec![],
         projection_provenance: checked
@@ -2887,7 +2890,7 @@ impl Builder<'_> {
                                         | ArrayMethod::GetChange
                                 ) && matches!(
                                     self.checked.types.get(self.checked.type_table[receiver.0]),
-                                    Some(Type::Array(_))
+                                    Some(Type::Array(_) | Type::Tuple(_))
                                 ) {
                                     work.push(Work::BorrowElementOwner {
                                         receiver,

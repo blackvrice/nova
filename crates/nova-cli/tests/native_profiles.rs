@@ -777,6 +777,32 @@ fn fixed_array_inline_values_keep_length_and_check_indices() {
     check_native_program(
         r#"// nova: 0.2
 func main(){
+    var a:FixedArray<int,3>=[1,2,3]
+    match a.first(){Option::Some(s)=>{println(s[0])},none=>{}}
+    match a.last(){Option::Some(s)=>{println(s[0])},none=>{}}
+    match a.get(1){Option::Some(s)=>{println(s[0])},none=>{}}
+    match a.get(-1){Option::Some(s)=>{},none=>{println("missing")}}
+    match a.getChange(1){Option::Some(s)=>{s[0]=7},none=>{}}
+    let w=a.asSpan()
+    w[2]=9
+    println(a.slice(1,3)[0])
+    println(a.skip(2)[0])
+    println(a.take(8).length())
+    println(a.asReadOnlySpan()[2])
+    for x in a.iter(){println(x)}
+    let slot=a.changeAt(2)
+    slot[0]=6
+    println(a.readAt(2)[0])
+    let z:FixedArray<bool,0>=[]
+    match z.last(){Option::Some(s)=>{},none=>{println("empty")}}
+    println(z.slice(0,0).length())
+}"#,
+        "1\n3\n2\nmissing\n7\n9\n3\n9\n1\n7\n9\n6\nempty\n0\n",
+    );
+
+    check_native_program(
+        r#"// nova: 0.2
+func main(){
     let a:FixedArray<int,2>=[7,9]
     var b:FixedArray<int,3>=[0,0,5]
     println(a.copyTo(change b))
