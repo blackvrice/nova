@@ -12,7 +12,7 @@
 - [ ] PERF-020 검증 및 미해결 회귀 해소
 - [ ] Core Prelude 구현
 - [ ] Option 및 Result 기본 API 완성
-- [ ] String 및 UTF-8 안전성 검증
+- [x] String 및 UTF-8 안전성 검증
 - [ ] Numeric 기본 API 완성
 - [ ] Collections 기본 API 완성
 - [ ] 채택된 P1 기능 구현 및 검증

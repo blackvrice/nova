@@ -328,3 +328,9 @@ n은 기존 바이트 수, m은 입력 바이트 수, r은 출력 바이트 수�
 | toStringBuilder(), StringBuilder.toString() | 스칼라 배열과 UTF-8 간 변환 | O(n) |
 
 메모리 부족과 치환 출력 길이 초과에는 기존 런타임 종료 규칙이 적용된다. reserve의 버퍼 예약 실패는 반환값으로 확인한다.
+
+## Phase 5 양쪽 호스트 검증
+
+Linux b186f7a의 native_profiles 전체 실행과 Windows 32010f8의 선별 실행에서 string, utf8, unicode 중 하나를 이름에 포함하는 동일한 20건이 통과했다. 두 커밋 사이에 컴파일러, 런타임 및 해당 시험 파일 변경은 없다. 잘못된 UTF-8, 스칼라 범위, 자소 변환, 공유본과 Map 키, Builder 편집과 성장, 입출력을 포함한다. Windows에서 clang 경로 누락으로 첫 실행이 실패해 NOVA_CLANG에 LLVM 21.1.8의 clang.exe를 지정했다.
+
+    cargo test --locked --offline -p nova-cli --test native_profiles -- --ignored string utf8 unicode

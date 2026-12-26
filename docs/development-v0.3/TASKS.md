@@ -189,3 +189,5 @@ V3-STR-001~011 완료. [시험 범위와 미실행 항목](PROGRESS.md). STD-003
 - V3-EX-B · [추가 프로젝트 A~D](../../examples/v03/README.md) 구현 및 양 플랫폼 실행 검증 통과.
 
 - V3-MEM-002 검증 완료. 중첩 뷰와 CFG 비용 회귀 검사 추가 후 workspace Windows 1,026건, Linux 1,033건 통과. Linux 초기화 및 해제 두 사례는 두 프로필에서 별도 통과. b186f7a 개발 패키지 양쪽 설치 통과, 최종 0.3.0 패키지 재검증 필요.
+
+- STD-005 문자열과 StringBuilder 검증 완료. Windows 및 Linux에서 동일한 native_profiles 20건씩 통과. 문자열 성능과 할당량은 Windows 측정값이다.

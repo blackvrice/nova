@@ -309,3 +309,5 @@ V3-TYPE-005-B와 V3-ERR-002-A/B의 [검증 기록](../development-v0.3/PROGRESS.
 - 이관 가이드와 릴리스 노트 초안을 갱신했다. 개발 바이너리는 여전히 버전 0.2.0을 표시한다. 배포용 태그 및 아카이브를 발행하지 않았다.
 
 - V3-MEM-002 검증 완료. 중첩 뷰와 CFG 비용 회귀 검사 추가 후 workspace Windows 1,026건, Linux 1,033건 통과. Linux 초기화 및 해제 두 사례는 두 프로필에서 별도 통과. b186f7a 개발 패키지 양쪽 설치 통과, 최종 0.3.0 패키지 재검증 필요.
+
+- STD-005 문자열과 StringBuilder 검증 완료. Windows 및 Linux에서 동일한 native_profiles 20건씩 통과. 문자열 성능과 할당량은 Windows 측정값이다.
