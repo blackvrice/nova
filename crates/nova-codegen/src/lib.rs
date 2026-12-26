@@ -12,6 +12,12 @@ pub struct CodegenUnit {
     mir: Module,
 }
 impl CodegenUnit {
+    pub fn from_verified(verified: nova_mir::VerifiedModule) -> Self {
+        Self {
+            mir: verified.into_module(),
+        }
+    }
+
     pub fn new(mir: Module) -> Result<Self, CodegenError> {
         let errors = nova_mir::validate(&mir);
         if errors.is_empty() {

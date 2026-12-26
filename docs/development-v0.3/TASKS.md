@@ -179,4 +179,5 @@ V3-STR-001~011 완료. [시험 범위와 미실행 항목](PROGRESS.md). STD-003
 ## Phase 13 · PERF-020
 
 - PERF-020-A · [토큰 처리 최적화 및 기존 14건 재측정](perf-020/README.md).
-- PERF-020-B · 남은 Windows 크기·타입 검사·MIR, Linux LLVM IR 생성과 신규 초과 지표 분석. 단계별 추가 계측 및 재검증 필요.
+- PERF-020-B · [분석 표와 검증된 MIR 재사용](perf-020/ANALYSIS.md).
+- PERF-020-C · Linux LLVM IR 생성과 Windows 실행 파일 크기·타입 검사·오브젝트 생성 및 신규 초과 지표 분석. 단계별 추가 계측 및 재검증 필요.

@@ -103,6 +103,46 @@ fn owned_operand_move(
     needs_drop(ty, checked).then_some((source, def))
 }
 
+/// Constructed only after validation and effect checks have succeeded.
+pub struct VerifiedModule(Module);
+
+impl VerifiedModule {
+    pub fn into_module(self) -> Module {
+        self.0
+    }
+}
+
+/// The caller still supplies lexer and parser error state.
+pub fn lower_analysis(
+    analysis: &nova_typecheck::Analysis,
+    upstream_has_errors: bool,
+) -> Result<VerifiedModule, LoweringError> {
+    let typed = analysis.view();
+    check_frontend(
+        &typed.module,
+        &typed.resolved,
+        &typed.checked,
+        upstream_has_errors,
+    )?;
+    lower_checked(&typed.module, &typed.resolved, &typed.checked)
+}
+
+fn check_frontend(
+    hir: &HirModule,
+    resolved: &Resolved,
+    checked: &Checked,
+    upstream_has_errors: bool,
+) -> Result<(), LoweringError> {
+    if upstream_has_errors
+        || hir.has_errors()
+        || checked.has_errors()
+        || !resolved.diagnostics.is_empty()
+    {
+        return Err(LoweringError::FrontendErrors);
+    }
+    Ok(())
+}
+
 /// `upstream_has_errors` MUST include Lexer and Parser diagnostics. Recovery HIR
 /// alone cannot prove that the source had no inserted punctuation.
 /// Public, mutable side tables are verified before they can become successful MIR.
@@ -112,13 +152,7 @@ pub fn lower(
     checked: &Checked,
     upstream_has_errors: bool,
 ) -> Result<Module, LoweringError> {
-    if upstream_has_errors
-        || hir.has_errors()
-        || checked.has_errors()
-        || !resolved.diagnostics.is_empty()
-    {
-        return Err(LoweringError::FrontendErrors);
-    }
+    check_frontend(hir, resolved, checked, upstream_has_errors)?;
     // Recompute to establish exact module/table correspondence, not merely lengths.
     // This also protects all indexing below from malformed external side tables.
     if nova_resolve::resolve(hir) != *resolved
@@ -127,6 +161,14 @@ pub fn lower(
     {
         return Err(LoweringError::InvalidAnalysis);
     }
+    lower_checked(hir, resolved, checked).map(VerifiedModule::into_module)
+}
+
+fn lower_checked(
+    hir: &HirModule,
+    resolved: &Resolved,
+    checked: &Checked,
+) -> Result<VerifiedModule, LoweringError> {
     let sources = hir
         .nodes()
         .iter()
@@ -1032,7 +1074,7 @@ pub fn lower(
     if !effects.is_empty() {
         return Err(LoweringError::Impure(effects));
     }
-    Ok(result)
+    Ok(VerifiedModule(result))
 }
 
 struct PatternComponents {

@@ -97,3 +97,9 @@ Windows x64에서 [측정 도구](../../tools/tests/bench-view-loans.mjs)의 --a
 [두 플랫폼의 원자료와 판정](perf-020/README.md). ASCII 식별자 및 공백은 바이트 단위로 진행하고 비ASCII 식별자는 Unicode XID 판정을 유지한다. 두 글자 연산자를 바이트 쌍으로 분기한다. 줄바꿈 뒤를 볼 때 모든 토큰의 다음 항목을 미리 할당하던 배열을 제거하고 빈 줄과 주석 사이에서 전진하는 위치 하나를 공유한다. 토큰 벡터의 초기 예약 상한은 스캔 시 4096개, 정규화 시 16384개다.
 
 대형 소스에서 lex 중앙값이 Windows 22.4%, Linux 29.2% 낮아졌으며 normalize는 각각 51.1%, 58.9% 낮아졌다. 기존 초과 14건 중 5건과 새 초과 지표를 추적한다.
+
+## Phase 13 · PERF-020-B
+
+[분석 표와 검증된 MIR 재사용 결과](perf-020/ANALYSIS.md). 네 입력 모두 양 플랫폼에서 mir_validate 중앙값이 낮아졌다. 대형 소스는 Windows 53.8%, Linux 74.9% 감소했다. 각각 세 묶음의 범위도 겹치지 않았다. 개별 최적화의 기여도는 분리하지 않았다.
+
+직전 대비 Windows containers/mir_validate가 bf8d08b 기준 안으로 들어왔고 generic_ownership/verified_object_build는 다시 초과했다. Windows의 다른 두 항목과 Linux의 두 IR 생성 항목도 계속 초과했다. 직전 대비 Windows 20건과 Linux 8건이 최대를 넘었다. Windows 대형 소스의 첫 묶음에서 수정하지 않은 parse, normalize, runtime_compile_link 시간도 직전 중앙값의 1.7배 이상이었다. 측정값은 전부 포함했으며 변동 원인을 단정하지 않는다. PERF-020은 미완료다.

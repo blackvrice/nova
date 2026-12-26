@@ -106,18 +106,15 @@ fn benchmark_file(
             nova_hir::lower(&sources, &parsed.arena, parsed.root).unwrap()
         });
         let typed = measure(&mut samples, "resolve_check_specialize", || {
-            nova_typecheck::specialize(hir).unwrap()
+            nova_typecheck::analyze(hir).unwrap()
         });
         assert!(
-            !typed.checked.has_errors(),
+            !typed.view().checked.has_errors(),
             "{name}: {:?}",
-            typed.checked.diagnostics
+            typed.view().checked.diagnostics
         );
         let unit = measure(&mut samples, "mir_validate", || {
-            CodegenUnit::new(
-                nova_mir::lower(&typed.module, &typed.resolved, &typed.checked, false).unwrap(),
-            )
-            .unwrap()
+            CodegenUnit::from_verified(nova_mir::lower_analysis(&typed, false).unwrap())
         });
         let ir = measure(&mut samples, "emit_ir", || {
             emit_ir(&unit, native.target, true).unwrap()

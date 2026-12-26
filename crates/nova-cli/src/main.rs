@@ -959,11 +959,7 @@ fn frontend_unit_with_dump(
     dump: Option<&mut String>,
     inspect: impl FnOnce(&nova_hir::Module, &nova_typecheck::Checked),
 ) -> Result<CodegenUnit, FrontendFailure> {
-    let nova_typecheck::Specialized {
-        module: hir,
-        resolved,
-        checked,
-    } = nova_typecheck::specialize(hir).map_err(|e| {
+    let analysis = nova_typecheck::analyze(hir).map_err(|e| {
         let code = if e == nova_typecheck::CheckError::UnsupportedFloatHost {
             3
         } else {
@@ -971,10 +967,17 @@ fn frontend_unit_with_dump(
         };
         FrontendFailure::Other((code, e.to_string()))
     })?;
+    let nova_typecheck::Specialized {
+        module: hir,
+        checked,
+        ..
+    } = analysis.view();
     if checked.has_errors() {
-        return Err(FrontendFailure::Diagnostics(checked.diagnostics));
+        return Err(FrontendFailure::Diagnostics(
+            analysis.into_parts().checked.diagnostics,
+        ));
     }
-    inspect(&hir, &checked);
+    inspect(hir, checked);
     if let Some(dump) = dump {
         use std::fmt::Write;
         writeln!(dump, "root {}", hir.root().0).unwrap();
@@ -982,7 +985,7 @@ fn frontend_unit_with_dump(
         dump.push_str("\ntyped-hir\n");
         dump.push_str(&checked.dump());
     }
-    let mir = match nova_mir::lower(&hir, &resolved, &checked, false) {
+    let mir = match nova_mir::lower_analysis(&analysis, false) {
         Ok(mir) => mir,
         Err(nova_mir::LoweringError::Impure(errors)) => {
             let diagnostics = errors
@@ -1090,7 +1093,7 @@ fn frontend_unit_with_dump(
         }
         Err(error) => return Err(FrontendFailure::Other((101, error.to_string()))),
     };
-    CodegenUnit::new(mir).map_err(|error| FrontendFailure::Other(backend_error(error)))
+    Ok(CodegenUnit::from_verified(mir))
 }
 
 fn source_failure<T>(

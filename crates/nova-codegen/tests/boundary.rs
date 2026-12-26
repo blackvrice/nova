@@ -38,3 +38,39 @@ fn target_names_and_error_categories_are_backend_neutral() {
         .to_string()
         .contains("missing tool"));
 }
+
+#[test]
+fn compiler_owned_analysis_matches_revalidated_tables_and_rejects_errors() {
+    let analyze = |text: &str| {
+        let mut sources = SourceDatabase::default();
+        let file = sources.add("test.nova", text.into()).unwrap();
+        let lexed = nova_lexer::lex_v02(&sources, file).unwrap();
+        let parsed =
+            nova_parser::parse_v02(&sources, file, &nova_lexer::normalize_ends(&lexed.tokens))
+                .unwrap();
+        assert!(!lexed.has_errors() && !parsed.has_errors());
+        nova_typecheck::analyze(nova_hir::lower(&sources, &parsed.arena, parsed.root).unwrap())
+            .unwrap()
+    };
+    let analysis = analyze(include_str!(
+        "../../../tools/tests/fixtures/stage-d/generics.nova"
+    ));
+    assert!(matches!(
+        nova_mir::lower_analysis(&analysis, true),
+        Err(nova_mir::LoweringError::FrontendErrors)
+    ));
+    let unit = CodegenUnit::from_verified(nova_mir::lower_analysis(&analysis, false).unwrap());
+    let mut parts = analysis.into_parts();
+    let raw = nova_mir::lower(&parts.module, &parts.resolved, &parts.checked, false).unwrap();
+    assert_eq!(unit, CodegenUnit::new(raw).unwrap());
+    parts.checked.type_table.clear();
+    assert!(matches!(
+        nova_mir::lower(&parts.module, &parts.resolved, &parts.checked, false),
+        Err(nova_mir::LoweringError::InvalidAnalysis)
+    ));
+    let invalid = analyze("func main(){let x:int=true}");
+    assert!(matches!(
+        nova_mir::lower_analysis(&invalid, false),
+        Err(nova_mir::LoweringError::FrontendErrors)
+    ));
+}

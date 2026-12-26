@@ -7,7 +7,7 @@ mod lower;
 mod validate;
 
 pub use effects::PurityError;
-pub use lower::{lower, LoweringError};
+pub use lower::{lower, lower_analysis, LoweringError, VerifiedModule};
 use nova_hir::{HirId, SourceOrigin};
 use nova_resolve::DefId;
 use nova_source::Span;

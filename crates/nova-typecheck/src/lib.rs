@@ -32,7 +32,7 @@ mod const_eval;
 mod generic_structs;
 mod generics;
 mod global_consts;
-pub use generics::{specialize, Specialized};
+pub use generics::{analyze, specialize, Analysis, Specialized};
 mod initializers;
 mod interfaces;
 pub use const_eval::{ConstEvaluation, CONST_NODE_LIMIT};
@@ -357,14 +357,24 @@ enum Work {
     },
 }
 
-pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError> {
+fn check_host(module: &Module) -> Result<(), CheckError> {
     if !float_host_supported() && module.nodes().iter().any(|node| matches!(node.kind, HirKind::Float(_) | HirKind::PatternFloat { .. }) || matches!(node.kind, HirKind::TypeName(name) if matches!(module.symbol(name), Some("float32" | "float64")))) {
         return Err(CheckError::UnsupportedFloatHost);
     }
+    Ok(())
+}
+
+pub fn check(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError> {
+    check_host(module)?;
     // Names, scopes and declaration kinds are public tables; verify their exact provenance.
     if nova_resolve::resolve(module) != *resolved {
         return Err(CheckError::InvalidResolution);
     }
+    check_resolved(module, resolved)
+}
+
+// Only called with freshly resolved or provenance-checked tables.
+fn check_resolved(module: &Module, resolved: &Resolved) -> Result<Checked, CheckError> {
     let size = module.nodes().len();
     if resolved.references.len() != size
         || resolved.declaration_ids.len() != size

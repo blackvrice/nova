@@ -23,13 +23,31 @@ pub struct Specialized {
     pub checked: Checked,
 }
 
+/// Shared access keeps the module and both analysis tables together.
+/// Extracting mutable tables consumes the wrapper.
+pub struct Analysis(Specialized);
+
+impl Analysis {
+    pub fn view(&self) -> &Specialized {
+        &self.0
+    }
+    pub fn into_parts(self) -> Specialized {
+        self.0
+    }
+}
+
+pub fn analyze(module: Module) -> Result<Analysis, CheckError> {
+    specialize(module).map(Analysis)
+}
+
 /// Resolve inferred calls and validate the concrete bodies with the ordinary checker.
 pub fn specialize(mut module: Module) -> Result<Specialized, CheckError> {
     let starting_nodes = module.nodes().len();
     let mut round = 0;
     loop {
         let resolved = nova_resolve::resolve(&module);
-        let mut checked = check(&module, &resolved)?;
+        check_host(&module)?;
+        let mut checked = check_resolved(&module, &resolved)?;
         if !resolved.captures.is_empty()
             && resolved.diagnostics.is_empty()
             && crate::closures::lift_static_lambdas(&mut module, &resolved, &checked)?

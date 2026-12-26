@@ -551,3 +551,8 @@ Linux Docker LLVM 21.1.8에서 문자열 프로필 18건, runtime_float 42건, c
 
 - 렉서와 줄바꿈 정규화를 최적화했다. Windows와 Linux에서 각각 5회씩 세 묶음으로 전후를 비교했다. 기존 예외 14건 중 9건이 이번 측정에서 기준 이내다. 기존 초과 5건과 신규 초과가 남아 있다. 기준 및 승인 범위는 변경하지 않았다.
 - Windows workspace 1,024건, fmt, Clippy 통과. Linux 렉서 25건 및 testing·debug 네이티브 4건 통과. Linux 전체 workspace는 이번에 실행하지 않았다.
+
+## Phase 13 · PERF-020-B
+
+- CLI에서 검증된 분석 결과를 재사용한다. 외부에서 수정 가능한 표와 MIR의 검증은 유지한다. 대형 소스 mir_validate 중앙값이 Windows 9.5995 → 4.4311 ms, Linux 3.591524 → 0.899921 ms로 감소했다. 기존 예외 14건 중 5건과 신규 초과가 남아 있다.
+- Windows workspace 1,025건, fmt 및 Clippy 통과. Linux 코드 생성 경계 3건, testing·debug 네이티브 4건 통과. Linux 전체 workspace는 이번에 실행하지 않았다.
