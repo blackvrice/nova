@@ -4536,6 +4536,86 @@ fn lambda_capture_loans_follow_branches_loops_and_reborrows() {
 }
 
 #[test]
+fn no_panic_requires_proven_calls_and_preserves_identifier_compatibility() {
+    let root = directory();
+    let main = root.join("main.nova");
+    let invoke = |source: &str| {
+        std::fs::write(&main, source).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_nova"))
+            .arg("check")
+            .arg(&main)
+            .arg("--source-root")
+            .arg(&root)
+            .args(["--diagnostic-format", "json"])
+            .output()
+            .unwrap()
+    };
+    for source in [
+        "func noPanic()->int{return 5}func main(){let n=noPanic()}",
+        "// nova: 0.2\nfunc noPanic()->int{return 5}func main(){let n=noPanic()}",
+        "// nova: 0.2\npublic pure noPanic func f(x:int)->int{return g(x)}func g(x:int)->int{return x.wrappingAdd(1)}",
+        "// nova: 0.2\nnoPanic func f(x:Option<int>)->int{return x.unwrapOr(0)}",
+        "// nova: 0.2\nnoPanic func f(x:Result<int,int>)->Result<int,int>{let n=try x;return Result::Success(n)}",
+    ] {
+        let out=invoke(source);
+        assert!(out.status.success(),"{source}: {out:?}");
+    }
+    let explanation = Command::new(env!("CARGO_BIN_EXE_nova"))
+        .args(["explain", "N3302"])
+        .output()
+        .unwrap();
+    assert!(explanation.status.success());
+    assert!(String::from_utf8_lossy(&explanation.stdout).contains("unwrapOr"));
+    for source in [
+        "noPanic func legacy(){}",
+        "// nova: 0.2\nnoPanic func generic<T>(x:T)->T{return x}",
+    ] {
+        let out = invoke(source);
+        assert_eq!(out.status.code(), Some(1), "{source}: {out:?}");
+    }
+    std::fs::write(
+        root.join("lib.nova"),
+        "public func risk(x:int)->int{return x+1}",
+    )
+    .unwrap();
+    let out = invoke("// nova: 0.2\nuse lib::risk\nnoPanic func f(x:int)->int{return risk(x)}");
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("N3302"),
+        "{out:?}"
+    );
+    for (source, site) in [
+        ("noPanic func f(x:int)->int{return x+1}", "x+1"),
+        (
+            "noPanic func f(x:Option<int>)->int{return x.unwrap()}",
+            "x.unwrap()",
+        ),
+        (
+            "noPanic func f(x:int)->int{return g(x)}func g(x:int)->int{return x+1}",
+            "g(x)",
+        ),
+        (
+            "noPanic func f(x:int)->int{return g(x)}func g(x:int)->int{return f(x)}",
+            "g(x)",
+        ),
+        ("noPanic func f(x:int)->int{return f(x)}", "f(x)"),
+    ] {
+        let source = format!("// nova: 0.2\n{source}");
+        let out = invoke(&source);
+        let text = String::from_utf8_lossy(&out.stderr);
+        let start = source.find(site).unwrap();
+        assert_eq!(out.status.code(), Some(1), "{source}: {out:?}");
+        assert!(
+            text.contains("N3302")
+                && text.contains("declared noPanic here")
+                && text.contains(&format!(r#""start":{start},"end":{}"#, start + site.len())),
+            "{source}: {text}"
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn pure_functions_trace_calls_aliases_and_destructors() {
     let root = directory();
     let main = root.join("main.nova");

@@ -60,6 +60,7 @@ pub enum HirKind {
     /// Children: parameters, canonical return type, body.
     Function {
         pure: Option<Span>,
+        no_panic: Option<Span>,
         name: SymbolId,
         name_span: Span,
         parameters: usize,
@@ -954,6 +955,24 @@ pub fn lower(
     // always point backward; malformed API input is not a user semantic error.
     for (id, node) in arena.iter() {
         sources.slice(node.span)?;
+        if let NodeKind::Function {
+            no_panic: Some(span),
+            pure,
+            name,
+            ..
+        } = node.kind
+        {
+            if !inside(node.span, span)
+                || sources.slice(span)? != "noPanic"
+                || !token_boundary(sources.file(node.span.file())?.text(), span)
+                || pure.map_or(node.span.start() != span.start(), |p| {
+                    p.end() > span.start()
+                })
+                || span.end() > name.start()
+            {
+                return Err(LoweringError::MalformedAst);
+            }
+        }
         if let NodeKind::Function {
             pure: Some(pure), ..
         }
@@ -2128,6 +2147,7 @@ pub fn lower(
                 name,
                 parameters,
                 has_return_type,
+                ..
             }
             | NodeKind::Method {
                 pure,
@@ -2172,6 +2192,10 @@ pub fn lower(
                 }
                 HirKind::Function {
                     pure,
+                    no_panic: match node.kind {
+                        NodeKind::Function { no_panic, .. } => no_panic,
+                        _ => None,
+                    },
                     name: intern(name, &mut module, &mut interned)?,
                     name_span: name,
                     parameters,
@@ -2419,6 +2443,7 @@ pub fn lower(
                 children.insert(0, receiver);
                 HirKind::Function {
                     pure: None,
+                    no_panic: None,
                     name: intern(keyword, &mut module, &mut interned)?,
                     name_span: keyword,
                     parameters: parameters + 1,

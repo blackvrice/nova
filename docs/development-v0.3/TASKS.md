@@ -205,3 +205,5 @@ V3-STR-001~011 완료. [시험 범위와 미실행 항목](PROGRESS.md). STD-003
 - V3-ERR-002 · Option 11개, Result 13개 기본 API 완료. MIR 위험 판정 변경 후 Windows workspace 1,029건, Linux 1,036건 통과. 이후 양쪽에서 예제 09 및 강제 추출 실패 5종을 debug/release로 확인했다. noPanic 선언 검사는 미완료다.
 
 - V3-ERR-002 · 클래스 생성 및 배열 삭제의 할당 위험 누락 수정. change 인수의 인덱스 접근과 호출자 위치 구분. Windows와 Linux 각각 CLI 222건 및 MIR 148건 통과. noPanic 선언 증명은 남아 있다.
+
+- V3-ERR-002 · 7.4 기본 API와 비제네릭 자유 함수의 noPanic 계약 검사 완료. N3302는 확인할 수 없는 호출과 재귀도 거부한다. AST/HIR 선언 필드 출력 갱신 후 Windows workspace 1,031건과 Linux 1,038건, fmt, Clippy 통과. Windows에서 두 프로필 실행 및 build 거부 위치를 확인했다.

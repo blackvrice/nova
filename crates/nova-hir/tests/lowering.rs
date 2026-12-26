@@ -301,6 +301,7 @@ fn const_recovery_classification_and_conflicting_binding_flags() {
         .insert(
             NodeKind::Function {
                 pure: None,
+                no_panic: None,
                 name: span,
                 parameters: 0,
                 has_return_type: false,
@@ -330,6 +331,7 @@ fn malformed_assignment_and_loop_ast_shapes_are_rejected() {
             .insert(
                 NodeKind::Function {
                     pure: None,
+                    no_panic: None,
                     name: span,
                     parameters: 0,
                     has_return_type: false,
@@ -577,6 +579,7 @@ fn p13_public_ast_numeric_selector_subspans_are_validated() {
             .insert(
                 NodeKind::Function {
                     pure: None,
+                    no_panic: None,
                     name: span(5, 6),
                     parameters: 0,
                     has_return_type: false,

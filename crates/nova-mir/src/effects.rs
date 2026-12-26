@@ -147,6 +147,97 @@ impl Module {
     }
 }
 
+/// A contract needs positive evidence. Prove leaves first and discharge each
+/// direct call only after proving its target. Recursive components stay pending.
+pub(super) fn check_no_panic(hir: &nova_hir::Module, module: &Module) -> Vec<(Span, SourceInfo)> {
+    let contracts: Vec<_> = module
+        .bodies
+        .iter()
+        .filter_map(|body| match hir.nodes()[body.source.hir.0].kind {
+            HirKind::Function {
+                no_panic: Some(span),
+                ..
+            } => Some((body, span)),
+            _ => None,
+        })
+        .collect();
+    if contracts.is_empty() {
+        return vec![];
+    }
+
+    let n = module.callees.len();
+    let mut blocked = vec![None; n];
+    for (id, witness) in module.panic_risks() {
+        blocked[id.0] = Some(witness);
+    }
+    let mut callers = vec![Vec::new(); n];
+    let mut pending = vec![0usize; n];
+    let mut ready = VecDeque::new();
+    for body in &module.bodies {
+        let id = body.callee.0;
+        if blocked[id].is_some() {
+            continue;
+        }
+        // Exclude hidden ownership operations, allocation and handle lifetimes.
+        if let Some(local) = body.locals.iter().find(|l| {
+            !(l.ty.integer().is_some()
+                || matches!(l.ty, Type::Unit | Type::Bool | Type::Char)
+                || matches!(l.ty, Type::Enum(_)) && !module.needs_drop(l.ty))
+        }) {
+            blocked[id] = Some(local.source);
+            continue;
+        }
+        for block in reachable(body) {
+            let term = block.terminator.as_ref().expect("validated terminator");
+            if let TerminatorKind::Call {
+                callee: CallTarget::Direct(target),
+                ..
+            } = term.kind
+            {
+                callers[target.0].push(id);
+                pending[id] += 1;
+            }
+        }
+        if pending[id] == 0 {
+            ready.push_back(id);
+        }
+    }
+    let mut proven = vec![false; n];
+    while let Some(id) = ready.pop_front() {
+        proven[id] = true;
+        for &caller in &callers[id] {
+            pending[caller] -= 1;
+            if pending[caller] == 0 {
+                ready.push_back(caller);
+            }
+        }
+    }
+    contracts
+        .into_iter()
+        .filter_map(|(body, span)| {
+            let id = body.callee.0;
+            if proven[id] {
+                return None;
+            }
+            let witness = blocked[id]
+                .or_else(|| {
+                    reachable(body).find_map(|block| {
+                        let term = block.terminator.as_ref()?;
+                        match term.kind {
+                            TerminatorKind::Call {
+                                callee: CallTarget::Direct(target),
+                                ..
+                            } if !proven[target.0] => Some(term.source),
+                            _ => None,
+                        }
+                    })
+                })
+                .unwrap_or(body.source);
+            Some((span, witness))
+        })
+        .collect()
+}
+
 #[derive(Default)]
 struct Effects {
     edges: BTreeMap<Effect, Vec<(Effect, Option<SourceInfo>)>>,

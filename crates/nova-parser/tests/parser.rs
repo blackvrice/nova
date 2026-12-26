@@ -200,6 +200,7 @@ fn hello_and_stage_a_function_fixtures() {
             NodeKind::Block,
             NodeKind::Function {
                 pure: None,
+                no_panic: None,
                 name: nova_source::Span::new(FileId::from_raw(0), 5, 9).unwrap(),
                 parameters: 0,
                 has_return_type: false

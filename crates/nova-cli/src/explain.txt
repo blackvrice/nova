@@ -25,6 +25,7 @@
 3201|Constant evaluation failed|Check division by zero, integer overflow, negative exponents and shift counts.|const mask=1 << 7;func main(){let x=mask}
 3202|Constant dependency cycle or budget exceeded|Break cycles between constants and reduce the amount of computation per initializer.|const base=2;const total=base+1;func main(){}
 3301|Observable effect in pure function|Keep output and external state changes in the caller.|pure func answer()->int{return 42};func main(){print("{answer()}")}
+3302|Unproven noPanic contract|Use a checked fallback instead of forced extraction. Calls need verified, non-recursive bodies. Inspect the marked operation and its callees.|func value(x:Option<int>)->int{return x.unwrapOr(0)}
 4101|Use after move|Read the value before moving it. After a branch the owner must remain available on every incoming path.|func main(){let a=[1];let first=a[0];let b=a;print("{first} {b[0]}")}
 4102|Read before initialization|Assign the field or local on every path before reading it.|func main(){let value=42;print("{value}")}
 4103|Partial move|Borrow the field or move the whole owner. Do not leave an invalid aggregate behind.|func main(){let a=["x"];print(a[0])}

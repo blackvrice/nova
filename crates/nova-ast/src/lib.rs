@@ -46,6 +46,7 @@ pub enum NodeKind {
     /// Parameters, optional return type, then body.
     Function {
         pure: Option<Span>,
+        no_panic: Option<Span>,
         name: Span,
         parameters: usize,
         has_return_type: bool,

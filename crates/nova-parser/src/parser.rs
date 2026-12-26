@@ -70,7 +70,7 @@ impl<'a> Parser<'a> {
                 TokenKind::Keyword(Keyword::Public | Keyword::Internal | Keyword::Private)
             ) {
                 items.push(self.visible());
-            } else if self.at_function() {
+            } else if self.at_function() || self.at_no_panic() {
                 items.push(self.function());
             } else if matches!(
                 self.kind(),
@@ -189,7 +189,7 @@ impl<'a> Parser<'a> {
             _ => Visibility::Internal,
         };
         let child = match self.kind() {
-            TokenKind::Keyword(Keyword::Func | Keyword::Pure) => self.function(),
+            _ if self.at_function() || self.at_no_panic() => self.function(),
             TokenKind::Keyword(Keyword::Const) => self.global_constant(),
             TokenKind::Keyword(Keyword::Struct | Keyword::Class) => self.structure(),
             TokenKind::Keyword(Keyword::Interface) => self.interface(),
@@ -1261,6 +1261,13 @@ impl<'a> Parser<'a> {
         }
     }
 
+    fn at_no_panic(&self) -> bool {
+        let span = self.current().span;
+        self.extended
+            && self.kind() == TokenKind::Identifier
+            && self.text.get(span.start()..span.end()) == Some("noPanic")
+    }
+
     fn at_function(&self) -> bool {
         matches!(
             self.kind(),
@@ -1475,6 +1482,9 @@ impl<'a> Parser<'a> {
         );
         let initializer = self.kind() == TokenKind::Keyword(Keyword::Init);
         let pure = (self.kind() == TokenKind::Keyword(Keyword::Pure)).then(|| self.bump().span);
+        let no_panic =
+            (method.is_none() && foreign.is_none() && !requirement && self.at_no_panic())
+                .then(|| self.bump().span);
         let keyword = if initializer {
             self.bump().span
         } else {
@@ -1500,6 +1510,11 @@ impl<'a> Parser<'a> {
             );
             self.recover_item();
             return self.node(NodeKind::Error, start, vec![]);
+        }
+        if generic_header.is_some() {
+            if let Some(span) = no_panic {
+                self.report(1102, span, "noPanic requires a concrete function body");
+            }
         }
         let left_paren = self.current().span;
         self.open(TokenKind::LeftParen);
@@ -1718,6 +1733,7 @@ impl<'a> Parser<'a> {
             } else {
                 NodeKind::Function {
                     pure,
+                    no_panic,
                     name,
                     parameters,
                     has_return_type,

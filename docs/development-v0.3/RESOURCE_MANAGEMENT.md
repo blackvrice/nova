@@ -163,7 +163,7 @@ Copy 페이로드는 원래 컨테이너를 읽는다. 예제의 clear가 수신
 
 Copy 결과는 읽기로 꺼낸다. 자원 소유 결과는 (take item).unwrap()이나 (take failed).unwrapErr()로 전체 컨테이너를 이동한다. 성공 간선에서만 해당 변형의 필드를 옮기고 원래 슬롯을 비운다. 이미 이전한 컨테이너의 재사용은 N4101이다. 소유권을 이전할 수 없는 비Copy 뷰는 지원하지 않는다.
 
-[타입 검사](../../crates/nova-typecheck/src/primitives.rs)는 Option.unwrapErr와 잘못된 인수 수·메시지 타입을 거부한다. [MIR 검증](../../crates/nova-mir/src/validate.rs)은 SumPanic의 출처와 기대 변형·메시지를 대조한다. [효과 검사](../../crates/nova-mir/src/effects.rs)는 직접 위험과 호출자 위험을 기록한다. 이는 noPanic 보장이 아니다. [LLVM](../../crates/nova-codegen-llvm/src/emit.rs)은 실패 경로를 noreturn 호출과 unreachable로 끝낸다. 외부 함수 서명은 유지하며 [런타임](../../crates/nova-cli/runtime/stage_a.rs)의 사유 코드를 확장했다. 이전 런타임과 연결할 경우 새 사유가 일반 오류로 표시될 수 있다.
+[타입 검사](../../crates/nova-typecheck/src/primitives.rs)는 Option.unwrapErr와 잘못된 인수 수·메시지 타입을 거부한다. [MIR 검증](../../crates/nova-mir/src/validate.rs)은 SumPanic의 출처와 기대 변형·메시지를 대조한다. [효과 검사](../../crates/nova-mir/src/effects.rs)는 직접 위험과 호출자 위험을 기록한다. 위험 보고와 별도로 [noPanic 선언 검사](ERROR_HANDLING.md)를 수행한다. [LLVM](../../crates/nova-codegen-llvm/src/emit.rs)은 실패 경로를 noreturn 호출과 unreachable로 끝낸다. 외부 함수 서명은 유지하며 [런타임](../../crates/nova-cli/runtime/stage_a.rs)의 사유 코드를 확장했다. 이전 런타임과 연결할 경우 새 사유가 일반 오류로 표시될 수 있다.
 
 ## V3-ERR-002-E · map과 mapErr
 

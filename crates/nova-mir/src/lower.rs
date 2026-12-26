@@ -11,6 +11,7 @@ pub enum LoweringError {
     InvalidAnalysis,
     InvalidMir(Vec<ValidationError>),
     Impure(Vec<PurityError>),
+    UnprovenNoPanic(Vec<(Span, SourceInfo)>),
 }
 impl fmt::Display for LoweringError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -1073,6 +1074,10 @@ fn lower_checked(
     let effects = effects::check(hir, &result);
     if !effects.is_empty() {
         return Err(LoweringError::Impure(effects));
+    }
+    let rejected = effects::check_no_panic(hir, &result);
+    if !rejected.is_empty() {
+        return Err(LoweringError::UnprovenNoPanic(rejected));
     }
     Ok(VerifiedModule(result))
 }

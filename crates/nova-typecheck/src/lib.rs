@@ -1036,9 +1036,28 @@ impl Checker<'_> {
                 }
                 DefinitionKind::Function(id) => {
                     let node = &self.module.nodes()[id.0];
-                    let HirKind::Function { parameters, .. } = node.kind else {
+                    let HirKind::Function {
+                        parameters,
+                        no_panic,
+                        ..
+                    } = node.kind
+                    else {
                         unreachable!("resolution validated above")
                     };
+                    if let Some(span) = no_panic {
+                        if !self
+                            .module
+                            .owner(id)
+                            .is_some_and(|i| self.module.units()[i].edition_02)
+                        {
+                            self.report(
+                                2101,
+                                span,
+                                "noPanic requires Nova 0.2 extended syntax",
+                                None,
+                            );
+                        }
+                    }
                     let mut parameter_types = vec![];
                     let mut spans = vec![];
                     for &parameter in &node.children[..parameters] {

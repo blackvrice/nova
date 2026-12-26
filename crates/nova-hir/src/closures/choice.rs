@@ -179,6 +179,7 @@ impl Module {
             factory,
             HirKind::Function {
                 pure: None,
+                no_panic: None,
                 name: invoke,
                 name_span: span,
                 parameters: count,

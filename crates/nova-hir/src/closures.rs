@@ -328,6 +328,7 @@ impl Module {
         let function = push(
             HirKind::Function {
                 pure: None,
+                no_panic: None,
                 name,
                 name_span: keyword,
                 parameters,

@@ -987,6 +987,28 @@ fn frontend_unit_with_dump(
     }
     let mir = match nova_mir::lower_analysis(&analysis, false) {
         Ok(mir) => mir,
+        Err(nova_mir::LoweringError::UnprovenNoPanic(errors)) => {
+            let diagnostics = errors
+                .into_iter()
+                .map(|(declaration, source)| Diagnostic {
+                    code: DiagnosticCode::new(3302).expect("effect diagnostic"),
+                    severity: Severity::Error,
+                    message: "cannot prove noPanic for this function".into(),
+                    primary: Label {
+                        span: source.span,
+                        message: "operation or call may panic or is outside the verified subset"
+                            .into(),
+                    },
+                    secondary: vec![Label {
+                        span: declaration,
+                        message: "declared noPanic here".into(),
+                    }],
+                    notes: vec![],
+                    suggestions: vec![],
+                })
+                .collect();
+            return Err(FrontendFailure::Diagnostics(diagnostics));
+        }
         Err(nova_mir::LoweringError::Impure(errors)) => {
             let diagnostics = errors
                 .into_iter()
