@@ -782,40 +782,47 @@ impl Checker<'_> {
     pub(super) fn inferred_name(&self, id: TypeId) -> String {
         // Reuse canonical specialization types with a small diagnostic budget.
         self.specialization_type(self.ty(id), 0, &mut 64)
-            .map(|ty| self.argument_name(&ty))
+            .and_then(|ty| self.argument_name(&ty, &mut 64))
             .unwrap_or_else(|| "...".into())
     }
 
-    fn argument_name(&self, ty: &SpecializationType) -> String {
-        let list = |args: &[SpecializationType]| {
+    fn argument_name(&self, ty: &SpecializationType, remaining: &mut usize) -> Option<String> {
+        // Nominal arguments form a shared graph outside the canonical type tree.
+        *remaining = remaining.checked_sub(1)?;
+        let mut list = |args: &[SpecializationType]| {
             args.iter()
-                .map(|t| self.argument_name(t))
-                .collect::<Vec<_>>()
-                .join(", ")
+                .map(|t| self.argument_name(t, remaining))
+                .collect::<Option<Vec<_>>>()
+                .map(|names| names.join(", "))
         };
-        match ty {
+        Some(match ty {
             SpecializationType::Primitive(name) => (*name).into(),
-            SpecializationType::Tuple(fields) => format!("({})", list(fields)),
-            SpecializationType::Nominal(id) => self
-                .resolved
-                .declaration_ids
-                .get(id.0)
-                .copied()
-                .flatten()
-                .map(|def| {
-                    self.resolved.definitions[def.0]
-                        .name
-                        .split("$mono")
-                        .next()
-                        .unwrap_or_default()
-                        .to_owned()
-                })
-                .unwrap_or_else(|| "...".into()),
+            SpecializationType::Tuple(fields) => format!("({})", list(fields)?),
+            SpecializationType::Nominal(id) => {
+                let name = self
+                    .resolved
+                    .declaration_ids
+                    .get(id.0)
+                    .copied()
+                    .flatten()
+                    .map(|def| {
+                        self.resolved.definitions[def.0]
+                            .name
+                            .split("$mono")
+                            .next()
+                            .unwrap_or_default()
+                            .to_owned()
+                    })?;
+                match self.module.specialization_arguments(*id) {
+                    Some(args) if !args.is_empty() => format!("{name}<{}>", list(args)?),
+                    _ => name,
+                }
+            }
             SpecializationType::Builtin(BuiltinType::Pointer { mutable }, args) => {
-                format!("*{}{}", if *mutable { "change " } else { "" }, list(args))
+                format!("*{}{}", if *mutable { "change " } else { "" }, list(args)?)
             }
             SpecializationType::Builtin(kind, args) if args.is_empty() => format!("{kind:?}"),
-            SpecializationType::Builtin(kind, args) => format!("{kind:?}<{}>", list(args)),
+            SpecializationType::Builtin(kind, args) => format!("{kind:?}<{}>", list(args)?),
             SpecializationType::FunctionPointer(args, result) => {
                 let parameters = args
                     .iter()
@@ -825,16 +832,16 @@ impl Checker<'_> {
                             PassingMode::Take => "take ",
                             PassingMode::Change => "change ",
                         };
-                        format!("{prefix}{}", self.argument_name(ty))
+                        Some(format!("{prefix}{}", self.argument_name(ty, remaining)?))
                     })
-                    .collect::<Vec<_>>();
+                    .collect::<Option<Vec<_>>>()?;
                 format!(
                     "func({}) -> {}",
                     parameters.join(", "),
-                    self.argument_name(result)
+                    self.argument_name(result, remaining)?
                 )
             }
-        }
+        })
     }
 
     pub(super) fn generic_pattern(

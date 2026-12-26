@@ -1184,7 +1184,9 @@ impl Checker<'_> {
     }
     fn diagnostic_type(&self, id: TypeId) -> String {
         match self.ty(id) {
-            Type::Array(_) | Type::Map(..) => self.inferred_name(id),
+            Type::Array(_) | Type::Map(..) | Type::Struct(_) | Type::Enum(_) | Type::Tuple(_) => {
+                self.inferred_name(id)
+            }
             Type::RawPointer { pointee, mutable } => {
                 let mode = if mutable { "change " } else { "" };
                 let name = match self.ty(pointee) {

@@ -3698,6 +3698,31 @@ fn interface_bounds_resolve_through_import_aliases() {
 }
 
 #[test]
+fn nominal_diagnostic_limits_expansion_of_repeated_type_arguments() {
+    let mut source = String::from("struct Pair<A,B>{}func f(x:int){}func main(){let x0:int32=0;");
+    for i in 1..=6 {
+        let prev = i - 1;
+        source.push_str(&format!("let x{i}=pair(x{prev},x{prev});"));
+    }
+    source.push_str("f(x6)}func pair<A,B>(a:A,b:B)->Pair<A,B>{return Pair()}");
+    let root = directory();
+    let main = root.join("main.nova");
+    std::fs::write(&main, source).unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_nova"))
+        .arg("check")
+        .arg(main)
+        .arg("--source-root")
+        .arg(root)
+        .args(["--diagnostic-format", "json"])
+        .output()
+        .unwrap();
+    let errors = String::from_utf8_lossy(&result.stderr);
+    assert_eq!(result.status.code(), Some(1), "{errors}");
+    assert!(errors.contains("found ..."), "{errors}");
+    assert!(!errors.contains("StructId"), "{errors}");
+}
+
+#[test]
 fn generic_structs_infer_nominal_arguments_and_check_unused_declarations() {
     let root = directory();
     let main = root.join("main.nova");
@@ -3743,6 +3768,7 @@ fn generic_structs_infer_nominal_arguments_and_check_unused_declarations() {
         ("struct Box<T>{let item:T;func f(self)->int{return self.item.m()}}", "the type parameter needs an interface constraint"),
         ("struct Pair<T>{let values:Array<T>}func value<T>(p:Pair<T>)->int{return p.values[0].m()}", "the type parameter needs an interface constraint"),
         ("struct Phantom<T>{}func main(){let p=Phantom()}", "cannot infer type argument T"),
+        ("struct Box<T>{let value:T}func same<T>(x:T,y:T){}func main(){let a:int32=1;same(Box(Box(a)),Box(Box(true)))}", "expected Box<Box<int32>>, found Box<Box<bool>>"),
         ("struct Box<T>{let value:T}func main(){let n:Box<bool>=Box(1)}", "N2101"),
         ("struct A<T>{let value:T}struct B<T>{let value:T}func f<T>(x:A<T>){}func main(){f(B(1))}", "incompatible type argument"),
         ("interface I<T>{func get(self)->T}struct Bad<T> implements I<T>{let item:T}", "implementation is missing method get"),

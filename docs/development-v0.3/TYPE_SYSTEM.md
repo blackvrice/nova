@@ -60,7 +60,7 @@ crates/nova-typecheck/src/generics.rs와 interfaces.rs의 추론과 제약을 �
 | 반환 문맥 Array<Array<int32>>와 인수 Array<Array<bool>> | N2101에 두 타입과 수정 단서 표시 |
 | 빌린 배열을 그대로 소유 반환 | N4202 유지 |
 
-충돌한 타입 변수의 표시에는 기존 특수화 표현을 최대 64개 노드까지 사용한다. 한도를 넘으면 생략 표시를 사용한다. 이 제한은 오류 메시지에만 적용된다. 모든 이름 타입의 구체 인수를 표시하는 작업은 남아 있다.
+충돌한 타입 변수의 표시에는 기존 특수화 표현을 최대 64개 노드까지 사용한다. 한도를 넘으면 생략 표시를 사용한다. 이 제한은 오류 메시지에만 적용된다. 구조체·열거형·튜플의 N2101 불일치 진단에도 이 표시 방식을 사용한다. 이름 타입의 특수화 인수는 공유될 수 있으므로 표시 단계에서도 별도로 64개 노드 한도를 적용한다. Box<Box<int32>>와 Box<Box<bool>> 충돌, 여섯 단계의 Pair<T,T> 반복 확장 생략을 CLI에서 검증했다.
 
 [CLI 시험](../../crates/nova-cli/tests/cli.rs)의 nested_array_inference_uses_typed_peers_without_guessing_or_narrowing과 imported_generic_signature_contextualizes_empty_rows_after_named_binding에서 판정과 공개 모듈 별칭을 확인한다. [타입 검사 시험](../../crates/nova-typecheck/tests/frontend.rs)은 Bytes 별칭에서 추론된 원소가 실제 uint8인지 확인한다. [예제 18](../../examples/v03/18_generic_collection.nova)은 중첩 배열 인덱스와 두 인수의 길이 합계를 출력한다.
 
