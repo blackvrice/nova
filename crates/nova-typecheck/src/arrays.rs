@@ -809,6 +809,7 @@ impl Checker<'_> {
             let arg = args[0];
             let element = match self.ty(self.result.type_table[receiver.0]) {
                 Type::Array(e) | Type::Span(e) | Type::ReadOnlySpan(e) => self.ty(e),
+                Type::Tuple(sid) => self.ty(self.result.fixed_arrays[&sid]),
                 _ => unreachable!(),
             };
             if !(element.map_key() || element.float().is_some())

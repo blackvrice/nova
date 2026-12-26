@@ -671,7 +671,15 @@ impl Checker<'_> {
         if matches!(ty,Type::Tuple(sid) if self.result.fixed_arrays.contains_key(&sid)) {
             if matches!(
                 self.module.symbol(name),
-                Some("length" | "isEmpty" | "clone")
+                Some(
+                    "length"
+                        | "isEmpty"
+                        | "clone"
+                        | "contains"
+                        | "indexOf"
+                        | "lastIndexOf"
+                        | "binarySearch"
+                )
             ) {
                 self.array_method_projection(id, name, span, direct);
             } else {

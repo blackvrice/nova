@@ -1719,6 +1719,7 @@ impl Checker<'_> {
                                     Type::Array(e) | Type::Span(e) | Type::ReadOnlySpan(e) => {
                                         Some(e)
                                     }
+                                    Type::Tuple(sid) => self.result.fixed_arrays.get(&sid).copied(),
                                     _ => None,
                                 }
                             } else if matches!(

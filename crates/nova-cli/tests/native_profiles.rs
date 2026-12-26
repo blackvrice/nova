@@ -776,6 +776,12 @@ fn run_native_profile(source: &str, profile: &str) -> std::process::Output {
 fn fixed_array_inline_values_keep_length_and_check_indices() {
     check_native_program(
         r#"// nova: 0.2
+func showIndex(x:Option<uint64>){
+match x {
+Option::Some(i)=>{println(i)}
+none=>{println("missing")}
+}
+}
 func make()->FixedArray<int,3>{return [4,5,6]}
 func pick<T>(a:FixedArray<T,3>,i:int)->T{return a[i]}
 func identity<T>(x:T)->T{return x}
@@ -797,8 +803,15 @@ func main(){
     println(letters[0])
     let f:FixedArray<float64,2>=[1.5,2.5]
     println(f[1])
+    println(f.contains(2.5))
+    println(z.contains(false))
+    showIndex(z.binarySearch(true))
+    showIndex(flags.indexOf(true))
+    showIndex(flags.lastIndexOf(true))
+    showIndex(bytes.binarySearch(255))
+    showIndex(make().indexOf(7))
 }"#,
-        "9\n5\n3\ntrue\ntrue\n255\n한\n2.5\n",
+        "9\n5\n3\ntrue\ntrue\n255\n한\n2.5\ntrue\nfalse\nmissing\n0\n2\n1\nmissing\n",
     );
     for statement in ["println(x[-1])", "x[2]=0", "println(z[0])"] {
         let program=format!("// nova: 0.2\nfunc main(){{var x:FixedArray<int,2>=[1,2];let z:FixedArray<int,0>=[];{statement};println(99)}}");

@@ -213,3 +213,5 @@ V3-STR-001~011 완료. [시험 범위와 미실행 항목](PROGRESS.md). STD-003
 - V3-NUM 완료. 고정 폭 정수 8개 타입에서 산술 10종의 기준 출력 1,080개 대조. Windows 및 Linux 네이티브 17건씩 두 프로필 통과. Windows에서 integer_parse와 primitives 예제도 두 프로필 통과.
 
 - STD-003 · FixedArray<T, N> 스칼라 원소 인라인 값, 길이·타입 검사, 제네릭 전달, 인덱스 읽기·쓰기, clone 및 길이 조회 구현. Windows workspace 1,033건, Linux 1,040건과 두 플랫폼의 별도 debug/release 네이티브 시험 통과. Linux 최초 libm 링크 실패 후 새 컨테이너에서 작업 수 2, Rust 디버그 정보와 증분 빌드를 끄고 재검증했다. 나머지 공통 API는 진행 중이다.
+
+- STD-003 · FixedArray의 contains, indexOf, lastIndexOf, binarySearch 구현. Windows workspace 1,033건과 Linux 1,040건 통과. 두 플랫폼에서 별도 debug/release 시험으로 빈 배열, 중복값, 임시 값, 실수 및 uint8 검색 확인. 고정 배열 공통 API는 계속 진행 중이다.

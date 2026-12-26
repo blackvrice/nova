@@ -2231,6 +2231,9 @@ impl Validator<'_> {
                     Some(Type::Array(e) | Type::Span(e) | Type::ReadOnlySpan(e)) => {
                         self.module.array_element(e)
                     }
+                    Some(t @ Type::Tuple(_)) if matches!(op, Operand::Place(_)) => {
+                        self.module.fixed_array(t).map(|(e, _)| e)
+                    }
                     _ => None,
                 };
                 if !element.is_some_and(|e| e.map_key() || e.float().is_some())

@@ -2699,16 +2699,26 @@ impl Emitter<'_> {
     ) -> (Type, String) {
         let root = array;
         let reverse = mode == SearchMode::Last;
-        let (receiver, array) = self.operand(body, array);
         let (item, needle) = self.operand(body, needle);
         let llvm = ty(item);
-        let length = self.instruction(format!("extractvalue {} {array}, 1", ty(receiver)));
-        let handle = self.instruction(format!("extractvalue {} {array}, 0", ty(receiver)));
-        let data = if receiver.span_element().is_some() {
-            handle
-        } else {
-            self.instruction(format!("call ptr @nova_array_data(ptr {handle})"))
+        let fixed = match root {
+            Operand::Place(place) => self
+                .mir
+                .fixed_array(body.locals[place.0 .0].ty)
+                .map(|(_, len)| (len.to_string(), format!("%p{}", place.0 .0))),
+            _ => None,
         };
+        let (length, data) = fixed.unwrap_or_else(|| {
+            let (receiver, array) = self.operand(body, array);
+            let length = self.instruction(format!("extractvalue {} {array}, 1", ty(receiver)));
+            let handle = self.instruction(format!("extractvalue {} {array}, 0", ty(receiver)));
+            let data = if receiver.span_element().is_some() {
+                handle
+            } else {
+                self.instruction(format!("call ptr @nova_array_data(ptr {handle})"))
+            };
+            (length, data)
+        });
         let (offset, found) = if let Some(key) = scratch {
             let tag = collection_order_tag(item);
             self.line(format!("store {llvm} {needle}, ptr {key}"));
