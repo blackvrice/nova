@@ -13,7 +13,7 @@
 - [x] [Core Prelude](STANDARD_LIBRARY.md) 구현 · FixedArray는 Phase 7 컬렉션에서 별도 추적
 - [x] Option 및 Result 기본 API 완성
 - [x] String 및 UTF-8 안전성 검증
-- [ ] Numeric 기본 API 완성
+- [x] Numeric 기본 API 완성 · [Phase 6 검증](STANDARD_LIBRARY.md)
 - [ ] Collections 기본 API 완성
 - [ ] 채택된 P1 기능 구현 및 검증
 - [ ] 표준 라이브러리 API 문서 작성

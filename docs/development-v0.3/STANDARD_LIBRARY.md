@@ -483,3 +483,14 @@ debug::sizeOf(value)와 debug::alignOf(value)는 x64에서 값의 저장 크기�
 ### 테스트 및 성능 명령
 
 nova check, nova build, nova run, nova test, nova version을 사용한다. nova test는 --check로 실행 없이 검사할 수 있다. nova bench는 현재 지원하지 않는다. 컴파일러 측정은 cargo bench -p nova-cli --bench conformance, 문자열 런타임 측정은 [기존 절차](STRING_BENCHMARK.md)를 사용한다. 두 측정의 입력과 지표가 달라 통합 명령은 공통 결과 형식과 대상 선택 방식을 정한 뒤 검토한다.
+
+## Phase 6 검증 · Numeric 및 Convert
+
+[네이티브 시험](../../crates/nova-cli/tests/native_profiles.rs)은 Windows와 Linux에서 각각 17건 통과했다. 각 시험에서 debug와 release를 실행했다.
+
+    cargo test --locked --offline -p nova-cli --test native_profiles -- --ignored integer_ float_ numeric_ math_ --test-threads=2
+
+- integer_checked_division_and_saturation은 부호 있는 4개 폭에서 각각 17쌍, 부호 없는 4개 폭에서 각각 10쌍을 검사한다. 입력쌍마다 checked 4종, wrapping 3종, saturating 3종의 출력 총 1,080개를 프로필별로 대조한다. 0으로 나누기와 부호 있는 최솟값을 −1로 나누면 none이다.
+- 기준값은 i128에서 계산한다. uint64 최댓값끼리 곱하면 i128도 넘는다. checked는 표현 범위를 확인하고, saturating은 목적 타입의 경계로 제한한다. wrapping은 곱의 하위 비트를 남긴 뒤 부호를 해석한다.
+- integer_radix_roundtrip은 8개 타입의 양 끝값을 2~36진수로 왕복하고 숫자 표기도 대조한다. parse는 실패 이유가 있는 Result를 반환하며 tryParse를 따로 제공하지 않는다.
+- float_rounding_and_classification, float_parse_roundtrips_and_errors 및 exact_numeric_conversion_matrix와 boundaries 시험은 실수 특수값, 잘못된 입력 및 정확한 변환 경계를 확인한다.

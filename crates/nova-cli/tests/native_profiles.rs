@@ -1388,11 +1388,20 @@ fn integer_checked_division_and_saturation() {
             source.push_str(&format!(
                 r#"
 pure func div_{t}(x:{t},y:{t})->Option<{t}>{{return x.checkedDiv(y)}}
-func test_{t}(x:{t},y:{t}){{
-    match div_{t}(x,y){{
+func show_{t}(value:Option<{t}>){{
+    match value{{
         Option::Some(n) => {{println(n)}}
         none => {{println("none")}}
     }}
+}}
+func test_{t}(x:{t},y:{t}){{
+    show_{t}(div_{t}(x,y))
+    show_{t}(x.checkedAdd(y))
+    show_{t}(x.checkedSub(y))
+    show_{t}(x.checkedMul(y))
+    println(x.wrappingAdd(y))
+    println(x.wrappingSub(y))
+    println(x.wrappingMul(y))
     println(x.saturatingAdd(y))
     println(x.saturatingSub(y))
     println(x.saturatingMul(y))
@@ -1401,7 +1410,10 @@ func test_{t}(x:{t},y:{t}){{
             ));
             let mut cases = vec![
                 (max, 0),
+                (max, 1),
                 (max, 2),
+                (0, 1),
+                (min, max),
                 (max, max),
                 (min, 1),
                 (min, 2),
@@ -1421,9 +1433,24 @@ func test_{t}(x:{t},y:{t}){{
             }
             for (x, y) in cases {
                 calls.push_str(&format!("test_{t}({x},{y})\n"));
-                match x.checked_div(y).filter(|n| (min..=max).contains(n)) {
-                    Some(n) => expected.push_str(&format!("{n}\n")),
-                    None => expected.push_str("none\n"),
+                for result in [
+                    x.checked_div(y),
+                    x.checked_add(y),
+                    x.checked_sub(y),
+                    x.checked_mul(y),
+                ] {
+                    match result.filter(|n| (min..=max).contains(n)) {
+                        Some(n) => expected.push_str(&format!("{n}\n")),
+                        None => expected.push_str("none\n"),
+                    }
+                }
+                // u64::MAX squared exceeds i128. Keep its low bits before
+                // interpreting the result in the destination signedness.
+                let modulus = 1i128 << bits;
+                for n in [x + y, x - y, x.wrapping_mul(y)] {
+                    let low = n.rem_euclid(modulus);
+                    let wrapped = if low > max { low - modulus } else { low };
+                    expected.push_str(&format!("{wrapped}\n"));
                 }
                 for n in [x + y, x - y, x.saturating_mul(y)] {
                     expected.push_str(&format!("{}\n", n.clamp(min, max)));
