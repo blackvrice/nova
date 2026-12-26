@@ -1,0 +1,15 @@
+// nova: 0.2
+func inspectPath() -> Result<(), IoError> {
+    let path = try Path::join("reports", "annual.csv")
+    let parent = try Path::parent(path)
+    let name = try Path::fileStem(path)
+    let ext = try Path::extension(path)
+    println(parent)
+    println(name)
+    println(ext)
+    return Result::Success(())
+}
+
+func main() {
+    if inspectPath().isError() { println("invalid path") }
+}

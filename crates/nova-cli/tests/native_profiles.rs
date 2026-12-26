@@ -3449,3 +3449,79 @@ func main(){
     assert_eq!(run.stdout, b"custom\n");
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
+fn v03_examples_match_fixtures_and_real_input() {
+    use std::fs;
+    use std::process::Stdio;
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/v03")
+        .canonicalize()
+        .unwrap();
+    let dir = std::env::temp_dir().join(format!(
+        "nova-v03-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir(&dir).unwrap();
+    fs::create_dir(dir.join("reports")).unwrap();
+    fs::write(dir.join("reports/b.txt"), "one\r\n\n한글🙂").unwrap();
+    fs::write(dir.join("reports/a.txt"), "").unwrap();
+    fs::write(dir.join("name.txt"), "한글🙂\r\n").unwrap();
+    for profile in ["debug", "release"] {
+        let mut test = Command::new(env!("CARGO_BIN_EXE_nova"));
+        test.current_dir(&dir).arg("test");
+        for i in 1..=20 {
+            let prefix = format!("{i:02}_");
+            let paths: Vec<_> = fs::read_dir(&root)
+                .unwrap()
+                .map(|item| item.unwrap().path())
+                .filter(|p| {
+                    p.extension().is_some_and(|x| x == "nova")
+                        && p.file_name()
+                            .unwrap()
+                            .to_string_lossy()
+                            .starts_with(&prefix)
+                })
+                .collect();
+            assert_eq!(paths.len(), 1, "{prefix}");
+            assert!(paths[0].with_extension("stdout.txt").is_file());
+            test.arg(&paths[0]);
+        }
+        let out = test
+            .args(["--profile", profile, "--timeout-ms", "45000", "--jobs", "2"])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{profile}: {out:?}");
+        for (name, arg, expected) in [
+            ("02_console_input", None, "Hello, 한글🙂!\n"),
+            ("13_file_reader", Some("reports/b.txt"), "one\n\n한글🙂\n"),
+            ("13_file_reader", Some("missing"), "cannot read file\n"),
+            ("14_directory_browser", Some("reports"), "a.txt\nb.txt\n"),
+            (
+                "14_directory_browser",
+                Some("missing"),
+                "cannot read directory\n",
+            ),
+        ] {
+            let mut cmd = Command::new(env!("CARGO_BIN_EXE_nova"));
+            cmd.current_dir(&dir)
+                .arg("run")
+                .arg(root.join(format!("{name}.nova")))
+                .args(["--profile", profile]);
+            if let Some(path) = arg {
+                cmd.args(["--", path]);
+            } else {
+                cmd.stdin(Stdio::from(fs::File::open(dir.join("name.txt")).unwrap()));
+            }
+            let out = cmd.output().unwrap();
+            assert!(out.status.success(), "{profile} {name}: {out:?}");
+            assert_eq!(out.stdout, expected.as_bytes(), "{profile} {name}");
+        }
+    }
+    fs::remove_dir_all(dir).unwrap();
+}

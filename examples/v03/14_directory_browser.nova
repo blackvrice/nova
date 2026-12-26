@@ -1,0 +1,17 @@
+// nova: 0.2
+func show(path: string) -> Result<(), IoError> {
+    let entries = try Directory::list(path)
+    for entry in entries.iter() {
+        println(entry)
+    }
+    return Result::Success(())
+}
+
+func main() {
+    let paths = args()
+    if paths.length() == 0 {
+        println("provide a directory path")
+        return
+    }
+    if show(paths[0]).isError() { println("cannot read directory") }
+}

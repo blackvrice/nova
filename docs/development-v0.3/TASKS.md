@@ -182,3 +182,8 @@ V3-STR-001~011 완료. [시험 범위와 미실행 항목](PROGRESS.md). STD-003
 - PERF-020-B · [분석 표와 검증된 MIR 재사용](perf-020/ANALYSIS.md).
 - PERF-020-C · [LLVM IR 선언 수집 단일 순회와 결과 검증](perf-020/IR.md).
 - PERF-020-D · Windows 실행 파일 크기와 Linux HIR·제네릭 IR 및 신규 초과 지표 분석. 단계별 추가 계측 및 재검증 필요.
+
+## Phase 14 · 통합 예제
+
+- V3-EX-A · [번호 예제 01~20](../../examples/v03/README.md)과 입력을 받는 세 예제의 실제 실행 검사.
+- V3-EX-B · 추가 프로젝트 A~D 구현 및 양 플랫폼 실행 검증.

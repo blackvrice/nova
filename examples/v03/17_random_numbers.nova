@@ -1,0 +1,12 @@
+// nova: 0.2
+use random
+
+func main() {
+    var state = random::seed(42)
+    var replay = random::seed(42)
+    for i in 0 until 3 {
+        let roll = random::range(change state, 1, 7).unwrap()
+        let again = random::range(change replay, 1, 7).unwrap()
+        println(roll == again && roll >= 1 && roll <= 6)
+    }
+}

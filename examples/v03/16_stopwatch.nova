@@ -1,0 +1,15 @@
+// nova: 0.2
+use time::Stopwatch
+
+func main() {
+    var watch = Stopwatch()
+    watch.start()
+    var sum = 0
+    for i in 1 until 101 { sum = sum + i }
+    watch.stop()
+    let saved = watch.elapsed()
+    println(sum)
+    println(watch.elapsed().asNanos() == saved.asNanos())
+    watch.reset()
+    println(watch.elapsed().asNanos())
+}

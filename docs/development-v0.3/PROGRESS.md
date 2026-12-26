@@ -561,3 +561,8 @@ Linux Docker LLVM 21.1.8에서 문자열 프로필 18건, runtime_float 42건, c
 
 - LLVM 런타임 선언 31개 그룹의 사용 여부를 한 번에 수집한다. Windows emit-ir 76개 결과가 2cb6eae와 바이트 단위로 일치했다. 두 플랫폼 각 emission 91건, Windows workspace 1,026건 및 Clippy 통과.
 - 기존 14건 중 3건과 신규 초과 지표가 남아 있다. Linux 전체 workspace는 이번에 실행하지 않았다.
+
+## Phase 14 · V3-EX-A
+
+- 누락된 02, 05, 13~17, 20과 기대 출력 추가. Windows 및 Linux의 debug와 release에서 번호 예제 20개와 실제 입력 5건을 각각 검증했다. 한글 콘솔 입력, CRLF와 빈 줄, 디렉터리 목록과 존재하지 않는 경로를 포함한다.
+- Windows cargo check, fmt 및 Clippy 통과. 추가 프로젝트 A~D는 별도 작업이다.

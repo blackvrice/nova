@@ -1,0 +1,11 @@
+// nova: 0.2
+func greet() -> Result<(), IoError> {
+    let line = try Stdin::readLine()
+    let name = line ?? "guest"
+    println($"Hello, {name}!")
+    return Result::Success(())
+}
+
+func main() {
+    if greet().isError() { println("input error") }
+}

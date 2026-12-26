@@ -1,0 +1,13 @@
+// nova: 0.2
+func convert(text: string) {
+    match int::parse(text) {
+        Result::Success(value) => { println(value.toString()) }
+        Result::Error(_) => { println("invalid integer") }
+    }
+}
+
+func main() {
+    convert("-42")
+    convert("4.2")
+    convert("2147483648")
+}
