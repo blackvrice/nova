@@ -1,5 +1,7 @@
 # Phase 5.5 문자열 측정
 
+[구현 결과와 변경 파일 목록](STRING_REPORT.md)
+
 기준은 Windows x64, bafafe0, rustc 1.99.0이다. 일반 string의 +, +=, clone은 이 버전의 check에서 각각 N2101, N2101, N2001로 거부된다. 기존 연결은 concat 및 보간이 사용하는 nova_concat으로 측정했다. [기준 원자료](string-baseline.csv)는 컴파일 시간이나 프로세스 시작을 포함하지 않는 실제 런타임 호출 결과다.
 
     rustc --edition 2021 --test -O crates/nova-cli/tests/runtime_float.rs -o target/string-bench.exe
