@@ -1026,11 +1026,11 @@ impl Checker<'_> {
     fn bound_argument_name(
         &self,
         arg: &Argument,
-        types: &[SpecializationType],
+        variable: &impl Fn(usize, &mut usize) -> Option<String>,
         budget: &mut usize,
     ) -> Option<String> {
         let children = match arg {
-            Argument::Variable(i) => return self.argument_name(types.get(*i)?, budget),
+            Argument::Variable(i) => return variable(*i, budget),
             Argument::Concrete(ty) => return self.argument_name(ty, budget),
             Argument::Tuple(args)
             | Argument::Builtin(_, args)
@@ -1040,7 +1040,7 @@ impl Checker<'_> {
         *budget = budget.checked_sub(1)?;
         let mut names = children
             .iter()
-            .map(|a| self.bound_argument_name(a, types, budget))
+            .map(|a| self.bound_argument_name(a, variable, budget))
             .collect::<Option<Vec<_>>>()?;
         Some(match arg {
             Argument::Tuple(_) => format!("({})", names.join(", ")),
@@ -1070,6 +1070,51 @@ impl Checker<'_> {
         })
     }
 
+    // Show only constraints involving the missing variable. An implementation
+    // is not proof of a unique solution, so keep unknowns symbolic.
+    pub(super) fn inference_constraints(
+        &self,
+        template: HirId,
+        bounds: &[Bound],
+        variables: &[Option<TypeId>],
+        missing: usize,
+    ) -> String {
+        let Some(parameters) = self.module.generic_parameters(template) else {
+            return String::new();
+        };
+        let variable = |i: usize, budget: &mut usize| {
+            if let Some(id) = *variables.get(i)? {
+                let ty = self.specialization_type(self.ty(id), 0, &mut 64)?;
+                self.argument_name(&ty, budget)
+            } else {
+                *budget = budget.checked_sub(1)?;
+                Some(self.module.symbol(parameters.get(i)?.0)?.to_owned())
+            }
+        };
+        let mut message = String::new();
+        for bound in bounds
+            .iter()
+            .filter(|b| b.index == missing || b.dependencies().contains(&missing))
+            .take(3)
+        {
+            let mut budget = 64;
+            let owner = variable(bound.index, &mut budget).unwrap_or_else(|| "...".into());
+            let name = &self.resolved.definitions[bound.interface.0].name;
+            message.push_str(&format!(". Required: {owner} implements {name}"));
+            if !bound.arguments.is_empty() {
+                let arguments = bound
+                    .arguments
+                    .iter()
+                    .map(|arg| self.bound_argument_name(arg, &variable, &mut budget))
+                    .collect::<Option<Vec<_>>>()
+                    .map(|names| names.join(", "))
+                    .unwrap_or_else(|| "...".into());
+                message.push_str(&format!("<{arguments}>"));
+            }
+        }
+        message
+    }
+
     pub(super) fn check_interface_arguments(
         &mut self,
         call: HirId,
@@ -1092,7 +1137,13 @@ impl Checker<'_> {
                 let required = bound
                     .arguments
                     .iter()
-                    .map(|arg| self.bound_argument_name(arg, types, &mut budget))
+                    .map(|arg| {
+                        self.bound_argument_name(
+                            arg,
+                            &|i, remaining| self.argument_name(types.get(i)?, remaining),
+                            &mut budget,
+                        )
+                    })
                     .collect::<Option<Vec<_>>>()
                     .map(|args| args.join(", "))
                     .unwrap_or_else(|| "...".into());

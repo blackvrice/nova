@@ -315,3 +315,5 @@ V3-TYPE-005-B와 V3-ERR-002-A/B의 [검증 기록](../development-v0.3/PROGRESS.
 - V3-TYPE-005 · N2101 중첩 제네릭 인수 표시와 공유 타입 확장 한도 검증. Windows CLI 221건, frontend 215건 및 두 패키지 Clippy 통과.
 
 - V3-TYPE-005 · 복수 제약에서 실패한 중첩 인터페이스와 기존 구현 예시 표시. 조건부 구현과 열거형의 구체 인수도 검증했다. Windows CLI 221건, frontend 215건 및 두 패키지 Clippy 통과.
+
+- V3-TYPE-005 완료. 모호한 호출에서 미결정 변수에 관련된 제약만 표시하고 두 반환 주석의 성공을 확인했다. Windows CLI 221건, frontend 215건, Clippy 및 Linux workspace 1,034건 통과.

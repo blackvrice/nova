@@ -6,7 +6,7 @@
 
 - [x] 기존 [0.1 및 0.2 호환성 검증](COMPATIBILITY.md). b186f7a와 두 정식 태그를 Windows 및 Linux에서 비교했다.
 - [x] V3-MEM-002 완료
-- [ ] V3-TYPE-005 완료
+- [x] V3-TYPE-005 완료
 - [ ] V3-ERR-002 완료
 - [ ] V3-LANG-006 완료
 - [ ] PERF-020 검증 및 미해결 회귀 해소

@@ -3644,6 +3644,28 @@ fn interfaces_prove_explicit_implementations_and_constrained_calls() {
     );
     assert!(!error.contains("does not implement I"), "{error}");
     assert!(error.contains("Check the type arguments"), "{error}");
+    let reader = "interface Marker{}interface Read<T>{}struct Reader implements Marker,Read<Array<bool>>,Read<Array<int>>{}func read<A,T>(a:A)->Array<T> where A implements Marker + Read<Array<T>> {return []}func main(){read(Reader())}";
+    for ty in ["int", "bool"] {
+        let fixed = invoke(
+            &reader.replace(
+                "read(Reader())",
+                &format!("let xs:Array<{ty}>=read(Reader())"),
+            ),
+            "check",
+        );
+        assert!(fixed.status.success(), "{fixed:?}");
+    }
+    let ambiguous = invoke(reader, "check");
+    let error = String::from_utf8_lossy(&ambiguous.stderr);
+    assert_eq!(ambiguous.status.code(), Some(1), "{error}");
+    assert!(
+        error.contains("Required: Reader implements Read<Array<T>>"),
+        "{error}"
+    );
+    assert!(
+        !error.contains("Required: Reader implements Marker"),
+        "{error}"
+    );
     let missing = invoke(&mutual.replace("B implements I<S>", "B"), "check");
     assert_eq!(missing.status.code(), Some(1));
     assert!(
@@ -3675,7 +3697,7 @@ fn interfaces_prove_explicit_implementations_and_constrained_calls() {
         ("interface I<T>{}type Tag=Option<int>;struct S implements I<Tag>, I<int?>{}", "N2002", "duplicate interface implementation"),
         ("interface I<T>{}type Tag=(int,bool);func f<S>(x:S) where S implements I<Tag> + I<(int,bool)> {}", "N2002", "duplicate interface constraint"),
         ("interface I<T>{}struct S implements I<int>{}func f<S,T>(x:S,v:T) where S implements I<T> {}func main(){f(S(),true)}", "N2101", "S does not implement I"),
-        ("interface I<T>{func value(self)->T}struct S implements I<int>{func value(self)->int{return 1}}func f<S,T>(x:S)->T where S implements I<T>{return x.value()}func main(){let n=f(S())}", "N2101", "cannot infer type argument T"),
+        ("interface I<T>{func value(self)->T}struct S implements I<int>{func value(self)->int{return 1}}func f<S,T>(x:S)->T where S implements I<T>{return x.value()}func main(){let n=f(S())}", "N2101", "cannot infer type argument T; annotate an argument or the result. Required: S implements I<T>"),
         ("interface I<T>{}struct S implements I<int>{}func f<S,T>(x:S,v:T) where S implements I<T> {}func main(){f(S(),true)}", "N2101", "I<bool>. Implementations include I<int32>"),
         ("interface I<T>{}struct S implements I<bool>,I<int>{}func f<A>(x:A) where A implements I<string> {}func main(){f(S())}", "N2101", "I<string>. Implementations include I<bool>, I<int32>"),
         ("interface I<T>{}struct S{}func f<A>(x:A) where A implements I<A> {}func main(){f(S())}", "N2101", "Constraint cycle: A -> A"),

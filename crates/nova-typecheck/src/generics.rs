@@ -597,11 +597,17 @@ impl Checker<'_> {
                     let span = self.module.nodes()[call.id.0].span;
                     let declaration = self.module.generic_parameters(call.template);
                     let unresolved = call.variables.iter().position(Option::is_none);
-                    if let Some((symbol, declared)) = unresolved
-                        .and_then(|i| declaration.and_then(|parameters| parameters.get(i)))
+                    if let Some((i, (symbol, declared))) =
+                        unresolved.and_then(|i| Some((i, declaration?.get(i)?)))
                     {
                         let name = self.module.symbol(*symbol).unwrap_or("?");
-                        self.report(2101, span, &format!("cannot infer type argument {name}; annotate an argument or the result"), Some(*declared));
+                        let constraints = self.inference_constraints(
+                            call.template,
+                            &call.signature.bounds,
+                            &call.variables,
+                            i,
+                        );
+                        self.report(2101, span, &format!("cannot infer type argument {name}; annotate an argument or the result{constraints}"), Some(*declared));
                     } else {
                         self.report(
                             8901,

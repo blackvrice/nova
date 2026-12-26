@@ -67,3 +67,16 @@ crates/nova-typecheck/src/generics.rs와 interfaces.rs의 추론과 제약을 �
 ## Phase 5.5 · UTF-8 문자열 편집
 
 let, 읽기 매개변수와 리터럴의 수정은 N3004, take 이후 사용은 N4101이다. var 또는 change로 수정한다. clone은 string, capacity는 uint64, 수정 메서드는 bool을 반환한다. [메서드 표](STRING_AND_UNICODE.md)
+
+## V3-TYPE-005 검증 결과
+
+타입 인수가 결정되지 않은 경우 N2101은 매개변수 이름, 호출 위치와 선언 위치, 주석으로 수정하는 방법을 제공한다. 이미 결정된 인수는 치환하고 미결정 인수는 변수 이름으로 유지한다. 관련 where 조건은 최대 세 개까지 표시한다. 구현 목록에서 임의로 타입을 선택하지 않는다.
+
+| 확인 항목 | CLI 회귀 시험과 판정 |
+|---|---|
+| 인수·반환 문맥, 중첩 배열, 빈 값, 숫자 범위 | nested_array_inference_uses_typed_peers_without_guessing_or_narrowing에서 int8의 127 허용, 128 거부, 문맥 없는 빈 배열 N2103 및 중첩 불일치 N2101 |
+| 복수·순환 제약, 모호성 | interfaces_prove_explicit_implementations_and_constrained_calls에서 Reader가 Read<Array<bool>>과 Read<Array<int>>를 모두 구현한다. 결과 주석이 없으면 Reader implements Read<Array<T>>만 제시하며 무관한 Marker는 제외한다. 두 결과 주석을 각각 지정하면 성공한다. 상호 제약은 증명이 있는 경우 허용한다 |
+| 공개 시그니처 및 별칭 | imported_generic_signature_contextualizes_empty_rows_after_named_binding과 generic_aliases_expand_in_declaration_scope_and_preserve_constraints에서 외부 호출의 문맥 및 선언 모듈의 타입 정체성을 확인한다 |
+| 재귀 타입 | generic_structs_infer_nominal_arguments_and_check_unused_declarations에서 직접 재귀 필드는 N2101, 계속 커지는 특수화는 N8901로 차단한다 |
+
+Windows CLI 221건과 frontend 215건, Linux 오프라인 workspace 1,034건이 통과했다. 위 사례는 각 테스트 집합에 포함된다.
