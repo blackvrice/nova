@@ -610,3 +610,5 @@ Linux Docker LLVM 21.1.8에서 문자열 프로필 18건, runtime_float 42건, c
 - STD-003 · FixedArray copyTo를 Array, List, Span 및 다른 길이의 고정 배열과 연결했다. Windows와 Linux 각각 네이티브 시험 4건과 타입 검사 1건 통과. 대상 길이 부족, 자기 복사, 빈 입력, 공유 버퍼 보존, 범위 삽입 회귀를 확인했다. Windows fmt와 Clippy 통과.
 
 - STD-003 · FixedArray의 get, first, last, slice, iter와 읽기·쓰기 뷰를 구현했다. N4201 충돌 및 N4202 탈출 검사 포함 Windows workspace 1,033건, Linux 1,040건과 양 플랫폼 별도 네이티브 시험 각 4건 통과. Windows debug 및 release에서 문서 예제 출력 10, 4, 2 확인. 스칼라 고정 배열에 11.1 공통 API를 제공한다.
+
+- STD-003 · 단독 소유 배열의 용량을 네 번 조정하는 원소 2개 시험에서 불필요한 참조 유지·해제 호출이 16회에서 0회로 감소했다. Windows workspace 1,034건, Linux 1,041건 및 양 플랫폼 별도 네이티브 23건씩 통과. Windows 배열 관련 네이티브 28건 추가 통과. Linux 최초 병렬 링크 실패 후 네이티브 시험을 직렬로 재실행했다.

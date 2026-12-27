@@ -1127,17 +1127,13 @@ pub unsafe extern "C" fn nova_process_args(
     unsafe { out.write(array) };
 }
 
-fn allocate_array(
+fn array_layout(
     count: u64,
     stride: u64,
-    operations: Option<(ElementOperation, ElementOperation)>,
     file: u32,
     start: u32,
     end: u32,
-) -> *mut u8 {
-    if count == 0 {
-        return std::ptr::null_mut();
-    }
+) -> (std::alloc::Layout, usize) {
     if count > isize::MAX as u64 {
         fatal("Array allocation size overflow", file, start, end);
     }
@@ -1153,6 +1149,21 @@ fn allocate_array(
     let Some((layout, data_offset)) = layout else {
         fatal("Array allocation size overflow", file, start, end);
     };
+    (layout, data_offset)
+}
+
+fn allocate_array(
+    count: u64,
+    stride: u64,
+    operations: Option<(ElementOperation, ElementOperation)>,
+    file: u32,
+    start: u32,
+    end: u32,
+) -> *mut u8 {
+    if count == 0 {
+        return std::ptr::null_mut();
+    }
+    let (layout, data_offset) = array_layout(count, stride, file, start, end);
     // Nova 0.1 element layouts on both LLVM targets have alignment at most 8.
     let pointer = unsafe { std::alloc::alloc(layout) };
     if pointer.is_null() {
@@ -1345,14 +1356,36 @@ unsafe fn prepare_array_write(write: ArrayWrite, file: u32, start: u32, end: u32
         operations,
         borrow_old,
     } = write;
-    if capacity == new_capacity
-        && !handle.is_null()
-        && unsafe { &*handle.cast::<ArrayAllocation>() }
-            .references
-            .get()
-            == 1
-    {
-        return handle;
+    if new_capacity < length {
+        fatal("Array allocation size overflow", file, start, end);
+    }
+    if !handle.is_null() {
+        let allocation = unsafe { &*handle.cast::<ArrayAllocation>() };
+        if allocation.references.get() == 1 {
+            if capacity == new_capacity {
+                return handle;
+            }
+            if new_capacity == 0 {
+                unsafe { nova_array_release(handle) };
+                return std::ptr::null_mut();
+            }
+            // Exclusive storage transfers its initialized prefix intact. Only a
+            // shared detach needs per-element retain and borrow_old callbacks.
+            let (layout, offset) = array_layout(new_capacity, stride, file, start, end);
+            let old = allocation.layout;
+            debug_assert_eq!(layout.align(), old.align());
+            debug_assert_eq!(offset, allocation.data_offset);
+            let resized = unsafe { std::alloc::realloc(handle, old, layout.size()) };
+            if resized.is_null() {
+                fatal("Array allocation failed", file, start, end);
+            }
+            unsafe {
+                let header = &mut *resized.cast::<ArrayAllocation>();
+                header.layout = layout;
+                header.source = (file, start, end);
+            }
+            return resized;
+        }
     }
     let operations = if handle.is_null() {
         operations
@@ -4585,6 +4618,31 @@ mod tests {
             assert_eq!(*grown_data.add(3).read(), 21);
             nova_array_release(grown);
         }
+    }
+
+    #[test]
+    fn unique_array_resize_transfers_slots_without_retain_or_release() {
+        unsafe {
+            let stride = std::mem::size_of::<TestSlot>() as u64;
+            let mut owner = nova_array_new_owned(2, stride, retain_slot, release_slot, 0, 0, 0);
+            let slots = nova_array_data(owner).cast::<TestSlot>();
+            for (index, id) in [7, 13].into_iter().enumerate() {
+                slots.add(index).write(TestSlot { first: 0, id });
+            }
+            nova_array_set_initialized(owner, 2);
+            let mut capacity = 2;
+            for next in [16, 1024, 3, 2] {
+                owner = nova_array_reserve(owner, 2, capacity, next, stride, None, None, 0, 0, 0);
+                capacity = next;
+                let data = nova_array_data(owner).cast::<TestSlot>();
+                assert_eq!((*data).id, 7);
+                assert_eq!((*data.add(1)).id, 13);
+            }
+            nova_array_release(owner);
+        }
+        SLOT_EVENTS.with(|events| {
+            assert_eq!(*events.borrow(), [(false, 13), (false, 7)]);
+        });
     }
 
     #[test]
