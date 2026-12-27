@@ -642,3 +642,5 @@ Linux Docker LLVM 21.1.8에서 문자열 프로필 18건, runtime_float 42건, c
 - PERF-020-G · 미사용 Map 및 자소 처리 구간을 생략한다. Windows workspace 1039건과 네이티브 21건, Linux workspace 1046건과 네이티브 86건 통과. 두 구간을 생략한 입력은 Rust 소스 31895 B 감소. 속도는 별도 판정한다.
 
 - PERF-020-G 측정 · fe4f4b5의 Windows 런타임 컴파일·링크 중앙값은 직전 대비 18.6~23.4% 감소. bf8d08b 초과 Windows 11건, Linux 0건. Linux는 첫 컨테이너의 CPU 점유로 재검증 필요. 변경 전 Windows native 162건은 별도로 모두 통과했다.
+
+- PERF-020-H · 선언만 있는 런타임 함수의 내보내기를 생략하고 ABI 표식과 실제 참조를 보존했다. Windows workspace 1040건, Linux 1047건, 각 native_profiles 86건 및 Windows native 선별 7건 통과. Windows 첫 실행은 nova.exe 시작 시 OS 오류 5로 1건 실패했고 단독 및 전체 재실행 통과.

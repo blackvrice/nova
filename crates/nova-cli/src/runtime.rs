@@ -11,8 +11,11 @@ pub fn for_module(ir: &str) -> String {
         return SOURCE.to_owned();
     }
     let names: HashSet<_> = ir
-        .split("@nova_")
-        .skip(1)
+        .lines()
+        // A declaration alone creates no relocation. Keep the ABI marker
+        // even for modules inspected before the entry call is emitted.
+        .filter(|line| !line.starts_with("declare ") || line.contains("@nova_runtime_abi_v"))
+        .flat_map(|line| line.split("@nova_").skip(1))
         .map(|tail| {
             tail.split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
                 .next()
@@ -74,6 +77,29 @@ fn export_name(signature: &str) -> Option<&str> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn declarations_alone_do_not_export_unused_helpers() {
+        use super::*;
+        let source = for_module(
+            "declare void @nova_format_int(ptr, i32, i32, i32, i32)\n\
+             declare void @nova_print(ptr, i64, i32, i32, i32)\n\
+             declare ptr @nova_map_new()\n\
+             declare void @nova_array_release(ptr)\n\
+             call void @nova_print(ptr null, i64 0, i32 0, i32 0, i32 0)\n\
+             @callbacks = constant [1 x ptr] [ptr @nova_array_release]",
+        );
+        let exports: Vec<_> = source
+            .lines()
+            .zip(source.lines().skip(1))
+            .filter(|(a, _)| a.trim() == "#[no_mangle]")
+            .filter_map(|(_, b)| export_name(b.trim_start()))
+            .collect();
+        assert!(exports.contains(&"print") && exports.contains(&"array_release"));
+        assert!(!exports.contains(&"format_int"));
+        assert!(source.contains("fn nova_format_int("));
+        assert!(!source.contains("mod map {"));
+    }
+
     #[test]
     fn independent_runtime_sections_follow_references() {
         use super::*;
