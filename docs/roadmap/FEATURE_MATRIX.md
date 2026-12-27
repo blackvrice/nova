@@ -4,6 +4,8 @@
 
 VERIFIED 구현과 해당 증거 확인, IMPLEMENTED 코드 확인·독립 검증 부족, PARTIAL 일부만 동작, SPECIFIED 승인 후 미구현, DRAFT 설계안, PLANNED 계획, DEFERRED 연기, BLOCKED 선행 조건 미충족, UNKNOWN 외부 근거 부족. 승인된 미구현 근거가 없으면 SPECIFIED를 쓰지 않는다.
 
+STD-003~005의 검증 범위는 [0.3 구현 근거](../development-v0.3/FOLLOW_UP.md)에 한정한다. [0.4의 확장 과제](versions/v0.4.0/TASKS.md)는 같은 ID로 추적한다.
+
 | ID|기능|상태|목표|우선|선행|후속|난도/규모/위험|호환 영향|검사 입력 → 완료 조건 |
 | ---|---|---|---|---|---|---|---|---|--- |
 | COMP-001|구문·AST|VERIFIED|0.1.0|P0|—|TYPE-001, PKG-001|중/M/중|ABI·산출물|닫히지 않은 식 → 오류 span 복구 |
@@ -36,10 +38,10 @@ VERIFIED 구현과 해당 증거 확인, IMPLEMENTED 코드 확인·독립 검�
 | TYPE-005|제약·추론 안정화|PARTIAL|0.3.0|P0|TYPE-003, MEM-002|STD-003, STD-004, OOP-004, OOP-007|상/L/상|소스·의미|순환 제약 → 순환 경로 진단 |
 | ERR-002|오류와 정리|PARTIAL|0.3.0|P0|ERR-001, MEM-002|LANG-006, STD-003, OOP-006|중/M/중|소스·의미|이미 이동한 자원 정리 → 각 생존 자원 역순 한 번 |
 | LANG-006|defer·using|DRAFT|0.3.0|P1|ERR-002|—|중/M/중|소스·의미|등록 뒤 소유권 이동 → 중복 정리 거부 |
-| STD-003|FixedArray·Array·List|PLANNED|0.4.0|P0|TYPE-005, ERR-002|STD-005, OOP-003|상/L/상|소스·의미|길이 불일치 → 고정 크기 불일치 정적 거부 |
-| STD-004|Core·Prelude|DRAFT|0.4.0|P0|TYPE-005|STD-005, TOOL-003|중/M/중|소스·의미|실패한 use → 내장으로 오류 은폐 금지 |
+| STD-003|스칼라 FixedArray·Array·List 기본 연산|VERIFIED|0.3.0|P0|TYPE-005, ERR-002|STD-005, OOP-003|상/L/상|소스·의미|길이 불일치 → 고정 크기 불일치 정적 거부 |
+| STD-004|Core·Prelude 이름 탐색|VERIFIED|0.3.0|P0|TYPE-005|STD-005, TOOL-003|중/M/중|소스·의미|실패한 use → 내장으로 오류 은폐 금지 |
 | STD-005-A|Result 상태 조회 별칭|VERIFIED|0.3.0|P1|ERR-001|STD-005|하/S/하|소스|Option에 사용 거부 → 기존 Result와 같은 판정 |
-| STD-005|필수 표준 API|PLANNED|0.4.0|P0|STD-003, STD-004|ASYNC-002, SELF-001|상/L/상|소스·의미|손상된 바이트 → 오류와 자원 반환 |
+| STD-005|UTF-8과 파일 오류 처리|VERIFIED|0.3.0|P0|STD-003, STD-004|ASYNC-002, SELF-001|상/L/상|소스·의미|손상된 바이트 → 오류와 자원 반환 |
 | OOP-003|Property·getter/setter|DRAFT|0.5.0|P0|MEM-002, OOP-002, STD-003|OOP-004, OOP-006|상/L/상|소스·의미|읽기 전용 증가 → 쓰기 권한 진단 |
 | OOP-004|자동 생성·값 비교|DRAFT|0.5.0|P0|OOP-003, TYPE-005|OOP-005, TEST-002|상/L/상|소스·의미|비교 불가 필드 → 동등한 값의 해시 일치 |
 | OOP-005|연산자 오버로딩|DRAFT|0.5.0|P1|OOP-004|—|상/L/상|소스·의미|양쪽 동률 → 모호성 진단 |

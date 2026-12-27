@@ -5,7 +5,8 @@ import { readFileSync } from 'node:fs';
 const directory = new URL('../../docs/development-v0.3/', import.meta.url);
 const read = url => readFileSync(url, 'utf8');
 
-for (const name of ['STDLIB_API_MATRIX.md', 'COLLECTIONS.md', 'STANDARD_LIBRARY.md', 'STRING_AND_UNICODE.md']) {
+for (const name of ['STDLIB_API_MATRIX.md', 'COLLECTIONS.md', 'STANDARD_LIBRARY.md', 'STRING_AND_UNICODE.md',
+  'FOLLOW_UP.md', '../roadmap/versions/v0.4.0/TASKS.md']) {
   test(name + ' links resolve to local examples and API sections', () => {
     const source = new URL(name, directory);
     let checked = 0;
