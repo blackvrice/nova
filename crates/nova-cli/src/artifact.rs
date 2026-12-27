@@ -1,4 +1,4 @@
-use super::{backend_error, publish, Failure, RUNTIME};
+use super::{backend_error, publish, Failure};
 use nova_codegen::{CodegenBackend, CodegenOptions, CodegenUnit, TargetSpec};
 use nova_codegen_llvm::{object_matches_target, LlvmBackend};
 use nova_driver::package::{
@@ -11,6 +11,7 @@ use std::path::PathBuf;
 
 pub(super) struct PackageBuild<'a> {
     pub graph: &'a Graph,
+    pub runtime: &'a [u8],
     pub name: &'a str,
     pub profile: &'a str,
     pub runtime_debug: bool,
@@ -44,7 +45,7 @@ impl PackageBuild<'_> {
             compiler: env!("CARGO_PKG_VERSION"),
             compiler_build: super::version::COMPILER_BUILD,
             runtime_abi: super::version::RUNTIME_ABI,
-            runtime: RUNTIME.as_bytes(),
+            runtime: self.runtime,
             target: target.triple(),
             target_name: self.name,
             profile: self.profile,

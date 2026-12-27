@@ -5,6 +5,7 @@ mod explain;
 mod format;
 mod lint;
 mod lsp;
+mod runtime;
 mod scaffold;
 mod testing;
 mod version;
@@ -29,7 +30,7 @@ enum MirFormat {
 }
 
 static DIRECTORY_SEQUENCE: AtomicU64 = AtomicU64::new(0);
-const RUNTIME: &str = include_str!(concat!(env!("OUT_DIR"), "/runtime.rs"));
+
 const DIAGNOSTIC_USAGE: &str = "[--diagnostic-format plain|json]";
 const COMMAND_USAGE: [(&str, &str); 25] = [("explain","nova explain <code>"),("watch","nova watch [--runs <n>] build|run|test|check <command arguments>"),
 ("add","nova add <alias> (--path <dir> | --git <url> --rev <commit>) [--manifest-path <nova.toml>] [--offline]"),
@@ -726,6 +727,7 @@ impl NativeBuild<'_> {
         let linux = target == TargetSpec::LinuxX64Gnu;
         // Entry validation happens before creating any output or invoking tools.
         let ir = emit_ir(unit, target, true).map_err(backend_error)?;
+        let runtime_source = runtime::for_module(&ir.text);
         let package_manifest = package_graph.map(|g| &g.packages[&g.root]);
         let directory = work_directory(package_manifest)?;
         let object = directory.join(if linux { "module.o" } else { "module.obj" });
@@ -742,6 +744,7 @@ impl NativeBuild<'_> {
         if let Some(graph) = package_graph {
             artifact::PackageBuild {
                 graph,
+                runtime: runtime_source.as_bytes(),
                 name: target_name,
                 profile: profile_name,
                 runtime_debug,
@@ -756,7 +759,7 @@ impl NativeBuild<'_> {
         }
         fs::write(directory.join("module.ll"), ir.text).map_err(|e| (3, e.to_string()))?;
         let runtime = directory.join("runtime.rs");
-        fs::write(&runtime, RUNTIME).map_err(|e| (3, e.to_string()))?;
+        fs::write(&runtime, runtime_source).map_err(|e| (3, e.to_string()))?;
         let executable = directory.join(if linux {
             "nova-program"
         } else {

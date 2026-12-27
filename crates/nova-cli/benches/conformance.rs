@@ -1,3 +1,5 @@
+#[path = "../src/runtime.rs"]
+mod runtime;
 use nova_codegen::{CodegenBackend, CodegenOptions, CodegenUnit, OptimizationLevel, TargetSpec};
 use nova_codegen_llvm::{emit_ir, toolchain::ClangTool, LlvmBackend};
 use nova_driver::package::artifact::hash;
@@ -119,7 +121,7 @@ fn benchmark_file(
         let ir = measure(&mut samples, "emit_ir", || {
             emit_ir(&unit, native.target, true).unwrap()
         });
-        std::hint::black_box(ir);
+        std::hint::black_box(&ir);
         let options = CodegenOptions {
             object_path: directory.join(format!("{name}-{trial}.o")),
             optimization: OptimizationLevel::Default,
@@ -133,6 +135,7 @@ fn benchmark_file(
         });
         let program = directory.join(format!("{name}-{trial}{}", std::env::consts::EXE_SUFFIX));
         measure(&mut samples, "runtime_compile_link", || {
+            fs::write(&native.runtime, runtime::for_module(&ir.text)).unwrap();
             native.link(&object.path, &program)
         });
         sizes.push(fs::metadata(&program).unwrap().len());
@@ -333,7 +336,7 @@ fn main() {
         },
         target,
         rustc: std::env::var_os("NOVA_RUSTC").unwrap_or_else(|| "rustc".into()),
-        runtime: Path::new(env!("CARGO_MANIFEST_DIR")).join("runtime/stage_a.rs"),
+        runtime: directory.join("runtime.rs"),
     };
     let clang = native.backend.checked_version().unwrap();
     let containers = r#"func main() {
