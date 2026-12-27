@@ -138,3 +138,5 @@ Windows에서 같은 182,006바이트의 빌드 입력에 d3ce807 선택기와 �
 |map_new, string_count|180602|180602|0|
 
 이 수치는 rustc에 전달하는 소스 크기다. 실행 파일 크기와 컴파일·링크 시간은 별도의 conformance 측정으로 판정한다.
+
+[fe4f4b5 측정과 실패한 실행 기록](perf-020/SECTIONS.md). bf8d08b 대비 Windows 11개 초과. Linux에서 초과는 관찰되지 않았으나 호스트 간섭으로 재확인이 필요하다.

@@ -640,3 +640,5 @@ Linux Docker LLVM 21.1.8에서 문자열 프로필 18건, runtime_float 42건, c
 - 요구사항 20절 · STD-003~005의 검증된 기본 동작을 0.3 원장에 반영하고 0.4 작업 카드에서 회귀 검사와 확장을 구분했다. FOLLOW_UP.md에 재개 조건을 기록했다. 문서 링크 시험 6건과 상위 문서 10개 경로 68건 검사 통과.
 
 - PERF-020-G · 미사용 Map 및 자소 처리 구간을 생략한다. Windows workspace 1039건과 네이티브 21건, Linux workspace 1046건과 네이티브 86건 통과. 두 구간을 생략한 입력은 Rust 소스 31895 B 감소. 속도는 별도 판정한다.
+
+- PERF-020-G 측정 · fe4f4b5의 Windows 런타임 컴파일·링크 중앙값은 직전 대비 18.6~23.4% 감소. bf8d08b 초과 Windows 11건, Linux 0건. Linux는 첫 컨테이너의 CPU 점유로 재검증 필요. 변경 전 Windows native 162건은 별도로 모두 통과했다.
