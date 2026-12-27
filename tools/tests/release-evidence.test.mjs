@@ -11,7 +11,7 @@ const summary = (revision, linux, windows) => renderSummary(revision, linux, win
 const linux = {
     source_digest: sourceDigest(),
     default_edition: "0.1", supported_editions: ["0.1", "0.2"],
-    commit, compiler_version: "0.2.0", language_version: "0.2", llvm_version: "21.1.8",
+    commit, compiler_version: "0.3.0", language_version: "0.2", llvm_version: "21.1.8",
     minimum_rust_version: "1.80", runtime_abi: 2, compiler_build: "b".repeat(64),
     native_host: "x86_64-unknown-linux-gnu",
     native_targets: ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"],
@@ -45,7 +45,7 @@ test("bind the digest to the bytes and exact archive name", async t => {
 
 test("summarize distinct builds of the same revision", () => {
     const report = summary(commit, linux, windows);
-    assert.ok(report.includes("/blob/" + commit + "/docs/development-v0.1/RELEASE_NOTES.md"));
+    assert.ok(report.includes("/blob/" + commit + "/docs/development-v0.3/RELEASE_NOTES.md"));
     assert.ok(report.includes("/commit/" + baseline + ")"));
     for (const invalid of [undefined, "main", commit]) {
         assert.throws(() => renderSummary(commit, linux, windows, invalid), /Invalid compatibility baseline/);
@@ -61,7 +61,7 @@ test("reject stale sources and version drift even when both hosts agree", () => 
     assert.throws(() => summary(commit, linux, { ...windows, source_digest: stale }), /Host mismatch/);
     assert.throws(() => summary(commit, { ...linux, source_digest: stale },
         { ...windows, source_digest: stale }), /differs from checkout/);
-    for (const patch of [{ runtime_abi: 3 }, { compiler_version: "0.2.1" },
+    for (const patch of [{ runtime_abi: 3 }, { compiler_version: "0.2.0" }, { compiler_version: "0.2.1" },
         { default_edition: "0.2" }, { supported_editions: ["0.2"] },
         { supported_editions: ["0.1", "0.1"] }, { language_version: "0.1" }, { minimum_rust_version: "1.82" }, { llvm_version: "21.1.9" }]) {
         assert.throws(() => summary(commit, { ...linux, ...patch }, { ...windows, ...patch }),

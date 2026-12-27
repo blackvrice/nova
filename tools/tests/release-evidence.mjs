@@ -10,7 +10,7 @@ const platforms = {
     windows: ["x86_64-pc-windows-msvc", "nova-windows-x64-msvc.zip"],
 };
 const pins = {
-    compiler_version: "0.2.0", language_version: "0.2", default_edition: "0.1", minimum_rust_version: "1.80",
+    compiler_version: "0.3.0", language_version: "0.2", default_edition: "0.1", minimum_rust_version: "1.80",
     llvm_version: "21.1.8", runtime_abi: 2,
 };
 const shared = [...Object.keys(pins), "source_digest"];
@@ -94,7 +94,7 @@ export function summary(commit, linux, windows, baseline) {
         "Tested commit " + commit,
         "",
         "[Candidate release notes](https://github.com/blackvrice/nova/blob/" + commit +
-            "/docs/development-v0.1/RELEASE_NOTES.md) · " +
+            "/docs/development-v0.3/RELEASE_NOTES.md) · " +
             "[Compatibility baseline](https://github.com/blackvrice/nova/commit/" + baseline + ")",
         "",
         shared.map(field => field + "=" + linux[field]).join(", "),
@@ -104,7 +104,7 @@ export function summary(commit, linux, windows, baseline) {
         ...rows,
         "",
         "Both native jobs passed offline installation, removal, unpacked execution and compatibility checks.",
-        "These checksums identify the tested archives only. Release approval and open decisions are tracked in RELEASE_STATUS.md.",
+        "These checksums identify the tested archives only. Release approval and open decisions are tracked in docs/development-v0.3/RELEASE_CHECKLIST.md.",
         "",
     ].join("\n");
 }

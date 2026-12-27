@@ -2,7 +2,7 @@
 
 ## 먼저 현재 판본을 확인한다
 
-nova version --format json에서 default_edition과 supported_editions를 확인한다. 이 개발 빌드는 기본 0.1과 명시적 0.2를 지원한다. 버전 표시에 0.2.0이 남아 있으며 0.3 판본 지정은 아직 지원하지 않는다. 기존 프로젝트는 nova.toml과 각 소스의 판본을 유지한 채 먼저 빌드한다.
+nova version --format json에서 default_edition과 supported_editions를 확인한다. 이 개발 빌드는 기본 0.1과 명시적 0.2를 지원한다. 컴파일러 버전은 0.3.0이며 0.3 판본 지정은 아직 지원하지 않는다. 기존 프로젝트는 nova.toml과 각 소스의 판본을 유지한 채 먼저 빌드한다.
 
 | 현재 소스 | 출력 규칙 | 이관 시 선택 |
 | --- | --- | --- |
