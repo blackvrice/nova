@@ -162,6 +162,47 @@ fn clone_receiver(
         .map(|&receiver| hir.ungroup(receiver))
 }
 
+// Only built-ins known to yield owned temporaries. A similarly named user
+// method can return a different type or have a different ownership contract.
+fn is_owned_temporary(
+    hir: &Module,
+    checked: &nova_typecheck::Checked,
+    id: nova_hir::HirId,
+) -> bool {
+    use nova_typecheck::{ArrayMethod, PrimitiveMethod};
+    let node = &hir.nodes()[id.0];
+    match node.kind {
+        HirKind::String(_) | HirKind::InterpolatedString | HirKind::Array => true,
+        HirKind::Call => {
+            let head = node.children[0];
+            matches!(
+                checked.array_methods[head.0],
+                Some(
+                    ArrayMethod::Clone
+                        | ArrayMethod::Filter
+                        | ArrayMethod::Map
+                        | ArrayMethod::Zip
+                        | ArrayMethod::Enumerate
+                )
+            ) || matches!(
+                checked.primitive_methods.get(&head),
+                Some(
+                    PrimitiveMethod::StringClone
+                        | PrimitiveMethod::BuilderClone
+                        | PrimitiveMethod::BuilderNew
+                        | PrimitiveMethod::BuilderText
+                        | PrimitiveMethod::ToBuilder
+                        | PrimitiveMethod::ToUtf8
+                        | PrimitiveMethod::Split
+                        | PrimitiveMethod::Lines
+                        | PrimitiveMethod::Chars
+                )
+            )
+        }
+        _ => false,
+    }
+}
+
 fn typed_diagnostics(
     hir: &Module,
     checked: &nova_typecheck::Checked,
@@ -212,11 +253,7 @@ fn typed_diagnostics(
         let Some(receiver) = clone_receiver(hir, checked, nova_hir::HirId(index)) else {
             continue;
         };
-        if !matches!(
-            hir.nodes()[receiver.0].kind,
-            HirKind::String(_) | HirKind::InterpolatedString | HirKind::Array
-        ) && clone_receiver(hir, checked, receiver).is_none()
-        {
+        if !is_owned_temporary(hir, checked, receiver) {
             continue;
         }
         let span = node.span;

@@ -3570,6 +3570,25 @@ func main(){
 
 #[test]
 #[ignore = "requires LLVM 21.1.8 and a supported x64 native linker"]
+fn productivity_alias_const_and_enumerated_destructuring() {
+    check_native_program(
+        r#"// nova: 0.2
+type Rows<T> = Array<T>
+const (base, step) = (2*3, 1+2)
+func main(){
+    let rows:Rows<int> = [base, base+step]
+    let indexed = rows.enumerate()
+    for pair in indexed.iter(){
+        let (i, value) = pair
+        println($"{i}={value}")
+    }
+}"#,
+        "0=6\n1=9\n",
+    );
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and a supported x64 native linker"]
 fn time_display_interpolation_output_and_conversion() {
     check_native_program(r#"// nova: 0.2
 func main(){

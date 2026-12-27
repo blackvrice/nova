@@ -10235,6 +10235,72 @@ fn lint_unreachable_reports_first_statement_after_each_definite_exit() {
 }
 
 #[test]
+fn productivity_match_diagnostics_identify_covered_and_missing_cases() {
+    let file = directory().join("arms.nova");
+    for (arms, code, detail) in [
+        ("true=>{},true=>{},false=>{}", "N3102", "covering pattern"),
+        ("true=>{}", "N3101", "missing: false"),
+    ] {
+        std::fs::write(
+            &file,
+            format!("// nova: 0.2\nfunc f(b:bool){{match b{{{arms}}}}}"),
+        )
+        .unwrap();
+        let out = run(&["check", file.to_str().unwrap()]);
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success() && error.contains(code) && error.contains(detail),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn lint_redundant_clone_checks_builtin_collection_and_string_results() {
+    let file = directory().join("owned.nova");
+    let source = r#"// nova: 0.2
+struct Custom {func lines(self)->Array<int>{return [1]}}
+func main(){
+    let values=[1,2]
+    let _a=values.map(lambda(n:int)=>n+1).clone()
+    let _b=(values.filter(lambda(n:int)=>n>1)).clone()
+    let _c=values.zip(values).clone()
+    let _d=values.enumerate().clone()
+    let _e="hello".toUtf8().clone()
+    let _f="a,b".split(",").clone()
+    let _g="hello".chars().clone()
+    let _h="hello".lines().clone()
+    let _i="hello".toStringBuilder().clone()
+    let _j=StringBuilder::new().clone()
+    let _k=StringBuilder::new().toString().clone()
+    let _named=values.clone()
+    let _user=Custom().lines().clone()
+}"#;
+    std::fs::write(&file, source).unwrap();
+    let out = run(&[
+        "lint",
+        file.to_str().unwrap(),
+        "--allow",
+        "all",
+        "--deny",
+        "redundant-clone",
+        "--fix",
+    ]);
+    let message = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "{out:?}");
+    assert_eq!(
+        message.matches("[redundant-clone]").count(),
+        11,
+        "{message}"
+    );
+    assert!(
+        !message.contains("_named") && !message.contains("_user"),
+        "{message}"
+    );
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), source);
+}
+
+#[test]
 fn lint_redundant_clone_preserves_named_owners_and_user_methods() {
     let file = directory().join("main.nova");
     let source = r#"struct S{let n:int;func clone(self)->S{return S(self.n+1)}}

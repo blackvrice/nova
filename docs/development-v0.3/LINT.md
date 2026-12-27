@@ -40,4 +40,6 @@ unreachable-code는 블록 안에서 return, break, continue 또는 모든 분�
 
 redundant-clone은 문자열 리터럴, 보간 문자열, 배열 리터럴에 대한 내장 clone 호출과 string, Array, StringBuilder의 연속된 내장 clone 호출을 경고한다. 예를 들어 values.clone().clone()에서는 두 번째 복제를 생략할 수 있다.
 
-이름으로 참조하는 원본과 별도 소유자가 필요할 수 있으므로 values.clone() 자체는 경고하지 않는다. 사용자가 정의한 clone 메서드도 제외한다. --fix는 복제 호출을 삭제하지 않는다. 경고를 오류로 취급하려면 nova lint main.nova --deny redundant-clone을 사용한다.
+이름으로 참조하는 원본과 별도 소유자가 필요할 수 있으므로 values.clone() 자체는 경고하지 않는다. 사용자가 정의한 clone 메서드도 제외한다. --fix는 복제 호출을 삭제하지 않는다. map, filter, zip, enumerate로 생성한 배열을 곧바로 복제해도 경고한다. 문자열의 toUtf8, split, lines, chars와 toStringBuilder, StringBuilder::new 및 빌더의 toString 결과도 포함한다. 예를 들어 values.filter(lambda(n:int)=>n>0).clone()에서 filter가 이미 독립된 결과 배열을 반환하므로 마지막 clone을 생략할 수 있다. 같은 이름의 사용자 정의 메서드는 이 판단에 사용하지 않는다.
+
+경고를 오류로 취급하려면 nova lint main.nova --deny redundant-clone을 사용한다.
