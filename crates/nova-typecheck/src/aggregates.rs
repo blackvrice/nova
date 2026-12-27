@@ -6,6 +6,19 @@ use nova_resolve::{DefId, DefinitionKind, Resolution};
 use nova_source::Span;
 use nova_types::{struct_layout, FieldId, StructField, StructId, StructShape, Type};
 use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(PartialEq, Eq, Hash)]
+pub(super) enum ShapeKey {
+    Tuple(Vec<Type>),
+    Fixed(nova_types::TypeId, usize),
+}
+
+pub(super) struct ShapeRecord {
+    first: HirId,
+    // Unbuilt shapes still participate in source-ordered limit diagnostics.
+    sid: Option<StructId>,
+}
+
 impl Checker<'_> {
     pub(super) fn type_definition(&self, id: HirId, name: SymbolId) -> Option<DefId> {
         let owner = self.module.owner(id)?;
@@ -399,11 +412,11 @@ impl Checker<'_> {
         if !valid {
             return Type::Error;
         }
-        self.intern_tuple_shape(id, elements, ready, false, None)
+        self.intern_tuple_shape(id, ShapeKey::Tuple(elements), ready, false)
     }
 
     pub(super) fn intern_span_pair(&mut self, id: HirId, span: Type) -> Type {
-        self.intern_tuple_shape(id, vec![span; 2], true, true, None)
+        self.intern_tuple_shape(id, ShapeKey::Tuple(vec![span; 2]), true, true)
     }
 
     pub(super) fn intern_fixed_array(
@@ -429,7 +442,7 @@ impl Checker<'_> {
         } else if length > 1024 {
             self.report(8901, length_span, "FixedArray length limit: 1024", None);
         } else if ty.numeric() || matches!(ty, Type::Bool | Type::Char) {
-            return self.intern_tuple_shape(id, vec![ty; length], true, false, Some(element));
+            return self.intern_tuple_shape(id, ShapeKey::Fixed(element, length), true, false);
         } else if ty != Type::Error {
             self.report(
                 2101,
@@ -444,42 +457,61 @@ impl Checker<'_> {
     fn intern_tuple_shape(
         &mut self,
         id: HirId,
-        elements: Vec<Type>,
+        shape: ShapeKey,
         ready: bool,
         span_pair: bool,
-        fixed: Option<nova_types::TypeId>,
     ) -> Type {
         let node = &self.module.nodes()[id.0];
         let key = |at: HirId| {
             let span = self.module.nodes()[at.0].span;
             (span.file().as_u32(), span.start(), at.0)
         };
-        let first = self
-            .tuple_shape_sources
-            .entry((elements.clone(), fixed))
-            .or_insert(id);
-        if key(id) < key(*first) {
-            *first = id;
+        let entry = self.tuple_shapes.entry(shape).and_modify(|record| {
+            if key(id) < key(record.first) {
+                record.first = id;
+            }
+        });
+        if let std::collections::hash_map::Entry::Occupied(ref existing) = entry {
+            if let Some(sid) = existing.get().sid {
+                return if ready && self.result.structs[&sid].layout.is_none() {
+                    Type::Error
+                } else {
+                    Type::Tuple(sid)
+                };
+            }
         }
-        if let Some(&sid) = self.tuple_shapes.get(&(elements.clone(), fixed)) {
-            return if ready && self.result.structs[&sid].layout.is_none() {
-                Type::Error
-            } else {
-                Type::Tuple(sid)
-            };
-        }
+        let record = ShapeRecord {
+            first: id,
+            sid: None,
+        };
         if self.result.tuple_ids.len() >= 4096 {
+            entry.or_insert(record);
             return Type::Error;
         }
-        let fields = elements
-            .iter()
-            .enumerate()
-            .map(|(index, &ty)| StructField {
-                name: index.to_string(),
-                ty,
-                mutable: true,
-            })
-            .collect::<Vec<_>>();
+        // Expand homogeneous elements only when creating the layout.
+        let field = |(index, ty): (usize, Type)| StructField {
+            name: index.to_string(),
+            ty,
+            mutable: true,
+        };
+        let (fields, fixed): (Vec<_>, _) = match entry.key() {
+            ShapeKey::Tuple(elements) => (
+                elements.iter().copied().enumerate().map(field).collect(),
+                None,
+            ),
+            ShapeKey::Fixed(element, length) => {
+                let ty = self
+                    .result
+                    .types
+                    .get(*element)
+                    .expect("checked fixed element");
+                (
+                    (0..*length).map(|index| field((index, ty))).collect(),
+                    Some(*element),
+                )
+            }
+        };
+        let record = entry.or_insert(record);
         let sid = StructId(
             self.resolved.definitions.len() + self.result.tuple_ids.len() + self.result.sums.len(),
         );
@@ -510,7 +542,7 @@ impl Checker<'_> {
         } else {
             None
         };
-        self.tuple_shapes.insert((elements, fixed), sid);
+        record.sid = Some(sid);
         self.result.tuple_ids.insert(sid);
         self.result.tuple_origins.insert(sid, id);
         if let Some(element) = fixed {
@@ -535,11 +567,11 @@ impl Checker<'_> {
         Type::Tuple(sid)
     }
     pub(super) fn check_tuple_limit(&mut self) {
-        if self.tuple_shape_sources.len() > 4096 {
+        if self.tuple_shapes.len() > 4096 {
             let mut sources = self
-                .tuple_shape_sources
+                .tuple_shapes
                 .values()
-                .copied()
+                .map(|record| record.first)
                 .collect::<Vec<_>>();
             sources.sort_by_key(|at| {
                 let span = self.module.nodes()[at.0].span;

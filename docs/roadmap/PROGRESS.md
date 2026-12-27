@@ -347,3 +347,5 @@ V3-TYPE-005-B와 V3-ERR-002-A/B의 [검증 기록](../development-v0.3/PROGRESS.
 - STD-003 · 11.1~11.3 기본 API 46개 대조. 콜백 10종과 불변 별칭에서 N1102 안내를 검증했다. Windows workspace 1,035건, Linux 1,042건 통과. pop의 공유본과 해제 순서 시험을 추가한 뒤 두 플랫폼의 collection_ 및 fixed_array_ 네이티브 시험 24건씩 통과. 11.4 P2는 별도 범위다.
 
 - V3-TOOLS · 15개 후보의 기능과 시험을 PRODUCTIVITY.md에 기록했다. 내장 연산 11종의 임시 값 복제 경고를 추가했다. Windows workspace 1,037건, Linux 1,044건과 별도 네이티브 각 3건, fmt 및 Clippy 통과.
+
+- PERF-020-D · 타입 정보 표 통합 및 고정 배열 키 압축. 반복 분석에서 누적 할당 요청량 감소를 확인했다. Windows workspace 1,037건, Linux 1,044건, 양쪽 네이티브 각 2건 및 Windows fmt·Clippy 통과. 정식 성능 지표는 별도 확인한다.
