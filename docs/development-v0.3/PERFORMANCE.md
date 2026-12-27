@@ -119,3 +119,7 @@ Windows x64에서 [측정 도구](../../tools/tests/bench-view-loans.mjs)의 --a
 ## Phase 13 · PERF-020-E
 
 [런타임 심볼 선택과 재측정](perf-020/EXPORTS.md). 직전 대비 네 입력에서 Windows 컴파일·링크 중앙값이 18.1~47.8%, Linux는 33.9~44.5% 감소했다. bf8d08b 대비 49개 지표 중 Windows 21개와 Linux 3개가 여전히 기준을 초과한다.
+
+## Phase 13 · PERF-020-F
+
+[파서와 HIR 측정](perf-020/FRONTEND.md). bf8d08b 대비 Windows 23건, Linux 6건 초과.

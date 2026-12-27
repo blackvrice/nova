@@ -41,3 +41,21 @@ ASCII, 한국어, 이모지, 혼합, 1바이트, 128바이트 입력을 10~100�
 + 반복과 concat은 같은 런타임, +=와 append도 같은 런타임 호출을 측정한다. 컴파일된 프로그램 전체의 속도 차이로 해석할 수 없다. 기존 concat 자체는 기준보다 느리게 측정됐다. 새 경로로 바꾸는 경우에만 위 절감이 적용된다. 명시적 복사는 할당기 내부 이동 및 인코딩을 제외한다. 최대치는 계측한 동시 할당량이며 프로세스 RSS와 다르다. clone, detach, reuse의 처리량은 누적 논리 입력량 기준이다.
 
 동일 혼합 입력에서 1.5배 확장 예약은 재할당 17회와 누적 요청 31,188 B, 2배는 10회와 16,408 B다. 2배를 선택했다. 공유본을 매회 수정하면 분리 1,000회가 발생했다. 중간 삽입은 4,193,800 ns, 삭제는 4,169,200 ns로 꼬리 이동과 경계 탐색 비용이 크다. SSO 비교는 NOT RUN.
+
+## Linux x64 재측정
+
+Docker nova-verify:llvm-21.1.8, rustc 1.93.1, rustc --edition 2021 --test -O, 단일 시험 스레드. [2e80c10 기준 159건](string-linux-baseline.csv)과 [6c05c3b 후보 496건](string-linux-candidate.csv)의 string_runtime_benchmark 결과 검사가 통과했다. 혼합 a한🙂 1,000회 기준이다.
+
+|버전|경로|중앙값 ns|MAD ns|할당|재할당|요청 B|최대 B|
+|---|---|---:|---:|---:|---:|---:|---:|
+|baseline|concat|50561|1242|2000|0|4036000|16056|
+|candidate|concat|58286|468|2000|0|4036000|16056|
+|candidate|append|13568|35|2|10|16408|8224|
+|candidate|plus_assign|13298|78|2|10|16408|8224|
+|candidate|reserved_append|12987|34|2|0|8032|8032|
+|candidate|builder|13500|18|1|9|33536|16464|
+|candidate|builder_reserved|13879|231|1|0|12080|12080|
+|candidate|builder_text|23527|74|3|9|41568|24496|
+|candidate|builder_reserved_text|23772|9|3|0|20112|20112|
+
+최종 UTF-8이 필요하고 크기를 알면 reserve 후 append가 이 입력에서 가장 빨랐다. 스칼라 배열을 계속 편집한다면 예약한 Builder는 할당 한 번으로 유지된다. builder_text는 UTF-8 변환까지 포함한다. 기존 concat을 계속 쓰면 중앙값이 50,561 ns에서 58,286 ns로 늘고 누적 요청량도 줄지 않는다. Windows 측정과 컴파일러 버전 및 측정 시점이 달라 절대 시간을 직접 비교하지 않는다.

@@ -71,3 +71,7 @@ bafafe0에서 915c334까지의 차이이며 이후 컬렉션 작업은 제외한
 - docs/development-v0.3/string-baseline.csv
 - docs/development-v0.3/string-candidate.csv
 - docs/roadmap/PROGRESS.md
+
+## 후속 검증 · 6c05c3b
+
+[Linux 기준 및 후보 측정](STRING_BENCHMARK.md#linux-x64-재측정)으로 최초 보고의 Linux 성능 미측정 항목을 보완했다. 전체 workspace 시험도 Windows 1,038건과 Linux 1,045건이 통과했다. 별도 Sanitizer, Miri 및 SSO 비교는 포함하지 않는다.
