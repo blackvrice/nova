@@ -21,7 +21,7 @@
 - [ ] 기존 테스트 회귀 없음
 - [ ] 신규 기능의 정상 및 실패 테스트 통과
 - [ ] Windows 및 Linux 지원 범위 검증
-- [ ] 설치 패키지 검증
+- [x] [설치 패키지 검증](PACKAGE_VERIFICATION.md) · aee4c11 Windows x64 MSVC 및 Linux x64 GNU
 - [x] 이전 판본 [Migration Guide](MIGRATION_GUIDE.md) 작성. 0.1 단일 파일의 미리보기와 이관 후 출력을 대조했다.
 - [x] [릴리스 노트](RELEASE_NOTES.md) 작성. 최종 버전 및 미해결 항목은 배포 전 다시 확인한다.
 - [ ] 미완료 기능의 이관 근거 기록

@@ -361,3 +361,5 @@ V3-TYPE-005-B와 V3-ERR-002-A/B의 [검증 기록](../development-v0.3/PROGRESS.
 - PERF-020-F 및 V3-STR-010 후속 · 6c05c3b 양 플랫폼 49개 지표 측정. bf8d08b 대비 Windows 23개, Linux 6개 초과. Linux 문자열 기준 159건과 후보 496건 결과 검증 및 원자료 기록.
 
 - Phase 13 · 컴파일러 패키지 0.3.0 전환. 판본 0.1·0.2와 ABI 2 유지. Windows 오프라인 설치·ZIP 검증, workspace check, 릴리스 도구 시험 9건 통과. 태그와 배포는 별도 승인 대상.
+
+- Phase 13 · aee4c11 양 플랫폼 설치·제거·재포장·압축 해제 실행 및 소스 해시 일치. Windows workspace 1038건, Linux 1045건과 Linux 네이티브 프로필 86건 통과. PACKAGE_VERIFICATION.md에 로컬 시험 범위 기록.
