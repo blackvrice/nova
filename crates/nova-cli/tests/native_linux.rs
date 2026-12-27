@@ -32,19 +32,32 @@ fn process_streams_return_broken_pipe_on_linux() {
     let root = root.canonicalize().unwrap();
     let path = root.join("broken_pipe.nova");
     std::fs::write(&path, source).unwrap();
-    for profile in ["debug", "release"] {
+    let legacy = root.join("print_broken_pipe.nova");
+    std::fs::write(&legacy, r#"func main() { print("hello") }"#).unwrap();
+    let run = |path: &std::path::Path, profile: &str| {
         let (writer, reader) = UnixStream::pair().unwrap();
         drop(reader);
-        let output = Command::new(env!("CARGO_BIN_EXE_nova"))
+        Command::new(env!("CARGO_BIN_EXE_nova"))
             .arg("run")
-            .arg(&path)
+            .arg(path)
             .args(["--profile", profile])
             .current_dir(&root)
             .stdout(Stdio::from(OwnedFd::from(writer)))
             .stderr(Stdio::piped())
             .output()
-            .unwrap();
+            .unwrap()
+    };
+    for profile in ["debug", "release"] {
+        let output = run(&path, profile);
         assert!(output.status.success(), "{output:?}");
         assert_eq!(output.stderr, b"broken pipe\n");
+
+        let output = run(&legacy, profile);
+        assert!(!output.status.success(), "{output:?}");
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            error.contains("Nova panic: stdout write failed at file#0:"),
+            "{error}"
+        );
     }
 }

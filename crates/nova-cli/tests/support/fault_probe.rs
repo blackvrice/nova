@@ -135,6 +135,12 @@ fn main() {
                     original, 1, 1, capacity, 8, None, None, 7, 11, 19,
                 ));
             }
+            "concat-oom" => {
+                let mut part = std::mem::MaybeUninit::<NovaString>::uninit();
+                nova_format_int(part.as_mut_ptr(), 42, 7, 11, 19);
+                fail_next();
+                nova_concat(out.as_mut_ptr(), part.as_ptr(), 1, 7, 11, 19);
+            }
             "join-overflow" => {
                 // Check arithmetic without fabricating a huge array or dereferencing it.
                 std::hint::black_box(string_output_size(isize::MAX as usize, 1, 1, 7, 11, 19));

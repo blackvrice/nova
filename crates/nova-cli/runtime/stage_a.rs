@@ -3275,11 +3275,9 @@ pub unsafe extern "C" fn nova_print(ptr: *const u8, len: u64, file: u32, start: 
         )
     };
     let mut output = io::stdout().lock();
-    if output
-        .write_all(value)
-        .and_then(|_| output.write_all(b"\n"))
-        .and_then(|_| output.flush())
-        .is_err()
+    if output.write_all(value).is_err()
+        || output.write_all(b"\n").is_err()
+        || output.flush().is_err()
     {
         fatal("stdout write failed", file, start, end)
     }
@@ -3715,10 +3713,11 @@ pub unsafe extern "C" fn nova_concat(
     let mut length = 0usize;
     for &part in parts {
         let value = unsafe { bytes(part, file, start, end) };
-        length = length
-            .checked_add(value.len())
-            .filter(|&len| len <= isize::MAX as usize)
-            .unwrap_or_else(|| fatal("String length overflow", file, start, end));
+        // Keep length within the allocation limit before adding each part.
+        if value.len() > isize::MAX as usize - length {
+            fatal("String length overflow", file, start, end);
+        }
+        length += value.len();
     }
     let mut text = allocate(length, file, start, end);
     for &part in parts {
