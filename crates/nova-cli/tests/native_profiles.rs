@@ -3570,6 +3570,28 @@ func main(){
 
 #[test]
 #[ignore = "requires LLVM 21.1.8 and a supported x64 native linker"]
+fn generic_alias_keeps_method_owners_across_interface_specializations() {
+    check_native_program(
+        r#"// nova: 0.2
+interface Copyable { func copy(self)->Self }
+struct Box<T> implements Copyable {
+    let value:T
+    func copy(self)->Box<T>{return self}
+}
+type Wrapped<T> = Box<T>
+func main(){
+    let i:Wrapped<int> = Box(42)
+    let b:Wrapped<bool> = Box(true)
+    println(i.copy().value)
+    println(b.copy().value)
+    println(i.copy().value)
+}"#,
+        "42\ntrue\n42\n",
+    );
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and a supported x64 native linker"]
 fn productivity_alias_const_and_enumerated_destructuring() {
     check_native_program(
         r#"// nova: 0.2

@@ -313,19 +313,7 @@ impl Module {
         !self.interface_nodes.is_empty()
     }
 
-    pub(super) fn mark_interface_nodes(&mut self) {
-        let mut pending = self
-            .nodes
-            .iter()
-            .enumerate()
-            .filter(|(_, node)| {
-                matches!(
-                    node.kind,
-                    HirKind::Interface { .. } | HirKind::Implements { .. }
-                )
-            })
-            .map(|(index, _)| HirId(index))
-            .collect::<Vec<_>>();
+    pub(super) fn mark_interface_nodes(&mut self, mut pending: Vec<HirId>) {
         while let Some(id) = pending.pop() {
             if self.interface_nodes.insert(id) {
                 pending.extend(self.nodes[id.0].children.iter().copied());
@@ -369,24 +357,14 @@ impl Module {
         trace
     }
 
-    pub(super) fn mark_template_nodes(&mut self) {
-        let mut pending = self
-            .generics
-            .templates
-            .keys()
-            .chain(self.generics.constraints.values())
-            .copied()
-            .chain(self.nodes.iter().enumerate().filter_map(|(index, node)| {
-                matches!(
-                    node.kind,
-                    HirKind::TypeAlias {
-                        type_parameters: 1..,
-                        ..
-                    }
-                )
-                .then_some(HirId(index))
-            }))
-            .collect::<Vec<_>>();
+    pub(super) fn mark_template_nodes(&mut self, mut pending: Vec<HirId>) {
+        pending.extend(
+            self.generics
+                .templates
+                .keys()
+                .chain(self.generics.constraints.values())
+                .copied(),
+        );
         while let Some(id) = pending.pop() {
             if self.generics.template_nodes.insert(id) {
                 pending.extend(self.nodes[id.0].children.iter().copied());
@@ -475,6 +453,7 @@ impl Module {
                 pending.extend(self.nodes[id.0].children.iter().copied());
             }
         }
+        let mut interfaces = Vec::new();
         let mut mapping = BTreeMap::new();
         for id in originals {
             let mut node = self.nodes[id.0].clone();
@@ -510,6 +489,14 @@ impl Module {
                 *name = self.append_symbol(&spelling);
             }
             let fresh = HirId(self.nodes.len());
+            if nominal
+                && matches!(
+                    node.kind,
+                    HirKind::Interface { .. } | HirKind::Implements { .. }
+                )
+            {
+                interfaces.push(fresh);
+            }
             self.nodes.push(node);
             mapping.insert(id, fresh);
             self.generics.sources.insert(fresh, id);
@@ -523,7 +510,7 @@ impl Module {
                     self.method_sources.insert(mapping[&member].0, method);
                 }
             }
-            self.mark_interface_nodes();
+            self.mark_interface_nodes(interfaces);
         }
         self.nodes[self.units[unit].root.0].children.push(instance);
         Ok(instance)

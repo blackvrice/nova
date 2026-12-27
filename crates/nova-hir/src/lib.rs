@@ -2105,13 +2105,16 @@ pub fn lower(
         worker_entries: Default::default(),
         generics: Default::default(),
         interface_nodes: Default::default(),
-        nodes: vec![],
+        nodes: Vec::with_capacity(arena.iter().len()),
         symbols: vec![],
         root: HirId(0),
         units: vec![],
     };
     let mut interned = HashMap::<String, SymbolId>::new();
-    let mut mapping = vec![];
+    let mut mapping = Vec::with_capacity(arena.iter().len());
+    let mut namespaces = std::collections::HashSet::new();
+    let mut interfaces = Vec::new();
+    let mut generic_aliases = Vec::new();
     for (id, node) in arena.iter() {
         let mut children = node
             .children
@@ -2697,6 +2700,30 @@ pub fn lower(
                 },
             );
         }
+        // Postorder makes the child nodes and method sources available here.
+        // Collect roots as we lower instead of scanning every HIR node again.
+        match &kind {
+            HirKind::Struct { .. } => {
+                for member in &children {
+                    if let Some(source) = module.method_sources.get_mut(&member.0) {
+                        source.owner = hir;
+                    }
+                }
+            }
+            HirKind::Import { alias, .. } => {
+                if let [segment] = children.as_slice() {
+                    if let HirKind::ImportSegment(name) = module.nodes[segment.0].kind {
+                        namespaces.insert(alias.unwrap_or(name));
+                    }
+                }
+            }
+            HirKind::Interface { .. } | HirKind::Implements { .. } => interfaces.push(hir),
+            HirKind::TypeAlias {
+                type_parameters: 1..,
+                ..
+            } => generic_aliases.push(hir),
+            _ => {}
+        }
         module.nodes.push(HirNode {
             kind,
             span: node.span,
@@ -2705,34 +2732,8 @@ pub fn lower(
         });
         mapping.push(hir);
     }
-    for (owner, node) in module.nodes.iter().enumerate() {
-        if matches!(node.kind, HirKind::Struct { .. }) {
-            for member in &node.children {
-                if let Some(source) = module.method_sources.get_mut(&member.0) {
-                    source.owner = HirId(owner);
-                }
-            }
-        }
-    }
     module.root = mapping[root.index()];
-    // Only an explicit module binding disambiguates a path from an enum variant.
-    // A qualified spelling cannot collide with an ordinary identifier.
-    let namespaces = module
-        .nodes
-        .iter()
-        .filter_map(|node| {
-            let HirKind::Import { alias, .. } = node.kind else {
-                return None;
-            };
-            let [segment] = node.children.as_slice() else {
-                return None;
-            };
-            let HirKind::ImportSegment(name) = module.nodes[segment.0].kind else {
-                return None;
-            };
-            Some(alias.unwrap_or(name))
-        })
-        .collect::<std::collections::HashSet<_>>();
+    // Imports may appear after a qualified path.
     if !namespaces.is_empty() {
         for i in 0..module.nodes.len() {
             if let HirKind::VariantPath { owner, name, .. } = module.nodes[i].kind {
@@ -2748,8 +2749,8 @@ pub fn lower(
             }
         }
     }
-    module.mark_template_nodes();
-    module.mark_interface_nodes();
+    module.mark_template_nodes(generic_aliases);
+    module.mark_interface_nodes(interfaces);
     module.units.push(ModuleUnit {
         debug_source: false,
         testing_source: false,

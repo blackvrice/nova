@@ -401,6 +401,12 @@ pub struct Arena {
 }
 
 impl Arena {
+    pub fn with_capacity(capacity: usize) -> Self {
+        Self {
+            nodes: Vec::with_capacity(capacity),
+        }
+    }
+
     pub fn insert(
         &mut self,
         kind: NodeKind,

@@ -355,3 +355,5 @@ V3-TYPE-005-B와 V3-ERR-002-A/B의 [검증 기록](../development-v0.3/PROGRESS.
 - PERF-020-E · LLVM 모듈의 참조를 기준으로 런타임 내보내기를 선택한다. Windows workspace 1,038건, Linux 1,045건, 두 플랫폼 native_profiles 각각 85건, Windows runtime_abi 2건 및 fmt와 Clippy 통과.
 
 - PERF-020-E · c71902f 공식 기준 재측정. 네 입력 모두 컴파일·링크와 실행 파일 크기가 직전보다 낮았다. bf8d08b 대비 Windows 21건, Linux 3건이 초과해 PERF-020은 계속 진행한다.
+
+- PERF-020-F · 토큰 수 기반 AST 예약과 HIR 생성 중 메서드 소유자·모듈·별칭·인터페이스 수집. Windows 1038건, Linux 1045건 및 각각 네이티브 3건 통과. 성능 판정은 별도 측정.

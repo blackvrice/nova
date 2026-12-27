@@ -42,7 +42,9 @@ impl<'a> Parser<'a> {
             last_end: 0,
             file,
             text_len: text.len(),
-            arena: Arena::default(),
+            // Normalized tokens include punctuation that has no AST node.
+            // Bound the initial reservation for large, mostly invalid inputs.
+            arena: Arena::with_capacity((tokens.len() / 2).min(4096)),
             diagnostics: SourceErrors::default(),
             synthetic: vec![],
             delimiters: vec![],
