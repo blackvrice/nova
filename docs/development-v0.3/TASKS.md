@@ -257,3 +257,5 @@ V3-STR-001~011 완료. [시험 범위와 미실행 항목](PROGRESS.md). STD-003
 - PERF-020-H · 선언만 있는 런타임 함수의 내보내기를 생략하고 ABI 표식과 실제 참조를 보존했다. Windows workspace 1040건, Linux 1047건, 각 native_profiles 86건 및 Windows native 선별 7건 통과. Windows 첫 실행은 nova.exe 시작 시 OS 오류 5로 1건 실패했고 단독 및 전체 재실행 통과.
 
 - PERF-020-I · stdout 쓰기 오류의 단락 평가와 문자열 합계의 사전 범위 검사. Windows workspace 1040건, Linux 1047건, 네이티브 프로필 각 86건과 Linux 끊어진 파이프 시험 통과. O0·O2에서 concat 할당 실패 진단 검증.
+
+- PERF-020-H·I 측정 · 4b32992에서 기존 Windows 예외 6건은 기준 이내. 실행 시간 3건과 모듈 로딩 4건 초과. 호스트 간섭 및 Linux 재측정 필요성을 perf-020/OUTPUT.md에 기록했다.
