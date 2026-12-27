@@ -115,3 +115,7 @@ Windows x64에서 [측정 도구](../../tools/tests/bench-view-loans.mjs)의 --a
 [튜플과 고정 배열의 반복 타입 분석](perf-020/SHAPES.md)에서 중복 할당 감소를 확인했다. 별도 프로세스의 시간은 일관되지 않았으며 정식 성능 판정은 남아 있다.
 
 [8649089 공식 지표 재측정](perf-020/RECHECK.md)에서 bf8d08b 기준 Windows 27건, Linux 11건이 초과했다. 기존 예외 14건 중 4건이 포함된다.
+
+## Phase 13 · PERF-020-E
+
+[런타임 심볼 선택과 재측정](perf-020/EXPORTS.md). 직전 대비 네 입력에서 Windows 컴파일·링크 중앙값이 18.1~47.8%, Linux는 33.9~44.5% 감소했다. bf8d08b 대비 49개 지표 중 Windows 21개와 Linux 3개가 여전히 기준을 초과한다.

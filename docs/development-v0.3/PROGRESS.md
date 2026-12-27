@@ -622,3 +622,5 @@ Linux Docker LLVM 21.1.8에서 문자열 프로필 18건, runtime_float 42건, c
 - PERF-020 · 8649089 양 플랫폼 공식 3×5회 재측정. 기존 예외 중 Windows 3건과 Linux 1건이 여전히 초과했고 추가 34건도 검토 대상이다. 기준을 변경하지 않았다.
 
 - PERF-020-E · LLVM 모듈의 참조를 기준으로 런타임 내보내기를 선택한다. Windows workspace 1,038건, Linux 1,045건, 두 플랫폼 native_profiles 각각 85건, Windows runtime_abi 2건 및 fmt와 Clippy 통과.
+
+- PERF-020-E · c71902f 공식 기준 재측정. 네 입력 모두 컴파일·링크와 실행 파일 크기가 직전보다 낮았다. bf8d08b 대비 Windows 21건, Linux 3건이 초과해 PERF-020은 계속 진행한다.
