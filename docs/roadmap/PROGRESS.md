@@ -349,3 +349,5 @@ V3-TYPE-005-B와 V3-ERR-002-A/B의 [검증 기록](../development-v0.3/PROGRESS.
 - V3-TOOLS · 15개 후보의 기능과 시험을 PRODUCTIVITY.md에 기록했다. 내장 연산 11종의 임시 값 복제 경고를 추가했다. Windows workspace 1,037건, Linux 1,044건과 별도 네이티브 각 3건, fmt 및 Clippy 통과.
 
 - PERF-020-D · 타입 정보 표 통합 및 고정 배열 키 압축. 반복 분석에서 누적 할당 요청량 감소를 확인했다. Windows workspace 1,037건, Linux 1,044건, 양쪽 네이티브 각 2건 및 Windows fmt·Clippy 통과. 정식 성능 지표는 별도 확인한다.
+
+- PERF-020 · 8649089 양 플랫폼 공식 3×5회 재측정. 기존 예외 중 Windows 3건과 Linux 1건이 여전히 초과했고 추가 34건도 검토 대상이다. 기준을 변경하지 않았다.
