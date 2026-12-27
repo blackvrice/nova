@@ -314,6 +314,35 @@ impl Checker<'_> {
             self.set(id, Type::Error);
             return;
         }
+        // These methods pass a bare function pointer. A pending lambda already
+        // has an N1102 diagnostic at its definition, including through aliases.
+        if matches!(
+            method,
+            ArrayMethod::Any
+                | ArrayMethod::All
+                | ArrayMethod::Count
+                | ArrayMethod::Find
+                | ArrayMethod::FindLast
+                | ArrayMethod::Filter
+                | ArrayMethod::Map
+                | ArrayMethod::Retain
+                | ArrayMethod::Fold
+                | ArrayMethod::Reduce
+        ) {
+            if let Some(lambda) = self
+                .pending_visitor(*args.last().expect("checked callback arity"))
+                .filter(|lambda| !self.resolved.captures[lambda].is_empty())
+            {
+                let slot = self.visitors.pending[&lambda];
+                let diagnostic = &mut self.result.diagnostics[slot];
+                let message =
+                    "this collection method requires a named function or a capture-free lambda";
+                diagnostic.message = message.into();
+                diagnostic.primary.message = message.into();
+                self.set(id, Type::Error);
+                return;
+            }
+        }
         let receiver = self.module.nodes()[node.children[0].0].children[0];
         if matches!(method, ArrayMethod::Enumerate | ArrayMethod::Zip) {
             let element = |arg: HirId| match self.ty(self.result.type_table[arg.0]) {

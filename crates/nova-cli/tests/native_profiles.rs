@@ -2468,6 +2468,38 @@ func main(){
 
 #[test]
 #[ignore = "requires LLVM 21.1.8 and native linking"]
+fn collection_pop_transfers_last_slot_and_preserves_shared_values() {
+    check_native_program(
+        r#"// nova: 0.2
+struct Item { let id:int
+    drop { println(self.id) }
+}
+func main(){
+    var words:List<string>=["first","la".concat("st")]
+    words.reserve(12)
+    let cap=words.capacity()
+    let original=words.clone()
+    let tail=words.pop()
+    println(words.length())
+    println(words.pop() ?? "missing")
+    println(words.pop().isNone())
+    println(words.capacity()==cap)
+    words.shrinkToFit()
+    println(words.capacity())
+    println(tail ?? "missing")
+    println(original[1])
+    var items=[Item(10),Item(20)]
+    let removed=items.pop()
+    items.clear()
+    println("end")
+}
+"#,
+        "1\nfirst\ntrue\ntrue\n0\nlast\nlast\n10\nend\n20\n",
+    );
+}
+
+#[test]
+#[ignore = "requires LLVM 21.1.8 and native linking"]
 fn collection_indexed_removal_transfers_owners_and_distinguishes_order() {
     check_native_program(
         r#"// nova: 0.2

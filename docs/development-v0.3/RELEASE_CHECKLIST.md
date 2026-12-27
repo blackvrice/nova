@@ -14,7 +14,7 @@
 - [x] Option 및 Result 기본 API 완성
 - [x] String 및 UTF-8 안전성 검증
 - [x] Numeric 기본 API 완성 · [Phase 6 검증](STANDARD_LIBRARY.md)
-- [ ] Collections 기본 API 완성
+- [x] [Collections 기본 API](COLLECTIONS.md) 11.1~11.3 구현. Windows와 Linux 각각 네이티브 24건 및 CLI 타입·대여 검사 통과. 스칼라 FixedArray와 콜백 제약은 API 문서에 명시했다.
 - [ ] 채택된 P1 기능 구현 및 검증
 - [ ] 표준 라이브러리 API 문서 작성
 - [x] 실제 실행 가능한 [통합 예제](../../examples/v03/README.md) 검증. Windows와 Linux 양쪽 debug 및 release에서 v03_examples_match_fixtures_and_real_input과 v03_projects_process_real_data 통과.

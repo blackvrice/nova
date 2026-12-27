@@ -14,6 +14,28 @@ nova-typecheck/src/arrays.rs의 builtin_array는 Array와 List를 같은 내장 
 
 0.3 동적 컬렉션에는 B를 적용한다. 판본 전환만으로 Array의 길이 변경을 막지 않는다. 고정 길이는 별도 타입 FixedArray에서 다루며 저장 위치는 타입 계약에 포함하지 않는다. 새 조회 연산은 뷰를 무효화하지 않아야 하고, 재할당하거나 요소를 제거하는 연산에는 기존 대여 검사를 적용한다.
 
+## 기본 API 범위와 검증
+
+[요구사항 11.1~11.3](REQUIREMENTS.md)의 46개 연산을 아래와 같이 제공한다. [네이티브 시험](../../crates/nova-cli/tests/native_profiles.rs)의 collection_ 및 fixed_array_ 그룹에서 실행 결과와 소유권을, [CLI 시험](../../crates/nova-cli/tests/cli.rs)에서 잘못된 호출과 대여 충돌을 확인한다.
+
+| 범위 | API | 대상과 제약 |
+|---|---|---|
+| 공통 17개 | length, isEmpty, get, set, first, last, contains, indexOf, lastIndexOf, fill, slice, reverse, sort, binarySearch, copyTo, clone, iter | Array, List, 스칼라 FixedArray. 변경에는 가변 바인딩이 필요하다. 비교와 복제에는 각 원소 계약을 적용한다 |
+| 동적 16개 | capacity, push, extend, insert, insertRange, remove, removeAt, removeRange, pop, clear, reserve, resize, shrinkToFit, retain, swap, swapRemove | Array와 List. add와 addRange에 해당하는 기존 이름은 push와 extend다 |
+| 함수형 13개 | map, filter, reduce, fold, find, findLast, any, all, count, take, skip, enumerate, zip | Array, List, 읽기 및 쓰기 뷰. FixedArray에서는 iter()가 반환한 뷰를 사용할 수 있다 |
+
+11.4의 P2 컬렉션은 이 표의 대상에서 제외한다. 이동 전용 원소를 일반 반복 변수에 암묵적으로 복제하지 않는다. 원소를 빌려 읽으려면 readAt이나 get을 사용한다.
+
+### 용량과 마지막 원소의 소유권
+
+capacity()는 원소 단위의 용량을 반환한다. reserve(n)은 현재 길이에 n을 더한 만큼의 공간을 확보하며 길이와 원소는 바꾸지 않는다. push(value)는 끝에 한 원소를 추가한다. 용량이 부족하면 0에서 1로, 이후에는 일반적으로 두 배로 확장한다. 단독 소유일 때 push의 분할 상환 시간은 O(1)이다.
+
+pop()은 마지막 원소를 Option<T>로 이전한다. 빈 배열이면 none을 반환한다. 용량은 유지하며 공유 버퍼 분리가 필요하면 O(n), 단독 소유이면 O(1)이다. collection_pop_transfers_last_slot_and_preserves_shared_values 시험은 이전한 원소의 생존과 나머지 원소의 해제 순서를 확인한다.
+
+### 콜백의 캡처 제한
+
+any, all, count, find, findLast, filter, map, retain, fold, reduce는 환경 포인터 없이 호출할 수 있는 함수가 필요하다. 이름 있는 함수 또는 캡처 없는 람다를 사용한다. 지역 값을 캡처한 람다를 넘기면 N1102가 선언 위치를 가리킨다. 외부 값이 필요한 경우 for x in values.iter() 반복문에서 직접 참조할 수 있다. 이 제한은 별도의 방문자 규칙이 있는 forEach에 일괄 적용하지 않는다.
+
 ## STD-003-A · 비어 있는지 확인하고 양 끝 요소 읽기
 
 Array<T>, List<T>, Span<T>, ReadOnlySpan<T>는 다음 메서드를 지원한다. 세 연산은 모두 인수 없이 호출하며 즉시 평가한다. 요소를 복제하거나 별도 저장 공간을 할당하지 않는다.

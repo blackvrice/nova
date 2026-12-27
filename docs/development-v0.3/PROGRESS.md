@@ -612,3 +612,5 @@ Linux Docker LLVM 21.1.8에서 문자열 프로필 18건, runtime_float 42건, c
 - STD-003 · FixedArray의 get, first, last, slice, iter와 읽기·쓰기 뷰를 구현했다. N4201 충돌 및 N4202 탈출 검사 포함 Windows workspace 1,033건, Linux 1,040건과 양 플랫폼 별도 네이티브 시험 각 4건 통과. Windows debug 및 release에서 문서 예제 출력 10, 4, 2 확인. 스칼라 고정 배열에 11.1 공통 API를 제공한다.
 
 - STD-003 · 단독 소유 배열의 용량을 네 번 조정하는 원소 2개 시험에서 불필요한 참조 유지·해제 호출이 16회에서 0회로 감소했다. Windows workspace 1,034건, Linux 1,041건 및 양 플랫폼 별도 네이티브 23건씩 통과. Windows 배열 관련 네이티브 28건 추가 통과. Linux 최초 병렬 링크 실패 후 네이티브 시험을 직렬로 재실행했다.
+
+- STD-003 · 11.1~11.3 기본 API 46개 대조. 콜백 10종과 불변 별칭에서 N1102 안내를 검증했다. Windows workspace 1,035건, Linux 1,042건 통과. pop의 공유본과 해제 순서 시험을 추가한 뒤 두 플랫폼의 collection_ 및 fixed_array_ 네이티브 시험 24건씩 통과. 11.4 P2는 별도 범위다.

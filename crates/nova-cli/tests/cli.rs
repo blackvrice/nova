@@ -9572,6 +9572,45 @@ fn collection_retain_checks_predicate_and_exclusive_access() {
 }
 
 #[test]
+fn collection_callbacks_explain_capture_restrictions() {
+    let file = directory().join("captures.nova");
+    let alias = "// nova: 0.2\nfunc main(){let a=[1,2];let n=1;let larger=lambda[n](x:int)=>x>n;let f=larger;println(a.any(f))}";
+    std::fs::write(&file, alias).unwrap();
+    let out = run(&["check", file.to_str().unwrap()]);
+    let error = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success()
+            && error.contains("N1102")
+            && error.contains("capture-free lambda")
+            && !error.contains("N2101"),
+        "{error}"
+    );
+    for call in [
+        "any(lambda[n](x:int)=>x>n)",
+        "all(lambda[n](x:int)=>x>n)",
+        "count(lambda[n](x:int)=>x>n)",
+        "find(lambda[n](x:int)=>x>n)",
+        "findLast(lambda[n](x:int)=>x>n)",
+        "filter(lambda[n](x:int)=>x>n)",
+        "map(lambda[n](x:int)=>x+n)",
+        "retain(lambda[n](x:int)=>x>n)",
+        "reduce(lambda[n](v:int,x:int)=>v+x+n)",
+        "fold(0,lambda[n](v:int,x:int)=>v+x+n)",
+    ] {
+        let source = format!("// nova: 0.2\nfunc main(){{var a=[1,2];let n=1;a.{call}}}");
+        std::fs::write(&file, &source).unwrap();
+        let out = run(&["check", file.to_str().unwrap()]);
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success()
+                && error.contains("N1102")
+                && error.contains("capture-free lambda"),
+            "{source}: {error}"
+        );
+    }
+}
+
+#[test]
 fn collection_predicates_check_argument_and_result_types() {
     let file = directory().join("predicate.nova");
     for (call, code) in [
