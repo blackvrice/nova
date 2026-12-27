@@ -321,6 +321,19 @@ math 모듈의 다음 순수 함수는 float64를 받아 float64를 반환한다
 
 쓰기 함수는 파일이 없으면 생성한다. writeAllText와 writeAllBytes는 기존 내용을 덮어쓴다. 쓰기 중 실패하면 일부만 기록될 수 있다.
 
+## 파일 핸들
+
+File::open(path, mode)는 Result<File, IoError>를 반환한다. 경로는 빌리고 성공한 호출자가 파일을 소유한다. FileMode::Read는 기존 파일을 읽는다. FileMode::Write는 파일을 만들거나 기존 내용을 지운 뒤 쓴다. FileMode::Append는 파일이 없으면 만들고 쓰기마다 끝에 추가한다.
+
+|호출|성공 값|사용 규칙|
+|---|---|---|
+|file.read(buffer)|uint64|Span<uint8>을 빌려 읽은 바이트 수만큼 앞에서부터 채운다. 길이가 양수인 버퍼에서 0은 EOF다.|
+|file.write(bytes)|uint64|ReadOnlySpan<uint8>을 빌린다. 반환한 바이트 수로 쓰기 결과를 확인한다.|
+|file.flush()|()|열린 핸들의 출력을 비운다. 핸들은 계속 사용할 수 있다.|
+|File::close(take file)|()|소유권을 넘긴다. 닫기 결과와 관계없이 같은 핸들을 다시 사용할 수 없다.|
+
+각 호출은 Result를 반환하며 오류 타입은 IoError다. [바이트 전송](../../examples/file_transfer.nova)은 NUL을 포함한 UTF-8을 기록하고 부분 버퍼로 읽은 뒤 EOF와 쓰기 실패를 구분한다. 닫기 오류를 직접 처리하려면 명시적으로 닫는다. [using 예제](../../examples/v03/12_using_file.nova)는 정상 종료와 조기 반환에서 블록이 핸들을 정리하는 방식이다.
+
 ## 파일 관리와 위치
 
 모든 호출은 Result로 성공 값 또는 IoError를 반환한다.

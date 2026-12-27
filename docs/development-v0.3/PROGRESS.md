@@ -632,3 +632,5 @@ Linux Docker LLVM 21.1.8에서 문자열 프로필 18건, runtime_float 42건, c
 - Phase 13 · 컴파일러 패키지 0.3.0 전환. 판본 0.1·0.2와 ABI 2 유지. Windows 오프라인 설치·ZIP 검증, workspace check, 릴리스 도구 시험 9건 통과. 태그와 배포는 별도 승인 대상.
 
 - Phase 13 · aee4c11 양 플랫폼 설치·제거·재포장·압축 해제 실행 및 소스 해시 일치. Windows workspace 1038건, Linux 1045건과 Linux 네이티브 프로필 86건 통과. PACKAGE_VERIFICATION.md에 로컬 시험 범위 기록.
+
+- 표준 API 색인과 Map 키 소유권·File 핸들 계약 보완. Windows native_profiles 86건, LLVM emission 38건과 Node 13건 통과. 네 문서의 로컬 링크 및 절 제목 검사를 CI에 추가했다.

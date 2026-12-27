@@ -1,5 +1,19 @@
 # 표준 API 근거
 
+## 호출 규칙 찾아보기
+
+|목적|API 문서|확인할 제약|
+|---|---|---|
+|이름 해석과 판본 선택|[Core Prelude와 모듈 경로](STANDARD_LIBRARY.md#81-core-prelude-std-004-a)|기본 판본과 확장 판본, 명시적 선언과 use의 우선순위|
+|정수·실수 계산|[수치 타입과 Convert](STANDARD_LIBRARY.md#phase-6--수치-타입-경계), [math](STANDARD_LIBRARY.md#v3-math-b--기본-연산과-삼각함수)|범위 초과, 반올림, NaN|
+|텍스트 처리|[string과 StringBuilder](STRING_AND_UNICODE.md), [버퍼 공유](STRING_MEMORY_MODEL.md)|편집 위치는 스칼라 단위, 예약 용량은 바이트 단위|
+|배열·뷰·콜백|[Array, List, Span, FixedArray](COLLECTIONS.md#기본-api-범위와-검증)|반환값의 소유권, 뷰의 마지막 사용, 콜백의 캡처 제한|
+|키로 저장·교체·삭제|[Map](COLLECTIONS.md#map)|삽입할 때 소유권 이전, 삭제할 때 키 대여|
+|실패와 값 부재 처리|[Option과 Result](#74--option과-result-개발-트리), [오류 처리](ERROR_HANDLING.md)|읽기와 이동, 강제 추출의 실패 경로|
+|콘솔과 파일 시스템|[콘솔](STANDARD_LIBRARY.md#콘솔-출력), [File](STANDARD_LIBRARY.md#파일-핸들), [Directory](STANDARD_LIBRARY.md#디렉터리), [Path](STANDARD_LIBRARY.md#경로)|EOF, 경로 구분자, 오류 반환|
+|시각·경과 시간·난수|[시계와 난수](STANDARD_LIBRARY.md#duration과-instant)|벽시계와 단조 시계 구분, 고정 오프셋, 시드 재현|
+|검증과 진단|[testing](STANDARD_LIBRARY.md#testing), [debug](STANDARD_LIBRARY.md#debug)|실패 위치, 명령별 실행 범위|
+
 |기능|상태|구현 경로|시험 경로와 근거|
 |---|---|---|---|
 |math 기본 연산과 삼각함수|Implemented|stdlib/math.nova, nova_float_math|math_operations, math_float32, runtime_abi 시험|
@@ -35,7 +49,7 @@ crates/nova-typecheck/src/primitives.rs에서 같은 SumIsVariant로 해석한�
 | STD-003 | Implemented | crates/nova-typecheck/src/arrays.rs의 동적 배열과 List. 배열·뷰의 isEmpty, first, last와 Map.isEmpty 및 가변 배열·Span의 set, 배열 및 뷰의 contains, indexOf, lastIndexOf 및 가변 배열·Span의 fill, reverse, sort 및 배열·뷰의 binarySearch, slice, copyTo, any, all, count, find, findLast, take, skip, filter, fold, reduce, map, enumerate, zip, iter 구현. swap은 가변 배열과 Span, push, pop, reserve, clear, shrinkToFit, removeAt, swapRemove, insert, removeRange, extend, insertRange, remove, resize, retain은 가변 배열에 제공. [FixedArray](COLLECTIONS.md)는 스칼라 원소에 11.1 공통 API를 제공하며 iter 뷰에서 함수형 연산을 지원한다. examples/v03/07_array_operations.nova와 08_dynamic_list.nova | 캡처 람다와 이동 전용 원소 순회 |
 | V3-IO | Partially Implemented | File.read, write, close와 표준 스트림, flush(). edition_output_separates_streams_and_keeps_legacy_module_newlines 및 file_handles_transfer_ownership_and_report_io_effects | Stdin 텍스트 입력과 EOF는 console_input_utf8_empty_line_eof_and_errors에서 검증. file_path_text_lines_and_binary_roundtrip에서 파일 전체 읽기·쓰기와 오류를 검증. file_path_management_and_cursor에서 파일 관리와 위치 제어 검증. Directory는 directory_operations_and_sorted_entries로 검증. Path는 path_operations_native_separators_and_errors에서 검증. 12_using_file 기대 출력 일치. Linux native-linux 51530176225 통과 |
 | V3-TIME | Partially Implemented | Duration 및 Instant는 duration_units_and_instant_elapsed, duration_overflow_is_checked로 검증. Stopwatch는 stopwatch_monotonic_transitions_and_resume에서 검증. UTC 달력은 datetime_utc_calendar_and_full_range_roundtrip에서 검증. 지역 시각과 고정 오프셋은 datetime_offset_roundtrip_and_local_now로 검증. Random.next와 시계 구분. seeded_random_preserves_nominal_state_and_is_pure 및 clock_types_separate_wall_time_from_elapsed_time | random_reproducible_sampling_rejection_and_shuffle에서 거부 표본과 셔플 검증. 시스템 시간대 지원 범위는 STANDARD_LIBRARY.md 참조 |
-| STD-004 | Partially Implemented | crates/nova-cli/src/main.rs와 edition_output_fallback_respects_package_aliases_and_failed_imports | 전체 Prelude 검증 |
+| STD-004 | Implemented | nova-resolve의 Core Prelude와 모듈 한정 호출. core_prelude_import_priority_and_errors 및 core_prelude_does_not_leak_across_editions | [판본 격리와 우선순위](STANDARD_LIBRARY.md#81-core-prelude-std-004-a) |
 
 ## 7.4 · Option과 Result 개발 트리
 
