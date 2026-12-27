@@ -5,13 +5,13 @@
 |목적|API 문서|확인할 제약|
 |---|---|---|
 |이름 해석과 판본 선택|[Core Prelude와 모듈 경로](STANDARD_LIBRARY.md#81-core-prelude-std-004-a)|기본 판본과 확장 판본, 명시적 선언과 use의 우선순위|
-|정수·실수 계산|[수치 타입과 Convert](STANDARD_LIBRARY.md#phase-6--수치-타입-경계), [math](STANDARD_LIBRARY.md#v3-math-b--기본-연산과-삼각함수)|범위 초과, 반올림, NaN|
+|정수·실수 계산|[수치 타입](STANDARD_LIBRARY.md#phase-6--수치-타입-경계), [Convert](STANDARD_LIBRARY.md#phase-6--convert-숫자-변환), [math](STANDARD_LIBRARY.md#v3-math-b--기본-연산과-삼각함수)|범위 초과, 반올림, NaN|
 |텍스트 처리|[string과 StringBuilder](STRING_AND_UNICODE.md), [버퍼 공유](STRING_MEMORY_MODEL.md)|편집 위치는 스칼라 단위, 예약 용량은 바이트 단위|
 |배열·뷰·콜백|[Array, List, Span, FixedArray](COLLECTIONS.md#기본-api-범위와-검증)|반환값의 소유권, 뷰의 마지막 사용, 콜백의 캡처 제한|
 |키로 저장·교체·삭제|[Map](COLLECTIONS.md#map)|삽입할 때 소유권 이전, 삭제할 때 키 대여|
 |실패와 값 부재 처리|[Option과 Result](#74--option과-result-개발-트리), [오류 처리](ERROR_HANDLING.md)|읽기와 이동, 강제 추출의 실패 경로|
 |콘솔과 파일 시스템|[콘솔](STANDARD_LIBRARY.md#콘솔-출력), [File](STANDARD_LIBRARY.md#파일-핸들), [Directory](STANDARD_LIBRARY.md#디렉터리), [Path](STANDARD_LIBRARY.md#경로)|EOF, 경로 구분자, 오류 반환|
-|시각·경과 시간·난수|[시계와 난수](STANDARD_LIBRARY.md#duration과-instant)|벽시계와 단조 시계 구분, 고정 오프셋, 시드 재현|
+|시각·경과 시간·난수|[시계](STANDARD_LIBRARY.md#duration과-instant), [난수](STANDARD_LIBRARY.md#시드-기반-난수)|벽시계와 단조 시계 구분, 고정 오프셋, 시드 재현|
 |검증과 진단|[testing](STANDARD_LIBRARY.md#testing), [debug](STANDARD_LIBRARY.md#debug)|실패 위치, 명령별 실행 범위|
 
 |기능|상태|구현 경로|시험 경로와 근거|
@@ -37,7 +37,7 @@
 
 crates/nova-typecheck/src/primitives.rs에서 같은 SumIsVariant로 해석한다. 읽기 전용이며 payload 이동과 할당이 없다. 시간 O(1). Option 수신자는 N2101, 인수 전달은 N2201이다. crates/nova-cli/tests/cli.rs의 sum_queries_require_a_supported_family_and_zero_arguments 및 examples/v03/09_option_result.nova에서 검사한다.
 
-## 기존 구현에서 재사용할 경로
+## 기능별 구현과 검증 범위
 
 다음은 crates/nova-typecheck/src/primitives.rs에서 확인한 기존 처리다. 시험 이름은 별도 표기 외에는 crates/nova-cli/tests/cli.rs 기준이다. 함수군 전체의 검증 상태와 개별 사례를 구분한다.
 

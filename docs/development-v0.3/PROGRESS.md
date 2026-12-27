@@ -634,3 +634,5 @@ Linux Docker LLVM 21.1.8에서 문자열 프로필 18건, runtime_float 42건, c
 - Phase 13 · aee4c11 양 플랫폼 설치·제거·재포장·압축 해제 실행 및 소스 해시 일치. Windows workspace 1038건, Linux 1045건과 Linux 네이티브 프로필 86건 통과. PACKAGE_VERIFICATION.md에 로컬 시험 범위 기록.
 
 - 표준 API 색인과 Map 키 소유권·File 핸들 계약 보완. Windows native_profiles 86건, LLVM emission 38건과 Node 13건 통과. 네 문서의 로컬 링크 및 절 제목 검사를 CI에 추가했다.
+
+- 0.3.0 API 문서 · 정수 오버플로, 실수 분류와 concat 비용을 보완하고 링크 검사 4건 통과. 7cfc520과 a257542의 ABI 교차 연결은 Windows와 Linux에서 O0·O2 통과. Linux 공통 입력은 11개씩 4회 통과.

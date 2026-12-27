@@ -60,3 +60,9 @@ Windows의 tools/tests/windows-release.ps1과 네트워크를 끈 Linux LLVM 21.
 공통 source_digest는 63a1eb3e5da1001f76cb49b87fe35876cc60a962aef7a7cc0bd0fe73a6d4fd9f다. 컴파일러 0.2.0, 언어 0.2, 기본 edition 0.1, 지원 edition 0.1과 0.2, ABI 2다. 배포 후보에서 다시 검사한다.
 
 Linux 초기 실행 중 링크 실패와 Docker 연결 종료가 있었다. 원인은 확정하지 못했다. 새 환경에서 두 실패 사례를 개별 재검증하고 전체 native_profiles 80건, LSP 20건, broken_pipe 1건을 통과했다. 위 패키지는 Linux 검사에 초기화와 해제 순서 두 사례를 추가하기 전에 만들었다.
+
+## 0.3.0 패키지 소스의 ABI 교차 연결
+
+a257542의 컴파일러 입력은 [검증한 패키지](PACKAGE_VERIFICATION.md)와 같다. Windows x64 MSVC와 Linux x64 GNU에서 7cfc520의 ABI 1과 현재 ABI 2를 runtime_abi_cross_links_only_supported_directions로 검사했다. 두 플랫폼 모두 O0과 O2에서 이전 코드와 이전 런타임, 현재 코드와 현재 런타임, 이전 코드와 현재 런타임의 실행 출력이 일치했다. 현재 코드와 이전 런타임의 조합은 링크가 거부되고 실행 파일이 남지 않았다.
+
+Linux에서 tools/tests/compatibility.sh의 공통 입력 11개도 두 컴파일러의 debug와 release에서 각각 통과했다. 이 비교는 CI의 ABI 기준 커밋을 사용하며 위 두 정식 태그와의 대조는 별도 기록이다.

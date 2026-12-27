@@ -147,7 +147,7 @@ float32(float)와 float64(double)의 양 끝값은 유한한 최솟값과 최댓
 
 ## Phase 6 · 실수 분류와 반올림
 
-float32와 float64의 다음 메서드는 인수를 받지 않는다. isFinite()는 두 부호의 0을 포함한 유한한 값에 true를 반환하고 무한대와 NaN에 false를 반환한다. 나머지 메서드는 입력의 실수 타입을 유지한다.
+float32와 float64의 다음 메서드는 인수를 받지 않는다. isFinite()는 두 부호의 0을 포함한 유한한 값에 true를 반환하고 무한대와 NaN에 false를 반환한다. isNaN()은 NaN에서만, isInfinite()는 양의 무한대와 음의 무한대에서만 true를 반환한다. 두 부호의 0에서는 둘 다 false다. 아래 반올림 메서드는 입력의 실수 타입을 유지한다.
 
 | 호출 | 규칙 | x = −2.5 |
 | --- | --- | --- |
@@ -163,6 +163,8 @@ floor, ceil, round, trunc는 무한대와 부호 있는 0을 보존한다. fract
 
 8·16·32·64비트 부호 있는 정수와 부호 없는 정수 T에서 다음 메서드는 T 타입 인수 하나를 받는다. 모두 pure 함수 안에서 쓸 수 있다.
 
+- x.checkedAdd(y), x.checkedSub(y), x.checkedMul(y)는 각각 합, 차, 곱을 Option<T>로 반환한다. 계산 결과를 T에 담을 수 없으면 none이다.
+- x.wrappingAdd(y), x.wrappingSub(y), x.wrappingMul(y)는 결과의 하위 비트만 남겨 T로 반환한다. 예를 들어 uint8의 255에 1을 더하면 checkedAdd는 none, wrappingAdd는 0, saturatingAdd는 255를 반환한다.
 - x.checkedDiv(y)는 0 방향으로 잘라낸 몫을 Option<T>의 Some으로 반환한다. y가 0이거나 부호 있는 최솟값을 −1로 나누면 none이다.
 - x.saturatingAdd(y), x.saturatingSub(y), x.saturatingMul(y)는 각 계산 결과가 T 범위를 벗어나면 가까운 경계값을 반환한다. 부호 없는 정수의 뺄셈은 0에서 멈춘다.
 
