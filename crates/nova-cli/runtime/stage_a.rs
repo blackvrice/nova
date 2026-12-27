@@ -1779,11 +1779,16 @@ pub unsafe extern "C" fn nova_string_element_retain(slot: *mut u8) {
 pub unsafe extern "C" fn nova_string_element_release(slot: *mut u8) {
     unsafe { nova_string_release((*slot.cast::<NovaString>()).owner.cast()) };
 }
+// nova:begin grapheme
 mod grapheme;
+// nova:end
+// nova:begin map
 mod map;
+// nova:end
 #[cfg(test)]
 mod map_tests;
 
+// nova:begin grapheme
 /// # Safety
 /// The caller keeps the immutable string buffer live for this call.
 #[no_mangle]
@@ -1815,6 +1820,7 @@ pub unsafe extern "C" fn nova_string_count(
         grapheme::starts(text).count() as u64
     }
 }
+// nova:end
 
 /// Materialize one Nova char per Unicode scalar in a fresh array.
 ///
@@ -1871,6 +1877,7 @@ unsafe fn string_input<'a>(ptr: *const u8, len: u64, file: u32, start: u32, end:
     std::str::from_utf8(data).unwrap_or_else(|_| fatal("invalid UTF-8 string", file, start, end))
 }
 
+// nova:begin grapheme
 /// # Safety
 /// The input remains readable throughout the call and out is writable.
 #[no_mangle]
@@ -1906,6 +1913,7 @@ pub unsafe extern "C" fn nova_string_transform(
     };
     unsafe { out.write(own_string(result, file, start, end)) };
 }
+// nova:end
 
 // The caller has checked the total size and reserved the whole output.
 fn append_repeated(result: &mut Vec<u8>, unit: &[u8], size: usize) {

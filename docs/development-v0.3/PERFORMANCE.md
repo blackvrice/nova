@@ -123,3 +123,18 @@ Windows x64에서 [측정 도구](../../tools/tests/bench-view-loans.mjs)의 --a
 ## Phase 13 · PERF-020-F
 
 [파서와 HIR 측정](perf-020/FRONTEND.md). bf8d08b 대비 Windows 23건, Linux 6건 초과.
+
+## Phase 13 · PERF-020-G
+
+[런타임 선택기](../../crates/nova-cli/src/runtime.rs)는 독립된 Map 모듈과 자소 테이블 및 진입점을 [원본의 명시적 구간](../../crates/nova-cli/runtime/stage_a.rs) 단위로 생략한다. Map이 없는 문자열 배열 검색도 nova_map_equal_string을 사용하므로 map_ 접두사가 붙은 참조는 모두 보존한다. string_count 또는 string_transform 참조가 있으면 자소 관련 세 구간을 함께 유지한다. 따옴표로 감싼 LLVM 심볼이 있으면 전체 런타임을 쓴다. 독립적으로 빌드하는 ABI 원본에는 구간 표시 주석만 추가했다.
+
+Windows에서 같은 182,006바이트의 빌드 입력에 d3ce807 선택기와 변경한 선택기를 적용했다. 표의 입력은 각 이름에 @nova_를 붙인 심볼 목록이다. 네 경우 모두 기존 줄 수를 보존했다.
+
+|입력|기존 Rust 소스 B|변경 후 B|감소 B|
+|---|---:|---:|---:|
+|runtime_abi_v2, print|180602|148707|31895|
+|map_new|180590|160447|20143|
+|string_count|180590|168838|11752|
+|map_new, string_count|180602|180602|0|
+
+이 수치는 rustc에 전달하는 소스 크기다. 실행 파일 크기와 컴파일·링크 시간은 별도의 conformance 측정으로 판정한다.

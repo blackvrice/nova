@@ -1,5 +1,5 @@
 //! Keep C linkage for the runtime symbols referenced by this LLVM module.
-//! Leave function bodies intact so rustc follows internal Rust dependencies.
+//! Only explicitly delimited, self-contained runtime sections may be omitted.
 use std::collections::HashSet;
 
 const SOURCE: &str = include_str!(concat!(env!("OUT_DIR"), "/runtime.rs"));
@@ -19,9 +19,35 @@ pub fn for_module(ir: &str) -> String {
                 .unwrap()
         })
         .collect();
+    // Map equality can also be used by string array searches without a Map.
+    let map = names.iter().any(|name| name.starts_with("map_"));
+    let grapheme = names.contains("string_count") || names.contains("string_transform");
     let mut output = String::with_capacity(SOURCE.len());
     let mut lines = SOURCE.split_inclusive('\n').peekable();
     while let Some(line) = lines.next() {
+        let omit = match line.trim_end() {
+            "// nova:begin map" => !map,
+            "// nova:begin grapheme" => !grapheme,
+            _ => false,
+        };
+        if omit {
+            // Keep source locations stable. Fall back to the full runtime if
+            // a section was accidentally left open or nested.
+            output.push('\n');
+            loop {
+                let Some(next) = lines.next() else {
+                    return SOURCE.to_owned();
+                };
+                output.push('\n');
+                if next.trim_end() == "// nova:end" {
+                    break;
+                }
+                if next.starts_with("// nova:begin ") {
+                    return SOURCE.to_owned();
+                }
+            }
+            continue;
+        }
         if line.trim() == "#[no_mangle]" {
             if let Some(name) = lines.peek().and_then(|line| export_name(line.trim_start())) {
                 if !names.contains(name) {
@@ -48,6 +74,29 @@ fn export_name(signature: &str) -> Option<&str> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn independent_runtime_sections_follow_references() {
+        use super::*;
+        let simple = for_module("call void @nova_print()");
+        assert!(!simple.contains("mod map {"));
+        assert!(!simple.contains("mod grapheme {"));
+        assert!(!simple.contains("fn nova_string_count("));
+        assert!(!simple.contains("fn nova_string_transform("));
+        assert!(simple.contains("fn nova_string_chars("));
+        for symbol in ["map_equal_string", "map_element_release", "map_new"] {
+            let source = for_module(&format!("ptr @nova_{symbol}"));
+            assert!(source.contains("mod map {"));
+            assert!(!source.contains("mod grapheme {"));
+            assert_eq!(source.lines().count(), SOURCE.lines().count());
+        }
+        for symbol in ["string_count", "string_transform"] {
+            let source = for_module(&format!("ptr @nova_{symbol}"));
+            assert!(source.contains("mod grapheme {"));
+            assert!(!source.contains("mod map {"));
+            assert_eq!(source.lines().count(), SOURCE.lines().count());
+        }
+    }
+
     #[test]
     fn runtime_exports_keep_exact_names_and_function_pointers() {
         use super::*;
