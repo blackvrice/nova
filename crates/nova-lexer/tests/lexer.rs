@@ -736,3 +736,23 @@ fn adjacent_updates_require_the_edition_marker_even_at_eof() {
         }
     }
 }
+
+#[test]
+fn nested_newlines_resume_after_the_outermost_close() {
+    for depth in [15, 16, 17, 64, 127, 128, 129, 4096] {
+        let text = format!("{}1\n{}\n2\n", "(".repeat(depth), ")".repeat(depth));
+        let (_, lexed) = scan(&text);
+        let ends: Vec<_> = normalize_ends(&lexed.tokens)
+            .into_iter()
+            .filter(|token| token.kind == TokenKind::End(EndOrigin::NewLine))
+            .map(|token| token.span)
+            .collect();
+        let raw: Vec<_> = lexed
+            .tokens
+            .iter()
+            .filter(|token| token.kind == TokenKind::NewLine)
+            .map(|token| token.span)
+            .collect();
+        assert_eq!(ends, &raw[1..], "depth {depth}");
+    }
+}

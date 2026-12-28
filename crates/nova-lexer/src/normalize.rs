@@ -9,6 +9,59 @@ enum Delimiter {
     TypeArguments,
 }
 
+// Keep 128 one-byte delimiters inline. Spill deeper inputs instead of
+// imposing a lexer nesting limit before parser recovery.
+const INLINE_DEPTH: usize = 128;
+
+struct Delimiters {
+    slots: [Delimiter; INLINE_DEPTH],
+    depth: usize,
+    spill: Vec<Delimiter>,
+}
+
+impl Delimiters {
+    fn new() -> Self {
+        Self {
+            slots: [Delimiter::Paren; INLINE_DEPTH],
+            depth: 0,
+            spill: Vec::new(),
+        }
+    }
+
+    fn len(&self) -> usize {
+        self.depth
+    }
+
+    fn last(&self) -> Option<&Delimiter> {
+        match self.depth {
+            0 => None,
+            n if n <= INLINE_DEPTH => Some(&self.slots[n - 1]),
+            _ => self.spill.last(),
+        }
+    }
+
+    fn push(&mut self, delimiter: Delimiter) {
+        if self.depth < INLINE_DEPTH {
+            self.slots[self.depth] = delimiter;
+        } else {
+            self.spill.push(delimiter);
+        }
+        self.depth += 1;
+    }
+
+    fn pop(&mut self) {
+        if self.depth > INLINE_DEPTH {
+            self.spill.pop();
+        }
+        self.depth -= 1;
+    }
+
+    fn truncate(&mut self, depth: usize) {
+        self.spill.truncate(depth.saturating_sub(INLINE_DEPTH));
+        self.depth = self.depth.min(depth);
+    }
+}
+
 /// Produce parser-facing tokens; the raw stream remains available for source
 /// reconstruction. END retains the original newline/semicolon byte span.
 pub fn normalize_ends(tokens: &[Token]) -> Vec<Token> {
@@ -16,7 +69,7 @@ pub fn normalize_ends(tokens: &[Token]) -> Vec<Token> {
     // consecutive blank and comment lines so even long runs stay linear.
     let mut lookahead = 0;
     let mut output = Vec::with_capacity(tokens.len().min(16384));
-    let mut delimiters = Vec::new();
+    let mut delimiters = Delimiters::new();
     let mut previous = None;
     let mut previous_type_close = false;
     let mut header = false;
@@ -221,7 +274,7 @@ pub fn normalize_ends(tokens: &[Token]) -> Vec<Token> {
     output
 }
 
-fn pop_matching(delimiters: &mut Vec<Delimiter>, expected: Delimiter) {
+fn pop_matching(delimiters: &mut Delimiters, expected: Delimiter) {
     // Malformed delimiter diagnostics/recovery belong to the parser. Avoid a
     // repeated search through the stack for adversarial unmatched closers.
     if delimiters.last() == Some(&expected) {
@@ -307,4 +360,34 @@ fn continues_after(kind: TokenKind) -> bool {
                     Keyword::Else | Keyword::Try | Keyword::Take | Keyword::Change
                 )
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inline_and_spilled_delimiters_preserve_recovery_depth() {
+        let mut stack = Delimiters::new();
+        for _ in 0..INLINE_DEPTH {
+            stack.push(Delimiter::Brace);
+        }
+        assert_eq!(stack.spill.capacity(), 0);
+        stack.push(Delimiter::Paren);
+        stack.push(Delimiter::TypeArguments);
+        pop_matching(&mut stack, Delimiter::Bracket);
+        assert_eq!(stack.len(), INLINE_DEPTH + 2);
+        stack.truncate(INLINE_DEPTH + 1);
+        assert!(stack.last() == Some(&Delimiter::Paren));
+        pop_matching(&mut stack, Delimiter::Paren);
+        assert!(stack.last() == Some(&Delimiter::Brace));
+        stack.push(Delimiter::Interpolation);
+        stack.truncate(INLINE_DEPTH - 1);
+        stack.truncate(INLINE_DEPTH + 1);
+        assert_eq!(stack.len(), INLINE_DEPTH - 1);
+        stack.truncate(0);
+        pop_matching(&mut stack, Delimiter::Brace);
+        assert!(stack.last().is_none());
+        assert!(stack.spill.is_empty());
+    }
 }
