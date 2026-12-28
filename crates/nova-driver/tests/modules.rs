@@ -18,6 +18,45 @@ fn directory() -> PathBuf {
     path
 }
 #[test]
+fn sibling_discovery_refreshes_spelling_and_missing_files_between_loads() {
+    let root = directory().canonicalize().unwrap();
+    let main = root.join("main.nova");
+    let leaf = root.join("zeta.nova");
+    std::fs::write(
+        &main,
+        "use zeta::z\nuse alpha::a\nfunc main(){print(z()+a())}",
+    )
+    .unwrap();
+    std::fs::write(root.join("alpha.nova"), "public func a()->int{return 2}").unwrap();
+    let body = "public func z()->int{return 40}";
+    let mut session = nova_driver::SourceCache::default();
+    let mut overlays = std::collections::BTreeMap::new();
+    let mut check = |overlays: &std::collections::BTreeMap<PathBuf, &str>, present: bool| {
+        let loaded = session.load(&main, Some(&root), overlays).unwrap();
+        if present {
+            assert!(loaded.diagnostics.is_empty(), "{:?}", loaded.diagnostics);
+            assert_eq!(loaded.module.unwrap().units().len(), 3);
+        } else {
+            assert_eq!(loaded.diagnostics.len(), 1);
+            assert_eq!(loaded.diagnostics[0].code.to_string(), "N2001");
+        }
+    };
+    check(&overlays, false);
+    overlays.insert(leaf.clone(), body);
+    check(&overlays, true);
+    overlays.clear();
+    std::fs::write(&leaf, body).unwrap();
+    check(&overlays, true);
+    std::fs::remove_file(&leaf).unwrap();
+    let wrong_case = root.join("Zeta.nova");
+    std::fs::write(&wrong_case, body).unwrap();
+    check(&overlays, false);
+    std::fs::remove_file(wrong_case).unwrap();
+    std::fs::write(&leaf, body).unwrap();
+    check(&overlays, true);
+}
+
+#[test]
 fn source_limit_is_shared_by_entry_and_imports_before_parsing() {
     let root = directory();
     let main = root.join("main.nova");

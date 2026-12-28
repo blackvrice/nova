@@ -379,3 +379,5 @@ V3-TYPE-005-B와 V3-ERR-002-A/B의 [검증 기록](../development-v0.3/PROGRESS.
 - PERF-020-I · stdout 쓰기 오류의 단락 평가와 문자열 합계의 사전 범위 검사. Windows workspace 1040건, Linux 1047건, 네이티브 프로필 각 86건과 Linux 끊어진 파이프 시험 통과. O0·O2에서 concat 할당 실패 진단 검증.
 
 - PERF-020-H·I 측정 · 4b32992에서 기존 Windows 예외 6건은 기준 이내. 실행 시간 3건과 모듈 로딩 4건 초과. 호스트 간섭 및 Linux 재측정 필요성을 perf-020/OUTPUT.md에 기록했다.
+
+- PERF-020-J · 한 번의 로딩에서 형제 모듈의 디렉터리 순회를 재사용하고 파일 식별과 본문 읽기에 같은 핸들을 사용한다. Windows 1041건, Linux 1048건 및 양쪽 네이티브 각 4건 통과. Linux 첫 빌드는 ld.bfd 실패 후 새 컨테이너 단일 빌드로 통과했다.

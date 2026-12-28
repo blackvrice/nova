@@ -98,6 +98,15 @@ fn read_bounded(
     overlay: Option<&str>,
     remaining: &mut usize,
 ) -> Result<String, InputError> {
+    read_open_source(path, overlay, remaining, None)
+}
+
+fn read_open_source(
+    path: &Path,
+    overlay: Option<&str>,
+    remaining: &mut usize,
+    opened: Option<std::fs::File>,
+) -> Result<String, InputError> {
     use std::io::Read;
     let limit = || InputError {
         code: 8901,
@@ -111,7 +120,10 @@ fn read_bounded(
         return Ok(text.to_owned());
     }
     let io_error = |e| input(format!("{}: {e}", path.display()));
-    let file = std::fs::File::open(path).map_err(io_error)?;
+    let file = match opened {
+        Some(file) => file,
+        None => std::fs::File::open(path).map_err(io_error)?,
+    };
     if file.metadata().map_err(io_error)?.len() > *remaining as u64 {
         return Err(limit());
     }
@@ -153,7 +165,7 @@ fn overlays_charge_utf8_bytes_before_copying() {
 // Canonical paths detect junction/symlink aliases. File identity additionally
 // detects hard links, which canonicalization deliberately leaves distinct.
 #[cfg(windows)]
-fn physical_identity(path: &Path) -> Result<(u64, u64), InputError> {
+fn physical_identity(file: &std::fs::File) -> Result<(u64, u64), InputError> {
     use std::os::windows::io::AsRawHandle;
     #[repr(C)]
     #[derive(Default)]
@@ -175,7 +187,6 @@ fn physical_identity(path: &Path) -> Result<(u64, u64), InputError> {
             information: *mut Information,
         ) -> i32;
     }
-    let file = std::fs::File::open(path).map_err(input)?;
     let mut information = Information::default();
     // SAFETY: live File owns the handle; the writable C-layout buffer has the
     // complete BY_HANDLE_FILE_INFORMATION layout and outlives the OS call.
@@ -187,16 +198,50 @@ fn physical_identity(path: &Path) -> Result<(u64, u64), InputError> {
         (u64::from(information.index_high) << 32) | u64::from(information.index_low),
     ))
 }
-#[cfg(unix)]
-fn physical_identity(path: &Path) -> Result<(u64, u64), InputError> {
-    use std::os::unix::fs::MetadataExt;
-    let metadata = std::fs::metadata(path).map_err(input)?;
-    Ok((metadata.dev(), metadata.ino()))
+#[cfg(any(windows, unix))]
+type SourceIdentity = (u64, u64);
+#[cfg(not(any(windows, unix)))]
+type SourceIdentity = PathBuf;
+
+#[derive(Default)]
+struct OpenSource {
+    identity: Option<SourceIdentity>,
+    handle: Option<std::fs::File>,
 }
-#[cfg(not(any(unix, windows)))]
-fn physical_identity(path: &Path) -> Result<PathBuf, InputError> {
-    std::fs::canonicalize(path).map_err(input)
+
+impl OpenSource {
+    fn new(path: &Path, overlay: bool) -> Result<Self, InputError> {
+        if overlay && !path.exists() {
+            return Ok(Self::default());
+        }
+        // Windows needs a handle for identity even with an editor overlay.
+        // Unix overlays only need metadata, never the on-disk contents.
+        let handle = if cfg!(windows) || !overlay {
+            Some(std::fs::File::open(path).map_err(|e| input(format!("{}: {e}", path.display())))?)
+        } else {
+            None
+        };
+        #[cfg(windows)]
+        let identity = physical_identity(handle.as_ref().expect("Windows file opened above"))?;
+        #[cfg(unix)]
+        let identity = {
+            use std::os::unix::fs::MetadataExt;
+            let metadata = match &handle {
+                Some(file) => file.metadata(),
+                None => std::fs::metadata(path),
+            }
+            .map_err(input)?;
+            (metadata.dev(), metadata.ino())
+        };
+        #[cfg(not(any(unix, windows)))]
+        let identity = std::fs::canonicalize(path).map_err(input)?;
+        Ok(Self {
+            identity: Some(identity),
+            handle,
+        })
+    }
 }
+
 // Verify spelling before canonicalization: case-insensitive Windows lookup is
 // insufficient for Nova's case-sensitive logical module paths.
 enum ModuleSource {
@@ -204,7 +249,72 @@ enum ModuleSource {
     Embedded(&'static str, &'static str),
 }
 
+// Keep one directory iterator for sibling imports in a single discovery.
+// Never persist spelling decisions across loads or cache unbounded directory
+// contents. Canonicalization and physical identity still run for each file.
+struct DirectoryScan {
+    path: PathBuf,
+    entries: std::fs::ReadDir,
+    seen: std::collections::HashSet<std::ffi::OsString>,
+}
+
+impl DirectoryScan {
+    fn contains(
+        scan: &mut Option<Self>,
+        path: &Path,
+        logical: &str,
+        name: &std::ffi::OsStr,
+    ) -> Result<bool, InputError> {
+        if !scan
+            .as_ref()
+            .is_some_and(|s| s.path == path && s.seen.len() < MAX_MODULES)
+        {
+            let missing = || InputError {
+                code: 2001,
+                message: format!("module {logical} does not exist"),
+            };
+            let io_error = |e: std::io::Error| {
+                if e.kind() == std::io::ErrorKind::NotFound {
+                    missing()
+                } else {
+                    input(e)
+                }
+            };
+            if !std::fs::metadata(path).map_err(io_error)?.is_dir() {
+                return Err(missing());
+            }
+            *scan = Some(Self {
+                path: path.to_owned(),
+                entries: std::fs::read_dir(path).map_err(io_error)?,
+                seen: Default::default(),
+            });
+        }
+        let current = scan.as_mut().expect("directory opened above");
+        if current.seen.contains(name) {
+            return Ok(true);
+        }
+        for item in &mut current.entries {
+            let entry = match item {
+                Ok(item) => item.file_name(),
+                Err(error) => {
+                    *scan = None;
+                    return Err(input(error));
+                }
+            };
+            let matched = entry == name;
+            if current.seen.len() < MAX_MODULES {
+                current.seen.insert(entry);
+            }
+            if matched {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+}
+
 fn exact_path(
+    scan: &mut Option<DirectoryScan>,
     root: &Path,
     logical: &str,
     overlays: &BTreeMap<PathBuf, &str>,
@@ -217,38 +327,7 @@ fn exact_path(
         } else {
             (*part).into()
         };
-        let metadata = std::fs::metadata(&path).map_err(|e| {
-            if e.kind() == std::io::ErrorKind::NotFound {
-                InputError {
-                    code: 2001,
-                    message: format!("module {logical} does not exist"),
-                }
-            } else {
-                input(e)
-            }
-        })?;
-        if !metadata.is_dir() {
-            return Err(InputError {
-                code: 2001,
-                message: format!("module {logical} does not exist"),
-            });
-        }
-        let mut matched = false;
-        for item in std::fs::read_dir(&path).map_err(|e| {
-            if matches!(e.kind(), std::io::ErrorKind::NotFound) {
-                InputError {
-                    code: 2001,
-                    message: format!("module {logical} does not exist"),
-                }
-            } else {
-                input(e)
-            }
-        })? {
-            if item.map_err(input)?.file_name() == std::ffi::OsStr::new(&name) {
-                matched = true;
-                break;
-            }
-        }
+        let matched = DirectoryScan::contains(scan, &path, logical, std::ffi::OsStr::new(&name))?;
         if !matched {
             if index + 1 == parts.len() && !overlays.is_empty() {
                 let parent = std::fs::canonicalize(&path).map_err(input)?;
@@ -462,7 +541,11 @@ fn discover(
             entry.display()
         )));
     }
-    let entry_parent = std::fs::canonicalize(default_root).map_err(input)?;
+    let entry_parent = if default_root == root_path {
+        root.clone()
+    } else {
+        std::fs::canonicalize(default_root).map_err(input)?
+    };
     let logical_entry = entry_parent.join(
         entry
             .file_name()
@@ -481,10 +564,13 @@ fn discover(
         })
         .collect::<Result<Vec<_>, _>>()?
         .join("::");
-    let text = read_bounded(
+    let entry_overlay = overlays.get(&physical).copied();
+    let entry_file = OpenSource::new(&physical, entry_overlay.is_some())?;
+    let text = read_open_source(
         &physical,
-        overlays.get(&physical).copied(),
+        entry_overlay,
         &mut budget.remaining,
+        entry_file.handle,
     )?;
     let mut discovery = SourceDatabase::default();
     let discovery_id = discovery.add(entry, text.clone()).map_err(internal)?;
@@ -500,14 +586,15 @@ fn discover(
         },
     )]);
     let mut physical_paths = BTreeMap::new();
-    if physical.exists() || !overlays.contains_key(&physical) {
-        physical_paths.insert(physical_identity(&physical)?, logical.clone());
+    if let Some(identity) = entry_file.identity {
+        physical_paths.insert(identity, logical.clone());
     }
     let edition = |owner: Option<&String>| {
         owner
             .and_then(|name| graph?.packages.get(name))
             .is_some_and(|m| m.edition_02)
     };
+    let mut scan = None;
     let mut queue = VecDeque::from([logical.clone()]);
     let mut diagnostics = vec![];
     while let Some(current) = queue.pop_front() {
@@ -587,7 +674,7 @@ fn discover(
                         ),
                     })
                 }
-                None => exact_path(base, &spelling, overlays),
+                None => exact_path(&mut scan, base, &spelling, overlays),
             };
             let (path, embedded) = match lookup {
                 Ok(ModuleSource::File(path)) => (path, None),
@@ -597,12 +684,11 @@ fn discover(
                     continue;
                 }
             };
-            let identity = if embedded.is_some() || (!path.exists() && overlays.contains_key(&path))
-            {
-                None
+            let OpenSource { identity, handle } = if embedded.is_some() {
+                OpenSource::default()
             } else {
-                match physical_identity(&path) {
-                    Ok(identity) => Some(identity),
+                match OpenSource::new(&path, overlays.contains_key(&path)) {
+                    Ok(source) => source,
                     Err(error) => {
                         diagnostics.push(diagnostic(error.code, node.span, error.message, None));
                         continue;
@@ -627,10 +713,11 @@ fn discover(
                 ));
                 continue;
             }
-            let text = match read_bounded(
+            let text = match read_open_source(
                 &path,
                 embedded.or_else(|| overlays.get(&path).copied()),
                 &mut budget.remaining,
+                handle,
             ) {
                 Ok(text) => text,
                 Err(error) => {
@@ -656,6 +743,7 @@ fn discover(
             queue.push_back(target);
         }
     }
+    drop(scan);
     let mut order = files
         .keys()
         .filter(|&name| name != &logical)
