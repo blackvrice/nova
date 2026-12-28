@@ -267,3 +267,5 @@ V3-STR-001~011 완료. [시험 범위와 미실행 항목](PROGRESS.md). STD-003
 - PERF-020-K · 줄바꿈 정규화의 구분자 128개를 인라인으로 저장하고 초과분만 동적 확장한다. 127·128·129·4096단계와 복구 경계 검사 추가. Windows 1043건, Linux 1050건, 각 네이티브 4건 및 fmt·Clippy 통과.
 
 - PERF-020-K 검증 · b449f70 Windows 및 Linux에서 각각 49개 지표 기준 충족. a9e6a71 단계별 시간과 두 플랫폼 초기화·할당 횟수는 perf-020/DELIMITERS.md에 별도 기록했다.
+
+- Nova 0.3.0 개발 검증 완료 · a9e6a71 CI, 양 플랫폼 설치 패키지 및 PERF-020 판정을 development-v0.3/COMPLETION_REPORT.md에 기록했다. 태그 및 정식 배포는 별도다.

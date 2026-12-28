@@ -15,3 +15,14 @@ aee4c112d3d3feb3e602049c140a627d46966197의 컴파일러 입력을 검증했다.
 - Windows에서 cargo fmt --all -- --check, workspace check, Clippy 경고 금지, 릴리스 도구 Node 시험 9건이 통과했다.
 
 위 해시는 로컬 시험 산출물에만 적용된다. 배포용 빌드에서는 같은 절차로 새 해시를 검증한다.
+
+## 최종 로컬 검증 · a9e6a71
+
+두 환경의 설치·제거와 압축 해제 실행을 확인한 후 [증거 검증기](../../tools/tests/release-evidence.mjs)의 collect와 verifyDownload로 다시 대조했다. 두 빌드의 source_digest는 cb28bb5e8932c440bb3a6cb7ed8bcfc3ffe77f506c52ee12f1b9d51d90426c2d다. 컴파일러 0.3.0, LLVM 21.1.8, ABI 2를 확인했다.
+
+|로컬 시험 파일|SHA-256|
+|---|---|
+|nova-linux-x64-gnu.tar.gz|76088e4f9cf2d69f536442c913bd8ed52cfc54174d9f1caa3d3d746ec7dcf519|
+|nova-windows-x64-msvc.zip|756d0e18ae9996d30d4d0b386c6e558961e2314d41d69ddcd19dd3260302d9ae|
+
+이 체크섬은 로컬에서 시험한 두 파일만 식별한다. 배포용 아카이브를 생성하면 해당 파일의 체크섬을 새로 확인해야 한다.
