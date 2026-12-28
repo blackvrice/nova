@@ -13,7 +13,7 @@
 |STD-005|Implemented|nova-typecheck/src/primitives.rs, nova-cli/runtime/stage_a.rs|nova-cli/tests/native_profiles.rs|기본 조회, 스칼라 배열, 포함·접두사·접미사와 위치·횟수 검색, 대소문자·공백·자소 뒤집기 구현. 치환·반복과 split·lines·splitOnce·join·substring·slice·패딩·toString 구현. UTF-8 변환·검사와 format 구현. StringBuilder 생성·추가·용량·변환·편집 구현. [양쪽 20건 통과](STRING_AND_UNICODE.md)|
 |STD-004|Implemented|nova-resolve/src/lib.rs|nova-driver/tests/modules.rs, nova-cli/tests/cli.rs|Core Prelude 우선순위와 판본 격리 검증. 모듈 단위 use와 한정 호출 및 [assert와 panic](STANDARD_LIBRARY.md) 구현|
 |V3-TOOLS|Implemented|nova-cli/src/lint.rs, nova-typecheck/src/aliases.rs|nova-cli/tests/cli.rs, nova-cli/tests/native_profiles.rs|[P1 범위와 검증](PRODUCTIVITY.md). 임시 결과의 중복 복제 및 match 진단 포함|
-|PERF-020|Partially Implemented|nova-lexer/src/normalize.rs, nova-mir/src/lower.rs, nova-codegen-llvm/src/emit.rs|nova-cli/benches/conformance.rs|[11e19cb 양 플랫폼 모듈 탐색 교차 측정](PERFORMANCE.md). 기존 및 신규 초과 지표 재검토 필요|
+|PERF-020|Implemented|nova-lexer/src/normalize.rs, nova-mir/src/lower.rs, nova-codegen-llvm/src/emit.rs|nova-cli/benches/conformance.rs|[b449f70 양 플랫폼 각각 49건 기준 충족](perf-020/DELIMITERS.md)|
 |V3-TEST|Partially Implemented|nova-driver/src/stdlib, nova-codegen-llvm/src/emit.rs|nova-cli/tests/native_profiles.rs|[검사와 디버깅](STANDARD_LIBRARY.md) 구현. 간접 호출 위치 전달 미지원|
 |V3-EX|Implemented|../examples/v03|nova-cli/tests/native_profiles.rs|[20개 예제와 4개 프로젝트](../../examples/v03/README.md) 두 플랫폼과 두 프로필에서 실행|
 

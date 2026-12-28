@@ -385,3 +385,5 @@ V3-TYPE-005-B와 V3-ERR-002-A/B의 [검증 기록](../development-v0.3/PROGRESS.
 - PERF-020-J 교차 측정 · 3efba6d 대비 11e19cb 모듈 로딩 중앙값이 Windows 53.6~63.3%, Linux 34.4~50.1% 감소했다. 첫 측정과 교차 측정의 초과 지표를 모두 perf-020/DISCOVERY.md에 기록했다.
 
 - PERF-020-K · 줄바꿈 정규화의 구분자 128개를 인라인으로 저장하고 초과분만 동적 확장한다. 127·128·129·4096단계와 복구 경계 검사 추가. Windows 1043건, Linux 1050건, 각 네이티브 4건 및 fmt·Clippy 통과.
+
+- PERF-020-K 검증 · b449f70 Windows 및 Linux에서 각각 49개 지표 기준 충족. a9e6a71 단계별 시간과 두 플랫폼 초기화·할당 횟수는 perf-020/DELIMITERS.md에 별도 기록했다.
