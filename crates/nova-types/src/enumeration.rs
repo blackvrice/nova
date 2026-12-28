@@ -194,6 +194,29 @@ fn layout(
     })
 }
 
+/// P15 identity is independent of user Enum names and structural lookalikes.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub enum SumFamily {
+    Option,
+    Result,
+}
+#[derive(Clone, Debug, Eq, PartialEq, Hash)]
+pub struct SumKey {
+    pub family: SumFamily,
+    pub arguments: Vec<crate::Type>,
+}
+pub type SumRegistry = BTreeMap<EnumId, SumKey>;
+
+/// Only compiler-produced conditional views carry a span inside an Option.
+pub fn span_option_payload(ty: Type, sums: &SumRegistry) -> Option<Type> {
+    let Type::Enum(id) = ty else { return None };
+    let key = sums.get(&id)?;
+    let [view] = key.arguments.as_slice() else {
+        return None;
+    };
+    (key.family == SumFamily::Option && view.span_element().is_some()).then_some(*view)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -287,27 +310,4 @@ mod tests {
         shape.variants.clear();
         assert_eq!(enum_layout(&mut shape, &types), Err(0));
     }
-}
-
-/// P15 identity is independent of user Enum names and structural lookalikes.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
-pub enum SumFamily {
-    Option,
-    Result,
-}
-#[derive(Clone, Debug, Eq, PartialEq, Hash)]
-pub struct SumKey {
-    pub family: SumFamily,
-    pub arguments: Vec<crate::Type>,
-}
-pub type SumRegistry = BTreeMap<EnumId, SumKey>;
-
-/// Only compiler-produced conditional views carry a span inside an Option.
-pub fn span_option_payload(ty: Type, sums: &SumRegistry) -> Option<Type> {
-    let Type::Enum(id) = ty else { return None };
-    let key = sums.get(&id)?;
-    let [view] = key.arguments.as_slice() else {
-        return None;
-    };
-    (key.family == SumFamily::Option && view.span_element().is_some()).then_some(*view)
 }
