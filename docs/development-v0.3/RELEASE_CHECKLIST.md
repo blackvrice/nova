@@ -2,7 +2,7 @@
 
 22. v0.3.0 최종 완료 기준
 
-[개발 완료 보고서](COMPLETION_REPORT.md) · 정식 릴리스 미발행
+[개발 완료 보고서](COMPLETION_REPORT.md) · [정식 릴리스 발행 완료](https://github.com/blackvrice/nova/releases/tag/v0.3.0)
 
 다음 조건을 충족해야 한다.
 
@@ -36,4 +36,4 @@
 ## Phase 5.5 · UTF-8 문자열 편집
 
 - [x] 문자열 전용 호환성, 네이티브 실행, [측정 결과](STRING_BENCHMARK.md) 기록
-- [x] 문자열 변경을 [전체 개발 검증](COMPLETION_REPORT.md)에 포함했다. 정식 배포 승인은 별도다.
+- [x] 문자열 변경을 [전체 개발 검증](COMPLETION_REPORT.md)에 포함했다. 프로젝트 소유자의 발행 요청으로 배포했다.

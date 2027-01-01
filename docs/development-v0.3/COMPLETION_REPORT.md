@@ -1,5 +1,7 @@
 # Nova 0.3.0 개발 결과
 
+이 문서는 발행 전 기록이다. 이후 [배포 전 검증과 정식 발행](../roadmap/versions/v0.3.0/COMPLETION_REPORT.md)을 완료했다.
+
 [개발 체크리스트](RELEASE_CHECKLIST.md) · [릴리스 노트](RELEASE_NOTES.md) · [이관 가이드](MIGRATION_GUIDE.md) · [표준 API](STDLIB_API_MATRIX.md)
 
 컴파일러 버전은 0.3.0, 기본 판본은 0.1, 확장 판본은 0.2다. 언어 판본은 자동으로 올라가지 않는다. 태그 생성과 GitHub Release 발행, 배포는 수행하지 않았다.

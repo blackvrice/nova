@@ -1,6 +1,6 @@
-# Nova 0.3.0 개발 빌드
+# Nova 0.3.0
 
-[0.2.0 변경 사항과 호환성](docs/development-v0.2/RELEASE_NOTES.md)에서 판본 선택과 이관 범위를 확인할 수 있습니다.
+[0.3.0 다운로드](https://github.com/blackvrice/nova/releases/tag/v0.3.0) · [변경 사항과 호환성](docs/development-v0.3/RELEASE_NOTES.md)에서 판본 선택과 이관 범위를 확인할 수 있습니다.
 
 [Nova 1.0 기술 로드맵](docs/roadmap/README.md)에서 현재 구현 근거, 0.2 출시 이력과 이후 버전별 개발 제안을 확인할 수 있습니다.
 

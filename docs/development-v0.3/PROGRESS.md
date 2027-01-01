@@ -658,3 +658,5 @@ Linux Docker LLVM 21.1.8에서 문자열 프로필 18건, runtime_float 42건, c
 - PERF-020-K 검증 · b449f70 Windows 및 Linux에서 각각 49개 지표 기준 충족. a9e6a71 단계별 시간과 두 플랫폼 초기화·할당 횟수는 perf-020/DELIMITERS.md에 별도 기록했다.
 
 - Nova 0.3.0 개발 검증 완료 · a9e6a71 CI, 양 플랫폼 설치 패키지 및 PERF-020 판정을 development-v0.3/COMPLETION_REPORT.md에 기록했다. 태그 및 정식 배포는 별도다.
+
+- [Nova 0.3.0 정식 배포](https://github.com/blackvrice/nova/releases/tag/v0.3.0) · 002ebc0 · 수동 검증 10건 성공, 양 플랫폼 복귀 및 공개 파일 체크섬 검증 완료.
